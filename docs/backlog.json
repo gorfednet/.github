@@ -531,7 +531,7 @@
       "reviewBy": "2026-12-01",
       "created": "2026-11-12",
       "updated": "2026-11-15",
-      "note": "A per-PR drift failure was retired on purpose (docs/verification-rules.md: nothing to drift, the gate runs this repository's kit at the ref the caller pins). Work is the pinned gate ref per repo, reported by fleet-audit.yml and STATUS.md. Not 15 vendored-copy refresh PRs."
+      "note": "A per-PR drift failure was retired on purpose (docs/verification-rules.md: nothing to drift, the gate runs this repository's kit at the ref the caller pins). Work is the pinned gate ref per repo, reported by fleet-audit.yml and STATUS.md. Not 15 vendored-copy refresh PRs. 20 Nov 2026 re-read: the code half is done (scripts/lib/kit-version.mjs reads the pin; fleet-status.yml fails the scheduled run via fleet-kit-versions.mjs; 65 tests pass). What is left is fleet-side: STATUS.md on 20 Nov shows canonical 0.65.0 with bindercurve.com vendored 0.61.0 and about a dozen vendored copies far behind, which the scheduled check fails on purpose because production-healthcheck runs them. Needs per-repo refresh PRs (runner) or a decision to drop the vendored-copy rule; no change made here."
     },
     {
       "id": "assess-1112-a2-skills-and-agents-still-name-cursor",
