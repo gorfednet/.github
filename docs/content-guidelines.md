@@ -114,6 +114,7 @@ One "I built" on a page is a claim he can make. The fault is a run of them.
 - Button and link labels are verb first and name the destination or result: "Download the PDF", "Order an analysis", not "Learn more", "Get started", "Read more", "Click here".
 - The link to the AI Use Levels spec reads "Read more about AI Use Levels" on every site, linked as a whole. It names its destination, so the ban on a bare "Read more" doesn't apply.
 - Error and empty states say what happened, what it means and what to do, in that order, in one or two sentences.
+- A footer links to another site only when its own site owns the subject. On 28 November 2026 the owner put it as "you put links on a record label for bands not on it". A label doesn't link bands that aren't on it. A band site doesn't link the label or other acts. The link to AI Use Levels is the one exception.
 - Captions say what the picture shows and when it was taken. Never "as seen here".
 
 ## Numbers, names and spelling
