@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-28T20:31:51.446Z",
-  "renderedAt": "2026-11-28T20:31:51.446Z",
+  "generatedAt": "2026-11-28T22:31:47.318Z",
+  "renderedAt": "2026-11-28T22:31:47.318Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 8,
       "lapsedBacklogCount": 24,
       "noPrCount": 33,
       "idlePrCount": 7,
@@ -103,7 +103,7 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 5,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 4,
@@ -119,10 +119,10 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 7,
       "lapsedBacklogCount": 2,
       "noPrCount": 4,
-      "idlePrCount": 5,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.65.0",
@@ -135,7 +135,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 7,
       "lapsedBacklogCount": 3,
       "noPrCount": 21,
       "idlePrCount": 5,
@@ -167,7 +167,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 1,
       "noPrCount": 2,
       "idlePrCount": 6,
@@ -721,19 +721,7 @@
     },
     {
       "slug": "gorfednet/heuristics.4thcltr.com",
-      "redacted": true,
-      "mainRed": false,
-      "openPrCount": 6,
-      "lapsedBacklogCount": 36,
-      "noPrCount": 8,
-      "idlePrCount": 4,
-      "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
-      "kitVersion": "0.70.0",
-      "kitPin": {
-        "ref": "main"
-      },
-      "alertsOverdue": 0
+      "unavailable": "unreadable"
     },
     {
       "slug": "gorfednet/papers.4thcltr.com",
@@ -962,19 +950,16 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-28T20:31:51.446Z",
+    "measuredAt": "2026-11-28T22:31:47.318Z",
     "counts": {
       "pr": {
-        "total": 146,
-        "orphans": 87
+        "total": 143,
+        "orphans": 85
       },
       "session": null,
       "worktree": null,
       "job": null,
-      "backlog": {
-        "total": 31,
-        "orphans": 4
-      }
+      "backlog": null
     },
     "orphans": [
       {
@@ -1036,6 +1021,14 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
+        "ref": "#270",
+        "label": ".github: A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
         "ref": "#267",
         "label": "Content guidelines: the AI statement lives in the AI use overlay",
         "private": false,
@@ -1056,46 +1049,14 @@
         "label": "Verification kit 0.48.0: the content guidelines and check-voice",
         "private": false,
         "lapsed": false
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "cards-at-overwritable-urls",
-        "label": "Most sites still declare a social card at a URL that cannot be replaced",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "publish-the-server-never-saw",
-        "label": "Every deploy to the ten NAS sites reached the filesystem and not the visitor",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "fleet-registry-missing-repos",
-        "label": "Six active repositories are missing from fleet.json",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "ci-parallelism-host-cpus",
-        "label": "CI tools size their parallelism from the host's 12 cpus inside the pool's 2-cpu containers",
-        "private": false,
-        "lapsed": true
       }
     ],
-    "hiddenPrivate": 77,
-    "privateReposNotItemised": 18,
+    "hiddenPrivate": 74,
+    "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-28T20:33:02.016Z",
+    "measuredAt": "2026-11-28T22:32:44.681Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
