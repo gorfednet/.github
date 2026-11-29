@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-11-29T14:31:53.329Z",
-  "renderedAt": "2026-11-29T14:31:53.329Z",
+  "generatedAt": "2026-11-29T16:32:03.868Z",
+  "renderedAt": "2026-11-29T16:32:03.868Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 20,
+      "openPrCount": 19,
       "lapsedBacklogCount": 17,
       "noPrCount": 81,
       "idlePrCount": 9,
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 5,
       "noPrCount": 6,
       "idlePrCount": 0,
@@ -71,7 +71,7 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 1,
@@ -187,7 +187,7 @@
         {
           "number": 306,
           "title": ".github: B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -634,7 +634,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 7,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 5,
@@ -666,7 +666,7 @@
         {
           "number": 8,
           "title": "Drain: Acid3 sample fixtures",
-          "ageDays": 15,
+          "ageDays": 16,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -691,7 +691,7 @@
         },
         {
           "number": 8,
-          "idleDays": 15
+          "idleDays": 16
         }
       ],
       "duplicatePrs": [],
@@ -963,11 +963,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-29T14:31:53.329Z",
+    "measuredAt": "2026-11-29T16:32:03.868Z",
     "counts": {
       "pr": {
-        "total": 136,
-        "orphans": 77
+        "total": 132,
+        "orphans": 73
       },
       "session": null,
       "worktree": null,
@@ -1099,12 +1099,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 68,
+    "hiddenPrivate": 64,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-29T14:32:54.010Z",
+    "measuredAt": "2026-11-29T16:32:52.155Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
