@@ -182,6 +182,15 @@ describe('check-privacy-date', () => {
     assert.equal(r.status, 0, r.stderr)
   })
 
+  it('--today refuses a non-ISO date, as its message and docs promise', () => {
+    const dir = repo({ base: pageHtml(), change: pageHtml({ body: sentences + ' More.', date: '2026-12-25' }) })
+    for (const bad of ['25 December 2026', 'December 25, 2026']) {
+      const r = run(dir, ['--today', bad])
+      assert.notEqual(r.status, 0)
+      assert.match(r.stderr, /--today wants YYYY-MM-DD/)
+    }
+  })
+
   it('passes a second same-day policy edit when the date already shows that day', () => {
     const base = pageHtml({ date: '2026-11-20' })
     const r = run(repo({ base, change: pageHtml({ date: '2026-11-20', body: sentences + ' A typo fix.' }) }))

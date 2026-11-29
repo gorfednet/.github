@@ -266,7 +266,7 @@ export function runCheck({ config, base, head, today, tz, cwd, configRel = null 
   git(['rev-parse', '--verify', `${head}^{commit}`], cwd)
   const mergeBase = git(['merge-base', base, head], cwd).trim()
   if (!mergeBase) bail(`no merge base between ${base} and ${head}. Fetch full history (fetch-depth: 0) so the PR's own diff can be read.`)
-  if (today && !parseDate(today)) bail(`--today wants YYYY-MM-DD, got ${JSON.stringify(today)}.`)
+  if (today && !(/^\d{4}-\d{2}-\d{2}$/.test(today) && parseDate(today))) bail(`--today wants YYYY-MM-DD, got ${JSON.stringify(today)}.`)
 
   const changed = git(['diff', '--find-renames', '--name-status', mergeBase, head], cwd)
     .split('\n')
