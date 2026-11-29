@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-29T00:49:34.824Z",
-  "renderedAt": "2026-11-29T00:49:34.824Z",
+  "generatedAt": "2026-11-29T02:33:34.884Z",
+  "renderedAt": "2026-11-29T02:33:34.884Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -8,7 +8,7 @@
       "mainRed": true,
       "openPrCount": 22,
       "lapsedBacklogCount": 17,
-      "noPrCount": 80,
+      "noPrCount": 81,
       "idlePrCount": 13,
       "duplicatePrCount": 0,
       "dependabotRedCount": 9,
@@ -25,7 +25,7 @@
       "mainRed": false,
       "openPrCount": 8,
       "lapsedBacklogCount": 25,
-      "noPrCount": 33,
+      "noPrCount": 34,
       "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -73,7 +73,7 @@
       "mainRed": false,
       "openPrCount": 2,
       "lapsedBacklogCount": 1,
-      "noPrCount": 2,
+      "noPrCount": 3,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -89,7 +89,7 @@
       "mainRed": false,
       "openPrCount": 2,
       "lapsedBacklogCount": 0,
-      "noPrCount": 5,
+      "noPrCount": 7,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -121,7 +121,7 @@
       "mainRed": false,
       "openPrCount": 5,
       "lapsedBacklogCount": 2,
-      "noPrCount": 4,
+      "noPrCount": 6,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
@@ -169,7 +169,7 @@
       "mainRed": false,
       "openPrCount": 6,
       "lapsedBacklogCount": 1,
-      "noPrCount": 2,
+      "noPrCount": 5,
       "idlePrCount": 6,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -347,6 +347,10 @@
         {
           "branch": "ship-bot-self-install",
           "ahead": 11
+        },
+        {
+          "branch": "tmp/trailer-red-demo",
+          "ahead": 1
         },
         {
           "branch": "voice-maturity",
@@ -650,7 +654,7 @@
       "mainRed": false,
       "openPrCount": 8,
       "lapsedBacklogCount": 3,
-      "noPrCount": 47,
+      "noPrCount": 50,
       "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -724,7 +728,7 @@
       "mainRed": false,
       "openPrCount": 4,
       "lapsedBacklogCount": 1,
-      "noPrCount": 1,
+      "noPrCount": 2,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -860,7 +864,7 @@
         {
           "number": 4,
           "title": "fix: --help exit code, drop arbitrary ratingKey length cap",
-          "ageDays": 7,
+          "ageDays": 8,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -896,7 +900,7 @@
       "mainRed": false,
       "openPrCount": 3,
       "lapsedBacklogCount": 28,
-      "noPrCount": 6,
+      "noPrCount": 7,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -928,8 +932,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-11-28T02:32:22.689Z",
-  "carried": true,
+  "branchesReadAt": "2026-11-29T02:33:34.884Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -977,7 +981,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-29T00:49:34.824Z",
+    "measuredAt": "2026-11-29T02:33:34.884Z",
     "counts": {
       "pr": {
         "total": 138,
@@ -1126,7 +1130,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-29T00:50:34.964Z",
+    "measuredAt": "2026-11-29T02:34:47.184Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
