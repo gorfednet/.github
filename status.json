@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-11-29T18:32:04.062Z",
-  "renderedAt": "2026-11-29T18:32:04.062Z",
+  "generatedAt": "2026-11-29T20:32:06.579Z",
+  "renderedAt": "2026-11-29T20:32:06.579Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 20,
+      "openPrCount": 19,
       "lapsedBacklogCount": 17,
       "noPrCount": 81,
       "idlePrCount": 9,
@@ -199,7 +199,7 @@
         {
           "number": 297,
           "title": "Register gorfednet/gorfednet (profile) with the fleet and ship-bot (plan row 1.81)",
-          "ageDays": 7,
+          "ageDays": 8,
           "labels": [],
           "draft": false,
           "review": "findings",
@@ -862,7 +862,7 @@
       "idlePrs": [
         {
           "number": 4,
-          "idleDays": 7
+          "idleDays": 8
         }
       ],
       "duplicatePrs": [],
@@ -896,7 +896,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 27,
+      "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 12,
@@ -963,7 +963,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-29T18:32:04.062Z",
+    "measuredAt": "2026-11-29T20:32:06.579Z",
     "counts": {
       "pr": {
         "total": 133,
@@ -1104,7 +1104,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-29T18:32:55.916Z",
+    "measuredAt": "2026-11-29T20:33:18.022Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
