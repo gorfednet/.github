@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-11-29T08:32:18.478Z",
-  "renderedAt": "2026-11-29T08:32:18.478Z",
+  "generatedAt": "2026-11-29T10:31:55.733Z",
+  "renderedAt": "2026-11-29T10:31:55.733Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 21,
       "lapsedBacklogCount": 17,
       "noPrCount": 81,
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 10,
       "lapsedBacklogCount": 25,
       "noPrCount": 34,
       "idlePrCount": 7,
@@ -39,13 +39,13 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 5,
       "noPrCount": 6,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.65.0",
+      "kitVersion": "0.74.0",
       "kitPin": {
         "ref": "main"
       },
@@ -141,7 +141,7 @@
       "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.65.0",
+      "kitVersion": "0.74.0",
       "kitPin": {
         "ref": "main"
       },
@@ -624,7 +624,7 @@
       "lastDeploy": null,
       "incidents7d": 0,
       "dependabotRed": 0,
-      "kitVersion": "0.74.0",
+      "kitVersion": "0.75.0",
       "kitPin": {
         "ref": "main"
       },
@@ -730,7 +730,7 @@
       "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.70.0",
+      "kitVersion": "0.74.0",
       "kitPin": {
         "ref": "main"
       },
@@ -746,7 +746,7 @@
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.65.0",
+      "kitVersion": "0.74.0",
       "kitPin": {
         "ref": "main"
       },
@@ -963,11 +963,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-29T08:32:18.478Z",
+    "measuredAt": "2026-11-29T10:31:55.733Z",
     "counts": {
       "pr": {
-        "total": 137,
-        "orphans": 78
+        "total": 139,
+        "orphans": 80
       },
       "session": null,
       "worktree": null,
@@ -1099,12 +1099,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 69,
+    "hiddenPrivate": 71,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-29T08:33:26.560Z",
+    "measuredAt": "2026-11-29T10:32:47.492Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
