@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-11-29T12:33:41.915Z",
-  "renderedAt": "2026-11-29T12:33:41.915Z",
+  "generatedAt": "2026-11-29T14:31:53.329Z",
+  "renderedAt": "2026-11-29T14:31:53.329Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 21,
+      "openPrCount": 20,
       "lapsedBacklogCount": 17,
       "noPrCount": 81,
       "idlePrCount": 9,
@@ -23,13 +23,13 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 9,
       "lapsedBacklogCount": 25,
       "noPrCount": 34,
       "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.65.0",
+      "kitVersion": "0.74.0",
       "kitPin": {
         "ref": "main"
       },
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 5,
       "noPrCount": 6,
       "idlePrCount": 0,
@@ -55,10 +55,10 @@
       "slug": "gorfednet/subrythm.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 2,
-      "idlePrCount": 4,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.65.0",
@@ -71,7 +71,7 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 3,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 1,
@@ -87,10 +87,10 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 7,
-      "idlePrCount": 2,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.65.0",
@@ -106,7 +106,7 @@
       "openPrCount": 5,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
-      "idlePrCount": 4,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.65.0",
@@ -117,7 +117,19 @@
     },
     {
       "slug": "gorfednet/gorfmusic.com",
-      "unavailable": "unreadable"
+      "redacted": true,
+      "mainRed": false,
+      "openPrCount": 5,
+      "lapsedBacklogCount": 2,
+      "noPrCount": 6,
+      "idlePrCount": 2,
+      "duplicatePrCount": 0,
+      "dependabotRedCount": 1,
+      "kitVersion": "0.65.0",
+      "kitPin": {
+        "ref": "main"
+      },
+      "alertsOverdue": 30
     },
     {
       "slug": "gorfednet/promptboi.com",
@@ -126,7 +138,7 @@
       "openPrCount": 7,
       "lapsedBacklogCount": 3,
       "noPrCount": 21,
-      "idlePrCount": 5,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.74.0",
@@ -158,7 +170,7 @@
       "openPrCount": 6,
       "lapsedBacklogCount": 1,
       "noPrCount": 5,
-      "idlePrCount": 6,
+      "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.65.0",
@@ -211,7 +223,7 @@
         {
           "number": 270,
           "title": ".github: A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
-          "ageDays": 8,
+          "ageDays": 9,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -605,14 +617,14 @@
         },
         {
           "number": 270,
-          "idleDays": 8
+          "idleDays": 9
         }
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
       "incidents7d": 0,
       "dependabotRed": 0,
-      "kitVersion": "0.75.0",
+      "kitVersion": "0.76.0",
       "kitPin": {
         "ref": "main"
       },
@@ -622,7 +634,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 8,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 5,
@@ -696,7 +708,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 1,
       "noPrCount": 2,
       "idlePrCount": 4,
@@ -728,10 +740,10 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 1,
       "noPrCount": 5,
-      "idlePrCount": 2,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.74.0",
@@ -764,7 +776,7 @@
         {
           "number": 31,
           "title": "AI Use trailer gate: add the caller (row 1.90a)",
-          "ageDays": 0,
+          "ageDays": 1,
           "labels": [],
           "draft": false,
           "review": "findings",
@@ -951,16 +963,19 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-29T12:33:41.915Z",
+    "measuredAt": "2026-11-29T14:31:53.329Z",
     "counts": {
       "pr": {
-        "total": 137,
-        "orphans": 79
+        "total": 136,
+        "orphans": 77
       },
       "session": null,
       "worktree": null,
       "job": null,
-      "backlog": null
+      "backlog": {
+        "total": 31,
+        "orphans": 6
+      }
     },
     "orphans": [
       {
@@ -1021,14 +1036,6 @@
       },
       {
         "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#270",
-        "label": ".github: A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
         "repo": "gorfednet/ai-use-levels",
         "ref": "#23",
         "label": "Spec 1.2.1: a site footer mark, and ordering a long Tool list",
@@ -1042,14 +1049,62 @@
         "label": "Verification kit 0.48.0: the content guidelines and check-voice",
         "private": false,
         "lapsed": false
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "cards-at-overwritable-urls",
+        "label": "Most sites still declare a social card at a URL that cannot be replaced",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "publish-the-server-never-saw",
+        "label": "Every deploy to the ten NAS sites reached the filesystem and not the visitor",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "fleet-registry-missing-repos",
+        "label": "Six active repositories are missing from fleet.json",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "janitor-prompt-199-lows",
+        "label": "Janitor PROMPT.md: two Low findings left from .github 199",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "eval-triage-dangerous-must-be-zero",
+        "label": "Eval judge lets a candidate match Haiku's dangerous triage misses instead of requiring none",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "ci-parallelism-host-cpus",
+        "label": "CI tools size their parallelism from the host's 12 cpus inside the pool's 2-cpu containers",
+        "private": false,
+        "lapsed": true
       }
     ],
-    "hiddenPrivate": 69,
-    "privateReposNotItemised": 17,
+    "hiddenPrivate": 68,
+    "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-29T12:34:35.269Z",
+    "measuredAt": "2026-11-29T14:32:54.010Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
