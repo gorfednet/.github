@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-11-29T16:32:03.868Z",
-  "renderedAt": "2026-11-29T16:32:03.868Z",
+  "generatedAt": "2026-11-29T18:32:04.062Z",
+  "renderedAt": "2026-11-29T18:32:04.062Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 19,
+      "openPrCount": 20,
       "lapsedBacklogCount": 17,
       "noPrCount": 81,
       "idlePrCount": 9,
@@ -61,7 +61,7 @@
       "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.65.0",
+      "kitVersion": "0.76.0",
       "kitPin": {
         "ref": "main"
       },
@@ -135,7 +135,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 3,
       "noPrCount": 21,
       "idlePrCount": 4,
@@ -624,7 +624,7 @@
       "lastDeploy": null,
       "incidents7d": 0,
       "dependabotRed": 0,
-      "kitVersion": "0.76.0",
+      "kitVersion": "0.78.0",
       "kitPin": {
         "ref": "main"
       },
@@ -788,7 +788,7 @@
         {
           "number": 23,
           "title": "Spec 1.2.1: a site footer mark, and ordering a long Tool list",
-          "ageDays": 16,
+          "ageDays": 17,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -821,7 +821,7 @@
       "idlePrs": [
         {
           "number": 23,
-          "idleDays": 16
+          "idleDays": 17
         },
         {
           "number": 3,
@@ -904,8 +904,8 @@
       "dependabotRedCount": 0,
       "kitVersion": null,
       "kitPin": {
-        "ref": "kit-v0.65.0",
-        "version": "0.65.0"
+        "ref": "kit-v0.76.0",
+        "version": "0.76.0"
       },
       "alertsOverdue": 0
     }
@@ -963,11 +963,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-29T16:32:03.868Z",
+    "measuredAt": "2026-11-29T18:32:04.062Z",
     "counts": {
       "pr": {
-        "total": 132,
-        "orphans": 73
+        "total": 133,
+        "orphans": 74
       },
       "session": null,
       "worktree": null,
@@ -1099,12 +1099,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 64,
+    "hiddenPrivate": 65,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-29T16:32:52.155Z",
+    "measuredAt": "2026-11-29T18:32:55.916Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
