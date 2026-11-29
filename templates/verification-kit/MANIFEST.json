@@ -1,5 +1,5 @@
 {
-  "version": "0.77.0",
+  "version": "0.78.0",
   "files": {
     "README.md": "034a31841abc2f926d77dc43ae4b59588169e7ddf82e2a0a70b2645d1a09a81d",
     "bin/assert-checks-started.mjs": "9b32370e3b8ab4dae94c9b54abd46c6d364f81fb00b6f81ccbaf0e4d21b077f0",
@@ -56,6 +56,6 @@
   },
   "companions": {
     "docs/verification-rules.md": "71ad08bebe3f45094c18864b2e4b49314aafe754d8c17fc5cb481d0c0e3e1cca",
-    "docs/content-guidelines.md": "673a0c1403f2c56134c4adbcbb63d6fbffb6dd804945e4b035b24035dd58d7ca"
+    "docs/content-guidelines.md": "33b82df24b0fc9eadc4ac9c21f4339a45b588d26dc8cc0f726431ead309498cd"
   }
 }
