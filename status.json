@@ -1,20 +1,20 @@
 {
-  "generatedAt": "2026-11-29T10:31:55.733Z",
-  "renderedAt": "2026-11-29T10:31:55.733Z",
+  "generatedAt": "2026-11-29T12:33:41.915Z",
+  "renderedAt": "2026-11-29T12:33:41.915Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 21,
       "lapsedBacklogCount": 17,
       "noPrCount": 81,
-      "idlePrCount": 13,
+      "idlePrCount": 9,
       "duplicatePrCount": 0,
       "dependabotRedCount": 9,
-      "kitVersion": "0.70.0",
+      "kitVersion": "0.75.0",
       "kitPin": {
-        "version": "0.70.0",
+        "version": "0.75.0",
         "vendored": true
       },
       "alertsOverdue": 42
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 5,
       "noPrCount": 6,
       "idlePrCount": 0,
@@ -117,19 +117,7 @@
     },
     {
       "slug": "gorfednet/gorfmusic.com",
-      "redacted": true,
-      "mainRed": false,
-      "openPrCount": 5,
-      "lapsedBacklogCount": 2,
-      "noPrCount": 6,
-      "idlePrCount": 4,
-      "duplicatePrCount": 0,
-      "dependabotRedCount": 2,
-      "kitVersion": "0.65.0",
-      "kitPin": {
-        "ref": "main"
-      },
-      "alertsOverdue": 30
+      "unavailable": "unreadable"
     },
     {
       "slug": "gorfednet/promptboi.com",
@@ -740,7 +728,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 1,
       "noPrCount": 5,
       "idlePrCount": 2,
@@ -899,7 +887,7 @@
       "openPrCount": 27,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
-      "idlePrCount": 14,
+      "idlePrCount": 12,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -963,19 +951,16 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-29T10:31:55.733Z",
+    "measuredAt": "2026-11-29T12:33:41.915Z",
     "counts": {
       "pr": {
-        "total": 139,
-        "orphans": 80
+        "total": 137,
+        "orphans": 79
       },
       "session": null,
       "worktree": null,
       "job": null,
-      "backlog": {
-        "total": 31,
-        "orphans": 6
-      }
+      "backlog": null
     },
     "orphans": [
       {
@@ -1036,6 +1021,14 @@
       },
       {
         "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#270",
+        "label": ".github: A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
         "repo": "gorfednet/ai-use-levels",
         "ref": "#23",
         "label": "Spec 1.2.1: a site footer mark, and ordering a long Tool list",
@@ -1049,62 +1042,14 @@
         "label": "Verification kit 0.48.0: the content guidelines and check-voice",
         "private": false,
         "lapsed": false
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "cards-at-overwritable-urls",
-        "label": "Most sites still declare a social card at a URL that cannot be replaced",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "publish-the-server-never-saw",
-        "label": "Every deploy to the ten NAS sites reached the filesystem and not the visitor",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "fleet-registry-missing-repos",
-        "label": "Six active repositories are missing from fleet.json",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "janitor-prompt-199-lows",
-        "label": "Janitor PROMPT.md: two Low findings left from .github 199",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "eval-triage-dangerous-must-be-zero",
-        "label": "Eval judge lets a candidate match Haiku's dangerous triage misses instead of requiring none",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "ci-parallelism-host-cpus",
-        "label": "CI tools size their parallelism from the host's 12 cpus inside the pool's 2-cpu containers",
-        "private": false,
-        "lapsed": true
       }
     ],
-    "hiddenPrivate": 71,
-    "privateReposNotItemised": 18,
+    "hiddenPrivate": 69,
+    "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-29T10:32:47.492Z",
+    "measuredAt": "2026-11-29T12:34:35.269Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
