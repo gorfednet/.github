@@ -115,6 +115,7 @@ One "I built" on a page is a claim he can make. The fault is a run of them.
 - The link to the AI Use Levels spec reads "Read more about AI Use Levels" on every site, linked as a whole. It names its destination, so the ban on a bare "Read more" doesn't apply.
 - Error and empty states say what happened, what it means and what to do, in that order, in one or two sentences.
 - A footer links to another site only when its own site owns the subject. On 28 November 2026 the owner put it as "you put links on a record label for bands not on it". A label doesn't link bands that aren't on it. A band site doesn't link the label or other acts. The link to AI Use Levels is the one exception.
+- A statement about AI use in music appears only inside the site's AI use overlay or panel, as its first text. It never appears in the footer, the page body or visible metadata. On 28 November 2026 the owner put it as "the AI statement should always live within the overlay behind the interaction on all our sites - it's too prominent to show overtly in the footer". An example: "We don't use AI to write, produce, process, mix or master music."
 - Captions say what the picture shows and when it was taken. Never "as seen here".
 
 ## Numbers, names and spelling
