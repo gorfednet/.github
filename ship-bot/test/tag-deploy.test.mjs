@@ -330,6 +330,24 @@ describe('a version-file row in a pass', () => {
     assert.deepEqual(merged(s), [])
   })
 
+  it('a run that finished while the bot was away does not raise the 4-hour notice', async () => {
+    const s = start()
+    await s.run()
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun()
+    await s.run()
+    const notified = s.runner.ofKind('notify').length
+    // The Mac slept 5 hours and the run ended in 20 minutes: the pass settles it and says nothing about a long deploy.
+    s.clock.advance(300)
+    s.github.workflowRun = tagRun({ status: 'completed', conclusion: 'success' })
+    s.github.runJobs = jobs('success', 'skipped')
+    await s.run()
+    const rs = s.state().repo(SLUG)
+    assert.equal(rs.lastDeployedSha, MERGE)
+    assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 0)
+    assert.equal(s.runner.ofKind('notify').length, notified + 1, 'only the deployed notice')
+  })
+
   it('the 4-hour notice still fires when the run cannot be read, and when the row lost its workflow', async () => {
     const s = start()
     await s.run()

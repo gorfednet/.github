@@ -391,6 +391,20 @@ export const TAG_RUN_GRACE_MS = 15 * 60_000
 export const TAG_RUN_LONG_MS = 4 * 60 * 60_000
 
 /**
+ * Has the tag deploy's run already ended? A Mac asleep or a bot down for hours makes a deploy look long out when its run ended long ago, and
+ * the pass that follows settles it, so the long-out notice stays silent. A run that cannot be read, has no id yet or has no workflow to read
+ * is not known to be finished, so the notice goes out.
+ */
+async function runFinished(ctx, repo, workflow, d) {
+  if (!workflow || !d.runId) return false
+  try {
+    return (await ctx.github.getWorkflowRun(repo.slug, d.runId))?.status === 'completed'
+  } catch {
+    return false
+  }
+}
+
+/**
  * A tag the bot pushed is deployed by the repository's own workflow (`release.workflow`, plan row 1.109), which can
  * take hours. So the merge only records the tag, and each later pass reads its run here: the run id once it exists,
  * then how the finished run ended (lib/release.mjs `tagDeployStatus`). Until it ends nothing else merges in the
@@ -407,7 +421,7 @@ async function watchTagDeploy(ctx, repo, rs) {
   if (ctx.dry) return waiting('a tag deploy is on record (a dry run does not read its run)')
   // Before anything that can throw or return: a run that cannot be read (GitHub 404 or 5xx) or a row that lost its workflow is exactly when the owner needs to hear a deploy is out long.
   // The flag is saved before the send, not after it: with ntfy unset or down the send reports false, and saving only on success would repeat the notice every pass.
-  if (!d.longNotified && ctx.clock.now() - new Date(d.pushedAt) >= TAG_RUN_LONG_MS) {
+  if (!d.longNotified && ctx.clock.now() - new Date(d.pushedAt) >= TAG_RUN_LONG_MS && !(await runFinished(ctx, repo, workflow, d))) {
     d.longNotified = true
     ctx.state.save()
     ctx.say('warn', `${repo.slug}#${d.pr}: the deploy of ${d.tag} has been out over 4 hours`)
