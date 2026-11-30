@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-30T14:32:15.152Z",
-  "renderedAt": "2026-11-30T14:32:15.152Z",
+  "generatedAt": "2026-11-30T16:32:18.920Z",
+  "renderedAt": "2026-11-30T16:32:18.920Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 18,
       "lapsedBacklogCount": 17,
       "noPrCount": 81,
-      "idlePrCount": 9,
+      "idlePrCount": 10,
       "duplicatePrCount": 0,
       "dependabotRedCount": 9,
       "kitVersion": "0.78.0",
@@ -187,7 +187,7 @@
         {
           "number": 306,
           "title": ".github: B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -616,6 +616,14 @@
       ],
       "idlePrs": [
         {
+          "number": 306,
+          "idleDays": 3
+        },
+        {
+          "number": 297,
+          "idleDays": 3
+        },
+        {
           "number": 281,
           "idleDays": 9
         },
@@ -648,7 +656,7 @@
       "kitPin": {
         "none": true
       },
-      "alertsOverdue": 9
+      "alertsOverdue": 8
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -670,7 +678,7 @@
         {
           "number": 8,
           "title": "Drain: Acid3 sample fixtures",
-          "ageDays": 16,
+          "ageDays": 17,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -695,7 +703,7 @@
         },
         {
           "number": 8,
-          "idleDays": 16
+          "idleDays": 17
         }
       ],
       "duplicatePrs": [],
@@ -712,7 +720,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 1,
       "noPrCount": 2,
       "idlePrCount": 3,
@@ -903,7 +911,7 @@
       "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
-      "idlePrCount": 12,
+      "idlePrCount": 15,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -967,11 +975,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-30T14:32:15.152Z",
+    "measuredAt": "2026-11-30T16:32:18.920Z",
     "counts": {
       "pr": {
-        "total": 130,
-        "orphans": 72
+        "total": 129,
+        "orphans": 71
       },
       "session": null,
       "worktree": null,
@@ -1103,12 +1111,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 63,
+    "hiddenPrivate": 62,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-30T14:33:26.337Z",
+    "measuredAt": "2026-11-30T16:33:29.587Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
