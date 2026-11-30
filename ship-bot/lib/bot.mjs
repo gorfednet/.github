@@ -385,10 +385,8 @@ async function processRepo(ctx, repo) {
 export const TAG_RUN_GRACE_MS = 15 * 60_000
 
 /**
- * How long a tag deploy's run may be out before the owner is told once. milestone-release.yml's longest chain of
- * `needs:` jobs has timeouts that add to 213 minutes (preflight 5, validate-tag 5, dependency-check 8, quality 35,
- * build-spa 30, staging-e2e 75, deploy-canary 20, post-deploy-smoke 35) plus a rollback, so 4 hours is past a run
- * that is only slow. Past it the run is stuck or queued, and `ship-bot --unblock <repo>` is the exit.
+ * How long a tag deploy's run may be out before the owner is told once. The repository's own workflow finishes well
+ * inside this when it is only slow, so past it the run is stuck or queued, and `ship-bot --unblock <repo>` is the exit.
  */
 export const TAG_RUN_LONG_MS = 4 * 60 * 60_000
 
