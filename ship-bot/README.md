@@ -93,9 +93,14 @@ row merging and deploying are split (`deployOn`, default `"release"`;
     newest tag with its fourth part plus 1. A file on a lower line, a tag that
     is not `X.Y.Z.W` (a legacy `X.Y.Z` reads as `X.Y.Z.0`) and a `Release:`
     line are refused before the merge.
-  - The bot merges, pushes the tag and records it (`tagDeploy` in the state
-    file). Later passes read the workflow run. Nothing else merges in the
-    repository until it ends.
+  - The bot merges, records the planned tag in `deployInProgress` before the
+    push, pushes the tag and then records it (`tagDeploy` in the state file).
+    A stop between the record and the push is read on the next pass: the tag
+    is watched, and with no run 15 minutes later the repository blocks. Later
+    passes read the workflow run. Nothing else merges in the repository until
+    it ends.
+  - A run still out 4 hours after the push sends one ntfy (once per tag
+    deploy, even when the run cannot be read), naming `--unblock`.
   - `deployed`: the smoke job passed. Anything but `deployed` blocks the
     repository until `ship-bot --unblock <name>`: `rolled-back` (the
     workflow's rollback job passed), `rollback-failed`, a run with no passing
