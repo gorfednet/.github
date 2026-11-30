@@ -428,6 +428,9 @@ async function watchTagDeploy(ctx, repo, rs) {
   return false
 }
 
+/** The preview reads one pull request; the merge reads more (lib/deploy.mjs `deployMerged`), and the line says so. */
+const PREVIEW_LIMIT = "Read from this pull request's own files: the merge also pauses on a paused path merged since the last recorded deploy, and on any tracked paused path while no deploy is on record"
+
 /**
  * What a version-file row (`release.parts` 4) would do with this pull request's merge: "paused", the planned
  * tag, or why no tag can be planned. Reads only; the pass's dry run and `--plan-tag` print it.
@@ -436,7 +439,7 @@ export async function plannedTag(github, repo, pr) {
   const paused = matchingFiles((await github.listPullFiles(repo.slug, pr.number)).map((f) => f.filename), repo.pausedIfChanged ?? [])
   if (paused.length > 0) return `paused: would merge and push no tag, because it changes ${paused.join(', ')} (pausedIfChanged, deployed by hand); later merges would wait for --unblock ${repo.name} --deployed <sha>`
   const plan = planVersionFileTag(repo.release, await github.getFileText(repo.slug, repo.release.versionFile, pr.merge_commit_sha ?? pr.head.sha), await github.listTags(repo.slug), pr.title)
-  return plan.kind === 'release' ? `planned tag ${plan.tag} ("${plan.message}"); ${repo.release.workflow} would deploy it` : `no tag could be planned: ${plan.reason}`
+  return plan.kind === 'release' ? `planned tag ${plan.tag} ("${plan.message}"); ${repo.release.workflow} would deploy it${(repo.pausedIfChanged ?? []).length > 0 ? `. ${PREVIEW_LIMIT}` : ''}` : `no tag could be planned: ${plan.reason}`
 }
 
 /**

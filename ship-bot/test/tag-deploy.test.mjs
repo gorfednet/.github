@@ -226,7 +226,7 @@ describe('a version-file row in a pass', () => {
   it('a dry run prints the planned tag, or "paused", and a merge-only row prints it too', async () => {
     const s = start()
     const said = (await s.run('dry-run')).map((d) => d.text).join('\n')
-    assert.match(said, /#7 \(aaaaaaa\): planned tag v0\.22\.0\.11 \("Fix the binder page"\); milestone-release\.yml would deploy it/)
+    assert.match(said, /#7 \(aaaaaaa\): planned tag v0\.22\.0\.11 \("Fix the binder page"\); milestone-release\.yml would deploy it\. Read from this pull request's own files: .* while no deploy is on record/)
     const p = start()
     p.github.files = ['db/migrations/041.sql']
     const paused = (await p.run('dry-run')).map((d) => d.text).join('\n')

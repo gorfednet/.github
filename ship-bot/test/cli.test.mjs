@@ -914,7 +914,7 @@ describe('--check-preflight', () => {
     }
     const h = start(['src/app.ts'])
     assert.equal(await main(['--plan-tag', 'site', '7'], h.deps), 0)
-    assert.deepEqual(h.out, ['gorfednet/site#7: planned tag v0.22.0.2 ("Fix the binder page"); milestone-release.yml would deploy it'])
+    assert.deepEqual(h.out, ['gorfednet/site#7: planned tag v0.22.0.2 ("Fix the binder page"); milestone-release.yml would deploy it. Read from this pull request\'s own files: the merge also pauses on a paused path merged since the last recorded deploy, and on any tracked paused path while no deploy is on record'])
     assert.deepEqual(h.github.writes, [])
     const p = start(['db/migrations/041.sql'])
     assert.equal(await main(['--dry-run', '--plan-tag', 'site', '7'], p.deps), 0)
