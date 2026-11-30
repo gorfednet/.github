@@ -212,6 +212,14 @@ describe('command line', () => {
       return { ...h, read, text: () => h.out.join('\n') }
     }
 
+    it('is refused while a tag deploy is out with its workflow: the bot records that one when the run ends', async () => {
+      const tagDeploy = { pr: 7, mergeSha: OLD, tag: 'v0.22.0.1', pushedAt: '2026-10-09T11:50:00.000Z' }
+      const h = recordHarness({ repoState: { tagDeploy } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+      assert.match(h.text(), /the deploy of v0\.22\.0\.1 is still out with its workflow/)
+      assert.deepEqual(h.read(), { tagDeploy })
+    })
+
     it('records a commit on main for a repo with no deploy on record, and writes nothing to GitHub', async () => {
       const h = recordHarness()
       assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0, h.text())
@@ -902,5 +910,58 @@ describe('--check-preflight', () => {
     const none = harness({ live: false })
     assert.equal(await main(['--check-preflight'], none.deps), 0)
     assert.match(none.out.join('\n'), /no steps configured/)
+  })
+
+  it('--unblock is the exit for a tag deploy that never settles: it names the tag and run, and frees the repository', async () => {
+    const MERGED = 'e'.repeat(40)
+    const tagDeploy = { pr: 7, mergeSha: MERGED, tag: 'v0.22.0.1', pushedAt: '2026-10-09T09:00:00.000Z', runId: 91 }
+    const start = (lock) => {
+      const h = harness({ lock })
+      const statePath = join(h.config.stateDir, 'state.json')
+      const store = new StateStore(statePath)
+      store.repo('gorfednet/site').tagDeploy = { ...tagDeploy }
+      store.save()
+      return { ...h, read: () => JSON.parse(readFileSync(statePath, 'utf8')).repos['gorfednet/site'], text: () => h.out.join('\n') }
+    }
+    // The run never completes (or was deleted): nothing else would ever clear the record.
+    const h = start()
+    assert.equal(await main(['--unblock', 'site'], h.deps), 0, h.text())
+    assert.match(h.text(), /gave up watching the deploy of v0\.22\.0\.1 \(#7, run 91\)/)
+    assert.deepEqual(h.read(), {})
+    // --deployed records the tagged commit and no other; a wrong one changes nothing.
+    const d = start()
+    assert.equal(await main(['--unblock', 'site', '--deployed', 'f'.repeat(40)], d.deps), 2)
+    assert.deepEqual(d.read(), { tagDeploy })
+    assert.equal(await main(['--unblock', 'site', '--deployed', MERGED], d.deps), 0, d.text())
+    assert.equal(d.read().tagDeploy, undefined)
+    assert.equal(d.read().blocked, undefined)
+    assert.equal(d.read().lastDeployedSha, MERGED)
+    // While a pass holds the lock nothing is written, and it says so instead of "is not blocked".
+    const busy = start({ pid: process.pid, startedAt: 'now' })
+    assert.equal(await main(['--unblock', 'site'], busy.deps), 2)
+    assert.match(busy.text(), /v0\.22\.0\.1 is on record; nothing was changed\. Run it again/)
+    assert.deepEqual(busy.read(), { tagDeploy })
+  })
+
+  it('--plan-tag prints the planned tag, or "paused", for one pull request of a version-file row, and writes nothing', async () => {
+    const release = { tagPrefix: 'v', parts: 4, versionFile: 'site-version.txt', workflow: 'milestone-release.yml', smokeJob: 'post-deploy-smoke', rollbackJob: 'rollback' }
+    const start = (files) => {
+      const github = new FakeGitHub({ pulls: [makePr({ labels: [], draft: true, title: 'Fix the binder page' })], files })
+      github.tags = ['v0.22.0.0', 'v0.22.0.1']
+      github.versionFile = '0.22.0.0'
+      return harness({ github, configOverrides: { repos: [{ slug: 'gorfednet/site', dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release, pausedIfChanged: ['db/migrations/'] }] } })
+    }
+    const h = start(['src/app.ts'])
+    assert.equal(await main(['--plan-tag', 'site', '7'], h.deps), 0)
+    assert.deepEqual(h.out, ['gorfednet/site#7: planned tag v0.22.0.2 ("Fix the binder page"); milestone-release.yml would deploy it. Read from this pull request\'s own files: the merge also pauses on a paused path merged since the last recorded deploy, and on any tracked paused path while no deploy is on record'])
+    assert.deepEqual(h.github.writes, [])
+    const p = start(['db/migrations/041.sql'])
+    assert.equal(await main(['--dry-run', '--plan-tag', 'site', '7'], p.deps), 0)
+    assert.match(p.out.join('\n'), /#7: paused: would merge and push no tag, because it changes db\/migrations\/041\.sql/)
+    assert.throws(() => parseArgs(['--live', '--plan-tag', 'site', '7']), /only reads/)
+    assert.throws(() => parseArgs(['--plan-tag', 'site', 'seven']), /pull request number/)
+    const plain = harness()
+    assert.equal(await main(['--plan-tag', 'site', '7'], plain.deps), 2)
+    assert.match(plain.out.join('\n'), /not a version-file row/)
   })
 })

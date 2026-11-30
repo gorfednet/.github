@@ -76,7 +76,7 @@ const DEPLOY_REPO_KEYS = [
 ]
 const ALLOWED_REPO_KEYS = {
   deploy: new Set([...COMMON_REPO_KEYS, ...DEPLOY_REPO_KEYS]),
-  'merge-only': new Set([...COMMON_REPO_KEYS, 'reason']),
+  'merge-only': new Set([...COMMON_REPO_KEYS, 'reason', 'release', 'pausedIfChanged']),
   off: new Set([...COMMON_REPO_KEYS, ...DEPLOY_REPO_KEYS, 'reason']),
 }
 /**
@@ -92,7 +92,8 @@ const RETIRED_KEYS = {
 }
 const STEP_KEYS = new Set(['name', 'command', 'timeoutMinutes', 'onlyIfChanged', 'onlyAfterFailureOf', 'note'])
 const SIBLING_KEYS = new Set(['dir', 'slug', 'branch'])
-const RELEASE_KEYS = new Set(['tagPrefix'])
+const RELEASE_KEYS = new Set(['tagPrefix', 'parts', 'versionFile', 'workflow', 'smokeJob', 'rollbackJob'])
+const VERSION_FILE_KEYS = ['versionFile', 'workflow', 'smokeJob', 'rollbackJob']
 const TOOL_WORKTREE_KEYS = new Set(['name', 'tools', 'refresh', 'refreshTimeoutMinutes'])
 
 export class ConfigError extends Error {
@@ -112,6 +113,37 @@ export function expandHome(path, home = homedir()) {
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isNonEmptyString = (v) => typeof v === 'string' && v.trim() !== ''
 const isStringArray = (v) => Array.isArray(v) && v.every(isNonEmptyString)
+
+
+/** `pausedIfChanged` only (lib/deploy.mjs `pathMatches`). `preserve` is left alone: it takes `git clean -e` patterns. */
+function noGlobs(repo, label, problems) {
+  for (const p of Array.isArray(repo.pausedIfChanged) ? repo.pausedIfChanged : []) {
+    if (typeof p === 'string' && /[*?]/.test(p)) problems.push(`${label}.pausedIfChanged: "${p}" has a * or ?, and a pattern is a path or a "dir/" prefix, never a glob: it would match nothing and never pause`)
+  }
+}
+
+/**
+ * A row's `release`. `{ tagPrefix }` tags from a `Release:` line or the automatic patch. With `parts: 4` the tag is
+ * the version file's X.Y.Z.W and the tag's workflow deploys (lib/release.mjs `planVersionFileTag`, plan row 1.109).
+ */
+function validateRelease(repo, label, problems) {
+  const r = repo.release
+  if (r === undefined) return
+  if (!isObject(r)) return void problems.push(`${label}.release: must be an object, { } or { "tagPrefix": "v" }`)
+  checkUnknownKeys(r, RELEASE_KEYS, `${label}.release`, problems)
+  if (r.tagPrefix !== undefined && !(typeof r.tagPrefix === 'string' && /^[A-Za-z]{0,8}$/.test(r.tagPrefix))) {
+    problems.push(`${label}.release.tagPrefix: must be up to 8 letters, such as "v" (the default)`)
+  }
+  if (r.parts !== undefined && r.parts !== 4) problems.push(`${label}.release.parts: must be 4 (the tag is the version file's X.Y.Z.W) or left out`)
+  for (const key of VERSION_FILE_KEYS) {
+    if (r.parts !== 4 && r[key] !== undefined) problems.push(`${label}.release.${key}: only with parts 4`)
+    if (r.parts === 4 && !isNonEmptyString(r[key])) problems.push(`${label}.release.${key}: required with parts 4`)
+  }
+  if (r.parts === 4 && isNonEmptyString(r.versionFile) && !isSafeRelative(r.versionFile)) problems.push(`${label}.release.versionFile: must be a relative path inside the repository`)
+  if (r.parts === 4 && isNonEmptyString(r.workflow) && !/^[\w.-]+\.ya?ml$/.test(r.workflow)) problems.push(`${label}.release.workflow: must be a workflow file name, such as "milestone-release.yml"`)
+}
+
+const releaseOf = (r) => (r ? { tagPrefix: r.tagPrefix ?? 'v', ...(r.parts === 4 ? Object.fromEntries(['parts', ...VERSION_FILE_KEYS].map((k) => [k, r[k]])) : {}) } : null)
 
 /**
  * A relative path that stays inside the directory it is joined to. Env files
@@ -251,6 +283,14 @@ function validateRepo(repo, i, problems, seen) {
 
   if (repo.mode === 'merge-only') {
     if (!isNonEmptyString(repo.reason)) problems.push(`${label}.reason: required for merge-only (it is quoted in the PR comment)`)
+    // A merge-only row may carry the tag plan it will deploy by (plan row 1.109): a dry run prints the planned tag, and nothing is tagged.
+    if (repo.pausedIfChanged !== undefined && !(Array.isArray(repo.pausedIfChanged) && repo.pausedIfChanged.every(isSafeRelative))) problems.push(`${label}.pausedIfChanged: must be an array of relative paths inside the repository (no "..", no leading "/")`)
+    noGlobs(repo, label, problems)
+    validateRelease(repo, label, problems)
+    // Nothing else reads these two on a merge-only row, so any other shape would be a key the bot quietly ignores.
+    for (const key of ['release', 'pausedIfChanged']) {
+      if (repo[key] !== undefined && repo.release?.parts !== 4) problems.push(`${label}: unknown key "${key}" (a merge-only row takes it only with release.parts 4, for a dry run)`)
+    }
     return
   }
 
@@ -264,6 +304,7 @@ function validateRepo(repo, i, problems, seen) {
       problems.push(`${label}.${key}: must be an array of relative paths inside the repository (no "..", no leading "/")`)
     }
   }
+  noGlobs(repo, label, problems)
   if (repo.env !== undefined) {
     if (!isObject(repo.env)) problems.push(`${label}.env: must be an object of NAME: "value" strings`)
     else {
@@ -292,23 +333,23 @@ function validateRepo(repo, i, problems, seen) {
       })
     }
   }
-  if (repo.release !== undefined) {
-    if (!isObject(repo.release)) problems.push(`${label}.release: must be an object, { } or { "tagPrefix": "v" }`)
-    else {
-      checkUnknownKeys(repo.release, RELEASE_KEYS, `${label}.release`, problems)
-      if (repo.release.tagPrefix !== undefined && !(typeof repo.release.tagPrefix === 'string' && /^[A-Za-z]{0,8}$/.test(repo.release.tagPrefix))) {
-        problems.push(`${label}.release.tagPrefix: must be up to 8 letters, such as "v" (the default)`)
-      }
-    }
-  }
-  if (repo.release !== undefined) {
+  validateRelease(repo, label, problems)
+  const versionFileRow = repo.release?.parts === 4
+  if (repo.release !== undefined && !versionFileRow) {
     // A release deploy diffs only its own merge commit, so an earlier merge with no Release line (merged, never deployed) would escape both.
     if (Array.isArray(repo.pausedIfChanged) && repo.pausedIfChanged.length > 0) problems.push(`${label}.release: cannot be combined with pausedIfChanged (a release deploys everything merged since the last one, not just its own diff)`)
     if (Array.isArray(repo.deploy) && repo.deploy.some((d) => d?.onlyIfChanged)) problems.push(`${label}.release: cannot be combined with onlyIfChanged deploy steps (same reason)`)
   }
+  if (versionFileRow) {
+    // Every merge is tagged or pauses the repository, so the diff since the last deploy misses nothing and pausedIfChanged is safe here.
+    if (repo.deployOn !== 'merge') problems.push(`${label}.release.parts: a version-file row tags every merge, so it needs deployOn "merge"`)
+    // The tag's workflow deploys and rolls back. The bot runs no step of its own, so it can never redeploy an older commit from this Mac.
+    // A setup step would run after the tag push, so its failure would read as "did not start" while the workflow deploys.
+    if ([repo.deploy, repo.setup].some((steps) => Array.isArray(steps) && steps.length > 0) || repo.rollback !== undefined) problems.push(`${label}.release.parts: the tag's workflow deploys and rolls back, so deploy must be [], setup empty or absent, and rollback absent`)
+  }
   validateSteps(repo.setup ?? [], `${label}.setup`, problems, { allowOnlyIfChanged: false })
   validateSteps(repo.deploy, `${label}.deploy`, problems, { allowOnlyIfChanged: true })
-  if (Array.isArray(repo.deploy) && repo.deploy.length === 0) problems.push(`${label}.deploy: needs at least one step`)
+  if (Array.isArray(repo.deploy) && repo.deploy.length === 0 && !versionFileRow) problems.push(`${label}.deploy: needs at least one step`)
   if (Array.isArray(repo.deploy) && repo.deploy.length > 0 && repo.deploy.every((s) => s?.onlyIfChanged)) {
     problems.push(`${label}.deploy: every step is conditional, so a merge could deploy nothing and report success`)
   }
@@ -476,6 +517,7 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         // false opts a repo out of marking its own drafts ready (lib/drafts.mjs).
         draftReady: repo.draftReady ?? true,
         reason: repo.reason ?? '',
+        ...(repo.mode === 'merge-only' && repo.release?.parts === 4 ? { release: releaseOf(repo.release), pausedIfChanged: repo.pausedIfChanged ?? [] } : {}),
         // null: no tool runs from this row's clone beyond the built-in ones (lib/gates-worktree.mjs).
         toolWorktree: repo.toolWorktree
           ? { name: repo.toolWorktree.name, tools: repo.toolWorktree.tools, refresh: repo.toolWorktree.refresh ?? null, refreshTimeoutMinutes: repo.toolWorktree.refreshTimeoutMinutes ?? 15 }
@@ -502,8 +544,9 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         // null: no list given, so a failure redeploys the previous commit. An explicit [] (or a list no step of which applies) rolls nothing back.
         rollback: repo.rollback ?? null,
         pausedIfChanged: repo.pausedIfChanged ?? [],
+        // With `parts: 4` the tag is the version file's X.Y.Z.W and the tag's workflow deploys (plan row 1.109). Otherwise:
         // null: no tag. An object: a deploy tags the merge commit from the description's `Release: X.Y.Z sentence` (lib/release.mjs). With no line, a `deployOn: "merge"` row tags one patch above the newest tag with the title as the sentence; a `release` row needs the line.
-        release: repo.release ? { tagPrefix: repo.release.tagPrefix ?? 'v' } : null,
+        release: releaseOf(repo.release),
         // true: a merge waits while this Mac's 1-minute load is above its core count (the row's setup or deploy is timing-sensitive).
         needsHeadroom: repo.needsHeadroom ?? false,
         // "release": merges never deploy; only a `release` or `hotfix` pull request does (lib/deploy-plan.mjs). "merge": every merge deploys.

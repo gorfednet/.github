@@ -185,6 +185,18 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     listWorkflowRuns: (slug, sha) => paginate(`/repos/${slug}/actions/runs?head_sha=${sha}`, (d) => d?.workflow_runs),
     listStatuses: (slug, sha) => paginate(`/repos/${slug}/commits/${sha}/status`, (d) => d?.statuses),
     listReviews: (slug, n) => paginate(`/repos/${slug}/pulls/${n}/reviews`),
+    /** One workflow run, and the jobs of its latest attempt: how a tag-triggered deploy ended (lib/release.mjs `tagDeployStatus`). */
+    getWorkflowRun: (slug, runId) => request('GET', `/repos/${slug}/actions/runs/${runId}`),
+    listRunJobs: (slug, runId) => paginate(`/repos/${slug}/actions/runs/${runId}/jobs?filter=latest`, (d) => d?.jobs),
+    /** A file's text at a commit, or null when the commit has no such file (a version-file row's version, lib/release.mjs). */
+    getFileText: (slug, path, ref) =>
+      request('GET', `/repos/${slug}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`).then(
+        (d) => (typeof d?.content === 'string' ? Buffer.from(d.content, 'base64').toString('utf8') : null),
+        (cause) => {
+          if (cause.status === 404) return null
+          throw cause
+        },
+      ),
     /** Every tag name, for a release's "higher than the newest tag" check. */
     listTags: (slug) => paginate(`/repos/${slug}/tags`, (d) => d, 5000).then((tags) => tags.map((t) => t.name)),
     listIssueComments: (slug, n) => paginate(`/repos/${slug}/issues/${n}/comments`),

@@ -160,6 +160,24 @@ export class FakeGitHub {
     return structuredClone(this.reviews)
   }
 
+  /** `versionFile` is the text at every ref, or a function of the ref; null is a missing file, an Error is thrown. */
+  async getFileText(slug, path, ref) {
+    this.log('getFileText', slug, path, ref)
+    const text = typeof this.versionFile === 'function' ? this.versionFile(ref) : (this.versionFile ?? null)
+    if (text instanceof Error) throw text
+    return text
+  }
+
+  async getWorkflowRun(slug, runId) {
+    this.log('getWorkflowRun', slug, runId)
+    return structuredClone(this.workflowRun ?? null)
+  }
+
+  async listRunJobs(slug, runId) {
+    this.log('listRunJobs', slug, runId)
+    return structuredClone(this.runJobs ?? [])
+  }
+
   async listTags(slug) {
     this.log('listTags', slug)
     return [...this.tags]

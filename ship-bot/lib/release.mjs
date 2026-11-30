@@ -88,6 +88,16 @@ export function planRelease(release, body, tagNames, auto = {}) {
   return { kind: 'release', version: parsed.version, tag, message: parsed.message }
 }
 
+/** A pull request title as a tag's sentence, with a written sentence's limits. Returns `{ message }` or `{ reason }`. */
+function titleSentence(title) {
+  const message = String(title ?? '').replace(/[ \t\r\n]+/g, ' ').trim()
+  if (message === '') return { reason: 'the pull request title is empty' }
+  if (message.length > MAX_MESSAGE) return { reason: `the pull request title is ${message.length} characters; the limit is ${MAX_MESSAGE}` }
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(message)) return { reason: 'the pull request title has a control character' }
+  return { message }
+}
+
 /**
  * The automatic tag: one patch above the newest X.Y.Z tag, the title as its sentence. The title gets the same
  * limits as a written sentence. Anything it cannot plan from is refused, never guessed: a first tag, or a title
@@ -96,11 +106,62 @@ export function planRelease(release, body, tagNames, auto = {}) {
 function planPatch(release, title, newest) {
   const refuse = (reason) => ({ kind: 'invalid', auto: true, reason })
   if (!newest) return refuse(`there is no ${release.tagPrefix}X.Y.Z tag to bump`)
-  const message = String(title ?? '').replace(/[ \t\r\n]+/g, ' ').trim()
-  if (message === '') return refuse('the pull request title is empty')
-  if (message.length > MAX_MESSAGE) return refuse(`the pull request title is ${message.length} characters; the limit is ${MAX_MESSAGE}`)
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(message)) return refuse('the pull request title has a control character')
+  const { message, reason } = titleSentence(title)
+  if (reason) return refuse(reason)
   const version = `${newest[0]}.${newest[1]}.${newest[2] + 1}`
   return { kind: 'release', version, tag: `${release.tagPrefix}${version}`, message, auto: true }
+}
+
+const FOUR = /^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$/
+const parseFour = (text, parts) => {
+  const m = FOUR.exec(text)
+  return m && (m[4] !== undefined || parts === 3) ? [1, 2, 3, 4].map((i) => Number(m[i] ?? 0)) : null
+}
+const compareFour = (a, b) => compareSemver(a, b) || a[3] - b[3]
+
+/**
+ * The tag for a row whose version file is its release line (`release.parts: 4`, plan row 1.109): the tag is the
+ * version. `versionText` is the version file at the merge commit, `X.Y.Z.W`.
+ *   - the file is above the newest tag: the tag is the file's version (a new line opens)
+ *   - the file is on the newest tag's line: the newest tag with its fourth part plus 1
+ *   - the file's line is below the newest tag's: refused, a tag never goes back a line
+ * A tag that starts with the prefix and a digit must be X.Y.Z.W, or a legacy X.Y.Z (read as X.Y.Z.0): anything
+ * else is a tag list the bot will not guess over. Tags that do not start that way belong to something else.
+ * @returns {{kind: 'invalid', auto: true, reason: string} | {kind: 'release', version: string, tag: string, message: string, auto: true}}
+ */
+export function planVersionFileTag(release, versionText, tagNames, title) {
+  const refuse = (reason) => ({ kind: 'invalid', auto: true, reason })
+  const file = parseFour(String(versionText ?? '').trim(), 4)
+  if (!file) return refuse(`${release.versionFile} does not hold a bare X.Y.Z.W version`)
+  const versions = []
+  for (const name of tagNames) {
+    if (!name.startsWith(release.tagPrefix) || !/^\d/.test(name.slice(release.tagPrefix.length))) continue
+    const v = parseFour(name.slice(release.tagPrefix.length), 3)
+    if (!v) return refuse(`the tag ${name} is not ${release.tagPrefix}X.Y.Z.W, so the newest tag cannot be read from the tag list`)
+    versions.push(v)
+  }
+  const newest = versions.sort(compareFour).at(-1)
+  let next = file
+  if (newest && compareFour(file, newest) <= 0) {
+    if (compareSemver(file, newest) < 0) return refuse(`${release.versionFile} (${file.join('.')}) is on a lower line than the newest tag ${release.tagPrefix}${newest.join('.')}`)
+    next = [newest[0], newest[1], newest[2], newest[3] + 1]
+  }
+  const { message, reason } = titleSentence(title)
+  if (reason) return refuse(reason)
+  const version = next.join('.')
+  return { kind: 'release', version, tag: `${release.tagPrefix}${version}`, message, auto: true }
+}
+
+/**
+ * How a tag-triggered deploy workflow ended (`release.workflow`), read from its finished run's jobs. The
+ * workflow's own rollback job is the only rollback: once it ran, its result is the answer.
+ * @param {{name: string, conclusion: string|null}[]} jobs the run's latest attempt
+ * @returns {'deployed'|'rolled-back'|'rollback-failed'|'failed-not-rolled-back'}
+ */
+export function tagDeployStatus(jobs, { smokeJob, rollbackJob }) {
+  const conclusion = (name) => jobs.find((j) => j.name === name)?.conclusion ?? 'skipped'
+  const rollback = conclusion(rollbackJob)
+  if (rollback === 'success') return 'rolled-back'
+  if (rollback !== 'skipped') return 'rollback-failed'
+  return conclusion(smokeJob) === 'success' ? 'deployed' : 'failed-not-rolled-back'
 }
