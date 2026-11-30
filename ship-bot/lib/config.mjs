@@ -335,7 +335,8 @@ function validateRepo(repo, i, problems, seen) {
     // Every merge is tagged or pauses the repository, so the diff since the last deploy misses nothing and pausedIfChanged is safe here.
     if (repo.deployOn !== 'merge') problems.push(`${label}.release.parts: a version-file row tags every merge, so it needs deployOn "merge"`)
     // The tag's workflow deploys and rolls back. The bot runs no step of its own, so it can never redeploy an older commit from this Mac.
-    if ((Array.isArray(repo.deploy) && repo.deploy.length > 0) || repo.rollback !== undefined) problems.push(`${label}.release.parts: the tag's workflow deploys and rolls back, so deploy must be [] and rollback absent`)
+    // A setup step would run after the tag push, so its failure would read as "did not start" while the workflow deploys.
+    if ([repo.deploy, repo.setup].some((steps) => Array.isArray(steps) && steps.length > 0) || repo.rollback !== undefined) problems.push(`${label}.release.parts: the tag's workflow deploys and rolls back, so deploy must be [], setup empty or absent, and rollback absent`)
   }
   validateSteps(repo.setup ?? [], `${label}.setup`, problems, { allowOnlyIfChanged: false })
   validateSteps(repo.deploy, `${label}.deploy`, problems, { allowOnlyIfChanged: true })

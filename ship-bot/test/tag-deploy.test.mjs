@@ -86,8 +86,9 @@ describe('config: release.parts 4', () => {
     assert.match(problems(row({ release: { ...REL, workflow: '../x.yml' } })), /release\.workflow: must be a workflow file name/)
     assert.match(problems(row({ release: { ...REL, parts: 3 } })), /release\.parts: must be 4/)
     assert.match(problems(row({ release: { tagPrefix: 'v', versionFile: 'site-version.txt' }, deploy: [{ name: 'd', command: ['make'] }] })), /release\.versionFile: only with parts 4[\s\S]*cannot be combined with pausedIfChanged/)
-    assert.match(problems(row({ deploy: [{ name: 'd', command: ['make'] }] })), /deploy must be \[\] and rollback absent/)
-    assert.match(problems(row({ rollback: [] })), /deploy must be \[\] and rollback absent/)
+    assert.match(problems(row({ deploy: [{ name: 'd', command: ['make'] }] })), /deploy must be \[\], setup empty/)
+    assert.match(problems(row({ rollback: [] })), /setup empty or absent, and rollback absent/)
+    assert.match(problems(row({ setup: [{ name: 's', command: ['npm', 'ci'] }] })), /setup empty or absent/)
     assert.match(problems(row({ deployOn: 'release' })), /needs deployOn "merge"/)
     const mergeOnly = { slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'] }
     assert.match(problems({ ...mergeOnly, release: { ...REL, smokeJob: '' } }), /release\.smokeJob: required with parts 4/)
@@ -171,6 +172,21 @@ describe('a version-file row in a pass', () => {
       assert.deepEqual(merged(s), [7])
     })
   }
+
+  it('a failure after the tag push began is still watched: the tag may be on GitHub with its workflow running', async () => {
+    const runner = makeRunner({ changed: ['src/app.ts'], handle: (cmd) => (cmd.args?.includes('describe') ? { code: 1, stderr: 'fatal: no tag exactly matches' } : undefined) })
+    const github = new FakeGitHub({ pulls: [makePr({ title: 'Fix the binder page' }), makePr({ number: 8 })] })
+    github.tags = [...TAGS]
+    github.versionFile = '0.22.0.0'
+    const s = scenario({ runner, github, repos: [row()] })
+    await s.run()
+    const rs = s.state().repo(SLUG)
+    assert.equal(rs.tagDeploy.tag, 'v0.22.0.11')
+    assert.equal(rs.blocked, undefined)
+    assert.match(bodies(s)[0], /began pushing the tag v0\.22\.0\.11 \(tagging v0\.22\.0\.11 failed/)
+    await s.run()
+    assert.deepEqual(merged(s), [7])
+  })
 
   it('no run 15 minutes after the tag push: blocks', async () => {
     const s = start()

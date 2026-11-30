@@ -1810,13 +1810,15 @@ async function liveMerge(ctx, repo, pr, tag, plan) {
     ? { status: 'not-started', error: `no tag could be planned for the merge commit: ${unplanned}` }
     : await deployMerged(ctx, repo, { mergeSha, log: deployLog, release, since: rs.lastDeployedSha ?? null, expectParent: plan.kind === 'hotfix' ? rs.lastDeployedSha : null })
   delete rs.deployInProgress
-  if (outcome.status === 'deployed' && repo.release?.workflow) {
+  // `tagged` is on an outcome that stopped after the push began: the tag may be on GitHub with its workflow running, so that is watched too.
+  if (repo.release?.workflow && (outcome.status === 'deployed' || (outcome.tagged ?? 'no') !== 'no')) {
     // The tag is pushed and its workflow deploys. watchTagDeploy reads the run on later passes and holds the repository until it ends.
+    if (outcome.status !== 'deployed') ctx.say('warn', `${tag}: ${outcome.error}; the push of ${release.tag} had begun, so its workflow run is watched`)
     rs.tagDeploy = { pr: pr.number, mergeSha, tag: release.tag, pushedAt: ctx.clock.now().toISOString() }
     ctx.state.forgetPr(repo.slug, pr.number)
     ctx.state.save()
     ctx.say('info', `${tag}: tagged ${release.tag}; ${repo.release.workflow} deploys it, and nothing else merges here until it ends`)
-    await postOnce(ctx, repo, pr.number, mergeSha, 'tag-pushed', `Merged as ${short(mergeSha)} and tagged ${release.tag}. \`${repo.release.workflow}\` deploys the tag; the bot reports how it ends and merges nothing else in this repo until then.`)
+    await postOnce(ctx, repo, pr.number, mergeSha, 'tag-pushed', `Merged as ${short(mergeSha)} and ${outcome.status === 'deployed' ? 'tagged' : `began pushing the tag`} ${release.tag}${outcome.status === 'deployed' ? '' : ` (${outcome.error})`}. \`${repo.release.workflow}\` deploys the tag; the bot reports how it ends and merges nothing else in this repo until then.`)
     return true
   }
   if (outcome.status === 'deployed' && plan.kind === 'release') rs.lastReleasedAt = ctx.clock.now().toISOString()

@@ -88,7 +88,7 @@ row merging and deploying are split (`deployOn`, default `"release"`;
 - **`release.parts: 4`** (plan row 1.109): the tag is the version file's
   `X.Y.Z.W`, and the tag's own workflow deploys. The row is
   `release: { tagPrefix, parts: 4, versionFile, workflow, smokeJob, rollbackJob }`
-  with `deployOn: "merge"`, `deploy: []` and no `rollback`.
+  with `deployOn: "merge"`, `deploy: []`, no `setup` steps and no `rollback`.
   - The tag: the version file when it is above the newest tag, otherwise the
     newest tag with its fourth part plus 1. A file on a lower line, a tag that
     is not `X.Y.Z.W` (a legacy `X.Y.Z` reads as `X.Y.Z.0`) and a `Release:`
