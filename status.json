@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-11-29T22:31:59.023Z",
-  "renderedAt": "2026-11-29T22:31:59.023Z",
+  "generatedAt": "2026-11-30T00:50:26.525Z",
+  "renderedAt": "2026-11-30T00:50:26.525Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 18,
+      "openPrCount": 17,
       "lapsedBacklogCount": 17,
       "noPrCount": 81,
       "idlePrCount": 9,
@@ -211,7 +211,7 @@
         {
           "number": 281,
           "title": "Fleet status: public repository faces and release lag (plan 1.66)",
-          "ageDays": 8,
+          "ageDays": 9,
           "labels": [],
           "draft": true,
           "review": "findings",
@@ -613,7 +613,7 @@
       "idlePrs": [
         {
           "number": 281,
-          "idleDays": 8
+          "idleDays": 9
         },
         {
           "number": 270,
@@ -654,7 +654,7 @@
         {
           "number": 9,
           "title": "README: replace the last em dash",
-          "ageDays": 8,
+          "ageDays": 9,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -687,7 +687,7 @@
       "idlePrs": [
         {
           "number": 9,
-          "idleDays": 8
+          "idleDays": 9
         },
         {
           "number": 8,
@@ -708,7 +708,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 4,
       "lapsedBacklogCount": 1,
       "noPrCount": 2,
       "idlePrCount": 4,
@@ -963,11 +963,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-29T22:31:59.023Z",
+    "measuredAt": "2026-11-30T00:50:26.525Z",
     "counts": {
       "pr": {
-        "total": 133,
-        "orphans": 73
+        "total": 130,
+        "orphans": 71
       },
       "session": null,
       "worktree": null,
@@ -1099,12 +1099,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 64,
+    "hiddenPrivate": 62,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-29T22:32:58.492Z",
+    "measuredAt": "2026-11-30T00:51:39.735Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
