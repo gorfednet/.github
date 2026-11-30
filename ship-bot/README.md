@@ -85,6 +85,27 @@ row merging and deploying are split (`deployOn`, default `"release"`;
   merge: from its `Release:` line, or with no line one patch above the newest
   tag with the pull request's title as the sentence (plan row 1.101, below).
   The infra repositories (`.github`, `ops`) are `merge-only`.
+- **`release.parts: 4`** (plan row 1.109): the tag is the version file's
+  `X.Y.Z.W`, and the tag's own workflow deploys. The row is
+  `release: { tagPrefix, parts: 4, versionFile, workflow, smokeJob, rollbackJob }`
+  with `deployOn: "merge"`, `deploy: []` and no `rollback`.
+  - The tag: the version file when it is above the newest tag, otherwise the
+    newest tag with its fourth part plus 1. A file on a lower line, a tag that
+    is not `X.Y.Z.W` (a legacy `X.Y.Z` reads as `X.Y.Z.0`) and a `Release:`
+    line are refused before the merge.
+  - The bot merges, pushes the tag and records it (`tagDeploy` in the state
+    file). Later passes read the workflow run. Nothing else merges in the
+    repository until it ends.
+  - `deployed`: the smoke job passed. `rolled-back`: the workflow's rollback
+    job passed. `rollback-failed`, a run with no passing smoke and no
+    rollback, and no run 15 minutes after the push all block the repository.
+    The bot runs no rollback of its own for this mode.
+  - `pausedIfChanged` is allowed here: the merge gets no tag and the
+    repository waits for `--unblock <name> --deployed <sha>`. A pattern is a
+    path or a `dir/` prefix, never a glob.
+  - `--plan-tag <name> <pr>` prints the planned tag or "paused" for one real
+    pull request. A `merge-only` row may carry the `release` and
+    `pausedIfChanged` keys so this works before the row flips.
 
 A release deploys everything merged since the commit last deployed
 (`lastDeployedSha` in `~/.ship-bot/state.json`): changed paths,

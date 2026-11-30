@@ -903,4 +903,26 @@ describe('--check-preflight', () => {
     assert.equal(await main(['--check-preflight'], none.deps), 0)
     assert.match(none.out.join('\n'), /no steps configured/)
   })
+
+  it('--plan-tag prints the planned tag, or "paused", for one pull request of a version-file row, and writes nothing', async () => {
+    const release = { tagPrefix: 'v', parts: 4, versionFile: 'site-version.txt', workflow: 'milestone-release.yml', smokeJob: 'post-deploy-smoke', rollbackJob: 'rollback' }
+    const start = (files) => {
+      const github = new FakeGitHub({ pulls: [makePr({ labels: [], draft: true, title: 'Fix the binder page' })], files })
+      github.tags = ['v0.22.0.0', 'v0.22.0.1']
+      github.versionFile = '0.22.0.0'
+      return harness({ github, configOverrides: { repos: [{ slug: 'gorfednet/site', dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release, pausedIfChanged: ['db/migrations/'] }] } })
+    }
+    const h = start(['src/app.ts'])
+    assert.equal(await main(['--plan-tag', 'site', '7'], h.deps), 0)
+    assert.deepEqual(h.out, ['gorfednet/site#7: planned tag v0.22.0.2 ("Fix the binder page"); milestone-release.yml would deploy it'])
+    assert.deepEqual(h.github.writes, [])
+    const p = start(['db/migrations/041.sql'])
+    assert.equal(await main(['--dry-run', '--plan-tag', 'site', '7'], p.deps), 0)
+    assert.match(p.out.join('\n'), /#7: paused: would merge and push no tag, because it changes db\/migrations\/041\.sql/)
+    assert.throws(() => parseArgs(['--live', '--plan-tag', 'site', '7']), /only reads/)
+    assert.throws(() => parseArgs(['--plan-tag', 'site', 'seven']), /pull request number/)
+    const plain = harness()
+    assert.equal(await main(['--plan-tag', 'site', '7'], plain.deps), 2)
+    assert.match(plain.out.join('\n'), /not a version-file row/)
+  })
 })

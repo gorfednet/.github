@@ -14,6 +14,9 @@
  *   node ship-bot.mjs --check-preflight    run the config's preflight steps once and print pass or fail per step
  *                                          (preflight-launchd.sh runs this inside a LaunchAgent)
  *   node ship-bot.mjs --repo MoonMan       only this repo (repeatable)
+ *   node ship-bot.mjs --plan-tag <name> <pr>
+ *                                          print the tag a version-file row (release.parts 4) would push for that
+ *                                          pull request's merge, or "paused"; reads only
  *   node ship-bot.mjs --unblock MoonMan    clear a block left by a failed deploy
  *   node ship-bot.mjs --unblock MoonMan --deployed <sha>
  *                                          clear a paused deploy's block once that commit was deployed by hand
@@ -44,7 +47,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BOARD_FILE, formatBoard, readBoard, writeBoard } from './lib/board.mjs'
-import { runOnce, selectRepos } from './lib/bot.mjs'
+import { plannedTag, runOnce, selectRepos } from './lib/bot.mjs'
 import { matchingFiles } from './lib/deploy.mjs'
 import { ping as heartbeat } from './lib/heartbeat.mjs'
 import { ConfigError, expandHome, loadConfig, validateConfig } from './lib/config.mjs'
@@ -63,6 +66,7 @@ import { formatValidation, validateExpectedChecks } from './lib/validate.mjs'
 const USAGE =
   'usage: ship-bot.mjs [--dry-run | --live] [--once] [--repo <name>]... [--config <path>] [--verbose] [--unblock <name> [--deployed <sha>]] [--rotate-log <path>] [--summary-json]\n' +
   '       ship-bot.mjs --record-deployed <name> <sha> --live-id <release id>\n' +
+  '       ship-bot.mjs --plan-tag <name> <pull request number>\n' +
   '       ship-bot.mjs --set-live true|false | --set-repo-live <slug> true|false | --validate [--repo <name>]... | --check-preflight | --self-test | --board'
 
 const parseBool = (flag, v) => {
@@ -80,6 +84,7 @@ export function parseArgs(argv) {
     unblock: undefined,
     deployed: undefined,
     recordDeployed: undefined,
+    planTag: undefined,
     liveId: undefined,
     rotateLog: undefined,
     setLive: undefined,
@@ -116,7 +121,10 @@ export function parseArgs(argv) {
       if (args.liveId !== undefined) throw new Error('--live-id can be given once')
       args.liveId = value()
     }
-    else if (flag === '--rotate-log') args.rotateLog = value()
+    else if (flag === '--plan-tag') {
+      const name = value()
+      args.planTag = { name, number: Number(value()) }
+    } else if (flag === '--rotate-log') args.rotateLog = value()
     else if (flag === '--set-live') args.setLive = parseBool(flag, value())
     else if (flag === '--set-repo-live') {
       const slug = value()
@@ -137,6 +145,7 @@ export function parseArgs(argv) {
   if (args.recordDeployed && args.mode === 'dry-run') throw new Error('--record-deployed writes the state file; it has no dry run')
   if (args.recordDeployed && (args.setLive !== undefined || args.setRepoLive || args.selfTest)) throw new Error('--record-deployed cannot be combined with --set-live, --set-repo-live or --self-test')
   if (args.liveId !== undefined && !args.recordDeployed) throw new Error('--live-id is only for --record-deployed')
+  if (args.planTag && (args.mode === 'live' || !Number.isSafeInteger(args.planTag.number) || args.planTag.number <= 0)) throw new Error('--plan-tag takes a repo name and a pull request number, and only reads; it cannot be used with --live')
   args.mode ??= 'dry-run'
   return args
 }
@@ -218,6 +227,7 @@ export async function main(argv, overrides = {}) {
 
     if (args.unblock) return unblock(config, args.unblock, deps, args.deployed)
     if (args.recordDeployed) return recordDeployed(config, args.recordDeployed, args.liveId, deps, print)
+    if (args.planTag) return planTag(config, args.planTag, deps, print)
     if (args.checkPreflight) return checkPreflight(config, deps)
     if (args.board) return showBoard(config, deps)
     if (args.validate) return validate(config, args, deps, print)
@@ -681,6 +691,26 @@ async function validate(config, args, deps, print) {
   return results.every((r) => r.ok) ? 0 : 1
 }
 
+/** `--plan-tag <name> <pr>`: what a version-file row would tag for one real pull request, or "paused". Read-only, whatever the pull request's gates say. */
+async function planTag(config, { name, number }, deps, print) {
+  let repo
+  try {
+    ;[repo] = selectRepos(config.repos, [name])
+  } catch (cause) {
+    deps.out(`ship-bot: ${cause.message}`)
+    return 2
+  }
+  if (repo.release?.parts !== 4) {
+    deps.out(`ship-bot: ${repo.slug} is not a version-file row (release.parts 4), so there is no tag to plan this way`)
+    return 2
+  }
+  const auth = await readAuth(config, deps, print)
+  if (!auth) return 1
+  const github = guardWrites(deps.makeGithub(auth.token))
+  deps.out(`${repo.slug}#${number}: ${await plannedTag(github, repo, await github.getPull(repo.slug, number))}`)
+  return 0
+}
+
 function unblock(config, name, deps, deployed) {
   let repo
   try {
@@ -864,6 +894,7 @@ async function recordDeployed(config, { name, sha: given }, liveId, deps, print)
   try {
     const state = new StateStore(join(config.stateDir, 'state.json')).load()
     const rs = state.repo(repo.slug)
+    if (rs.tagDeploy) return refuse(`the deploy of ${rs.tagDeploy.tag} is still out with its workflow; the bot records it when the run ends.`)
     if (rs.deployInProgress) return refuse(`a deploy of ${String(rs.deployInProgress.sha ?? '').slice(0, 7) || 'an unknown commit'} is on record as in progress; the next live pass settles it.`)
     if (rs.blocked) return refuse(`blocked (${rs.blocked.reason}). A block is lifted, and its deploy recorded, with: ship-bot --unblock ${repo.name} --deployed <sha>.`)
     if (rs.lastDeployedSha === sha) {

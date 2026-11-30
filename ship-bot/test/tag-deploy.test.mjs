@@ -1,0 +1,225 @@
+/** Plan row 1.109: a row whose tag is its version file's X.Y.Z.W, deployed by the tag's own workflow. */
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { validateConfig } from '../lib/config.mjs'
+import { planDeploy } from '../lib/deploy-plan.mjs'
+import { planVersionFileTag, tagDeployStatus } from '../lib/release.mjs'
+import { FakeGitHub, MERGE, SLUG, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
+
+const REL = { tagPrefix: 'v', parts: 4, versionFile: 'site-version.txt', workflow: 'milestone-release.yml', smokeJob: 'post-deploy-smoke', rollbackJob: 'rollback' }
+const TAGS = ['v0.22.0.0', 'v0.21.1.1', 'v0.22.0.2', 'v0.22.0.10', 'v0.5.0', 'visual-baseline', 'worker-1.2']
+const plan = (file, tags = TAGS, title = 'Fix the binder page') => planVersionFileTag(REL, file, tags, title)
+
+describe('planVersionFileTag: the tag is the version', () => {
+  it('a file on the newest tag\'s line: the newest tag with its fourth part plus 1, by number and not by text', () => {
+    assert.deepEqual(plan('0.22.0.0\n'), { kind: 'release', version: '0.22.0.11', tag: 'v0.22.0.11', message: 'Fix the binder page', auto: true })
+    assert.equal(plan('0.22.0.0', ['v0.22.0.0']).tag, 'v0.22.0.1')
+  })
+
+  it('a file above the newest tag opens the line: the tag is the file\'s version', () => {
+    assert.equal(plan('0.23.0.0').tag, 'v0.23.0.0')
+    assert.equal(plan('1.0.0.0').tag, 'v1.0.0.0')
+    assert.equal(plan('0.1.0.0', []).tag, 'v0.1.0.0')
+  })
+
+  it('a file on a lower line than the newest tag is refused', () => {
+    assert.match(plan('0.21.1.0').reason, /site-version\.txt \(0\.21\.1\.0\) is on a lower line than the newest tag v0\.22\.0\.10/)
+    assert.match(plan('0.21.9.9').reason, /lower line/)
+  })
+
+  it('a malformed tag list is refused, and a legacy X.Y.Z tag reads as X.Y.Z.0', () => {
+    for (const bad of ['v0.22.0.x', 'v0.22', 'v0.22.0.3-rc1', 'v0.22.0.3.1', 'v9']) assert.match(plan('0.22.0.0', [...TAGS, bad]).reason, new RegExp(`the tag ${bad.replaceAll('.', '\\.')} is not vX\\.Y\\.Z\\.W`), bad)
+    assert.equal(plan('0.5.0.0', ['v0.5.0']).tag, 'v0.5.0.1')
+  })
+
+  it('a version file that is missing or not X.Y.Z.W is refused', () => {
+    for (const bad of [null, '', '0.22.0', 'v0.22.0.0', '0.22.0.0-rc1', '0.22.0.0\n0.23.0.0']) assert.match(plan(bad).reason, /does not hold a bare X\.Y\.Z\.W version/, JSON.stringify(bad))
+  })
+
+  it('the title is the sentence, with a sentence\'s limits', () => {
+    assert.match(plan('0.22.0.0', TAGS, '  ').reason, /title is empty/)
+    assert.match(plan('0.22.0.0', TAGS, 'x'.repeat(301)).reason, /limit is 300/)
+  })
+})
+
+describe('planDeploy on a version-file row', () => {
+  const ctx = (file) => ({ tags: async () => TAGS, versionFile: async () => file, mainSha: async () => 'a', headCovers: async () => 'ahead', repoState: {} })
+  const row = { release: REL, deployOn: 'merge' }
+
+  it('plans the tag from the file, and refuses before the merge what it cannot plan', async () => {
+    assert.equal((await planDeploy(row, { title: 'Fix', body: '' }, ctx('0.22.0.0'))).tag.tag, 'v0.22.0.11')
+    assert.deepEqual(await planDeploy(row, { title: 'Fix', body: '' }, ctx('0.21.0.0')), { deploy: false, kind: 'invalid', reason: 'no tag could be planned: site-version.txt (0.21.0.0) is on a lower line than the newest tag v0.22.0.10', key: 'release-file' })
+  })
+
+  it('refuses a Release: line: it would state a second version', async () => {
+    assert.match((await planDeploy(row, { title: 'Fix', body: 'Release: 0.23.0 A new line.' }, ctx('0.22.0.0'))).reason, /take the `Release:` line out/)
+  })
+})
+
+describe('tagDeployStatus: how the workflow ended', () => {
+  const jobs = (smoke, rollback) => [{ name: 'build-spa', conclusion: 'success' }, { name: 'post-deploy-smoke', conclusion: smoke }, ...(rollback ? [{ name: 'rollback', conclusion: rollback }] : [])]
+  it('reads the smoke and the rollback job, and the rollback wins once it ran', () => {
+    assert.equal(tagDeployStatus(jobs('success', 'skipped'), REL), 'deployed')
+    assert.equal(tagDeployStatus(jobs('success'), REL), 'deployed')
+    assert.equal(tagDeployStatus(jobs('failure', 'success'), REL), 'rolled-back')
+    assert.equal(tagDeployStatus(jobs('failure', 'failure'), REL), 'rollback-failed')
+    assert.equal(tagDeployStatus(jobs('failure', 'cancelled'), REL), 'rollback-failed')
+    assert.equal(tagDeployStatus(jobs('success', 'failure'), REL), 'rollback-failed')
+    // Staging went red before anything deployed: no smoke, no rollback.
+    assert.equal(tagDeployStatus(jobs('skipped', 'skipped'), REL), 'failed-not-rolled-back')
+    assert.equal(tagDeployStatus([], REL), 'failed-not-rolled-back')
+  })
+})
+
+describe('config: release.parts 4', () => {
+  const config = (repo) => ({ live: false, maxMergesPerPass: 1, stateDir: '~/s', workRoot: '~/w', sourceRoot: '~/src', scripts: { assertChecksStarted: 'a', reviewStatus: 'b', checkClosingKeywords: 'c' }, repos: [repo] })
+  const row = (over = {}) => repoEntry({ release: REL, deploy: [], setup: [], envFiles: [], pausedIfChanged: ['db/migrations/'], ...over })
+  const problems = (repo) => validateConfig(config(repo)).join('\n')
+
+  it('accepts the row: no deploy steps, pausedIfChanged allowed', () => {
+    assert.equal(problems(row()), '')
+    assert.equal(problems({ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release: REL, pausedIfChanged: ['db/migrations/'] }), '')
+  })
+
+  it('refuses a half-written row, steps of its own, and a three-part row that pauses', () => {
+    assert.match(problems(row({ release: { ...REL, workflow: undefined } })), /release\.workflow: required with parts 4/)
+    assert.match(problems(row({ release: { ...REL, workflow: '../x.yml' } })), /release\.workflow: must be a workflow file name/)
+    assert.match(problems(row({ release: { ...REL, parts: 3 } })), /release\.parts: must be 4/)
+    assert.match(problems(row({ release: { tagPrefix: 'v', versionFile: 'site-version.txt' }, deploy: [{ name: 'd', command: ['make'] }] })), /release\.versionFile: only with parts 4[\s\S]*cannot be combined with pausedIfChanged/)
+    assert.match(problems(row({ deploy: [{ name: 'd', command: ['make'] }] })), /deploy must be \[\] and rollback absent/)
+    assert.match(problems(row({ rollback: [] })), /deploy must be \[\] and rollback absent/)
+    assert.match(problems(row({ deployOn: 'release' })), /needs deployOn "merge"/)
+    const mergeOnly = { slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'] }
+    assert.match(problems({ ...mergeOnly, release: { ...REL, smokeJob: '' } }), /release\.smokeJob: required with parts 4/)
+    assert.match(problems({ ...mergeOnly, release: { tagPrefix: 'v' } }), /unknown key "release" \(a merge-only row takes it only with release\.parts 4/)
+    assert.match(problems({ ...mergeOnly, pausedIfChanged: ['db/'] }), /unknown key "pausedIfChanged" \(a merge-only row takes it only with release\.parts 4/)
+  })
+})
+
+describe('a version-file row in a pass', () => {
+  const row = (over = {}) => repoEntry({ release: REL, deploy: [], setup: [], envFiles: [], pausedIfChanged: ['db/migrations/'], ...over })
+  const start = ({ changed = ['src/app.ts'], pulls = [makePr({ title: 'Fix the binder page' }), makePr({ number: 8, title: 'Second' })], file = '0.22.0.0\n' } = {}) => {
+    const runner = makeRunner({ changed })
+    const github = new FakeGitHub({ pulls })
+    github.tags = [...TAGS]
+    github.versionFile = file
+    return scenario({ runner, github, repos: [row()] })
+  }
+  const merged = (s) => s.github.writes.filter((w) => w.name === 'mergePull').map((w) => w.n)
+  const bodies = (s) => s.github.commentsPosted().map((w) => w.body)
+  const tagRun = (over = {}) => ({ id: 91, event: 'push', head_branch: 'v0.22.0.11', path: '.github/workflows/milestone-release.yml', status: 'in_progress', ...over })
+  const jobs = (smoke, rollback) => [{ name: 'post-deploy-smoke', conclusion: smoke }, { name: 'rollback', conclusion: rollback }]
+
+  it('merges, pushes the planned tag, runs no step of its own, and holds the repository while the run is out', async () => {
+    const s = start()
+    await s.run()
+    assert.deepEqual(merged(s), [7])
+    const ws = s.runner.commandLines('workspace')
+    assert.ok(ws.some((l) => l.endsWith('push origin refs/tags/v0.22.0.11')), ws.join('\n'))
+    assert.deepEqual([s.runner.ofKind('deploy').length, s.runner.ofKind('rollback').length, s.runner.ofKind('preflight').length], [0, 0, 0])
+    assert.deepEqual(s.state().repo(SLUG).tagDeploy, { pr: 7, mergeSha: MERGE, tag: 'v0.22.0.11', pushedAt: '2026-10-09T12:00:00.000Z' })
+    assert.equal(s.state().repo(SLUG).lastDeployedSha, undefined)
+    assert.match(bodies(s)[0], /tagged v0\.22\.0\.11\. `milestone-release\.yml` deploys the tag/)
+    // No run yet, inside the 15 minutes: the second pull request waits.
+    s.clock.advance(14)
+    await s.run()
+    assert.deepEqual(merged(s), [7])
+    assert.ok(s.logs.some((l) => /no milestone-release\.yml run for the tag yet; nothing else merges here/.test(l)), s.logs.join('\n'))
+    // The run exists and is not finished: still waiting, and its id is on record.
+    s.github.workflowRuns = [tagRun({ id: 90, head_branch: 'main' }), tagRun({ id: 92, path: '.github/workflows/other.yml' }), tagRun()]
+    s.github.workflowRun = tagRun()
+    await s.run()
+    assert.deepEqual(merged(s), [7])
+    assert.equal(s.state().repo(SLUG).tagDeploy.runId, 91)
+  })
+
+  it('deployed: the smoke passed, the commit is recorded as live and the next pull request merges', async () => {
+    const s = start()
+    await s.run()
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun({ status: 'completed', conclusion: 'success' })
+    s.github.runJobs = jobs('success', 'skipped')
+    await s.run()
+    const rs = s.state().repo(SLUG)
+    assert.equal(rs.lastDeployedSha, MERGE)
+    assert.equal(rs.blocked, undefined)
+    assert.ok(bodies(s).some((b) => /milestone-release\.yml run 91 deployed it: its smoke passed/.test(b)), bodies(s).join('\n'))
+    assert.deepEqual(merged(s), [7, 8])
+  })
+
+  for (const [status, rollback, said] of [
+    ['rolled-back', 'success', /the workflow's rollback passed \(run 91\); the previous build is live/],
+    ['rollback-failed', 'failure', /THE WORKFLOW'S ROLLBACK FAILED TOO/],
+    ['failed-not-rolled-back', 'skipped', /no passing smoke and no rollback/],
+  ]) {
+    it(`${status}: blocks and notifies, runs no rollback of its own, and nothing else merges`, async () => {
+      const s = start()
+      await s.run()
+      s.github.workflowRuns = [tagRun()]
+      s.github.workflowRun = tagRun({ status: 'completed', conclusion: 'failure' })
+      s.github.runJobs = jobs('failure', rollback)
+      const notified = s.runner.ofKind('notify').length
+      await s.run()
+      const rs = s.state().repo(SLUG)
+      assert.match(rs.blocked.reason, said)
+      assert.equal(rs.blocked.failedSha, MERGE)
+      assert.equal(rs.tagDeploy, undefined)
+      assert.equal(rs.lastDeployedSha, undefined)
+      assert.equal(s.runner.ofKind('notify').length, notified + 1)
+      assert.deepEqual([s.runner.ofKind('deploy').length, s.runner.ofKind('rollback').length], [0, 0])
+      await s.run()
+      assert.deepEqual(merged(s), [7])
+    })
+  }
+
+  it('no run 15 minutes after the tag push: blocks', async () => {
+    const s = start()
+    await s.run()
+    s.clock.advance(15)
+    await s.run()
+    assert.match(s.state().repo(SLUG).blocked.reason, /no milestone-release\.yml run started within 15 minutes of pushing v0\.22\.0\.11/)
+    assert.deepEqual(merged(s), [7])
+  })
+
+  it('pausedIfChanged: merges, pushes no tag, and holds later merges until --unblock --deployed', async () => {
+    const s = start({ changed: ['db/migrations/041.sql', 'src/app.ts'] })
+    await s.run()
+    assert.deepEqual(merged(s), [7])
+    assert.equal(s.runner.commandLines('workspace').some((l) => / tag |refs\/tags/.test(l)), false)
+    const rs = s.state().repo(SLUG)
+    assert.equal(rs.blocked.pausedSha, MERGE)
+    assert.equal(rs.tagDeploy, undefined)
+    assert.match(bodies(s)[0], /\*\*not deployed\*\*[\s\S]*--unblock site --deployed bbbbbbb/)
+    await s.run()
+    assert.deepEqual(merged(s), [7])
+  })
+
+  it('refuses before the merge when the version file is on a lower line, and blocks when the merge commit\'s file cannot be planned', async () => {
+    const low = start({ file: '0.21.0.0' })
+    await low.run()
+    assert.deepEqual(merged(low), [])
+    assert.match(bodies(low)[0], /not merging this: no tag could be planned: site-version\.txt \(0\.21\.0\.0\) is on a lower line/)
+    // The test merge read well; the merge commit itself does not.
+    const moved = start({ file: (ref) => (ref === MERGE ? '0.21.0.0' : '0.22.0.0') })
+    await moved.run()
+    assert.deepEqual(merged(moved), [7])
+    assert.equal(moved.runner.commandLines('workspace').some((l) => /refs\/tags/.test(l)), false)
+    assert.match(moved.state().repo(SLUG).blocked.reason, /did not start: no tag could be planned for the merge commit: .*lower line/)
+  })
+
+  it('a dry run prints the planned tag, or "paused", and a merge-only row prints it too', async () => {
+    const s = start()
+    const said = (await s.run('dry-run')).map((d) => d.text).join('\n')
+    assert.match(said, /#7 \(aaaaaaa\): planned tag v0\.22\.0\.11 \("Fix the binder page"\); milestone-release\.yml would deploy it/)
+    const p = start()
+    p.github.files = ['db/migrations/041.sql']
+    const paused = (await p.run('dry-run')).map((d) => d.text).join('\n')
+    assert.match(paused, /#7 \(aaaaaaa\): paused: would merge and push no tag, because it changes db\/migrations\/041\.sql/)
+    assert.doesNotMatch(paused, /planned tag/)
+    const github = new FakeGitHub()
+    github.tags = [...TAGS]
+    github.versionFile = '0.23.0.0'
+    const m = scenario({ github, repos: [{ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'ships by its tag', live: true, claudeReview: false, expectedChecks: ['check / check'], release: REL, pausedIfChanged: ['db/migrations/'] }] })
+    assert.match((await m.run('dry-run')).map((d) => d.text).join('\n'), /#7 \(aaaaaaa\): planned tag v0\.23\.0\.0 /)
+  })
+})
