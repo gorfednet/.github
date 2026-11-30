@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-11-30T18:34:23.562Z",
-  "renderedAt": "2026-11-30T18:34:23.562Z",
+  "generatedAt": "2026-11-30T20:32:03.944Z",
+  "renderedAt": "2026-11-30T20:32:03.944Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 18,
+      "openPrCount": 19,
       "lapsedBacklogCount": 17,
       "noPrCount": 81,
-      "idlePrCount": 10,
+      "idlePrCount": 16,
       "duplicatePrCount": 0,
       "dependabotRedCount": 9,
       "kitVersion": "0.78.0",
@@ -74,7 +74,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
-      "idlePrCount": 1,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.65.0",
@@ -90,7 +90,7 @@
       "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 7,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.65.0",
@@ -119,10 +119,10 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 2,
       "noPrCount": 6,
-      "idlePrCount": 2,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.65.0",
@@ -135,10 +135,10 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 3,
       "noPrCount": 21,
-      "idlePrCount": 5,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.74.0",
@@ -154,7 +154,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 1,
-      "idlePrCount": 2,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.65.0",
@@ -167,10 +167,10 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 5,
       "lapsedBacklogCount": 1,
       "noPrCount": 5,
-      "idlePrCount": 5,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.65.0",
@@ -184,6 +184,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 326,
+          "title": "ship-bot: four-part tag planner and asynchronous tag deploy (row 1.109b)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "clean",
+          "headSha": "eb5851c98f8340aa6adb6e6acd8dbfd123f4056f",
+          "ci": "pending",
+          "next": "Merge once `claude review` is clean on the new head. Desk labels. Not live for BinderCurve: its row stays `merge-only` until the flip (row 1.109c).",
+          "author": "gorfednet"
+        },
         {
           "number": 306,
           "title": ".github: B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
@@ -199,7 +211,7 @@
         {
           "number": 297,
           "title": "Register gorfednet/gorfednet (profile) with the fleet and ship-bot (plan row 1.81)",
-          "ageDays": 8,
+          "ageDays": 9,
           "labels": [],
           "draft": false,
           "review": "findings",
@@ -649,7 +661,7 @@
       "openPrCount": 8,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
-      "idlePrCount": 5,
+      "idlePrCount": 6,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": null,
@@ -755,7 +767,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 1,
       "noPrCount": 5,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.74.0",
@@ -874,7 +886,7 @@
       "idlePrs": [
         {
           "number": 4,
-          "idleDays": 8
+          "idleDays": 9
         }
       ],
       "duplicatePrs": [],
@@ -895,7 +907,7 @@
       "openPrCount": 3,
       "lapsedBacklogCount": 28,
       "noPrCount": 7,
-      "idlePrCount": 2,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.65.0",
@@ -975,10 +987,10 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-30T18:34:23.562Z",
+    "measuredAt": "2026-11-30T20:32:03.944Z",
     "counts": {
       "pr": {
-        "total": 134,
+        "total": 133,
         "orphans": 76
       },
       "session": null,
@@ -990,6 +1002,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#326",
+        "label": "ship-bot: four-part tag planner and asynchronous tag deploy (row 1.109b)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/ai-use-levels",
@@ -1111,13 +1131,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 67,
+    "hiddenPrivate": 66,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-30T18:35:22.042Z",
-    "branches": 45,
+    "measuredAt": "2026-11-30T20:33:03.442Z",
+    "branches": 46,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
