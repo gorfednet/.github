@@ -213,12 +213,81 @@ describe('a version-file row in a pass', () => {
     assert.equal(JSON.stringify(s.state().repo(SLUG)), before)
   })
 
-  it('no run 15 minutes after the tag push: blocks', async () => {
+  it('no run 15 minutes after the tag push: blocks, and says the bot cannot know whether anything was deployed', async () => {
     const s = start()
     await s.run()
     s.clock.advance(15)
     await s.run()
-    assert.match(s.state().repo(SLUG).blocked.reason, /no milestone-release\.yml run started within 15 minutes of pushing v0\.22\.0\.11/)
+    const reason = s.state().repo(SLUG).blocked.reason
+    assert.match(reason, /no milestone-release\.yml run started within 15 minutes of pushing v0\.22\.0\.11/)
+    assert.match(reason, /can't tell whether v0\.22\.0\.11 reached GitHub or whether anything was deployed, so check the tag and the site/)
+    assert.doesNotMatch(reason, /nothing was deployed/)
+    assert.deepEqual(merged(s), [7])
+  })
+
+  it('records the planned tag in deployInProgress before the push, and a stop after the push resumes watching that tag', async () => {
+    let seen = null
+    let sc = null
+    const runner = makeRunner({
+      changed: ['src/app.ts'],
+      handle: (cmd) => {
+        if (cmd.args?.includes('push')) seen = JSON.parse(JSON.stringify(sc.state().repo(SLUG).deployInProgress ?? null))
+        return undefined
+      },
+    })
+    const github = new FakeGitHub({ pulls: [makePr({ title: 'Fix the binder page' }), makePr({ number: 8 })] })
+    github.tags = [...TAGS]
+    github.versionFile = '0.22.0.0'
+    sc = scenario({ runner, github, repos: [row()] })
+    await sc.run()
+    assert.equal(seen?.tag, 'v0.22.0.11', 'the tag is on disk when the push starts')
+    assert.equal(seen.mergeSha, MERGE)
+    // The stop: the record is all a restarted bot finds (the pass died after the push, before tagDeploy was saved).
+    const crashed = start()
+    const st = crashed.state()
+    st.repo(SLUG).deployInProgress = seen
+    st.save()
+    await crashed.run()
+    const rs = crashed.state().repo(SLUG)
+    assert.equal(rs.blocked, undefined, 'a recorded tag is watched, not blocked as unknown')
+    assert.equal(rs.deployInProgress, undefined)
+    assert.deepEqual(Object.keys(rs.tagDeploy).sort(), ['mergeSha', 'pr', 'pushedAt', 'tag'])
+    assert.equal(rs.tagDeploy.tag, 'v0.22.0.11')
+    assert.deepEqual(merged(crashed), [], 'nothing else merges while the tag is watched')
+    // The run exists: it is read like any tag deploy.
+    crashed.github.workflowRuns = [tagRun()]
+    crashed.github.workflowRun = tagRun({ status: 'completed', conclusion: 'success' })
+    crashed.github.runJobs = jobs('success', 'skipped')
+    await crashed.run()
+    assert.equal(crashed.state().repo(SLUG).lastDeployedSha, MERGE)
+    // A stop with no tag on record still blocks, as before.
+    const bare = start()
+    const bs = bare.state()
+    bs.repo(SLUG).deployInProgress = { pr: 7, sha: MERGE, stage: 'deploy', mergeSha: MERGE, startedAt: '2026-10-09T12:00:00.000Z' }
+    bs.save()
+    await bare.run()
+    assert.match(bare.state().repo(SLUG).blocked.reason, /outcome is unknown/)
+  })
+
+  it('a run out over 4 hours notifies once, not on every pass, and keeps holding the repository', async () => {
+    const s = start()
+    await s.run()
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun()
+    await s.run()
+    const notified = s.runner.ofKind('notify').length
+    s.clock.advance(239)
+    await s.run()
+    assert.equal(s.runner.ofKind('notify').length, notified, 'not yet 4 hours')
+    s.clock.advance(2)
+    await s.run()
+    assert.equal(s.runner.ofKind('notify').length, notified + 1)
+    assert.match(s.runner.ofKind('notify').at(-1).args.join(' '), /v0\.22\.0\.11 has been out over 4 hours[\s\S]*ship-bot --unblock site/)
+    s.clock.advance(30)
+    await s.run()
+    await s.run()
+    assert.equal(s.runner.ofKind('notify').length, notified + 1, 'once per tag deploy')
+    assert.equal(s.state().repo(SLUG).tagDeploy.longNotified, true)
     assert.deepEqual(merged(s), [7])
   })
 
