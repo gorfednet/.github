@@ -407,6 +407,14 @@ async function watchTagDeploy(ctx, repo, rs) {
     return true
   }
   if (ctx.dry) return waiting('a tag deploy is on record (a dry run does not read its run)')
+  // Before anything that can throw or return: a run that cannot be read (GitHub 404 or 5xx) or a row that lost its workflow is exactly when the owner needs to hear a deploy is out long.
+  // The flag is saved before the send, not after it: with ntfy unset or down the send reports false, and saving only on success would repeat the notice every pass.
+  if (!d.longNotified && ctx.clock.now() - new Date(d.pushedAt) >= TAG_RUN_LONG_MS) {
+    d.longNotified = true
+    ctx.state.save()
+    ctx.say('warn', `${repo.slug}#${d.pr}: the deploy of ${d.tag} has been out over 4 hours`)
+    await notify(ctx, `${repo.name} #${d.pr}: the deploy of ${d.tag} has been out over 4 hours${d.runId ? ` (run ${d.runId})` : ''}; if it is stuck, ship-bot --unblock ${repo.name}`, true)
+  }
   // The row changed under a running deploy: nothing says which workflow to read, so a person decides.
   if (!workflow) return waiting(`this row no longer names the workflow that deploys ${d.tag}`)
   checkQuota(ctx)
@@ -422,13 +430,6 @@ async function watchTagDeploy(ctx, repo, rs) {
   if (!status) {
     const run = await ctx.github.getWorkflowRun(repo.slug, d.runId)
     if (run?.status !== 'completed') {
-      // One ntfy per tag deploy: the flag is on the record, which a pass saves, so a later pass never repeats it.
-      if (!d.longNotified && ctx.clock.now() - new Date(d.pushedAt) >= TAG_RUN_LONG_MS) {
-        d.longNotified = true
-        ctx.state.save()
-        ctx.say('warn', `${repo.slug}#${d.pr}: ${workflow} run ${d.runId} for ${d.tag} has been out over 4 hours`)
-        await notify(ctx, `${repo.name} #${d.pr}: the deploy of ${d.tag} has been out over 4 hours (run ${d.runId} is ${run?.status ?? 'unreadable'}); if it is stuck, ship-bot --unblock ${repo.name}`, true)
-      }
       return waiting(`${workflow} run ${d.runId} is ${run?.status ?? 'unreadable'}`)
     }
     status = tagDeployStatus(await ctx.github.listRunJobs(repo.slug, d.runId), repo.release)

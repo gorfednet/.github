@@ -291,6 +291,33 @@ describe('a version-file row in a pass', () => {
     assert.deepEqual(merged(s), [7])
   })
 
+  it('the 4-hour notice still fires when the run cannot be read, and when the row lost its workflow', async () => {
+    const s = start()
+    await s.run()
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun()
+    await s.run()
+    s.github.getWorkflowRun = async () => {
+      throw new Error('GitHub answered 502')
+    }
+    const notified = s.runner.ofKind('notify').length
+    s.clock.advance(241)
+    await s.run().catch(() => {})
+    assert.equal(s.runner.ofKind('notify').length, notified + 1, 'a run that cannot be read still notifies')
+    assert.equal(s.state().repo(SLUG).tagDeploy.longNotified, true)
+    // A row that lost release.workflow: nothing reads the run, and the notice still goes out, once.
+    const lost = scenario({ runner: makeRunner({ changed: ['src/app.ts'] }), github: new FakeGitHub({ pulls: [makePr({ number: 9 })] }), repos: [repoEntry()] })
+    const st = lost.state()
+    st.repo(SLUG).tagDeploy = { pr: 7, mergeSha: MERGE, tag: 'v0.22.0.11', pushedAt: '2026-10-09T12:00:00.000Z', runId: 91 }
+    st.save()
+    lost.clock.advance(241)
+    await lost.run()
+    assert.equal(lost.runner.ofKind('notify').length, 1)
+    assert.ok(lost.logs.some((l) => /no longer names the workflow/.test(l)), lost.logs.join('\n'))
+    await lost.run()
+    assert.equal(lost.runner.ofKind('notify').length, 1)
+  })
+
   it('pausedIfChanged: merges, pushes no tag, and holds later merges until --unblock --deployed', async () => {
     const s = start({ changed: ['db/migrations/041.sql', 'src/app.ts'] })
     await s.run()
