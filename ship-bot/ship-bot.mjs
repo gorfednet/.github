@@ -724,7 +724,13 @@ function unblock(config, name, deps, deployed) {
   // holds the lock: it leaves a request file, which the next pass applies right after loading state.
   const lock = acquireLock(lockPath(config.stateDir))
   if (!lock.ok) {
-    const current = JSON.parse(existsSync(join(config.stateDir, 'state.json')) ? readFileSync(join(config.stateDir, 'state.json'), 'utf8') : '{}').repos?.[repo.slug]?.blocked
+    const onDisk = JSON.parse(existsSync(join(config.stateDir, 'state.json')) ? readFileSync(join(config.stateDir, 'state.json'), 'utf8') : '{}').repos?.[repo.slug]
+    const current = onDisk?.blocked
+    // A recorded tag deploy is given up only under the lock: the running pass may be settling it right now.
+    if (!current && onDisk?.tagDeploy) {
+      deps.out(`${repo.slug}: a pass is running (${lock.holder}) and the deploy of ${onDisk.tagDeploy.tag} is on record; nothing was changed. Run it again when the pass ends.`)
+      return 2
+    }
     if (!current) {
       deps.out(`${repo.slug} is not blocked.`)
       return 0
@@ -742,15 +748,18 @@ function unblock(config, name, deps, deployed) {
   try {
     const state = new StateStore(join(config.stateDir, 'state.json')).load()
     const rs = state.repo(repo.slug)
+    const gaveUp = tagDeployToBlock(rs, deps.clock.now())
     if (!rs.blocked) {
       deps.out(`${repo.slug} is not blocked.`)
       return 0
     }
+    // Nothing is saved on a refusal, so a refused --deployed leaves a recorded tag deploy as it was.
     const refused = pausedRefusal(repo, rs.blocked, deployed)
     if (refused) {
       deps.out(refused)
       return 2
     }
+    if (gaveUp) deps.out(`${repo.slug}: ${gaveUp}`)
     deps.out(`unblocking ${repo.slug} (was: ${rs.blocked.reason})`)
     const recorded = clearBlock(rs, deps.clock.now(), deployed)
     if (recorded) deps.out(`${repo.slug}: recorded ${recorded.slice(0, 7)} as deployed (the commit a person deployed by hand); the next release diffs from there`)
@@ -759,6 +768,21 @@ function unblock(config, name, deps, deployed) {
   } finally {
     lock.release()
   }
+}
+
+/**
+ * The exit for a tag deploy that never settles (a run that was deleted or never ends, a row that lost its
+ * workflow): `--unblock` turns the record into an ordinary block naming the tag and the run, which the same
+ * command then lifts. Nothing is recorded as live unless `--deployed` names the tagged commit. Returns what it
+ * gave up, or null when there was no record or the repository is already blocked.
+ */
+export function tagDeployToBlock(rs, now) {
+  const d = rs.tagDeploy
+  if (!d || rs.blocked) return null
+  const what = `gave up watching the deploy of ${d.tag} (#${d.pr}, ${d.runId ? `run ${d.runId}` : 'no run found'}) on ${short(d.mergeSha)}; its outcome was not read, so check what is live`
+  rs.blocked = { reason: what, at: now.toISOString(), pr: d.pr, failedSha: d.mergeSha }
+  delete rs.tagDeploy
+  return what
 }
 
 const unblockDir = (stateDir) => join(stateDir, 'unblock')

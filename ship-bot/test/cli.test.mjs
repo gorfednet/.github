@@ -912,6 +912,37 @@ describe('--check-preflight', () => {
     assert.match(none.out.join('\n'), /no steps configured/)
   })
 
+  it('--unblock is the exit for a tag deploy that never settles: it names the tag and run, and frees the repository', async () => {
+    const MERGED = 'e'.repeat(40)
+    const tagDeploy = { pr: 7, mergeSha: MERGED, tag: 'v0.22.0.1', pushedAt: '2026-10-09T09:00:00.000Z', runId: 91 }
+    const start = (lock) => {
+      const h = harness({ lock })
+      const statePath = join(h.config.stateDir, 'state.json')
+      const store = new StateStore(statePath)
+      store.repo('gorfednet/site').tagDeploy = { ...tagDeploy }
+      store.save()
+      return { ...h, read: () => JSON.parse(readFileSync(statePath, 'utf8')).repos['gorfednet/site'], text: () => h.out.join('\n') }
+    }
+    // The run never completes (or was deleted): nothing else would ever clear the record.
+    const h = start()
+    assert.equal(await main(['--unblock', 'site'], h.deps), 0, h.text())
+    assert.match(h.text(), /gave up watching the deploy of v0\.22\.0\.1 \(#7, run 91\)/)
+    assert.deepEqual(h.read(), {})
+    // --deployed records the tagged commit and no other; a wrong one changes nothing.
+    const d = start()
+    assert.equal(await main(['--unblock', 'site', '--deployed', 'f'.repeat(40)], d.deps), 2)
+    assert.deepEqual(d.read(), { tagDeploy })
+    assert.equal(await main(['--unblock', 'site', '--deployed', MERGED], d.deps), 0, d.text())
+    assert.equal(d.read().tagDeploy, undefined)
+    assert.equal(d.read().blocked, undefined)
+    assert.equal(d.read().lastDeployedSha, MERGED)
+    // While a pass holds the lock nothing is written, and it says so instead of "is not blocked".
+    const busy = start({ pid: process.pid, startedAt: 'now' })
+    assert.equal(await main(['--unblock', 'site'], busy.deps), 2)
+    assert.match(busy.text(), /v0\.22\.0\.1 is on record; nothing was changed\. Run it again/)
+    assert.deepEqual(busy.read(), { tagDeploy })
+  })
+
   it('--plan-tag prints the planned tag, or "paused", for one pull request of a version-file row, and writes nothing', async () => {
     const release = { tagPrefix: 'v', parts: 4, versionFile: 'site-version.txt', workflow: 'milestone-release.yml', smokeJob: 'post-deploy-smoke', rollbackJob: 'rollback' }
     const start = (files) => {
