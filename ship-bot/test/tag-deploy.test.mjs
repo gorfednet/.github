@@ -291,6 +291,45 @@ describe('a version-file row in a pass', () => {
     assert.deepEqual(merged(s), [7])
   })
 
+  it('a recorded tag on a row that names no workflow still blocks as unknown, and a dry run changes nothing', async () => {
+    const rec = { pr: 7, sha: MERGE, stage: 'deploy', mergeSha: MERGE, tag: 'v0.22.0.11', startedAt: '2026-10-09T12:00:00.000Z' }
+    const seed = (sc) => {
+      const st = sc.state()
+      st.repo(SLUG).deployInProgress = { ...rec }
+      st.save()
+    }
+    const plain = scenario({ runner: makeRunner({ changed: ['src/app.ts'] }), github: new FakeGitHub({ pulls: [makePr({ number: 9 })] }), repos: [repoEntry()] })
+    seed(plain)
+    await plain.run()
+    assert.match(plain.state().repo(SLUG).blocked.reason, /outcome is unknown/)
+    assert.equal(plain.state().repo(SLUG).tagDeploy, undefined)
+    // Dry run on the version-file row: says what a live pass would do and writes nothing.
+    const dry = start()
+    seed(dry)
+    const before = JSON.stringify(dry.state().repo(SLUG))
+    const said = (await dry.run('dry-run')).map((d) => d.text).join('\n') + dry.logs.join('\n')
+    assert.match(said, /stopped around the push of v0\.22\.0\.11 \(#7\); a live run would watch its workflow run/)
+    assert.equal(JSON.stringify(dry.state().repo(SLUG)), before)
+  })
+
+  it('a stop before the push: the recovered watch finds no run and then blocks with the no-run message', async () => {
+    const s = start()
+    const st = s.state()
+    st.repo(SLUG).deployInProgress = { pr: 7, sha: MERGE, stage: 'deploy', mergeSha: MERGE, tag: 'v0.22.0.11', startedAt: '2026-10-09T12:00:00.000Z' }
+    st.save()
+    await s.run()
+    assert.equal(s.state().repo(SLUG).tagDeploy.tag, 'v0.22.0.11')
+    s.clock.advance(14)
+    await s.run()
+    assert.equal(s.state().repo(SLUG).blocked, undefined, 'inside the grace it only waits')
+    s.clock.advance(2)
+    await s.run()
+    const rs = s.state().repo(SLUG)
+    assert.match(rs.blocked.reason, /no milestone-release\.yml run started within 15 minutes of pushing v0\.22\.0\.11; the bot can't tell whether/)
+    assert.equal(rs.tagDeploy, undefined)
+    assert.deepEqual(merged(s), [])
+  })
+
   it('the 4-hour notice still fires when the run cannot be read, and when the row lost its workflow', async () => {
     const s = start()
     await s.run()
