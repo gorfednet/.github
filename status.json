@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-30T00:50:26.525Z",
-  "renderedAt": "2026-11-30T00:50:26.525Z",
+  "generatedAt": "2026-11-30T02:35:12.403Z",
+  "renderedAt": "2026-11-30T02:35:12.403Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -25,7 +25,7 @@
       "mainRed": false,
       "openPrCount": 9,
       "lapsedBacklogCount": 25,
-      "noPrCount": 34,
+      "noPrCount": 36,
       "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -39,9 +39,9 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 5,
-      "noPrCount": 6,
+      "noPrCount": 7,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -234,6 +234,10 @@
         }
       ],
       "branchesAhead": [
+        {
+          "branch": "ai-statement-in-overlay",
+          "ahead": 1
+        },
         {
           "branch": "chore/recapture-promptboi-api-vhost",
           "ahead": 1
@@ -846,7 +850,7 @@
         {
           "number": 4,
           "title": "fix: --help exit code, drop arbitrary ratingKey length cap",
-          "ageDays": 8,
+          "ageDays": 9,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -914,8 +918,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-11-29T02:33:34.884Z",
-  "carried": true,
+  "branchesReadAt": "2026-11-30T02:35:12.403Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -963,7 +967,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-30T00:50:26.525Z",
+    "measuredAt": "2026-11-30T02:35:12.403Z",
     "counts": {
       "pr": {
         "total": 130,
@@ -1104,7 +1108,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-30T00:51:39.735Z",
+    "measuredAt": "2026-11-30T02:36:11.097Z",
     "branches": 45,
     "merged": 3,
     "exposedFiles": 54,
