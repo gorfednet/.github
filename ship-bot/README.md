@@ -96,10 +96,14 @@ row merging and deploying are split (`deployOn`, default `"release"`;
   - The bot merges, pushes the tag and records it (`tagDeploy` in the state
     file). Later passes read the workflow run. Nothing else merges in the
     repository until it ends.
-  - `deployed`: the smoke job passed. `rolled-back`: the workflow's rollback
-    job passed. `rollback-failed`, a run with no passing smoke and no
-    rollback, and no run 15 minutes after the push all block the repository.
-    The bot runs no rollback of its own for this mode.
+  - `deployed`: the smoke job passed. Anything but `deployed` blocks the
+    repository until `ship-bot --unblock <name>`: `rolled-back` (the
+    workflow's rollback job passed), `rollback-failed`, a run with no passing
+    smoke and no rollback, and no run 15 minutes after the push. The bot runs
+    no rollback of its own for this mode.
+  - `ship-bot --unblock <name>` is also the exit for a tag deploy that never
+    settles: it gives up the record, names the tag and the run, and frees the
+    repository. `--deployed <sha>` records the tagged commit as live.
   - `pausedIfChanged` is allowed here: the merge gets no tag and the
     repository waits for `--unblock <name> --deployed <sha>`. A pattern is a
     path or a `dir/` prefix, never a glob.
