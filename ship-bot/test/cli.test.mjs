@@ -212,6 +212,14 @@ describe('command line', () => {
       return { ...h, read, text: () => h.out.join('\n') }
     }
 
+    it('is refused while a tag deploy is out with its workflow: the bot records that one when the run ends', async () => {
+      const tagDeploy = { pr: 7, mergeSha: OLD, tag: 'v0.22.0.1', pushedAt: '2026-10-09T11:50:00.000Z' }
+      const h = recordHarness({ repoState: { tagDeploy } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+      assert.match(h.text(), /the deploy of v0\.22\.0\.1 is still out with its workflow/)
+      assert.deepEqual(h.read(), { tagDeploy })
+    })
+
     it('records a commit on main for a repo with no deploy on record, and writes nothing to GitHub', async () => {
       const h = recordHarness()
       assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0, h.text())

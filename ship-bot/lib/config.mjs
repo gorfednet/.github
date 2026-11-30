@@ -115,6 +115,13 @@ const isNonEmptyString = (v) => typeof v === 'string' && v.trim() !== ''
 const isStringArray = (v) => Array.isArray(v) && v.every(isNonEmptyString)
 
 
+/** `pausedIfChanged` only (lib/deploy.mjs `pathMatches`). `preserve` is left alone: it takes `git clean -e` patterns. */
+function noGlobs(repo, label, problems) {
+  for (const p of Array.isArray(repo.pausedIfChanged) ? repo.pausedIfChanged : []) {
+    if (typeof p === 'string' && /[*?]/.test(p)) problems.push(`${label}.pausedIfChanged: "${p}" has a * or ?, and a pattern is a path or a "dir/" prefix, never a glob: it would match nothing and never pause`)
+  }
+}
+
 /**
  * A row's `release`. `{ tagPrefix }` tags from a `Release:` line or the automatic patch. With `parts: 4` the tag is
  * the version file's X.Y.Z.W and the tag's workflow deploys (lib/release.mjs `planVersionFileTag`, plan row 1.109).
@@ -278,6 +285,7 @@ function validateRepo(repo, i, problems, seen) {
     if (!isNonEmptyString(repo.reason)) problems.push(`${label}.reason: required for merge-only (it is quoted in the PR comment)`)
     // A merge-only row may carry the tag plan it will deploy by (plan row 1.109): a dry run prints the planned tag, and nothing is tagged.
     if (repo.pausedIfChanged !== undefined && !(Array.isArray(repo.pausedIfChanged) && repo.pausedIfChanged.every(isSafeRelative))) problems.push(`${label}.pausedIfChanged: must be an array of relative paths inside the repository (no "..", no leading "/")`)
+    noGlobs(repo, label, problems)
     validateRelease(repo, label, problems)
     // Nothing else reads these two on a merge-only row, so any other shape would be a key the bot quietly ignores.
     for (const key of ['release', 'pausedIfChanged']) {
@@ -296,6 +304,7 @@ function validateRepo(repo, i, problems, seen) {
       problems.push(`${label}.${key}: must be an array of relative paths inside the repository (no "..", no leading "/")`)
     }
   }
+  noGlobs(repo, label, problems)
   if (repo.env !== undefined) {
     if (!isObject(repo.env)) problems.push(`${label}.env: must be an object of NAME: "value" strings`)
     else {

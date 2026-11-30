@@ -81,6 +81,17 @@ describe('config: release.parts 4', () => {
     assert.equal(problems({ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release: REL, pausedIfChanged: ['db/migrations/'] }), '')
   })
 
+  it('refuses a glob in pausedIfChanged: a pattern is a path or a dir/ prefix, so a glob would match nothing and never pause', () => {
+    const mergeOnly = { slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release: REL }
+    for (const glob of ['infra/docker-compose*.yml', 'infra/**/Dockerfile', 'db/migration?/']) {
+      assert.match(problems(row({ pausedIfChanged: ['db/migrations/', glob] })), /pausedIfChanged: "[^"]+" has a \* or \?/, glob)
+      assert.match(problems({ ...mergeOnly, pausedIfChanged: [glob] }), /pausedIfChanged: "[^"]+" has a \* or \?/, glob)
+    }
+    // Near miss: plain paths and prefixes pass, and preserve keeps its git clean -e patterns.
+    assert.equal(problems(row({ pausedIfChanged: ['db/migrations/', 'infra/docker-compose.yml', 'infra/api.Dockerfile'], preserve: ['node_modules', '*.cache'] })), '')
+    assert.equal(problems({ ...mergeOnly, pausedIfChanged: ['db/migrations/'] }), '')
+  })
+
   it('refuses a half-written row, steps of its own, and a three-part row that pauses', () => {
     assert.match(problems(row({ release: { ...REL, workflow: undefined } })), /release\.workflow: required with parts 4/)
     assert.match(problems(row({ release: { ...REL, workflow: '../x.yml' } })), /release\.workflow: must be a workflow file name/)
@@ -186,6 +197,20 @@ describe('a version-file row in a pass', () => {
     assert.match(bodies(s)[0], /began pushing the tag v0\.22\.0\.11 \(tagging v0\.22\.0\.11 failed/)
     await s.run()
     assert.deepEqual(merged(s), [7])
+  })
+
+  it('a dry run with a tag deploy on record reads nothing about it, notifies nobody and changes nothing', async () => {
+    const s = start()
+    await s.run()
+    const before = JSON.stringify(s.state().repo(SLUG))
+    // Past the 15 minutes with no run: a live pass would block and notify here.
+    s.clock.advance(20)
+    const [calls, notified, fetches] = [s.github.calls.length, s.runner.ofKind('notify').length, []]
+    const said = (await s.run('dry-run', { fetchImpl: async (url) => (fetches.push(url), { ok: true, status: 200 }) })).map((d) => d.text).join('\n')
+    assert.match(said, /a tag deploy is on record \(a dry run does not read its run\); nothing else merges here/)
+    assert.deepEqual(s.github.calls.slice(calls).map((c) => c.name).filter((n) => /Workflow|RunJobs|getPull|listOpenPulls/.test(n)), [])
+    assert.deepEqual([s.runner.ofKind('notify').length, fetches.length], [notified, 0])
+    assert.equal(JSON.stringify(s.state().repo(SLUG)), before)
   })
 
   it('no run 15 minutes after the tag push: blocks', async () => {
