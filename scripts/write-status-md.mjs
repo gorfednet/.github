@@ -204,6 +204,21 @@ export function renderFace(status) {
   return out.join('\n')
 }
 
+/** The four counts (plan row 1.169). Absent from a hosted run: the board is on the Mac, so it says so rather than print four zeros. */
+export function renderFourCounts(status) {
+  const f = status.fourCounts
+  const out = ['## Four counts', '']
+  if (!f || f.measured !== true) return [...out, `Not measured: ${f?.why ?? "ship-bot's board is on the Mac, and this run did not read it"}.`, ''].join('\n')
+  out.push(`From ship-bot's board of ${etStamp(f.at)}. Owner-only plan rows are not read here.`, '')
+  const sections = [['Needs owner', f.needsOwner], ['In review', f.inReview], ['Ready, not merging', f.ready], ['Merged, not live', f.mergedNotLive]]
+  for (const [title, list] of sections) {
+    out.push(`### ${title}: ${list.length}`, '')
+    for (const x of list) out.push(`- ${x.number === null ? x.repo : `${x.repo}#${x.number}`}, ${x.ageDays === null ? 'age not read' : `${x.ageDays} d`}: ${cell(x.reason)}`)
+    if (list.length > 0) out.push('')
+  }
+  return out.join('\n')
+}
+
 export function summaryLine(status) {
   const s = summarize(status)
   const oldest = s.oldest ? `oldest ${s.oldest.ageDays} days (${short(s.oldest.slug)} #${s.oldest.number})` : 'none open'
@@ -272,6 +287,7 @@ export function render(status) {
       out.push(`${name}: ${r.count === null ? 'not measured' : `${r.count}${r.measuredAt ? ` (measured ${etStamp(r.measuredAt)})` : ''}`}`, '')
     }
   }
+  out.push(renderFourCounts(status))
   out.push(renderFace(status))
   if (status.prCost !== undefined) out.push(...renderPrCost(status.prCost, status.prCostUnread))
   if (status.inventory) out.push(renderInventory(inventoryWithCounts(status), etStamp))

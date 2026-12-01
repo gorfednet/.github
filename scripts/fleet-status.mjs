@@ -35,6 +35,7 @@ import { lapsedBacklog, pinnedRefs } from './fleet-report.mjs'
 import { backlogIds, collectLocal, duplicatePrs, idlePrs } from './lib/hygiene.mjs'
 import { LOCAL_COUNTS_SOURCE, readLocalCounts } from './lib/localCounts.mjs'
 import { collectPrCost } from './lib/prCost.mjs'
+import { fourCounts } from './lib/fourCounts.mjs'
 import { backlogFromStatus, buildInventory, collectHerdrJobs, collectSessions, collectWorktrees, fetchOpenPrs, planRows, summarizeInventory } from './lib/inventory.mjs'
 import { claudeReviewVerdict } from './lib/reviewVerdict.mjs'
 
@@ -589,6 +590,8 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     idlePrs: idlePrs(raw, now),
     duplicatePrs: backlog === null ? [] : duplicatePrs(raw, backlogIds(backlog)),
     lastDeploy: deploy,
+    // The sha is already read for the CI check; the four counts compare it with ship-bot's lastDeployedSha.
+    mainSha,
     incidents7d: incidents,
     dependabotRed: dependabotRed(openPrs),
     kitVersion,
@@ -751,6 +754,12 @@ if (isMain(import.meta.url)) {
     // The `local` object exists only when this run looked at the Mac; its absence means "not measured".
     status.local = collectLocal(join(homedir(), 'Developer', 'gorfednet'), { fetch: !process.argv.includes('--no-fetch') })
     if (status.local.dirtyClones !== null) status.dirtyLocal = status.local.dirtyClones
+  }
+  if (process.argv.includes('--local')) {
+    // Plan row 1.169: the four counts, from ship-bot's board and state on this Mac. No GitHub read. Local only.
+    const bot = join(homedir(), '.ship-bot')
+    const readJson = (f) => { try { return JSON.parse(readFileSync(join(bot, f), 'utf8')) } catch { return null } }
+    status.fourCounts = fourCounts({ board: readJson('board.json'), shipState: readJson('state.json'), repos, now: now.getTime() })
   }
   if (process.argv.includes('--local') && !process.argv.includes('--no-pr-cost')) {
     // Plan row 1.26: token cost of PRs closed in the last 7 days, from this Mac's transcripts and ~/.desk/pr-cost.jsonl.
