@@ -341,6 +341,8 @@ function validateRepo(repo, i, problems, seen) {
     if (Array.isArray(repo.deploy) && repo.deploy.some((d) => d?.onlyIfChanged)) problems.push(`${label}.release: cannot be combined with onlyIfChanged deploy steps (same reason)`)
   }
   if (versionFileRow) {
+    // pausingFiles (lib/deploy.mjs) pauses on an unlisted Dockerfile or compose file only when the literal list exists, so an empty or missing list would switch that check off (plan row 1.178).
+    if (!Array.isArray(repo.pausedIfChanged) || repo.pausedIfChanged.length === 0) problems.push(`${label}.pausedIfChanged: a version-file row (release.parts 4) needs a non-empty literal list of its Dockerfiles and compose files, since an empty one switches the unlisted-image-file pause off`)
     // Every merge is tagged or pauses the repository, so the diff since the last deploy misses nothing and pausedIfChanged is safe here.
     if (repo.deployOn !== 'merge') problems.push(`${label}.release.parts: a version-file row tags every merge, so it needs deployOn "merge"`)
     // The tag's workflow deploys and rolls back. The bot runs no step of its own, so it can never redeploy an older commit from this Mac.

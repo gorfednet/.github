@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { Board } from './board.mjs'
 import { HOLD_LABEL, READY_LABEL } from './config.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
-import { DeployLog, deployMerged, envSecrets, pagesSecrets, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
+import { DeployLog, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
 import { controlPlaneFiles, draftClaim, draftIneligibleReason } from './drafts.mjs'
 import { CONFLICTED, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, ineligibleReason, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
@@ -490,7 +490,7 @@ const PREVIEW_LIMIT = "Read from this pull request's own files: the merge also p
  */
 export async function plannedTag(github, repo, pr) {
   const paused = pausingFiles(repo, (await github.listPullFiles(repo.slug, pr.number)).map((f) => f.filename))
-  if (paused.length > 0) return `paused: would merge and push no tag, because it changes ${paused.join(', ')} (pausedIfChanged, deployed by hand); later merges would wait for --unblock ${repo.name} --deployed <sha>`
+  if (paused.length > 0) return `paused: would merge and push no tag, because it changes ${paused.join(', ')} (${pauseReason(repo, paused)}; deployed by hand); later merges would wait for --unblock ${repo.name} --deployed <sha>`
   const plan = planVersionFileTag(repo.release, await github.getFileText(repo.slug, repo.release.versionFile, pr.merge_commit_sha ?? pr.head.sha), await github.listTags(repo.slug), pr.title)
   return plan.kind === 'release' ? `planned tag ${plan.tag} ("${plan.message}"); ${repo.release.workflow} would deploy it${(repo.pausedIfChanged ?? []).length > 0 ? `. ${PREVIEW_LIMIT}` : ''}` : `no tag could be planned: ${plan.reason}`
 }
@@ -1774,7 +1774,7 @@ async function dryRunMerge(ctx, repo, pr, tag, plan) {
   const files = (await ctx.github.listPullFiles(repo.slug, pr.number)).map((f) => f.filename)
   const paused = pausingFiles(repo, files)
   if (paused.length > 0) {
-    ctx.say('info', `${tag}: would NOT deploy: changes ${paused.join(', ')} (pausedIfChanged), and would block the repo for deploys`)
+    ctx.say('info', `${tag}: would NOT deploy: changes ${paused.join(', ')} (${pauseReason(repo, paused)}), and would block the repo for deploys`)
     return
   }
   const steps = selectSteps(repo.deploy, files)
@@ -1912,8 +1912,8 @@ async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = nul
     await notify(ctx, `${repo.name} #${pr.number} merged and deployed${as}`)
   } else if (outcome.status === 'paused') {
     // The block remembers the commit: unblocking it says a person deployed that commit by hand, so the next diff starts there.
-    block(`the changes up to #${pr.number} include ${outcome.paused.join(', ')}, which this repo deploys by hand: deploy ${short(mergeSha)} by hand, then --unblock ${repo.name} --deployed ${short(mergeSha)}`, { pausedSha: mergeSha, pausedKind: plan?.kind ?? null })
-    body = `Merged as ${short(mergeSha)} but **not deployed**: the changes since the last deploy include ${outcome.paused.map((p) => `\`${p}\``).join(', ')}, which this repo never deploys unattended. Deploy ${short(mergeSha)} from a session.\n\nOnce ${short(mergeSha)} is live, run \`ship-bot --unblock ${repo.name} --deployed ${short(mergeSha)}\`: that records it as deployed, so the next release diffs from there. A plain \`--unblock\` is refused for this block.`
+    block(`the changes up to #${pr.number} include ${outcome.paused.join(', ')} (${pauseReason(repo, outcome.paused)}), which this repo deploys by hand: deploy ${short(mergeSha)} by hand, then --unblock ${repo.name} --deployed ${short(mergeSha)}`, { pausedSha: mergeSha, pausedKind: plan?.kind ?? null })
+    body = `Merged as ${short(mergeSha)} but **not deployed**: the changes since the last deploy include ${outcome.paused.map((p) => `\`${p}\``).join(', ')} (${pauseReason(repo, outcome.paused)}), which this repo never deploys unattended. Deploy ${short(mergeSha)} from a session.\n\nOnce ${short(mergeSha)} is live, run \`ship-bot --unblock ${repo.name} --deployed ${short(mergeSha)}\`: that records it as deployed, so the next release diffs from there. A plain \`--unblock\` is refused for this block.`
     ctx.say('warn', `${tag}: merged, deploy paused (${outcome.paused.join(', ')})`)
     await notify(ctx, `${repo.name} #${pr.number} merged; deploy paused for a person`)
   } else if (outcome.status === 'not-started') {

@@ -22,11 +22,24 @@ export const splitNul = (out) => out.split('\0').filter(Boolean)
 
 export const matchingFiles = (changed, patterns) => changed.filter((f) => patterns.some((p) => pathMatches(f, p)))
 
-/** A Dockerfile or compose file by name: `Dockerfile`, `api.Dockerfile`, `Dockerfile.dev`, `docker-compose.yml`, `compose.prod.yaml`. Narrow on purpose: a `.md` or a test that mentions compose is no deploy file. */
+/**
+ * A Dockerfile, Containerfile, compose file or swarm stack file by name (plan row 1.178): `Dockerfile`, `api.Dockerfile`,
+ * `Dockerfile.dev`, `Dockerfile-api`, `Dockerfile_prod`, `Dockerfile.txt`, `Containerfile`, `docker-compose.yml`,
+ * `docker_compose.yml`, `compose.prod.yaml`, `dev.compose.yml`, `stack.yml`. Narrow on purpose: a doc or source file that
+ * only mentions one (`Dockerfile.md`, `docs/compose.md`, `container.ts`, `composer.yml`) is no deploy file.
+ */
 export const isImageOrComposeFile = (path) => {
+  if (path.startsWith('.github/')) return false
   const base = path.split('/').pop()
-  if (/\.(?:md|txt|ts|tsx|js|mjs|json)$/i.test(base)) return false
-  return /^(?:[^/]*\.)?Dockerfile(?:\.[^/]*)?$/i.test(base) || /^(?:docker-)?compose(?:[.-][^/]*)?\.ya?ml$/i.test(base)
+  // By basename. An image file starts with Dockerfile or Containerfile and then ends or runs on in any `.`, `-` or `_`
+  // segments (`Dockerfile.prod.arm64`, `Dockerfile.base-image`), or ends in `.Dockerfile` (`api.Dockerfile`, with an
+  // optional suffix). build_dockerfile.py, test_dockerfile.py and dockerfile_test.go never start that way, and a
+  // source, script or doc extension rules out the rest (`dockerfile.sh`, `Dockerfile.rb`).
+  const source = /\.(?:md|ts|tsx|js|mjs|cjs|json|py|sh|go|rb|rs|java)$/i.test(base)
+  const image = /^(?:Dockerfile|Containerfile)(?:[._-][^/]*)?$/i.test(base) || /^[^/]+\.(?:Dockerfile|Containerfile)(?:[._-][^/]*)?$/i.test(base)
+  const compose = /^(?:[^/]*[._-])?compose(?:[._-][^/]*)?\.ya?ml$/i.test(base)
+  const stack = /^(?:docker-stack(?:[._-][^/]*)?|(?:[^/]*[.-])?stack)\.ya?ml$/i.test(base)
+  return (image && !source) || compose || stack
 }
 
 /**
@@ -53,6 +66,17 @@ export function pausingFiles(repo, changed) {
   const listed = matchingFiles(changed, repo.pausedIfChanged ?? [])
   if (repo.release?.parts !== 4 || !repo.pausedIfChanged?.length) return listed
   return [...listed, ...changed.filter((f) => isImageOrComposeFile(f) && !listed.includes(f))]
+}
+
+/**
+ * Why each of `paused` pauses, for the notice (plan row 1.178): a file the list names is "pausedIfChanged"; an image or
+ * compose file it does not name needs an entry, so the text says that instead of pointing at a list that lacks it.
+ */
+export function pauseReason(repo, paused) {
+  const unlisted = paused.filter((f) => matchingFiles([f], repo.pausedIfChanged ?? []).length === 0)
+  if (unlisted.length === 0) return 'pausedIfChanged'
+  const need = `${unlisted.slice(0, 5).join(', ')}${unlisted.length > 5 ? ` and ${unlisted.length - 5} more` : ''} not in pausedIfChanged: the list needs an entry`
+  return unlisted.length === paused.length ? need : `pausedIfChanged; ${need}`
 }
 
 export function selectSteps(steps, changed) {
