@@ -11,8 +11,9 @@ import { describe, it } from 'node:test'
 
 import { behindClones, collectLocal, dirtyClones, duplicatePrs, idlePrs, idleSessions, oldWorktrees } from '../scripts/lib/hygiene.mjs'
 import { aheadCounts, alertsOverdue, carryMap, ciState, collectRepo, mapLimit, dependabotRed, overdueAlerts, alertsUnreadReason, readAlerts, isPrivateRepo, latestDeploy, nextItem, PLAN_SOURCE, readPlanOfRecord, readFace, recentLines, redactRepo, repoList, dormantRepos } from '../scripts/fleet-status.mjs'
+import { fourCounts } from '../scripts/lib/fourCounts.mjs'
 import { workflowTriggers } from '../scripts/lib/workflowTriggers.mjs'
-import { digest, etStamp, faceGaps, hygiene, lowerMeridiem, render, renderFace, summaryLine } from '../scripts/write-status-md.mjs'
+import { digest, etStamp, faceGaps, hygiene, lowerMeridiem, render, renderFace, renderFourCounts, summaryLine } from '../scripts/write-status-md.mjs'
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/status.fixture.json', import.meta.url), 'utf8'))
 const schema = JSON.parse(readFileSync(new URL('../scripts/lib/status.schema.json', import.meta.url), 'utf8'))
@@ -760,5 +761,66 @@ describe('repository faces (first-release rule, plan row 1.66)', () => {
   it('accepts a face in the schema and refuses an unknown field', () => {
     assert.deepEqual(validate({ generatedAt: 'x', renderedAt: 'x', repos: [row('o/a', ok)].map((r) => ({ slug: r.slug, face: r.face })) }, schema), [])
     assert.equal(validate({ generatedAt: 'x', renderedAt: 'x', repos: [{ slug: 'o/a', face: { ...ok, surprise: 1 } }] }, schema).length, 1)
+  })
+})
+
+describe('the four counts (plan row 1.169)', () => {
+  const now = Date.parse('2026-12-01T12:00:00Z')
+  const row = (n, extra = {}) => ({ repository: 'o/r', number: n, labels: [], state: 'needs-decision', review: null, checks: null, next: '', reason: 'draft left alone', since: '2026-11-28T12:00:00Z', ...extra })
+  const board = (rows) => ({ at: '2026-12-01T11:59:00Z', rows })
+  const run = (rows, extra = {}) => fourCounts({ board: board(rows), shipState: { repos: {} }, repos: [], now, ...extra })
+  it('says not measured with no board, never four empty lists', () => {
+    assert.deepEqual(fourCounts({ board: null, shipState: null, repos: [], now }), { measured: false, why: 'no ship-bot board on this host' })
+  })
+  it('puts a first Next line that names the owner under Needs owner, and a Desk-first line not', () => {
+    const got = run([row(1, { next: 'Owner runs the check on the phone' }), row(2, { next: 'Desk: label it once the owner has read it' }), row(3, { next: 'Michael signs off' })])
+    assert.deepEqual(got.needsOwner.map((x) => x.number).sort(), [1, 3])
+    assert.equal(got.needsOwner.find((x) => x.number === 1).ageDays, 3)
+    assert.equal(got.inReview.some((x) => x.number === 2), true, 'a Desk step is in review, not the owner\'s')
+  })
+  it('lists labelled or ready rows under Ready with the blocking reason', () => {
+    const got = run([row(4, { labels: ['ready-to-merge'], state: 'waiting', reason: 'checks pending' }), row(5, { state: 'ready', reason: '' }), row(6, { labels: ['ready-to-merge', 'hold'], state: 'held', reason: 'labelled hold' })])
+    assert.deepEqual(got.ready.map((x) => [x.number, x.reason]).sort((a, b) => a[0] - b[0]), [[4, 'checks pending'], [5, 'gates pass, not merged yet'], [6, 'hold label: labelled hold']])
+    assert.equal(got.inReview.length, 0)
+  })
+  it('lists unlabelled, unclean rows under In review, not held, own-step, ignored, clean or merged ones', () => {
+    const got = run([
+      row(7, { review: 'not-run', checks: 'passing', reason: 'review not run' }),
+      row(8, { review: 'findings', reason: 'threads open' }),
+      row(9, { review: 'clean' }),
+      row(10, { state: 'held', labels: ['hold'] }),
+      row(11, { state: 'in-progress' }),
+      row(12, { reason: 'ignored (author dependabot[bot] is not allowlisted)' }),
+      row(13, { state: 'merged' }),
+    ])
+    assert.deepEqual(got.inReview.map((x) => x.number).sort((a, b) => a - b), [7, 8])
+    assert.match(got.inReview.find((x) => x.number === 7).reason, /^review not-run, checks passing: review not run/)
+  })
+  it('lists a repository whose main is past lastDeployedSha, a tag repository with work since its release, and nothing else', () => {
+    const repos = [
+      { slug: 'o/past', mainSha: 'bbbbbbb1', face: undefined },
+      { slug: 'o/same', mainSha: 'aaaaaaa1' },
+      { slug: 'o/tag', mainSha: 'ccccccc1', face: { release: 'v2.0.0', unreleasedDays: 7 } },
+      { slug: 'o/tagunread', face: { release: 'v2.0.0', unreleasedDays: null, unread: true } },
+      { slug: 'o/new', mainSha: 'ddddddd1' },
+      { slug: 'o/gone', unavailable: 'x', mainSha: 'eeeeeee1' },
+    ]
+    const shipState = { repos: { 'o/past': { lastDeployedSha: 'aaaaaaa1', lastReleasedAt: '2026-11-26T12:00:00Z' }, 'o/same': { lastDeployedSha: 'aaaaaaa1' }, 'o/tag': { lastReleasedAt: '2026-11-20T00:00:00Z' }, 'o/tagunread': { lastReleasedAt: '2026-11-20T00:00:00Z' }, 'o/gone': { lastDeployedSha: 'x' } } }
+    const got = fourCounts({ board: board([]), shipState, repos, now })
+    assert.deepEqual(got.mergedNotLive.map((x) => [x.repo, x.ageDays]), [['o/tag', 7], ['o/past', 5]])
+    assert.match(got.mergedNotLive[1].reason, /^main bbbbbbb is past the last deployed aaaaaaa$/)
+  })
+  it('names a redacted repository "(private)"', () => {
+    const got = run([row(14, { next: 'Owner decides' })], { repos: [{ slug: 'o/r', redacted: true }] })
+    assert.equal(got.needsOwner[0].repo, '(private)')
+  })
+  it('validates against the schema and renders the lists, or "Not measured" when absent', () => {
+    const counts = run([row(1, { next: 'Owner decides' })])
+    const withCounts = { ...fixture, fourCounts: counts }
+    assert.deepEqual(validate(withCounts, schema), [])
+    assert.deepEqual(validate({ ...fixture, fourCounts: { ...counts, surprise: 1 } }, schema).length, 1)
+    assert.match(renderFourCounts(withCounts), /### Needs owner: 1\n\n- o\/r#1, 3 d: Owner decides/)
+    assert.match(renderFourCounts(fixture), /^## Four counts\n\nNot measured: /)
+    assert.match(renderFourCounts({ fourCounts: { measured: false, why: 'no ship-bot board on this host' } }), /Not measured: no ship-bot board on this host\./)
   })
 })
