@@ -43,6 +43,18 @@ export function pausedPathsDrift(paths, pausedIfChanged) {
   }
 }
 
+/**
+ * The files in `changed` that pause a deploy (plan row 1.175): those `pausedIfChanged` lists, plus, on a version-file
+ * row (`release.parts` 4, whose list is a literal Dockerfile and compose list), any Dockerfile or compose file the list
+ * does not name. A new one added after the flip would otherwise deploy unpaused until someone ran `--check-paused-paths`
+ * by hand; here it pauses at merge time and the list gets a decision.
+ */
+export function pausingFiles(repo, changed) {
+  const listed = matchingFiles(changed, repo.pausedIfChanged ?? [])
+  if (repo.release?.parts !== 4 || !repo.pausedIfChanged?.length) return listed
+  return [...listed, ...changed.filter((f) => isImageOrComposeFile(f) && !listed.includes(f))]
+}
+
 export function selectSteps(steps, changed) {
   return steps.filter((s) => !s.onlyIfChanged || matchingFiles(changed, s.onlyIfChanged).length > 0)
 }
@@ -409,7 +421,7 @@ export async function deployMerged(ctx, repo, { mergeSha, log, release = null, s
   }
   log.write(base ? `\n[ship-bot] ${changed.length} path(s) changed since the last deploy ${base.slice(0, 7)}\n` : `\n[ship-bot] no known last deploy${since ? ` (${since.slice(0, 7)} is not an ancestor of ${mergeSha.slice(0, 7)})` : ''}: treating all ${changed.length} tracked path(s) as changed\n`)
 
-  const paused = matchingFiles(changed, repo.pausedIfChanged)
+  const paused = pausingFiles(repo, changed)
   if (paused.length > 0) return { status: 'paused', paused }
 
   let tagged = 'no'
