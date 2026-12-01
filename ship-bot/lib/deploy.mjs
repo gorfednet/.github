@@ -37,7 +37,7 @@ export const isImageOrComposeFile = (path) => {
   // source, script or doc extension rules out the rest (`dockerfile.sh`, `Dockerfile.rb`).
   const source = /\.(?:md|ts|tsx|js|mjs|cjs|json|py|sh|go|rb|rs|java)$/i.test(base)
   const image = /^(?:Dockerfile|Containerfile)(?:[._-][^/]*)?$/i.test(base) || /^[^/]+\.(?:Dockerfile|Containerfile)(?:[._-][^/]*)?$/i.test(base)
-  const compose = /^(?:[^/]+\.)?(?:docker[._-])?compose(?:[._-][^/]+)*\.ya?ml$/i.test(base)
+  const compose = /^(?:[^/]*[._-])?compose(?:[._-][^/]+)*\.ya?ml$/i.test(base)
   const stack = /^(?:docker-stack(?:[._-][^/]*)?|(?:[^/]*[.-])?stack)\.ya?ml$/i.test(base)
   return (image && !source) || compose || stack
 }
