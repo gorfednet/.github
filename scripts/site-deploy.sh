@@ -1425,9 +1425,13 @@ cmd_rollback() {
   fi
   [[ "${target}" != "${cur}" ]] || die "${target} is already current"
   remote_switch "${target}"
-  # In the same step: the release rolled away from stops being a target. It may have
-  # passed this script's byte-compare and still failed the caller's own live check.
-  remote_unmark "${cur}"
+  # In the same step, so the current release always carries a marker: the target is
+  # marked, since it is live and serving now. Only a rollback with no id, the caller's
+  # failed-live-check path, unmarks the release it leaves: that release passed this
+  # script's byte-compare and still failed the caller's check, so it must not be a
+  # target again. A rollback by id is an operator move and leaves the departing marker.
+  remote_mark_ok "${target}"
+  [[ -n "${want}" ]] || remote_unmark "${cur}"
   echo "current -> releases/${target} (was ${cur})"
   # When Pages serves the domain, switching nginx changes nothing a visitor sees and
   # the domain cannot show what nginx serves. A registry that cannot be read here

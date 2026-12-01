@@ -545,7 +545,26 @@ rel_c="$(abc_deploy 20260301T000003Z releaseC)"
 cp "${abc}/releases/${rel_a}/index.html" "${STUB_BODY_FILE}"
 (cd "${work}" && SITE_ROOT="${abc_root}" bash "${RUN_DEPLOY}" rollback >/dev/null 2>&1) || fail "8d: rollback from C failed"
 assert "8d: rollback from C lands on A, never on B" test "$(readlink "${abc}/current")" = "releases/${rel_a}"
-assert "8d: a rollback by id also unmarks the release it leaves" test ! -f "${abc}/verified/${rel_c}"
+assert "8d: a no-id rollback unmarks the release it leaves" test ! -f "${abc}/verified/${rel_c}"
+assert "8d: the release it lands on stays marked" test -f "${abc}/verified/${rel_a}"
+# 8e. a by-id rollback is an operator move: it marks its target, and the departing
+# release keeps the marker it had.
+cp "${abc}/releases/${rel_b}/index.html" "${STUB_BODY_FILE}"
+assert "8e: B was unmarked by the earlier no-id rollback" test ! -f "${abc}/verified/${rel_b}"
+(cd "${work}" && SITE_ROOT="${abc_root}" bash "${RUN_DEPLOY}" rollback "${rel_b}" >/dev/null 2>&1) || fail "8e: rollback by id failed"
+assert "8e: a by-id rollback marks its target" test -f "${abc}/verified/${rel_b}"
+assert "8e: a by-id rollback leaves the departing release's marker" test -f "${abc}/verified/${rel_a}"
+# 8f. A, B and C all deploy well; a flake after C sends the caller's no-id rollback
+# back, and it must land on B (the newest marked), never skip to A.
+abd_root="${tmp}/srv-abd"
+abd="${abd_root}/example.test"
+for st in 1 2 3; do
+  printf '<!doctype html><title>rel%s</title>' "${st}" >"${src}/index.html"; cp "${src}/index.html" "${STUB_BODY_FILE}"
+  (cd "${work}" && SITE_ROOT="${abd_root}" SITE_NOW="2026040${st}T000000Z" bash "${RUN_DEPLOY}" deploy dist >/dev/null 2>&1) || fail "8f: deploy ${st} failed"
+done
+cp "$(ls -d "${abd}"/releases/20260402T000000Z-*)/index.html" "${STUB_BODY_FILE}"
+(cd "${work}" && SITE_ROOT="${abd_root}" bash "${RUN_DEPLOY}" rollback >/dev/null 2>&1) || fail "8f: no-id rollback from C failed"
+assert "8f: a no-id rollback from C lands on B, not A" test "$(readlink "${abd}/current" | sed 's#.*/20260402#20260402#; s#-.*##')" = 20260402T000000Z
 cp "${site_dir}/releases/${ids[0]}/index.html" "${src}/index.html"
 cp "${src}/index.html" "${STUB_BODY_FILE}"
 pass
