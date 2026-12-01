@@ -348,6 +348,29 @@ describe('a version-file row in a pass', () => {
     assert.equal(s.runner.ofKind('notify').length, notified + 1, 'only the deployed notice')
   })
 
+  it('a run that ended after a long sleep right after the merge, with no run id on record yet, raises no 4-hour notice', async () => {
+    const s = start()
+    await s.run()
+    assert.equal(s.state().repo(SLUG).tagDeploy.runId, undefined)
+    const notified = s.runner.ofKind('notify').length
+    s.clock.advance(300)
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun({ status: 'completed', conclusion: 'success' })
+    s.github.runJobs = jobs('success', 'skipped')
+    await s.run()
+    assert.equal(s.state().repo(SLUG).lastDeployedSha, MERGE)
+    assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 0)
+    assert.equal(s.runner.ofKind('notify').length, notified + 1, 'only the deployed notice')
+    // Near miss: the same sleep with the run still going does notify.
+    const live = start()
+    await live.run()
+    live.clock.advance(300)
+    live.github.workflowRuns = [tagRun()]
+    live.github.workflowRun = tagRun()
+    await live.run()
+    assert.equal(live.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 1)
+  })
+
   it('the 4-hour notice still fires when the run cannot be read, and when the row lost its workflow', async () => {
     const s = start()
     await s.run()

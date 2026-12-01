@@ -396,12 +396,20 @@ export const TAG_RUN_LONG_MS = 4 * 60 * 60_000
  * is not known to be finished, so the notice goes out.
  */
 async function runFinished(ctx, repo, workflow, d) {
-  if (!workflow || !d.runId) return false
+  if (!workflow) return false
   try {
-    return (await ctx.github.getWorkflowRun(repo.slug, d.runId))?.status === 'completed'
+    // The merge pass records no run id, so look the run up like watchTagDeploy does: a pass after a long sleep right after a merge has none yet.
+    const id = d.runId ?? (await findTagRun(ctx, repo, workflow, d))?.id
+    if (!id) return false
+    return (await ctx.github.getWorkflowRun(repo.slug, id))?.status === 'completed'
   } catch {
     return false
   }
+}
+
+/** The workflow run the tag's push started: a push event on the tag, from the tagged commit, of the row's workflow. */
+async function findTagRun(ctx, repo, workflow, d) {
+  return (await ctx.github.listWorkflowRuns(repo.slug, d.mergeSha)).find((r) => r.event === 'push' && r.head_branch === d.tag && String(r.path).split('@')[0].endsWith(`/${workflow}`))
 }
 
 /**
@@ -432,7 +440,7 @@ async function watchTagDeploy(ctx, repo, rs) {
   checkQuota(ctx)
   let status = null
   if (!d.runId) {
-    const run = (await ctx.github.listWorkflowRuns(repo.slug, d.mergeSha)).find((r) => r.event === 'push' && r.head_branch === d.tag && String(r.path).split('@')[0].endsWith(`/${workflow}`))
+    const run = await findTagRun(ctx, repo, workflow, d)
     if (run) {
       d.runId = run.id
       ctx.state.save()
