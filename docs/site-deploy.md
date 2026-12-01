@@ -26,7 +26,7 @@ The web server serves `current` read-only.
 4. Keeps the newest `SITE_KEEP` releases, and the release that was current before the deploy, so up to `SITE_KEEP`+1 stay on disk
 5. Compares the live site's `index.html` with the uploaded one byte for byte. If they differ, it switches `current` back and exits non-zero. If they match, it writes a marker, `<site>/verified/<id>`, outside the served release. A deploy with no live check to run (Pages-served domain, no live URL) is marked too.
 
-`rollback` with no id steps back to the newest older release that has a marker. A failed deploy is kept and has none, so it is skipped. With no marked older release it refuses and says so. It never guesses, and releases from before the markers existed count as unmarked: use `rollback <id>` with an id from `list`. `rollback <id>` switches to any release. Prune removes a pruned release's marker.
+`rollback` with no id steps back to the newest older release that has a marker. A failed deploy is kept and has none, so it is skipped. With no marked older release it refuses and says so. It never guesses. The first deploy to a site with no `verified/` directory also marks the release that was current before it, since it was live and serving. Use `rollback <id>` with an id from `list` for anything else. `rollback <id>` switches to any release. Prune removes a pruned release's marker.
 
 `scripts/test-site-deploy.sh` runs all of this against a temporary directory.
 

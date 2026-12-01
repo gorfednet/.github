@@ -556,6 +556,22 @@ mkdir -p '${SITE_DIR}/verified'
 : > '${SITE_DIR}/verified/${id}'"
 }
 
+# remote_backfill_marker <release-id>: a site deployed before markers existed has no
+# verified/ directory. The release that is current when the first marking deploy runs
+# was live and serving, so it is marked once, or a rollback with no id right after
+# that deploy would find nothing to step back to. Never touches a site that already
+# has markers.
+remote_backfill_marker() {
+  local id="$1"
+  [[ -n "${id}" ]] || return 0
+  remote "set -eu
+d='${SITE_DIR}'
+if [ ! -d \"\$d/verified\" ] && [ -d \"\$d/releases/${id}\" ]; then
+  mkdir -p \"\$d/verified\"
+  : > \"\$d/verified/${id}\"
+fi"
+}
+
 # Names of marked releases, one per line.
 remote_verified() {
   remote "set -eu
@@ -1265,6 +1281,7 @@ publish_dapyllil() {
     die "release refused (exit ${check}); nothing was published and current is unchanged"
   fi
 
+  remote_backfill_marker "${prev}"
   remote_promote "${id}"
   remote_switch "${id}"
   echo "current -> releases/${id}"

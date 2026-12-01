@@ -253,7 +253,11 @@ mkdir -p "${prune_site}/example.test/releases"
 for n in 1 2 3 4 5 6 7 8; do mkdir "${prune_site}/example.test/releases/2025010${n}T000000Z-aaaaaaa"; done
 mkdir "${prune_site}/example.test/releases/keepme-not-a-release"
 ln -s releases/20250101T000000Z-aaaaaaa "${prune_site}/example.test/current"
+mkdir "${prune_site}/example.test/verified"
+for n in 1 2 8; do : >"${prune_site}/example.test/verified/2025010${n}T000000Z-aaaaaaa"; done
 (cd "${work}" && SITE_ROOT="${prune_site}" SITE_KEEP=3 bash "${RUN_DEPLOY}" prune >/dev/null)
+assert "prune must remove the marker of a release it removes" test ! -e "${prune_site}/example.test/verified/20250102T000000Z-aaaaaaa"
+assert "prune must keep the markers of releases it keeps" test -f "${prune_site}/example.test/verified/20250108T000000Z-aaaaaaa" -a -f "${prune_site}/example.test/verified/20250101T000000Z-aaaaaaa"
 p="${prune_site}/example.test/releases"
 assert "prune must never remove the current target, however old" test -d "${p}/20250101T000000Z-aaaaaaa"
 assert "prune must keep the newest SITE_KEEP" test -d "${p}/20250108T000000Z-aaaaaaa" -a -d "${p}/20250107T000000Z-aaaaaaa" -a -d "${p}/20250106T000000Z-aaaaaaa"
@@ -399,6 +403,8 @@ git clone -q "${tmp}/origin.git" "${other}"
 printf 'SITE=not-in-fleet.test\nSITE_ROOT=%s\n' "${remote_root}" >"${other}/.deploy-env"
 (cd "${other}" && SITE_NOW=20260102T000001Z bash "${RUN_DEPLOY}" deploy "${src}" >"${tmp}/skip.out" 2>&1) || fail "a non-fleet site must deploy"
 grep -q 'Live check skipped' "${tmp}/skip.out" || fail "a skipped live check must say so"
+skip_cur="$(readlink "${remote_root}/not-in-fleet.test/current" | sed 's#^releases/##')"
+assert "a deploy with no live check to run is marked too" test -f "${remote_root}/not-in-fleet.test/verified/${skip_cur}"
 pass
 : >"${STUB_CURL_LOG}"
 (cd "${other}" && SITE_LIVE_URL=https://custom.test/ SITE_NOW=20260102T000002Z bash "${RUN_DEPLOY}" deploy "${src}" >/dev/null 2>&1) || fail "SITE_LIVE_URL deploy failed"
@@ -485,6 +491,32 @@ failed_rel="$(ls -1 "${site_dir}/releases" | sort | tail -1)"
 assert "8b: a failed deploy leaves its release unmarked" test ! -f "${site_dir}/verified/${failed_rel}"
 assert "8b: the failed deploy rolled back to the marked one" test "$(current_id)" = "${before}"
 cp "${site_dir}/releases/${before}/index.html" "${STUB_BODY_FILE}"
+pass
+
+# 8c. a site deployed before markers existed has no verified/ directory. The first
+# deploy marks the release that was current (live and serving), so a later failed
+# step's no-id rollback has somewhere to go.
+legacy_root="${tmp}/srv-legacy"
+legacy="${legacy_root}/example.test"
+old_rel="20250101T000000Z-oldoldo"
+mkdir -p "${legacy}/releases/${old_rel}"
+printf '<!doctype html><title>pre-change</title>' >"${legacy}/releases/${old_rel}/index.html"
+ln -s "releases/${old_rel}" "${legacy}/current"
+printf '<!doctype html><title>post-change</title>' >"${src}/index.html"
+cp "${src}/index.html" "${STUB_BODY_FILE}"
+(cd "${work}" && SITE_ROOT="${legacy_root}" SITE_NOW=20260201T000000Z bash "${RUN_DEPLOY}" deploy dist >"${tmp}/legacy.out" 2>&1) || { cat "${tmp}/legacy.out"; fail "8c: deploy to a legacy site failed"; }
+assert "8c: the pre-change release is marked by the first deploy" test -f "${legacy}/verified/${old_rel}"
+# a later step of the row (its own live check) fails, so the bot runs make rollback
+cp "${legacy}/releases/${old_rel}/index.html" "${STUB_BODY_FILE}"
+(cd "${work}" && SITE_ROOT="${legacy_root}" bash "${RUN_DEPLOY}" rollback >"${tmp}/legacy-rb.out" 2>&1) || { cat "${tmp}/legacy-rb.out"; fail "8c: no-id rollback on a legacy site must reach the pre-change release"; }
+assert "8c: rollback landed on the pre-change release" test "$(readlink "${legacy}/current")" = "releases/${old_rel}"
+# the backfill happens once: a site that has markers never gets its current marked by a deploy
+rm -f "${legacy}/verified/${old_rel}"; : >"${legacy}/verified/20260201T000000Z-keep"
+cp "${src}/index.html" "${STUB_BODY_FILE}"
+(cd "${work}" && SITE_ROOT="${legacy_root}" SITE_NOW=20260202T000000Z bash "${RUN_DEPLOY}" deploy dist >/dev/null 2>&1) || fail "8c: second deploy failed"
+assert "8c: a site that already has markers is not backfilled" test ! -f "${legacy}/verified/${old_rel}"
+cp "${site_dir}/releases/${ids[0]}/index.html" "${src}/index.html"
+cp "${src}/index.html" "${STUB_BODY_FILE}"
 pass
 
 # ---- 9. unsafe SITE values -------------------------------------------------
