@@ -1042,6 +1042,18 @@ describe('--check-patch', () => {
     assert.equal(allowed.code, 0, allowed.out)
   })
 
+  it('row 1.184: the newest is the latest merge, not the most recently touched PR', async () => {
+    const at = (number, sha, merged_at) => ({ number, merged_at, head: { sha } })
+    // #3 merged first and carries "old", but was touched last, so it is listed first.
+    const pulls = [at(3, 's3', '2026-11-01T12:00:00Z'), at(5, 's1', '2026-11-07T12:00:00Z'), at(4, 's2', '2026-11-05T12:00:00Z')]
+    const gh = new FakeGitHub({ mergedPulls: pulls, runsBySha: { s1: greenRuns(['new']), s2: greenRuns(['old']), s3: greenRuns(['old']) } })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['old'] } } }, gh)
+    assert.equal(code, 1, out)
+    assert.match(out, /not on the newest, #5/)
+    const ok = await check({ repos: { [slug]: { expectedChecks: ['new'] } } }, gh)
+    assert.equal(ok.code, 0, ok.out)
+  })
+
   it('row 1.184: a low quota stops the check before it reads, as an error', async () => {
     const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) })
     gh.lowQuota = () => ({ remaining: 100, resetAt: '2026-10-09T13:00:00Z', resource: 'core' })

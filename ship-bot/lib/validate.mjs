@@ -148,7 +148,9 @@ export async function checkPatchedNames({ patch, config, github, sample = VALIDA
       const pulls = afterLabel ? await github.listMergedPulls(slug, sample, READY_LABEL) : await github.listMergedPulls(slug, sample)
       const seen = new Map()
       let newest = new Set()
-      for (const [i, pr] of pulls.entries()) {
+      // The list is sorted by last update, so a comment on an old PR puts it first: the newest is the latest merge.
+      const byMerge = [...pulls].sort((a, b) => Date.parse(b.merged_at ?? 0) - Date.parse(a.merged_at ?? 0))
+      for (const [i, pr] of byMerge.entries()) {
         // About 7 calls a repository: stop, never spend what the bot's own passes need.
         const low = github.lowQuota?.()
         if (low) throw new Error(`GitHub quota low (${low.remaining} left, resets ${low.resetAt}); stopped before reading #${pr.number}`)
