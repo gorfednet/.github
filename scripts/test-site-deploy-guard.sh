@@ -281,6 +281,39 @@ fi
 grep -q '^ls-remote$' "${tmp_dir}/order.log" || fail "the stale-helper check did not run"
 [[ "$(readlink "${rb}/current")" == releases/20260101T000001Z-aaa ]] || { cat "${tmp_dir}/out" >&2; fail "rollback with no id must switch despite a stale helper"; }
 grep -q 'never blocked by this check' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "rollback with no id must warn about the stale helper"; }
+# A stalled GitHub (git sleeps past the bound) must not hang warn mode: it warns and
+# returns the rollback's own exit code within the bound (row 1.188).
+ln -sfn releases/20260101T000002Z-bbb "${rb}/current"
+mkdir -p "${tmp_dir}/stallshim"
+cat > "${tmp_dir}/stallshim/git" <<SHIM
+#!/bin/bash
+for a in "\$@"; do
+  if [[ "\$a" == ls-remote || "\$a" == fetch ]]; then sleep 30; exit 0; fi
+done
+exec "${real_git}" "\$@"
+SHIM
+chmod +x "${tmp_dir}/stallshim/git"
+cp "${tmp_dir}/gitshim/curl" "${tmp_dir}/stallshim/curl"
+stall_start=$SECONDS
+if ! ( cd "${c}" && SITE_DEPLOY_WARN_GIT_TIMEOUT=2 PATH="${tmp_dir}/stallshim:${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1; then
+  cat "${tmp_dir}/out" >&2; fail "stalled git: rollback with no id must still exit 0"
+fi
+(( SECONDS - stall_start < 15 )) || fail "stalled git: warn mode must return within the bound, took $((SECONDS - stall_start))s"
+grep -q 'never blocked by this check' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "stalled git: rollback must warn"; }
+[[ "$(readlink "${rb}/current")" == releases/20260101T000001Z-aaa ]] || fail "stalled git: rollback must still switch"
+# the shell fallback (no timeout command) is bounded too
+mkdir -p "${tmp_dir}/notimeout"
+for d in /usr/bin /bin /usr/local/bin /opt/homebrew/bin; do
+  [[ -d "${d}" ]] || continue
+  for f in "${d}"/*; do
+    n="${f##*/}"; [[ "${n}" == timeout || "${n}" == gtimeout || "${n}" == git ]] && continue
+    [[ -e "${tmp_dir}/notimeout/${n}" ]] || ln -s "${f}" "${tmp_dir}/notimeout/${n}" 2>/dev/null || true
+  done
+done
+ln -sfn releases/20260101T000002Z-bbb "${rb}/current"
+stall_start=$SECONDS
+( cd "${c}" && SITE_DEPLOY_WARN_GIT_TIMEOUT=2 PATH="${tmp_dir}/stallshim:${tmp_dir}/notimeout" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1 || { cat "${tmp_dir}/out" >&2; fail "fallback: rollback must exit 0"; }
+(( SECONDS - stall_start < 15 )) || fail "fallback: warn mode must return within the bound"
 git -C "${helper_repo}" pull -q --ff-only
 
 echo "site-deploy fresh-tree guard tests passed."

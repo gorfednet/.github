@@ -167,6 +167,25 @@ require_clean_upload() {
   return 0
 }
 
+# Run a command, killing it after MERGED_TIP_GIT_BOUND seconds when that is set (warn
+# mode only; refuse mode leaves it unset and runs unbounded, as before). Exit 124 on a
+# stall. Uses `timeout` where it exists (the pool hosts and this Mac have it), else a
+# background watchdog. Row 1.188: a stalled GitHub must not hold the rollback's exit code.
+bounded_git() {
+  local secs="${MERGED_TIP_GIT_BOUND:-}"
+  if [[ -z "${secs}" ]]; then "$@"; return; fi
+  if command -v timeout >/dev/null 2>&1; then timeout -k 2 "${secs}" "$@"; return; fi
+  local pid wd rc
+  "$@" &
+  pid=$!
+  ( sleep "${secs}"; pkill -P "${pid}" 2>/dev/null; kill "${pid}" 2>/dev/null ) >/dev/null 2>&1 &
+  wd=$!
+  wait "${pid}"; rc=$?
+  kill "${wd}" 2>/dev/null; wait "${wd}" 2>/dev/null
+  [[ "${rc}" -ge 128 ]] && rc=124
+  return "${rc}"
+}
+
 # Refuse to publish anything but the merged tip of the repository's default
 # branch. Incident 2026-10-20: blackpixelrecords.com's clone sat on an old main
 # commit after its Plausible PR had merged upstream. `make deploy` from it would
@@ -222,12 +241,12 @@ require_merged_tip() {
     head="$(git -C "${top}" rev-parse HEAD 2>/dev/null)" || head=""
     # The remote names its own default branch; do not assume it is main.
     local symref
-    symref="$(GIT_TERMINAL_PROMPT=0 git -C "${top}" ls-remote --symref origin HEAD 2>/dev/null |
+    symref="$(GIT_TERMINAL_PROMPT=0 bounded_git git -C "${top}" ls-remote --symref origin HEAD 2>/dev/null |
       sed -n 's|^ref: refs/heads/\(.*\)[[:space:]]HEAD$|\1|p' | head -1)" || symref=""
     branch="${symref}"
     if [[ -z "${branch}" ]]; then
       problems+=("could not read the default branch of origin (is the network up and origin set?). A deploy cannot tell whether this is the latest code.")
-    elif ! GIT_TERMINAL_PROMPT=0 git -C "${top}" fetch --quiet origin \
+    elif ! GIT_TERMINAL_PROMPT=0 bounded_git git -C "${top}" fetch --quiet origin \
       "+refs/heads/${branch}:refs/remotes/origin/${branch}" 2>/dev/null; then
       problems+=("could not fetch origin/${branch}. A deploy cannot tell whether this is the latest code.")
     else
@@ -1211,7 +1230,9 @@ publish_pages() {
 # repository since the deploy must never leave the bad release serving.
 require_helper_tip() {
   local mode="${1:-refuse}"
-  if ! require_merged_tip "${SCRIPT_DIR}" "" 2>"${TMPDIR:-/tmp}/site-deploy-self.$$"; then
+  local bound=""
+  [[ "${mode}" == warn ]] && bound="${SITE_DEPLOY_WARN_GIT_TIMEOUT:-20}"
+  if ! MERGED_TIP_GIT_BOUND="${bound}" require_merged_tip "${SCRIPT_DIR}" "" 2>"${TMPDIR:-/tmp}/site-deploy-self.$$"; then
     {
       echo "[site-deploy] The deploy helper itself is not the merged tip of its repository (${SCRIPT_DIR%/scripts}):"
       sed 's/^/  /' "${TMPDIR:-/tmp}/site-deploy-self.$$"
