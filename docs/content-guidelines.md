@@ -1,6 +1,6 @@
 # Content guidelines
 
-For every site Michael publishes: 4thcltr.com, heuristics.4thcltr.com, papers.4thcltr.com and gorfed.net; the product sites BinderCurve, MoonMan, Promptboi, Denseware and ssatcy.com; the music and label sites gorfmusic.com, subrythm.com, blackpixelrecords.com, anal0g.org and ACID2REAPER; and the repositories behind them. Every word a visitor reads follows this, whoever or whatever wrote it. The guideline is distributed with the verification kit; change it upstream in gorfednet/.github, then refresh the kit in each repository. The voice lint (`check-voice`) enforces the parts a machine can check and fails the build when they slip.
+For every site Michael publishes: 4thcltr.com, heuristics.4thcltr.com, papers.4thcltr.com and gorfed.net; the product sites BinderCurve, MoonMan, Promptboi, Denseware and ssatcy.com; the music and label sites gorfmusic.com, subrythm.com, blackpixelrecords.com, anal0g.org and ACID2REAPER; and the repositories behind them. Every word a visitor reads follows this, whoever or whatever wrote it. Operational and legal text has named homes (rule 11): the terms page, the privacy policy, a contract and a confirmation email. Those follow the voice rules too. The guideline is distributed with the verification kit; change it upstream in gorfednet/.github, then refresh the kit in each repository. The voice lint (`check-voice`) enforces the parts a machine can check and fails the build when they slip.
 
 The aim, decided 30 October 2026: the sites sound like the person or the product behind them, not like a model. The practice is 1 person, so his sites say "I". Contractions are used where speech would use them.
 
@@ -37,7 +37,16 @@ On heuristics.4thcltr.com the method and limits lines say "I", because Michael b
 8. **No hedges and no intensifiers.** Not "quite", "truly", "simply", "seamless", "robust", "cutting-edge", "ensure", "powerful", "delightful", "intuitive", "best-in-class", "world-class". If a claim needs a number, give the number; if there is no number, drop the claim.
 9. **No filler openers.** Not "In today's", "It's worth noting", "Importantly", "Ultimately", "At the end of the day", "Whether you're", "in order to", "the fact that".
 10. **Tics are rationed.** "Without saying so", "as if", "whatever the", "nothing is drawn", "the rest": at most once per page, never in a summary or a heading.
-11. **No process detail (owner, 6 November 2026).** Profiles, bios, About pages, product pages and social copy say what shipped, who it's for and what it does. They leave out how the engineering checks work: gates, CI, test floors, merge or deploy rules, runner pools, review bots. "I own the product and the design system" stays. "Changes pass gates I wrote before they merge" goes. The exception is a page whose job is to explain the method, such as the assessment method and limits, a paper or a README.
+11. **No internal notes or process detail (owner, 6 November 2026, widened 21 November 2026).** Visitor copy says only what a visitor needs to choose and act. That's what shipped, who it's for, what it does and what to do next. These 3 kinds of internal note stay off the page.
+    - Process detail is how the engineering checks work. It covers gates, CI, test floors, merge or deploy rules, runner pools and review bots. "I own the product and the design system" stays. "Changes pass gates I wrote before they merge" goes. A page whose job is to explain the method is exempt. Examples are the assessment method and limits, a paper or a README.
+    - Operational notes are deposit rules, travel holds, scheduling rules and buffers, vendor rules and setup, and how a booking tool is configured. None of it goes on a visitor page such as a home, booking, product or about page, or in form copy. Its homes are the terms page, a contract, a confirmation email and a README. Send it to the person who needs it, when they need it.
+    - Privacy notes go in the site's privacy policy, as a rule decided on 21 November 2026. That covers any note about data handling, processors, cookies, recording or retention. Unless the law requires it where data is collected, none of it goes in page or form copy. The privacy policy is its home. Next to a button or form goes at most a plain link to the privacy policy. Add any notice the law requires, such as a recording or consent line. Legal terms go on the terms page.
+
+    Test. If the visitor would act no differently without the sentence, it's a note to ourselves. Cut it or move it.
+
+    Both examples come from the gorfmusic.com booking page on 21 November 2026. The owner's words that day were "pay attention to whats internal notes vs client facing messaging".
+    - A paragraph on a deposit and a travel hold sat above the booking button. It's an operational note, so it came off the page.
+    - Beside the button, another paragraph explained how Calendly sets cookies and runs a notetaker. It's a privacy note, so it moved to the privacy policy at /privacy/. The one line saying the call is recorded, if the law requires it there, stays beside the button.
 
 ## Sound like a person
 
@@ -105,6 +114,9 @@ One "I built" on a page is a claim he can make. The fault is a run of them.
 - Button and link labels are verb first and name the destination or result: "Download the PDF", "Order an analysis", not "Learn more", "Get started", "Read more", "Click here".
 - The link to the AI Use Levels spec reads "Read more about AI Use Levels" on every site, linked as a whole. It names its destination, so the ban on a bare "Read more" doesn't apply.
 - Error and empty states say what happened, what it means and what to do, in that order, in one or two sentences.
+- A footer links to another site only when its own site owns the subject. On 28 November 2026 the owner put it as "you put links on a record label for bands not on it". A label doesn't link bands that aren't on it. A band site doesn't link the label or other acts. The link to AI Use Levels is the one exception.
+- On sites, the AI use item always carries the AI use icon and reads "[icon] AI Use", with Use capitalized. It reads "[icon] AI USE" only where the footer sets its text in all caps. On 29 November 2026 the owner put it as "If not all caps, lets use "[icon] AI Use" with Use capitalized on sites as a rule", then "there should always be an AI use icon".
+- A site's standing statement about AI use appears only inside its AI use overlay or panel. It never appears in the footer or the page body. On a music site it says no AI is used to write, produce, process, mix or master the music. A bio, FAQ or article that mentions AI in passing is not the standing statement, and this rule leaves it alone. On 28 November 2026 the owner put it as "the AI statement should always live within the overlay behind the interaction on all our sites - it's too prominent to show overtly in the footer". Placement is a standard on every site: the statement is the first thing in the overlay body, under the header, above the tag and above the divider line. A site that makes or publishes music, ssatcy.com and denseware.com included, opens with the no-AI music line. On 29 November 2026 the owner put it as "I prefer this note going at the top of this module, before the tag, under the header before the line break as a standard".
 - Captions say what the picture shows and when it was taken. Never "as seen here".
 
 ## Numbers, names and spelling
@@ -156,8 +168,8 @@ Lines 1 to 8 as they read on 30 October 2026, rewritten under the 6 November bas
    - Before: "I've produced as Gorf since 2003, with Denseware and SSATCY alongside. I've logged 47 performances since 2004."
    - After: "Producing as Gorf since 2003, with Denseware and SSATCY alongside. Logged 47 performances since 2004."
 10. Role entry under its job title (gorfed.net)
-    - Before: "I managed people in TD Invent's Human-Centered Design Practice. I led design teams across Wealth, on WebBroker, Web Business Banking, TD Asset Management and EasyWeb."
-    - After: "Managed people in TD Invent's Human-Centered Design Practice. Led design teams across Wealth, on WebBroker, Web Business Banking, TD Asset Management and EasyWeb."
+    - Before: "I managed 3 direct reports in TD Invent's Human-Centered Design Practice. I was the most senior hands-on craft leader on a Wealth design team of about 22."
+    - After: "Managed 3 direct reports in TD Invent's Human-Centered Design Practice. Most senior hands-on craft leader on a Wealth design team of about 22."
 11. heuristics.4thcltr.com, method page
     - Before: "I publish each analysis for criticism and review, and I write it for the company's own digital product team."
     - After: "I publish each analysis for criticism and review. It's written for the company's own digital product team."

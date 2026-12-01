@@ -27,10 +27,12 @@
  * The bot reads labels and lines; it cannot prove the gate or the smoke ran.
  * The session that labels the release does them and says where the output is.
  *
- * `deployOn: "merge"` keeps the old behaviour (every merge deploys) for a row
- * whose deploy no visitor sees; the row says why in `deployOnMergeReason`.
+ * `deployOn: "merge"` deploys on every merge; the row says why in
+ * `deployOnMergeReason`. A tag
+ * repo on such a row tags every merge: from its `Release:` line, or with no
+ * line one patch above the newest tag with the title as the sentence (row 1.101).
  */
-import { planRelease } from './release.mjs'
+import { parseRelease, planRelease, planVersionFileTag } from './release.mjs'
 
 export const RELEASE_LABEL = 'release'
 export const HOTFIX_LABEL = 'hotfix'
@@ -108,6 +110,7 @@ export function parseExemption(body) {
  * @param {object} pr the pull request as re-read right before the merge
  * @param {object} ctx
  * @param {() => Promise<string[]>} ctx.tags every tag in the repository (asked only for a row with `release`)
+ * @param {() => Promise<string|null>} ctx.versionFile the version file's text at the merge (asked only for a row with `release.parts` 4)
  * @param {() => Promise<string|null>} ctx.mainSha the default branch's head right now
  * @param {() => Promise<string|null>} ctx.headCovers GitHub's compare status of main...head ('ahead' or 'identical' means the head contains main)
  * @param {{lastDeployedSha?: string, lastReleasedAt?: string}} ctx.repoState
@@ -115,22 +118,34 @@ export function parseExemption(body) {
  *   {deploy: true, kind: 'merge'|'release'|'hotfix', tag?: object, exemption?: string, why?: string}>}
  *   `tag` is the release-tag plan (lib/release.mjs) for a row with `release`.
  */
-export async function planDeploy(repo, pr, { tags, mainSha, headCovers, repoState }) {
+export async function planDeploy(repo, pr, { tags, mainSha, headCovers, repoState, versionFile }) {
   const body = pr.body ?? ''
   // Case-insensitive: a `Release` label is a release that was meant, not a quiet plain merge.
   const labels = (pr.labels ?? []).map((l) => String(l.name).toLowerCase())
 
   // A tag repo's `Release:` line is its version. Read it in every mode so a bad one never merges quietly.
+  // Where every merge deploys, a description with no line is tagged from the title (plan row 1.101), so the
+  // title is handed over on that row only; a row that deploys from a labelled release still needs its line.
   let tag = null
-  if (repo.release) {
-    tag = planRelease(repo.release, body, await tags())
-    if (tag.kind === 'invalid') return { deploy: false, kind: 'invalid', reason: `the \`Release:\` line is wrong: ${tag.reason}`, key: 'release-line' }
+  if (repo.release?.parts === 4) {
+    // The tag is the version file's line (plan row 1.109). A `Release:` line would state a second version, so it is refused, never ignored.
+    if (parseRelease(body).kind !== 'none') return { deploy: false, kind: 'invalid', reason: `this repo's tag comes from ${repo.release.versionFile}, so take the \`Release:\` line out`, key: 'release-file' }
+    tag = planVersionFileTag(repo.release, await versionFile(), await tags(), pr.title)
+    if (tag.kind === 'invalid') return { deploy: false, kind: 'invalid', reason: `no tag could be planned: ${tag.reason}`, key: 'release-file' }
+  } else if (repo.release) {
+    tag = planRelease(repo.release, body, await tags(), repo.deployOn === 'merge' ? { title: pr.title ?? '' } : {})
+    if (tag.kind === 'invalid') {
+      return tag.auto
+        ? { deploy: false, kind: 'invalid', reason: `it has no \`Release:\` line and no automatic tag could be planned: ${tag.reason}`, key: 'release-auto' }
+        : { deploy: false, kind: 'invalid', reason: `the \`Release:\` line is wrong: ${tag.reason}`, key: 'release-line' }
+    }
   }
 
   if (repo.deployOn === 'merge') {
-    // The old behaviour: every merge deploys, except that a tag repo deploys only a pull request with a Release line.
-    if (tag && tag.kind === 'none') return { deploy: false, kind: 'none' }
-    return { deploy: true, kind: 'merge', tag: tag?.kind === 'release' ? tag : null }
+    // Every merge deploys. A tag repo deploys only from a tag, and with the title given planRelease always
+    // answers with one or refuses, so this stays closed if that ever changes: no tag, no deploy.
+    if (tag && tag.kind !== 'release') return { deploy: false, kind: 'none' }
+    return { deploy: true, kind: 'merge', tag }
   }
 
   const release = labels.includes(RELEASE_LABEL)

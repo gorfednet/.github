@@ -3,7 +3,7 @@
  *
  * Tests never construct this; they inject a fake with the same methods. The
  * method list below is the whole surface, and only `createComment`,
- * `mergePull`, `createRelease`, `markReady` and `addLabels` write. `guardWrites` wraps any client so a dry run cannot reach
+ * `mergePull`, `createRelease`, `markReady`, `addLabels`, `removeLabel` and `rerunFailedJobs` write. `guardWrites` wraps any client so a dry run cannot reach
  * them even if the bot's own logic were wrong.
  *
  * Quota (plan row 1.3, 13 November 2026: the owner's 5,000 an hour ran out at
@@ -21,7 +21,7 @@
 const API = 'https://api.github.com'
 export const MIN_REMAINING = 200
 
-export const WRITE_METHODS = new Set(['createComment', 'mergePull', 'createRelease', 'markReady', 'addLabels', 'removeLabel'])
+export const WRITE_METHODS = new Set(['createComment', 'mergePull', 'createRelease', 'markReady', 'addLabels', 'removeLabel', 'rerunFailedJobs'])
 
 export class GitHubError extends Error {
   constructor(method, path, status, message) {
@@ -144,6 +144,14 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     /** The core quota is under minRemaining: the next request would throw RateLimitError. */
     lowQuota,
     getRepo: (slug) => request('GET', `/repos/${slug}`),
+    /** Every ruleset that applies to the repository, organisation ones included, each fetched singly so its conditions, rules and bypass list are there (plan row 1.173). */
+    listRulesets: async (slug) => {
+      const list = await paginate(`/repos/${slug}/rulesets?includes_parents=true`)
+      return Promise.all(list.map((r) => request('GET', `/repos/${slug}/rulesets/${r.id}?includes_parents=true`)))
+    },
+    /** Every file path at a ref, or null when GitHub says the list is cut short (a check that needs all of them must refuse then). */
+    listTreePaths: (slug, ref) =>
+      request('GET', `/repos/${slug}/git/trees/${encodeURIComponent(ref)}?recursive=1`).then((d) => (d && Array.isArray(d.tree) && !d.truncated ? d.tree.filter((t) => t.type === 'blob').map((t) => t.path) : null)),
     listOpenPulls: (slug) => paginate(`/repos/${slug}/pulls?state=open&sort=created&direction=asc`),
     getPull: (slug, n) => request('GET', `/repos/${slug}/pulls/${n}`),
     /** The branch's head commit right now, for a hotfix's "main is still what was deployed" check (lib/deploy-plan.mjs). */
@@ -151,6 +159,24 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     /** GitHub's compare of base...head: 'ahead', 'identical', 'behind' or 'diverged'. A release head must contain main (lib/deploy-plan.mjs). */
     compareStatus: (slug, base, head) => request('GET', `/repos/${slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`).then((r) => r?.status ?? null),
     /** The `limit` most recently merged pull requests (closed-but-unmerged ones are skipped), only those carrying `label` when given. Used by --validate only. */
+    /**
+     * Every path that changed between base and head (a rename counts as both names), for the --record-deployed
+     * paused-path proof. Returns null when the list may be partial: GitHub caps a compare at 300 files, so a list
+     * that reaches the cap is unusable and the caller refuses.
+     */
+    async compareFiles(slug, base, head) {
+      // The changed-file list is on the first page only and holds at most 300 files for the whole comparison.
+      const data = await request('GET', `/repos/${slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`)
+      const files = data?.files
+      if (!Array.isArray(files) || files.length >= 300) return null
+      const names = new Set()
+      for (const f of files) {
+        if (f?.filename) names.add(f.filename)
+        if (f?.previous_filename) names.add(f.previous_filename)
+      }
+      return [...names]
+    },
+
     async listMergedPulls(slug, limit = 3, label) {
       const out = []
       for (let page = 1; page <= 5 && out.length < limit; page += 1) {
@@ -167,6 +193,18 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     listWorkflowRuns: (slug, sha) => paginate(`/repos/${slug}/actions/runs?head_sha=${sha}`, (d) => d?.workflow_runs),
     listStatuses: (slug, sha) => paginate(`/repos/${slug}/commits/${sha}/status`, (d) => d?.statuses),
     listReviews: (slug, n) => paginate(`/repos/${slug}/pulls/${n}/reviews`),
+    /** One workflow run, and the jobs of its latest attempt: how a tag-triggered deploy ended (lib/release.mjs `tagDeployStatus`). */
+    getWorkflowRun: (slug, runId) => request('GET', `/repos/${slug}/actions/runs/${runId}`),
+    listRunJobs: (slug, runId) => paginate(`/repos/${slug}/actions/runs/${runId}/jobs?filter=latest`, (d) => d?.jobs),
+    /** A file's text at a commit, or null when the commit has no such file (a version-file row's version, lib/release.mjs). */
+    getFileText: (slug, path, ref) =>
+      request('GET', `/repos/${slug}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`).then(
+        (d) => (typeof d?.content === 'string' ? Buffer.from(d.content, 'base64').toString('utf8') : null),
+        (cause) => {
+          if (cause.status === 404) return null
+          throw cause
+        },
+      ),
     /** Every tag name, for a release's "higher than the newest tag" check. */
     listTags: (slug) => paginate(`/repos/${slug}/tags`, (d) => d, 5000).then((tags) => tags.map((t) => t.name)),
     listIssueComments: (slug, n) => paginate(`/repos/${slug}/issues/${n}/comments`),
@@ -213,6 +251,18 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
         if (d?.markPullRequestReadyForReview?.pullRequest?.isDraft !== false) throw new GitHubError('POST', '/graphql', 'not-ready', 'GitHub did not confirm the pull request left draft')
         return true
       }),
+    /** The annotations on one check run, first 100. A job that ran past its timeout says so only here. One GET. */
+    listCheckRunAnnotations: async (slug, checkRunId) => {
+      if (!Number.isSafeInteger(checkRunId) || checkRunId <= 0) throw new GitHubError('GET', `/repos/${slug}/check-runs`, 'bad-check-run-id', 'a check run id is a positive integer')
+      const data = await request('GET', `/repos/${slug}/check-runs/${checkRunId}/annotations?per_page=100`)
+      if (!Array.isArray(data)) throw new GitHubError('GET', `/repos/${slug}/check-runs/${checkRunId}/annotations`, 'bad-shape', 'expected an array')
+      return data
+    },
+    /** What `gh run rerun <id> --failed` does: a new attempt of the run's failed and cancelled jobs. Needs the App's Actions permission to be write. */
+    rerunFailedJobs: async (slug, runId) => {
+      if (!Number.isSafeInteger(runId) || runId <= 0) throw new GitHubError('POST', `/repos/${slug}/actions/runs`, 'bad-run-id', 'a workflow run id is a positive integer')
+      return request('POST', `/repos/${slug}/actions/runs/${runId}/rerun-failed-jobs`)
+    },
     createRelease: (slug, { tag, name, body }) => request('POST', `/repos/${slug}/releases`, { tag_name: tag, name, body }),
     mergePull: (slug, n, { sha }) =>
       request('PUT', `/repos/${slug}/pulls/${n}/merge`, { merge_method: 'merge', sha }),

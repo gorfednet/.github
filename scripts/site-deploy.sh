@@ -23,7 +23,9 @@
 #   SITE            required. The folder name, a single path segment (4thcltr.com).
 #   SITE_HOST       default sitedeploy@dapyllil
 #   SITE_ROOT       default /srv/sites
-#   SITE_KEEP       releases kept after a deploy, default 5, minimum 2
+#   SITE_KEEP       newest releases kept after a deploy, default 5, minimum 2. The
+#                   release current before the deploy is kept too, so up to
+#                   SITE_KEEP+1 stay on disk.
 #   SITE_LIVE_URL   URL whose index.html must equal the deployed one. Default
 #                   https://$SITE/ when $SITE is a fleet.json slug; otherwise
 #                   the live check is skipped, loudly.
@@ -111,9 +113,9 @@
 #
 # A deploy uploads to releases/<id>.partial (hard-linking unchanged files from
 # the current release), refuses an empty release or one with no index.html,
-# renames it into place, switches `current`, prunes old releases, then fetches
-# the live site and compares index.html byte for byte. On a mismatch it
-# switches `current` back to the previous release and exits non-zero.
+# renames it into place, switches `current`, fetches the live site and compares
+# index.html byte for byte, then prunes old releases. On a mismatch it switches
+# `current` back to the previous release and exits non-zero, with no prune.
 #
 # Atomic switch: `ln -s releases/<id> current.new` then a rename over `current`.
 # GNU `mv -T` does that on Linux; BSD mv (macOS, where the tests run) has no -T,
@@ -511,12 +513,20 @@ else
 fi"
 }
 
+# remote_prune [<release-id>]: the optional id is kept whatever SITE_KEEP says. A
+# deploy passes the release that was current before it, the one a failed verify step
+# (the live check here, or the calling repository's own after this script exits)
+# rolls back to. Failed deploys are kept for inspection and count toward SITE_KEEP,
+# so after enough of them the previous good release would otherwise be pruned by the
+# next deploy that passes its live check (row 1.174).
 remote_prune() {
+  local keep="${1:-}"
   remote "set -eu
 cd '${SITE_DIR}/releases'
 cur=''
 if [ -L ../current ]; then cur=\$(readlink ../current); fi
 cur=\${cur#releases/}
+keep='${keep}'
 n=0
 for r in \$(ls -1 | sed '/\\.partial\$/d' | sort -r); do
   case \"\$r\" in
@@ -527,6 +537,7 @@ for r in \$(ls -1 | sed '/\\.partial\$/d' | sort -r); do
   n=\$((n + 1))
   if [ \"\$n\" -le '${SITE_KEEP}' ]; then continue; fi
   if [ \"\$r\" = \"\$cur\" ]; then continue; fi
+  if [ -n \"\$keep\" ] && [ \"\$r\" = \"\$keep\" ]; then continue; fi
   echo \"pruned release \$r\"
   rm -rf -- \"\$r\"
 done
@@ -1241,11 +1252,11 @@ publish_dapyllil() {
   echo "current -> releases/${id}"
   if ((serving == 0)); then
     echo "dapyllil NOT CHECKED: the domain is served by Pages (\"live\": \"pages\"), so no request can show what nginx serves. No live check, no rollback."
-    remote_prune
+    remote_prune "${prev}"
     return 0
   fi
 
-  # Prune only once the release is known good. Pruning before the live check could
+  # Prune only once the release is known good, and keep ${prev} whatever SITE_KEEP says. Pruning before the live check could
   # delete the release a failed check must roll back to: after a rollback to an old
   # id, that id is outside the newest SITE_KEEP and was pruned, leaving the bad
   # release live (Claude review finding on .github#66).
@@ -1253,12 +1264,12 @@ publish_dapyllil() {
   url="$(live_url)"
   if [[ -z "${url}" ]]; then
     echo "Live check skipped: no SITE_LIVE_URL and ${SITE} is not a fleet.json slug."
-    remote_prune
+    remote_prune "${prev}"
     return 0
   fi
   [[ "${SITE_NO_INDEX}" == 1 ]] || artefact="${src%/}/index.html"
   if verify_live "${url}" "${artefact}"; then
-    remote_prune
+    remote_prune "${prev}"
     return 0
   fi
   if [[ -n "${prev}" ]]; then

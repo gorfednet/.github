@@ -58,7 +58,8 @@
  * numbers (an npm tag) is a version tag, not an email.
  *
  * The allowlist is read from the BASE revision (main's tip for a pull request), never from the
- * change: an exemption takes effect once its own pull request has merged, on the next run of a
+ * change, with one exception: a single new `site` line the range adds counts for that range (the
+ * first line of a repository with no allowlist). Every other exemption takes effect once its own pull request has merged, on the next run of a
  * waiting pull request, with no merge of main needed. Format in .github/privacy-guard-allow.txt.
  *
  * A false positive in a commit that is not the tip cannot be fixed forward: the commit stays
@@ -114,6 +115,7 @@ export const EXIT_NOTHING_TO_READ = 3
 export const bareScope = () => 'word'
 
 export const ALLOWLIST_PATH = '.github/privacy-guard-allow.txt'
+export const FLEET_PATH = 'fleet.json'
 
 const O = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)'
 // Not after a digit or dot (a longer number). A letter before it is no excuse (a flag, a
@@ -221,6 +223,8 @@ function globToRegex(glob) {
  *                                   named it: read on a line that says private, and as
  *                                   `gorfednet/<name>`. The line itself is not read for that name,
  *                                   so a repository can add its first one: see `isSiteLine`.
+ *                                   Every public site `fleet.json` lists counts the same way with no
+ *                                   line (`fleetSites`), so only a site outside the fleet needs one.
  *   commit <sha>                    a commit (the full 40 hex) whose own diff and message are
  *                                   exempt: a pushed commit cannot be rewritten, so this is the
  *                                   way out. The net diff is still read.
@@ -232,6 +236,30 @@ function globToRegex(glob) {
 const SITE_TLDS = new Set(['com', 'net', 'org', 'io', 'ca', 'co', 'app', 'dev', 'fm', 'me', 'info', 'xyz', 'music', 'studio', 'art', 'it', 'ai', 'uk', 'tv', 'band', 'shop'])
 const SITE_VALUE = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$/
 const siteValue = (v) => SITE_VALUE.test(v) && SITE_TLDS.has(v.slice(v.lastIndexOf('.') + 1).toLowerCase())
+
+/**
+ * The public sites the fleet lists: the repository name of each `fleet.json` project that is a web
+ * domain (`siteValue`), lowercased. Each counts as a `site` allowlist line does (said, not exempt):
+ * the fleet's plan of record is where a site is public, so no repository needs its own line. A
+ * project can opt out with `"publicSite": false`. The text is trusted only from where the caller
+ * got it: the base's copy in CI, the installed copy in the hook, never a pull request's own.
+ */
+export function fleetSites(text) {
+  let data
+  try {
+    data = JSON.parse(text)
+  } catch (error) {
+    throw new Error(`fleet.json is not valid JSON (${String(error.message).split('\n')[0]})`)
+  }
+  if (!Array.isArray(data?.projects)) throw new Error('fleet.json has no "projects" list')
+  const sites = []
+  for (const project of data.projects) {
+    if (typeof project?.slug !== 'string' || project.publicSite === false) continue
+    const name = project.slug.split('/').pop()
+    if (siteValue(name)) sites.push(name.toLowerCase())
+  }
+  return sites
+}
 export function parseAllowlist(text) {
   const emails = []
   const paths = []
@@ -397,7 +425,7 @@ const versionLikeDomain = (address) => /^\d+\.\d/.test(address.slice(address.las
  * or a commit message is not checked for emails). `bare` is how a bare private repository
  * name is read in this text: 'word', 'path', or null for not at all. `svg` drops drawing data.
  */
-export function scanText(raw, { privateRepo, bareNames, saidNames, allow }, rules = Object.keys(RULES), bare = null, svg = false) {
+export function scanText(raw, { privateRepo, bareNames, saidNames, allow }, rules = Object.keys(RULES), bare = null, svg = false, fileText = false) {
   const text = raw.replace(/\0/g, '') // a UTF-16 file read as bytes has a NUL between letters
   const on = (r) => rules.includes(r)
   const hits = []
@@ -427,6 +455,25 @@ export function scanText(raw, { privateRepo, bareNames, saidNames, allow }, rule
         }
         at += line.length + 1
       }
+    }
+  }
+  // A site this range itself lists (the bootstrap case) has had no review on main yet, so its
+  // domain near the word repo or repository, or with a .git or .wiki ending, is read as the repository.
+  // A site already on main keeps main's reading. The hit carries its own value, so a file at the
+  // merge base can't hold it.
+  if (on('private-repo') && bare === 'word' && fileText && allow.bootSites?.length > 0) {
+    const REPO = '\\b(?:repos?|repositor(?:y|ies))\\b'
+    for (const site of allow.bootSites) {
+      const name = site.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const near = new RegExp(`${REPO}[^\\n]{0,24}?(?<![\\w-])${name}(?![\\w-])|(?<![\\w-])${name}(?:\\.(?:git|wiki)\\b|(?![\\w-])[^\\n]{0,24}?${REPO})`, 'gi')
+      for (const _ of text.matchAll(near)) add('private-repo', [`${site} (as a repository)`])
+    }
+  }
+  // The same site, as a path part (`repos/<site>/`, `<site>.git/`, `<site>.md`), is the repository too.
+  if (on('private-repo') && bare === 'path' && allow.bootSites?.length > 0) {
+    for (const site of allow.bootSites) {
+      const name = site.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      for (const _ of text.matchAll(new RegExp(`(?:^|/)${name}(?:\\.[A-Za-z0-9]+)?(?=/|$)`, 'gi'))) add('private-repo', [`${site} (as a repository)`])
     }
   }
   if (on('owner-quote')) add('owner-quote', all(OWNER_QUOTE, text))
@@ -604,11 +651,11 @@ function git(dir, args) {
 }
 
 function parseArgs(argv) {
-  const out = { dir: '.', base: null, head: null, allow: null }
+  const out = { dir: '.', base: null, head: null, allow: null, fleet: null }
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]
     const value = argv[i + 1]
-    if (!['--base', '--head', '--dir', '--allow'].includes(key) || value === undefined) {
+    if (!['--base', '--head', '--dir', '--allow', '--fleet'].includes(key) || value === undefined) {
       throw new Error(`unknown or incomplete argument: ${key}`)
     }
     out[key.slice(2)] = value
@@ -703,7 +750,7 @@ function scanDiff({ files, newFiles, added }, sha, ctx, base, origin) {
   for (const { path, line, text } of added) {
     linesRead += 1
     filesRead.add(path)
-    for (const hit of scanText(text, ctx, undefined, bareScope(path), svgContext(path, text))) {
+    for (const hit of scanText(text, ctx, undefined, bareScope(path), svgContext(path, text), true)) {
       if (pathExempt(path, hit.rule, allow)) continue
       // The line that adds a site to the allowlist names it: it can't clear itself on main otherwise.
       if (path === ALLOWLIST_PATH && hit.rule === 'private-repo' && hit.value.toLowerCase() === isSiteLine(text)) continue
@@ -772,6 +819,7 @@ export function run(argv, env = process.env, out = console) {
   let commits
   let messages
   let allowText
+  let fleetText = ''
   try {
     baseSha = resolveRev(dir, args.base)
     headSha = resolveRev(dir, args.head)
@@ -796,6 +844,17 @@ export function run(argv, env = process.env, out = console) {
         allowText = '' // no allowlist at the base: no exemptions
       }
     }
+    // The fleet's plan of record names the public sites. From the base like the allowlist (a branch
+    // never supplies it), or the file the caller names (the hook's installed copy). No fleet.json
+    // at the base (any repository but this one in CI) is no fleet sites; an unreadable --fleet file stops the run.
+    if (args.fleet) fleetText = readFileSync(resolve(args.fleet), 'utf8')
+    else {
+      try {
+        fleetText = git(dir, ['show', `${baseSha}:${FLEET_PATH}`])
+      } catch {
+        fleetText = ''
+      }
+    }
   } catch (error) {
     out.error(`privacy-guard: could not read ${range}, so nothing was checked: ${String(error.message).split('\n')[0]}`)
     return 2
@@ -811,10 +870,43 @@ export function run(argv, env = process.env, out = console) {
   let allow
   try {
     allow = parseAllowlist(allowText)
+    // Before the new-site count below: a fleet site is already listed, so it is never "a new site line".
+    if (fleetText) allow.sites.push(...fleetSites(fleetText).filter((x) => !allow.sites.includes(x)))
   } catch (error) {
     out.error(`privacy-guard: ${error.message}`)
     return 2
   }
+
+  // A repository's first allowlist line can't be on the base yet. A `site` line this range adds to
+  // the allowlist (the whole line, nothing else on it, a domain with a web TLD) counts for the range
+  // too, so the same push can name the site. Net diff only, so a line added and then removed counts
+  // for nothing, and only one new site per range: more than one clears nothing. The name is then
+  // read for the repository forms too (`bootSites`, see scanText). Bare names in paths, the org
+  // path and a line that says private stay read.
+  // Counted against the allowlist the guard was given (main's, or the remote's default branch for
+  // the hook), not the range, so a second push to a branch that already carries a site line from
+  // the first push counts both and clears neither. Only a line this range itself adds can clear
+  // (`written`, from the net diff against the merge base): a line a branch inherited, which main has
+  // since dropped, counts toward the cap and clears nothing.
+  const written = new Set((net?.added ?? []).filter((a) => a.path === ALLOWLIST_PATH).map((a) => isSiteLine(a.text)).filter(Boolean))
+  const added = new Set()
+  if (commits.length > 0) {
+    let headList = ''
+    try {
+      headList = git(dir, ['show', `${headSha}:${ALLOWLIST_PATH}`])
+    } catch {
+      // no allowlist at the head
+    }
+    for (const line of headList.split('\n')) {
+      const site = isSiteLine(line)
+      if (site && !allow.sites.includes(site)) added.add(site)
+    }
+  }
+  // The one new site is read as a repository in file text and paths whether or not this range wrote
+  // it (a later push on the same branch still carries it). Only a line the range wrote clears.
+  allow.bootSites = added.size === 1 ? [...added] : []
+  allow.sites.push(...allow.bootSites.filter((x) => written.has(x)))
+  if (added.size > 1) out.error(`privacy-guard: note: ${added.size} new site lines in the allowlist, so none of them is cleared (one new site at a time). The names they list are read as before.`)
 
   const open = names.filter((n) => !allow.repos.includes(n))
   // A bare name is watched only while the repository has never said it. Most private
@@ -977,10 +1069,10 @@ export function run(argv, env = process.env, out = console) {
   // The allowlist, this script and the workflow decide what the guard lets through, so
   // say when a change touches them. They are control-plane files and need a human read.
   const touched = net.files.filter((f) =>
-    [ALLOWLIST_PATH, 'scripts/privacy-guard.mjs', '.github/workflows/privacy-guard.yml'].includes(f.path),
+    [ALLOWLIST_PATH, FLEET_PATH, 'scripts/privacy-guard.mjs', '.github/workflows/privacy-guard.yml'].includes(f.path),
   )
   if (actions && touched.length > 0) {
-    out.log('::warning title=privacy-guard::This change edits the guard, its workflow or its allowlist. Read every line it adds.')
+    out.log('::warning title=privacy-guard::This change edits the guard, its workflow, its allowlist or fleet.json (its public sites count as said). Read every line it adds.')
   }
 
   if (exempted.size > 0) {

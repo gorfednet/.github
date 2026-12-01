@@ -83,6 +83,25 @@ describe('installed tools behind main', () => {
     )
   })
 
+  it('a link into a row\'s own <x>-main worktree is a tools worktree: current is clean, behind is counted', () => {
+    const f = fixture()
+    const own = join(f.clone, '.claude', 'worktrees', 'example-main')
+    sh(f.clone, 'worktree', 'add', '-q', '--detach', own, 'origin/main')
+    symlinkSync(join(own, 'bin', 'tool'), join(f.home, '.local', 'bin', 'tool4'))
+    assert.deepEqual(run(f).behind, [])
+    f.commit('v3')
+    assert.ok(run(f).behind.some((b) => b.tool === '~/.local/bin/tool4' && b.source === 'gorfednet.github/.claude/worktrees/example-main' && b.behind === 1), JSON.stringify(run(f).behind))
+  })
+
+  it('a link into a session worktree on a branch is a working checkout even when its folder ends in -main', () => {
+    const f = fixture()
+    const branch = join(f.clone, '.claude', 'worktrees', 'fix-main')
+    sh(f.clone, 'worktree', 'add', '-q', '-b', 'feat/x', branch, 'origin/main')
+    symlinkSync(join(branch, 'bin', 'tool'), join(f.home, '.local', 'bin', 'tool5'))
+    const r = run(f)
+    assert.ok(r.behind.some((b) => b.tool === '~/.local/bin/tool5' && /working checkout/.test(b.detail)), JSON.stringify(r.behind))
+  })
+
   it('a link into a working checkout is flagged even when that checkout is current', () => {
     const f = fixture()
     symlinkSync(join(f.clone, 'bin', 'tool'), join(f.home, '.local', 'bin', 'tool2'))
@@ -298,6 +317,17 @@ describe('gate scripts and the ~/.claude mirror (plan row 1.18)', () => {
     put(join(f.home, '.claude', 'hooks', 'always-pr-remind.py'), '# fixed\n')
     assert.deepEqual(named(f, '~/.claude hooks'), [])
   })
+
+  it('an installed desk-event.py that falls behind main is reported', () => {
+    const f = fixture()
+    commitFile(f, 'scripts/claude-hooks/desk-event.py', '# old\n')
+    commitFile(f, 'scripts/claude-hooks/desk-event.py', '# fixed\n')
+    put(join(f.home, '.claude', 'hooks', 'desk-event.py'), '# old\n')
+    const [b] = named(f, '~/.claude hooks')
+    assert.equal(b.behind, 1)
+    put(join(f.home, '.claude', 'hooks', 'desk-event.py'), '# fixed\n')
+    assert.deepEqual(named(f, '~/.claude hooks'), [])
+  })
 })
 
 describe('installed-drift notification (plan row 1.18)', () => {
@@ -438,6 +468,16 @@ describe('review fixes: code-only ship-bot copy, ahead is not behind, fail close
     assert.ok(!sent[0].includes('~/.claude mirror'))
   })
 
+  it('a mirrored file with a non-ASCII, spaced or newline name is listed whole and reported by its real name (ls-tree -z)', () => {
+    const f = fixture()
+    const names = ['rules/\u00e9 sp ace.md', 'rules/line\nbreak.md']
+    for (const n of names) commitFile(f, `control/claude-home/${n}`, 'x\n')
+    put(join(f.home, '.claude', 'rules', names[0].slice(6)), 'x\n') // installed; the newline one is not
+    const b = run(f).behind.filter((x) => x.tool === '~/.claude mirror')[0]
+    assert.match(b.detail, /1 files not installed/)
+    assert.deepEqual(b.items, [names[1]])
+  })
+
   it('an empty listing compares nothing and is unread, not a clean mirror', () => {
     const f = fixture()
     put(join(f.home, '.claude', 'rules', 'shipping.md'), 'x\n') // ~/.claude exists but ops main holds no control/claude-home
@@ -490,5 +530,82 @@ describe('review fixes: code-only ship-bot copy, ahead is not behind, fail close
       chmodSync(rule, 0o644)
       chmodSync(gate, 0o644)
     }
+  })
+})
+
+describe('the public-push guard install (plan row 1.30i): missing is drift, once main ships it', () => {
+  const ship = (f, v) => {
+    put(join(f.clone, 'scripts', 'claude-hooks', 'public-push-guard.mjs'), `// guard ${v}\n`)
+    put(join(f.clone, 'scripts', 'privacy-guard.mjs'), `// privacy ${v}\n`)
+    put(join(f.clone, 'scripts', 'claude-hooks', 'git-hooks', 'hook'), `#!/bin/sh\n# ${v}\n`)
+    sh(f.clone, 'add', '-A')
+    sh(f.clone, 'commit', '-q', '-m', `guard ${v}`)
+    sh(f.clone, 'push', '-q', 'origin', 'main')
+  }
+  const dir = (f) => join(f.home, '.claude', 'git-hooks')
+  const install = (f, v, { hooksPath = dir(f) } = {}) => {
+    put(join(dir(f), 'public-push-guard.mjs'), `// guard ${v}\n`)
+    put(join(dir(f), 'privacy-guard.mjs'), `// privacy ${v}\n`)
+    put(join(dir(f), 'hook'), `#!/bin/sh\n# ${v}\n`, 0o755)
+    rmSync(join(dir(f), 'pre-push'), { force: true })
+    symlinkSync('hook', join(dir(f), 'pre-push'))
+    writeFileSync(join(f.home, '.gitconfig'), `[core]\n\thooksPath = ${hooksPath}\n`)
+  }
+  const guard = (f) => run(f).behind.filter((b) => b.tool === 'public-push guard')
+
+  it('expects nothing before main ships the guard', () => {
+    const f = fixture()
+    assert.deepEqual(guard(f), [])
+    assert.equal(run(f).checked, 2)
+  })
+
+  it('a Mac with no install is flagged, naming every missing part', () => {
+    const f = fixture()
+    ship(f, 'g1')
+    const [b, ...rest] = guard(f)
+    assert.deepEqual(rest, [])
+    assert.equal(b.behind, null)
+    assert.ok(!b.ahead)
+    assert.deepEqual(b.items, ['core.hooksPath', 'pre-push', 'public-push-guard.mjs', 'privacy-guard.mjs', 'hook'])
+    assert.match(b.detail, /^not installed: /)
+  })
+
+  it('a current install is quiet, in either spelling of the path', () => {
+    const f = fixture()
+    ship(f, 'g1')
+    install(f, 'g1')
+    assert.deepEqual(guard(f), [])
+    install(f, 'g1', { hooksPath: '~/.claude/git-hooks' })
+    assert.deepEqual(guard(f), [])
+  })
+
+  it('a core.hooksPath that points elsewhere, or a pre-push that is not the dispatcher, is missing', () => {
+    const f = fixture()
+    ship(f, 'g1')
+    install(f, 'g1', { hooksPath: join(f.home, 'other-hooks') })
+    rmSync(join(dir(f), 'pre-push'))
+    writeFileSync(join(dir(f), 'pre-push'), '#!/bin/sh\n')
+    assert.deepEqual(guard(f).map((b) => b.items), [['core.hooksPath', 'pre-push']])
+  })
+
+  it('a dispatcher that is not executable is missing: git skips it', () => {
+    const f = fixture()
+    ship(f, 'g1')
+    install(f, 'g1')
+    chmodSync(join(dir(f), 'hook'), 0o644)
+    assert.deepEqual(guard(f).map((b) => b.items), [['hook (not executable)']])
+  })
+
+  it('a copy left behind by a merge has its count, and a hand-edited one is ahead, never both in one entry', () => {
+    const f = fixture()
+    ship(f, 'g1')
+    install(f, 'g1')
+    ship(f, 'g2')
+    const [b] = guard(f)
+    assert.equal(b.behind, 1)
+    assert.deepEqual(b.items, ['public-push-guard.mjs', 'privacy-guard.mjs', 'hook'])
+    put(join(dir(f), 'hook'), '#!/bin/sh\n# edited\n', 0o755)
+    const entries = guard(f)
+    assert.deepEqual(entries.map((e) => [e.items, e.ahead ?? false]), [[['public-push-guard.mjs', 'privacy-guard.mjs'], false], [['hook'], true]])
   })
 })

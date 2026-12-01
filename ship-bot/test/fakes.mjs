@@ -26,6 +26,7 @@ export function makePr(overrides = {}) {
   const number = overrides.number ?? 7
   return {
     number,
+    title: 'Fix the thing',
     state: 'open',
     draft: false,
     labels: [{ name: 'ready-to-merge' }],
@@ -70,6 +71,10 @@ export class FakeGitHub {
     this.branchSha = PARENT
     /** GitHub's compare status of main...head for a release; 'ahead' unless a test sets it. */
     this.compare = 'ahead'
+    /** Compare statuses by `base...head`, for --record-deployed; a pair not listed falls back to `compare` against main. */
+    this.compares = {}
+    /** Changed paths by `base...head`, for compareFiles (--record-deployed on a pausedIfChanged row); null means GitHub's list is partial, an Error is thrown. */
+    this.compareFileLists = {}
     /** Called on each getPull; lets a test move the head between reads. */
     this.onGetPull = null
   }
@@ -123,8 +128,32 @@ export class FakeGitHub {
 
   async compareStatus(slug, base, head) {
     this.log('compareStatus', slug, base, head)
+    const pair = this.compares[`${base}...${head}`]
+    if (pair instanceof Error) throw pair
+    if (pair !== undefined) return pair
     if (base !== 'main') throw new Error(`the fake compares only against main, not ${base}`)
     return this.compare
+  }
+
+  async listRulesets(slug) {
+    this.log('listRulesets', slug)
+    if (this.rulesets instanceof Error) throw this.rulesets
+    return structuredClone(this.rulesets ?? [])
+  }
+
+  /** Every file path at a ref (the check of a literal pausedIfChanged list, plan row 1.173); null is a list GitHub cut short. */
+  async listTreePaths(slug, ref) {
+    this.log('listTreePaths', slug, ref)
+    if (this.treePaths instanceof Error) throw this.treePaths
+    return this.treePaths ?? null
+  }
+
+  async compareFiles(slug, base, head) {
+    this.log('compareFiles', slug, base, head)
+    const list = this.compareFileLists[`${base}...${head}`]
+    if (list instanceof Error) throw list
+    if (list === undefined) throw new Error(`the fake has no file list for ${base}...${head}`)
+    return list
   }
 
   async listMergedPulls(slug, limit, label) {
@@ -142,6 +171,24 @@ export class FakeGitHub {
   async listReviews(slug, n) {
     this.log('listReviews', slug, n)
     return structuredClone(this.reviews)
+  }
+
+  /** `versionFile` is the text at every ref, or a function of the ref; null is a missing file, an Error is thrown. */
+  async getFileText(slug, path, ref) {
+    this.log('getFileText', slug, path, ref)
+    const text = typeof this.versionFile === 'function' ? this.versionFile(ref) : (this.versionFile ?? null)
+    if (text instanceof Error) throw text
+    return text
+  }
+
+  async getWorkflowRun(slug, runId) {
+    this.log('getWorkflowRun', slug, runId)
+    return structuredClone(this.workflowRun ?? null)
+  }
+
+  async listRunJobs(slug, runId) {
+    this.log('listRunJobs', slug, runId)
+    return structuredClone(this.runJobs ?? [])
   }
 
   async listTags(slug) {
@@ -193,6 +240,18 @@ export class FakeGitHub {
     return pr.labels
   }
 
+  /** Annotations per check run id (`this.annotations`); none by default, as on a plain cancel. */
+  async listCheckRunAnnotations(slug, checkRunId) {
+    this.log('listCheckRunAnnotations', slug, checkRunId)
+    return structuredClone(this.annotations?.[checkRunId] ?? [])
+  }
+
+  async rerunFailedJobs(slug, runId) {
+    this.log('rerunFailedJobs', slug, runId)
+    this.writes.push({ name: 'rerunFailedJobs', slug, runId })
+    return null
+  }
+
   async markReady(nodeId) {
     this.log('markReady', nodeId)
     this.writes.push({ name: 'markReady', nodeId })
@@ -241,7 +300,7 @@ export function makeRunner({ handle, changed = ['index.html'] } = {}) {
         if (sub === 'checkout') runner.head = cmd.args.at(-1)
         if (sub === 'rev-parse' && cmd.args[3] === 'HEAD') return ok(`${runner.head}\n`)
         if (sub === 'rev-parse' && cmd.args[3].endsWith('^1')) return ok(`${PARENT}\n`)
-        if (sub === 'diff' || sub === 'ls-tree') return ok(`${changed.join('\n')}\n`)
+        if (sub === 'diff' || sub === 'ls-tree') return ok(changed.map((f) => `${f}\0`).join(''))
       }
       return ok()
     },

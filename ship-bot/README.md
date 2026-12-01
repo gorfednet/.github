@@ -15,7 +15,7 @@ pull request, asks:
    **`ready-to-merge`** label, and does it **not** carry **`hold`**?
 2. Did **every check pass** on the latest commit, including the specific
    checks that repository is supposed to run? A check that is still running,
-   failed, was cancelled, or never ran at all means "not yet".
+   failed, was cancelled, or never ran at all means "not yet". (A cancelled run that is the only thing in the way is rerun once: see "Cancelled runs" below.)
 3. Did the **Claude reviewer review the latest commit**, and either find
    nothing or have **every one of its comments answered**, with a reply
    written after the comment or by resolving it? (Exception: a pull request that changes control-plane paths and has a Medium or High thread merges only on a clean review of a new head; a reply never lifts it, and resolving lifts it only for a thread opened on an earlier commit, which then does not count.) It reads this with
@@ -80,9 +80,81 @@ row merging and deploying are split (`deployOn`, default `"release"`;
 - **A forgotten label stops the merge.** Release notes, an `Exemption:` line or
   a `Release:` line with neither label is refused, so it never becomes a quiet
   merge that is not live. Labels match whatever their case.
-- **`deployOn: "merge"`** keeps the old deploy on every merge, for a row whose
-  deploy no visitor sees. It needs `deployOnMergeReason`. No row uses it today:
-  the infra repositories (`.github`, `ops`) are `merge-only`.
+- **`deployOn: "merge"`** deploys on every merge. It needs
+  `deployOnMergeReason`. A row with `release` (a tag repo) then tags every
+  merge: from its `Release:` line, or with no line one patch above the newest
+  tag with the pull request's title as the sentence (plan row 1.101, below).
+  The infra repositories (`.github`, `ops`) are `merge-only`.
+- **`release.parts: 4`** (plan row 1.109): the tag is the version file's
+  `X.Y.Z.W`, and the tag's own workflow deploys. The row is
+  `release: { tagPrefix, parts: 4, versionFile, workflow, smokeJob, rollbackJob }`
+  with `deployOn: "merge"`, `deploy: []`, no `setup` steps and no `rollback`.
+  - The tag: the version file when it is above the newest tag, otherwise the
+    newest tag with its fourth part plus 1. A file on a lower line, a tag that
+    is not `X.Y.Z.W` (a legacy `X.Y.Z` reads as `X.Y.Z.0`) and a `Release:`
+    line are refused before the merge.
+  - The bot merges, records the planned tag in `deployInProgress` before the
+    push, pushes the tag and then records it (`tagDeploy` in the state file).
+    A stop between the record and the push is read on the next pass: the tag
+    is watched, and with no run 15 minutes later the repository blocks. Later
+    passes read the workflow run. Nothing else merges in the repository until
+    it ends.
+  - A run still out 4 hours after the push sends one ntfy (once per tag
+    deploy, even when the run cannot be read), naming `--unblock`.
+  - `deployed`: the smoke job passed. Anything but `deployed` blocks the
+    repository until `ship-bot --unblock <name>`: `rolled-back` (the
+    workflow's rollback job passed), `rollback-failed`, a run with no passing
+    smoke and no rollback, and no run 15 minutes after the push. The bot runs
+    no rollback of its own for this mode.
+  - `ship-bot --unblock <name>` is also the exit for a tag deploy that never
+    settles: it gives up the record, names the tag and the run, and frees the
+    repository. `--deployed <sha>` records the tagged commit as live.
+  - `pausedIfChanged` is allowed here: the merge gets no tag and the
+    repository waits for `--unblock <name> --deployed <sha>`. A pattern is a
+    path or a `dir/` prefix, never a glob.
+  - `--plan-tag <name> <pr>` prints the planned tag or "paused" for one real
+    pull request. A `merge-only` row may carry the `release` and
+    `pausedIfChanged` keys so this works before the row flips.
+  - Stage 3 gates (plan row 1.173). All five hold before the flip patch is applied:
+    - `--seed-deployed <name> <sha>`: the first record of what is live. `--record-deployed` refuses a
+      `pausedIfChanged` row with no record, and with none the first flipped merge pauses and pushes no tag. The
+      proof is the tag's own workflow: a finished `release.workflow` run pushed on a `vX.Y.Z.W` tag at exactly that
+      commit, whose smoke job passed and whose rollback job did not run, with the commit on the default branch. It
+      seeds only an empty record, and not while the repository is blocked or a tag deploy is out. Exit 0 seeded, 2 refused, 1 could not check.
+    - `--check-tag-ruleset <name>` (read-only): a tag push starts the deploy, so who may create `vX.Y.Z.W` is who may
+      deploy. Passes only when an active tag ruleset covers `refs/tags/v*.*.*.*` with `creation`, `update` and
+      `deletion`, no exclusions, and bypass only for ship-bot's GitHub App (`githubApp.appId`, mode `always`, on every ruleset
+      that restricts creating the tag, exclusions included), the organisation's admins and the Admin role. Exit 0 in place, 2 missing or too loose, 1 could not read: never a pass.
+      Exit 1 also means GitHub hid a ruleset's bypass list: it returns that list only to a token that can administer
+      rulesets, so the App needs the repository permission Administration: read. Without it the check can never pass.
+      Grant it to the App, or have the owner's own `gh` token read the ruleset (`gh api repos/<owner>/<repo>/rulesets/<id>`)
+      and confirm `bypass_actors` by eye.
+      Owner steps (gate 2), when Desk says it is his turn:
+      1. Read the ship-bot App's id: `APP_ID=$(gh api /orgs/gorfednet/installations -q '.installations[] | select(.app_slug=="gorfednet-ship-bot") | .app_id'); echo "$APP_ID"`. Expect one number. If it prints nothing, stop: the App's slug isn't what's assumed.
+      2. Create the ruleset (<owner>/<repo> is the tag-deploy repository; the Admin role may bypass, so his own `/ship` tag pushes still work):
+         ```
+         gh api -X POST repos/<owner>/<repo>/rulesets --input - <<JSON
+         {"name":"release-tags","target":"tag","enforcement":"active",
+          "conditions":{"ref_name":{"include":["refs/tags/v*.*.*.*"],"exclude":[]}},
+          "rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"}],
+          "bypass_actors":[{"actor_id":$APP_ID,"actor_type":"Integration","bypass_mode":"always"},
+                           {"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]}
+         JSON
+         ```
+         Expect JSON back with `"enforcement":"active"` and a ruleset id.
+      3. Check it: `node ~/.ship-bot/app/ship-bot.mjs --check-tag-ruleset <row name>`. Expect exit 0. Exit 1 about a hidden bypass list: see above. Exit 2 names what's wrong.
+    - `--check-paused-paths <name>` (read-only): the literal Dockerfile and compose list. Every Dockerfile and
+      compose file in the default branch's tree must be matched by a `pausedIfChanged` entry, and every entry must
+      match a file. Exit 0 matches, 2 drifted, 1 could not read (a cut-short tree is never a pass). Run it before the flip, and after any PR that adds one. A merge also checks this itself (plan row 1.175): on a version-file row an unlisted Dockerfile or compose file in the changes since the last deploy pauses the deploy like a listed one, so the list gets a decision.
+    - The run lookup finds an annotated tag's run: GitHub gives a tag push's run the tagged commit's sha as
+      `head_sha` and the tag name as `head_branch`, never the tag object's sha. Read on 30 November 2026 from public runs:
+      `ai-use-levels` v1.3.0 (tag object `ec2631b0`, commit `5b16d551`, run 44803030228, `head_sha` 5b16d551). `test/stage3-gates.test.mjs` holds those values.
+    - `--check-rollback <version sha>` (read-only), and `rollBack` itself: a build from before this change refuses a
+      `merge-only` row that carries `release` or `pausedIfChanged`, which stops every pass on config load. The
+      self-install's automatic rollback now loads the live config with the version it would go back to, and keeps
+      the running version (with the one loud message) when that load fails. Before moving the `app` link back by
+      hand, run `--check-rollback <sha>` and don't move it on exit 2. An already-installed older build can't be
+      changed, so this guards the way back, not the build.
 
 A release deploys everything merged since the commit last deployed
 (`lastDeployedSha` in `~/.ship-bot/state.json`): changed paths,
@@ -129,6 +201,17 @@ go-live (owner, 7 November 2026) is merge-only in `.github`, assess,
 career-portfolio, heuristics.4thcltr.com and papers.4thcltr.com, and ops since
 11 November 2026 (its row says what its one check proves). In a live pass a repository whose own flag
 is off is still read and logged, with `OBSERVE (repo not live)` on each line.
+
+**A ready pull request in a repository that isn't live (plan row 1.59).** When
+a labelled pull request passes every gate there, nothing will merge it. The
+bot tells you once per pull request and head, on the Mac and through ntfy:
+`<repo> #<n> is labelled ready-to-merge and passed every gate, but <slug> is
+not live`. After that its `would merge` lines are debug lines, so the log
+stays quiet. A notice ntfy didn't accept is sent to ntfy again on later
+passes, 5 times in all. A dry run, and a pass whose global `live` is off,
+tell nobody. The record is `notLiveTold` under the repository in
+`state.json`. It drops a pull request that closed, and goes once the
+repository is live.
 
 Before switching a repository on, check that its `expectedChecks` still match
 what its CI posts (a renamed job would make the bot wait forever):
@@ -211,7 +294,7 @@ Every site deploys through the bot, in observation first (`live` false: the log 
 | MoonMan | in the example | Sun 15 Nov (stage 4) | unchanged |
 | papers.4thcltr.com | `deploy`, observation | **Fri 13 Nov** | no private tests, static, the lowest-risk site on the shared engine; it is the one that proves the engine's rollback |
 | heuristics.4thcltr.com | `deploy`, observation | **Mon 16 Nov** | needs papers live first (one real deploy, no rollback), and its gate reads the owner's assess jobs folder |
-| 4thcltr.com | `deploy`, observation, release tags | **Mon 23 Nov**, if the release-tag change (below) lands by Thu 19 Nov | `make deploy` refuses any HEAD that is not on an exact release tag; the bot tags the merge commit of a pull request that declares a release |
+| 4thcltr.com | `deploy`, observation, release tags | **Mon 23 Nov**, if the release-tag change (below) lands by Thu 19 Nov | `make deploy` refuses any HEAD that is not on an exact release tag; the bot tags the merge commit it deploys |
 | bindercurve.com | `merge-only`, no deploy | not before the 1.0 plan (week of 2 Feb 2027) | release hold; it deploys through its own release workflow |
 | assess, career-portfolio, .github | `merge-only` | stay merge-only | not websites: assess is a command-line engine with no published site, career-portfolio a tool, .github the fleet's shared CI |
 | intake, propose | no row yet | when each has a pull-request CI and a deploy command | services with no site-deploy path and no DNS yet; a row needs `expectedChecks`, and these two have no CI posted to sample |
@@ -248,12 +331,12 @@ No check is skipped. `make verify` runs the job-folder tests (`tests/*.local.tes
 
 **4thcltr.com ships only from a release tag, so its row carries `release`.** `scripts/require-release-tag.sh` refuses any HEAD that is not on an exact tag, and a merge commit never is. By hand, a release is three things in order (DEPLOY.md): `npm run rates` committed, `npm run release -- X.Y.Z "One sentence."` (annotated tag, push, GitHub release), then `make deploy`. What the bot does alone and what it does not:
 
-- **The bot tags and deploys only a pull request that declares a release**, with a line of its own in the description: `Release: 3.9.7 One sentence in the site's voice.` The sentence is editorial copy; the labelling session writes it (an editor pass for anything a visitor reads) and it is read in the pull request. The bot reads the description at merge time, so editing it after labelling changes what is tagged; only the owner's own pull requests are eligible (`allowedAuthors`), so the people who can edit it are the people who could label it. Do not edit the `Release:` line after labelling. A pull request with no `Release:` line is merged and nothing else, and says so in its comment. A `Release:` line that is wrong (a second one, no sentence, a version that is not a bare X.Y.Z, a tag that exists, or a version not higher than the newest tag) stops the merge with a comment saying why: a typo never becomes a quiet non-release.
+- **The bot tags every merge it deploys.** A pull request states its release with a line of its own in the description: `Release: 3.9.7 One sentence in the site's voice.` On a `deployOn: "merge"` row a pull request with no line is tagged too (plan row 1.101): one patch above the newest tag, with the pull request's title as the sentence. A line is needed there only for a minor or major bump, or for a sentence that is not the title, and a line that is there always wins. The automatic tag is refused, and the merge with it, when there is no X.Y.Z tag to bump or the title is empty, over 300 characters or has a control character. The sentence is editorial copy; the labelling session writes it (an editor pass for anything a visitor reads) and it is read in the pull request. The bot reads the description at merge time, so editing it after labelling changes what is tagged; only the owner's own pull requests are eligible (`allowedAuthors`), so the people who can edit it are the people who could label it. Do not edit the `Release:` line, or the title of a pull request with no line, after labelling. On a `deployOn: "release"` row a pull request with no `Release:` line and no label is merged and nothing else, and says so in its comment. A `Release:` line that is wrong (a second one, no sentence, a version that is not a bare X.Y.Z, a tag that exists, or a version not higher than the newest tag) stops the merge with a comment saying why: a typo never becomes a quiet non-release.
 - **After the merge** the bot checks the merge commit out in its workspace, creates the annotated tag on it with that sentence, pushes that one tag (never forced), confirms `git describe --exact-match HEAD`, then runs the row's setup and deploy steps (build, `deploy.sh`, `headers:live`) with the same rollback and block-on-failure rules as the other rows, and on success creates the GitHub release. A tag that cannot be pushed deploys nothing and blocks the repository. A tag the bot has pushed is never deleted, even if the deploy that follows rolls back; the next release then needs a higher version.
 - **The bot does not run `npm run rates`** (a network fetch that rewrites a tracked file). The labelling session runs it and commits it in the pull request before labelling, as DEPLOY.md step 1 says. There is no version bump commit: the tag is the version.
 - **Rollback.** The engine's `make rollback` is the same one papers rehearses on Fri 13 November (above); before 4thcltr.com goes live, run the same two commands from its clone once, because it is the main site: `make rollback`, then `make rollback ID=<the id that was current>` (`make releases` lists the ids), and read the live site after each. The bot-side wiring (tag pushed, deploy fails, `make rollback` runs after a `live check` failure only, the tag is kept, the repository blocks) is held by `test/bot.test.mjs` and was run once with real git against a local bare remote. A tag the remote refuses deploys nothing.
 - **A `release` row cannot also use `pausedIfChanged` or `onlyIfChanged`** (config validation refuses it): a release deploys everything merged since the last one, but those keys look only at the release's own merge commit, so an earlier merge with no `Release:` line would slip past them.
-- **The unavoidable human step** is writing the `Release:` line. Nothing else in the release needs the owner.
+- **No step is the owner's.** The session writes the `Release:` line for a minor or major bump; a patch needs none on a `deployOn: "merge"` row.
 
 ## Drafts the bot marks ready itself
 
@@ -263,7 +346,15 @@ bot now takes a draft itself when **all** of these hold:
 
 - its description has a `## Next` section whose first unchecked `- [ ]` line
   is an instruction to merge: it starts with "merge" or "open the PR" (any
-  case) and does not say later ("merge once PR 118 lands" is not one), and no
+  case) and does not say later ("merge once PR 118 lands" is not one).
+  "Merge once gates are clean" is one, because it waits only on this pull
+  request's own gates, which the bot reads anyway. The accepted clause is
+  `once`, then gates, checks or CI (with "and review" if wanted), then "are
+  clean", "are green", "pass" or "have passed", and nothing after it but a
+  full stop or closing markdown: "merge once checks and review are clean",
+  "merge once all gates pass". Any other `once` line still means later
+  ("merge once the owner answers", "merge once checks pass on PR 118", "merge
+  once gates are clean, and PR 118 has merged"). And no
   unchecked line under `## Next` hands the decision to a person (do not,
   don't, wait, hold, owner, needs a decision, decide). A diff that touches only
   documentation is **not** enough on its own: that branch was cut after five
@@ -291,8 +382,8 @@ bot now takes a draft itself when **all** of these hold:
   `infra/`, `scripts/`, `inventory-patches/`, `credentials.json`, `rotations.json`, `crawler-policy.json` and `cta-sites.json`
   (plan row 3.20f).
   Matching ignores case, and a rename counts by its old name too. Such a draft
-  changes what merges unattended, so the bot comments once per commit naming
-  the paths and leaves it to the owning session (plan row 1.12);
+  changes what merges unattended, so the bot never labels it (plan row 1.12).
+  What it does instead is under "Control-plane drafts" below;
 - in a repository that deploys, its review is `clean`. Answered findings are
   not enough there: every session posts as the owner's login, so an answer
   proves no person read the finding. A deploy repository with no Claude
@@ -309,12 +400,38 @@ merge goes in a fresh pull request.
 Then it comments once, "Ship-bot: gates clean, marking ready and labelling;
 merges on the next pass", adds `ready-to-merge` and marks the pull request
 ready. The ordinary merge path takes it after that, re-reading every gate.
-Leaving draft fires `ready_for_review`, which starts a second Claude review of
-the same commit, so the bot holds that commit for `reviewGraceMinutes` (15 by
-default) and then waits for that review's check like any other; its verdict,
-if it finds something, keeps the pull request from merging until each thread
-is answered. A repository in observation (`live` false) logs `would mark ready
+Leaving draft fires `ready_for_review`. That run skips when the commit already
+has a verdict from its draft-time review (one review per head), so the verdict
+the bot waits on is the draft-time one. The bot still holds the commit for
+`reviewGraceMinutes` (15 by default) and then waits for the review check like
+any other; a verdict that finds something keeps the pull request from merging
+until each thread is answered. A repository in observation (`live` false) logs `would mark ready
 and add ready-to-merge` and does nothing.
+
+### Control-plane drafts (plan row 1.59)
+
+The order for a control-plane pull request is ready, then the review that
+leaving draft starts, then a label on a clean read of that review. The bot
+takes the first step and holds the second. The label stays a person's.
+
+- **When.** The draft's `## Next` says merge as above, it has no `hold` and no
+  conflict, the repository has the Claude reviewer, and every check is green
+  on its latest commit. The review isn't read at this point, and the bot asks
+  for none: leaving draft starts it.
+- **What.** The bot marks it ready and comments once, "Ship-bot: checks
+  green, marking ready so the Claude review of this commit starts. No label
+  from the bot", with the paths. It adds no label and records
+  `readiedForReview` on the pull request in `state.json`.
+- **Then.** A person adds `ready-to-merge` after reading the diff and a clean
+  review. The bot merges it like any labelled pull request. If the label
+  lands at once, the merge still waits `reviewGraceMinutes` for the new
+  review to start.
+- **Not readied:** a draft that already carries `ready-to-merge` (that label
+  came before the review), one the bot readied once and someone made a draft
+  again, and any draft in a repository with no reviewer, which gets the old
+  comment and stays a draft.
+- **On the board** the row is `needs-decision`, and its reason says a person
+  labels it.
 
 The label the bot adds is its own, not a person's sign-off: before every
 later pass merges such a pull request, the bot reads `## Next` again and
@@ -517,14 +634,68 @@ that quota with every session. It keeps its share small:
 
 **Its own quota: the GitHub App.** `github-app/manifest.json` describes a
 private App with only what the bot needs (read metadata, checks, commit
-statuses, Actions and issues; write contents, pull requests and workflow
-files, since merging a pull request that changes a workflow needs it).
+statuses and issues; write contents, pull requests, workflow files, since
+merging a pull request that changes a workflow needs it, and Actions, for
+the one rerun of a cancelled run).
 `node ~/.ship-bot/app/github-app/create.mjs` creates it in one browser step,
 saves its private key to `~/.ship-bot/github-app.pem` (mode 600, outside every
 repository) and adds `githubApp: { appId, privateKeyFile }` to the config.
 Once the App is installed on the gorfednet account (a user account, so the script uses the user "new App" page), each pass mints an installation
 token and the log's pass line ends `as GitHub App <id>`. If minting fails, the
 pass logs an error and falls back to `gh auth token`.
+
+## Cancelled runs (plan row 1.59)
+
+A cancelled check is never a pass. Two things can clear one:
+
+- **A later green run replaces it.** Adding `ready-to-merge` can cancel the
+  running CI and start a new run. A cancelled check is ignored once a later
+  run of the same workflow and event on the same head finished green.
+  A rerun counts the same way: a cancelled check from attempt 1 is ignored
+  once a later attempt of its own run finished green, and waits while that
+  attempt is running.
+- **The bot reruns it, once.** When a labelled head has nothing red, nothing
+  running and nothing replacing the cancelled run, the bot asks GitHub to
+  rerun that run's cancelled jobs (what `gh run rerun <id> --failed` does)
+  and logs `reran the cancelled jobs of workflow run <id>`.
+
+The rerun is narrow on purpose:
+
+- every other check and status on the head is green, and no required check
+  is missing or skipped;
+- the run is the newest of its workflow on the head, and the whole run
+  ended `cancelled`;
+- it has sat cancelled for 10 minutes, so a label's own replacement run has
+  had time to appear. Until then the head waits: no comment, and the log
+  line is `a cancelled workflow run is all that blocks this head`;
+- it is on attempt 1 or 2, and the bot hasn't asked for it before on this
+  head;
+- it was a cancel and not a timeout. A job that runs past `timeout-minutes`
+  reports `cancelled` on the job and on the run, so before a rerun the bot
+  reads the annotations of each cancelled check run in it (1 request each,
+  10 at most, once per run and head). `exceeded the maximum execution time`
+  on any of them, a read that fails or more than 10 to read means no rerun,
+  and the log says `not rerunning cancelled workflow run <id>`;
+- where the repository has `requireChecksAfterLabel`, the run was created
+  after the label. A rerun of an older run would start new checks after the
+  label and pass for the labelled run;
+- at most 2 reruns per head in all, counting ones GitHub refused.
+
+Anything unreadable means no rerun. A run that is cancelled again after the
+bot's rerun gets the usual "checks did not pass" comment and waits for a
+person. `hold` stops it, like everything else.
+
+The bot can't tell who cancelled a run. A run a person cancelled on purpose
+on a labelled head is rerun too, 10 minutes later, unless the pull request
+carries `hold` or loses its label first.
+
+The rerun needs the GitHub App's **Actions** permission set to **Read and
+write** (App settings, Permissions, then accept the change on the
+installation). Until then GitHub answers 403, the bot logs one warning per
+run and head, and the pull request gets the usual comment. GitHub has no
+narrower permission: Actions write also lets the App's token cancel runs and
+dispatch workflows. The bot's client has one Actions write, the rerun, and
+`guardWrites` lists it.
 
 ## Where to look
 
@@ -534,6 +705,58 @@ pass logs an error and falls back to `gh auth token`.
   deploy, named by time, site and pull request). The comment on the pull
   request has the last lines.
 - **What it remembers:** `~/.ship-bot/state.json`.
+- **Every open pull request it saw:** `~/.ship-bot/board.json` (plan row 1.55).
+  A live or observing pass over every repo replaces it at the end. A hand dry
+  run and a `--repo` pass leave it alone. `ship-bot.mjs --board` prints the rows
+  that need a decision, in at most 40 lines: labelled but conflicted first,
+  then longest-standing first.
+
+### The board
+
+The board costs no GitHub call. Each row is built from reads the pass makes
+anyway, and its `reason` is the pass's own log lines for that pull request.
+
+- **Top level:** `at` (when it was written), `installedSha`, `mode`, `skipped`
+  (repositories the pass never listed, each with why) and `rows`.
+- **A row:** `repository`, `number`, `title`, `head`, `draft`, `labels`,
+  `checks` (passing, failing, pending or unread), `review` (review-status's
+  verdict), `mergeable`, `next` (the first unchecked `## Next` line, or empty),
+  `controlPlane`, `state`, `since` and `reason`.
+- **Null means not read.** The bot ignores most pull requests from the list
+  alone, so their `checks`, `review`, `mergeable` and `controlPlane` are null.
+- **`state`:** `merged`, `ready`, `waiting`, `held`, `not-reached`,
+  `in-progress` or `needs-decision`.
+- **`in-progress`** is a working draft: no `hold`, no `ready-to-merge`, and
+  its first unchecked `## Next` line is a session's own step. A draft is not
+  one when that line says merge, ship-bot or Fable, names Desk or a person,
+  addresses anyone but the session, or is a label, ready or approval step. Nor is a draft with no
+  unchecked line. `--board` gives these one count line, not rows.
+- **Labelled but conflicted (plan row 1.59).** A pull request that carries
+  `ready-to-merge` and conflicts with its base gets `conflicted: true` and is
+  a `needs-decision` row on every pass. `--board` counts these in its first
+  line, lists them before every other row and marks each `conflicted`. The
+  log gets one warning per head, `labelled ready-to-merge but it conflicts
+  with its base`. A conflicted draft, an unlabelled one, a held one and one
+  whose mergeability GitHub hasn't computed yet are not marked.
+- **Stalled rows join the list.** `--board` also lists a row that has been
+  `waiting` for over 6 hours and an `in-progress` draft not updated for over
+  3 days, each marked `stalled`. It judges that when it prints.
+- **`since`:** for a head the bot gated, when it first saw that head or
+  GitHub's `updated_at`, whichever is older. For any other pull request,
+  `updated_at`. An observing pass keeps no memory, so it has only `updated_at`.
+- **A moved head.** `head` is the commit the row describes. When a later read
+  in the same pass saw another, `headMovedTo` names it.
+- **A stale board says so.** `--board` prints `STALE` in its first line when
+  `at` is over 20 minutes old. A pass writes the board when it ends, and one
+  pass can run a gate or a deploy for about 15 minutes, so a younger board
+  may only be waiting on a pass still running. Past 20, the passes since ended
+  early or could not build or write it; the log says which.
+- **It can be 3 minutes old.** Anything that writes (a label, a ready, a
+  resolve) checks the head it acts on first.
+- **A failed write** logs `could not write the board` and changes nothing else.
+- **A pass that ends early** (a quota pause, before the first repo or partway
+  through, or a self-install) writes no board. The last whole one stays, and
+  `at` shows its age.
 
 Passwords, keys and tokens are blanked out (`[REDACTED]`) in all of these and
 in every comment.
@@ -588,6 +811,39 @@ repository. Once someone has checked the live site:
 ```bash
 node ~/.ship-bot/app/ship-bot.mjs --unblock MoonMan
 ```
+
+## After a hand deploy with no block
+
+A repository deployed by hand, or by its own session, while it was not blocked
+has no deploy on record, or an old one. Record it:
+
+```bash
+node ~/.ship-bot/app/ship-bot.mjs --record-deployed heuristics.4thcltr.com <full sha> --live-id <release id>
+```
+
+`--record-deployed` writes `lastDeployedSha` and nothing else. It refuses,
+changing nothing, when:
+
+- the repository is not in the config, or the sha is not 40 characters;
+- the repository is blocked (that case is `--unblock <repo> --deployed <sha>`),
+  or a deploy is on record as in progress;
+- its row has `onlyIfChanged` deploy steps: a site release id cannot vouch for
+  an API or worker;
+- its row has `pausedIfChanged` paths and either no full-sha deploy is on record
+  (the bot treats every path as changed, the safe reading) or one of those
+  paths changed between the recorded deploy and the sha (GitHub's compare, a
+  rename counts as both names; a list that may be partial is refused too).
+  When none changed, the record skips nothing a pause was waiting for;
+- GitHub does not compare the sha as on the default branch;
+- a deploy is on record and the sha is behind it or does not follow it;
+- `--live-id` is missing, or is not `<stamp>-<sha prefix>` ending in the sha.
+
+The bot cannot read the server. Proving what is live is the caller's job:
+`site-deploy.sh list` marks the current release, and its id ends in the commit
+it was built from. Pass that id as `--live-id`: the command records nothing
+without it. GitHub's compare
+proves the commit is in the default branch's history, not that it was ever the
+branch tip. While a pass is running it writes nothing and exits 1: run it again.
 
 ## For a session (not the owner)
 
@@ -700,6 +956,21 @@ phone. Untracked files stay (Herdr's importer writes generated jobs into
 cleared so the checkout can run. An untracked file that main adds with
 different bytes stops the advance the same way.
 
+A row of the live config may name a tool worktree of its own with `toolWorktree`
+(21 November 2026), for a command line tool that installs from its repository's
+clone: `{"name": "<x>-main", "tools": "what runs from it", "refresh": [command, ...],
+"refreshTimeoutMinutes": 15}`. The name must end in `-main` (the janitor keeps those
+worktrees). It lives in the owner-applied config, so the public repository names no
+private row. After each merge the bot advances `.claude/worktrees/<name>` in that
+row's clone exactly as above, then runs `refresh` in it with the bot's environment
+(install dependencies, rewrite a wrapper, smoke it). The refresh also runs when the
+checkout was already at origin/main, so one that failed is retried on the next merge.
+A failed or timed-out refresh is logged as an error and sent to the phone once per
+distinct reason, as a refused advance is, and a later success clears it. A refused
+advance runs no refresh. `refresh` is a command array run without a shell, in the
+worktree, from the checkout that merged: a script the repository carries, reviewed
+like any deploy step.
+
 Install rule (13 November 2026): every tool on this Mac installs from one of
 these ship-bot-advanced worktrees, never a working checkout. `install-gates.sh`,
 `capacity/install.sh` and ops' Herdr `install.sh` refuse anything else.
@@ -739,7 +1010,8 @@ merged. Each pass logs `gate scripts from the ...` with the source.
   repositories (a lock file, `~/.ship-bot/run.lock`).
 - A repository merges only when the global `live` and its own `live` are both
   true; otherwise a live pass observes it (reads, no writes, lines marked
-  `OBSERVE (repo not live)`, nothing remembered in the state file).
+  `OBSERVE (repo not live)`, nothing remembered in the state file but which
+  ready pull requests you were told about).
 - Before the first merge in a deploy-mode repository each run, the config's
   `preflight` steps (ssh to the NAS and to the Docker host) must succeed; if
   not, only merge-only repositories merge that run.

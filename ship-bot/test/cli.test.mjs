@@ -6,6 +6,7 @@ import { describe, it } from 'node:test'
 import { childEnv, main, parseArgs } from '../ship-bot.mjs'
 import { ConfigError, normalizeConfig } from '../lib/config.mjs'
 import { StateStore } from '../lib/state.mjs'
+import { createGitHubClient } from '../lib/github.mjs'
 import { FakeGitHub, TOKEN, greenRuns, makePr, makeRunner, repoEntry } from './fakes.mjs'
 
 function harness({ live = true, lock, pulls = [], github = new FakeGitHub({ pulls }), configOverrides = {}, handle } = {}) {
@@ -190,6 +191,258 @@ describe('command line', () => {
     seed({ reason: 'deploy failed', at: 'x', failedSha: failed })
     assert.equal(await main(['--unblock', 'site'], h.deps), 0)
     assert.equal(read().lastDeployedSha, stale)
+  })
+
+  describe('--record-deployed (plan row 1.34)', () => {
+    const NEW = 'e'.repeat(40)
+    const OLD = 'd'.repeat(40)
+    const SLUG = 'gorfednet/site'
+    const LIVE = ['--live-id', '20261121T150000Z-eeeeeee']
+    /** A harness whose repo has `repoState` on disk, and GitHub answering `compares`; main...NEW is 'behind' (on main) unless overridden. */
+    const recordHarness = ({ repoState, compares = {}, lock, configOverrides } = {}) => {
+      const h = harness({ lock, configOverrides })
+      h.github.compares = { [`main...${NEW}`]: 'behind', ...compares }
+      const statePath = join(h.config.stateDir, 'state.json')
+      if (repoState) {
+        const store = new StateStore(statePath)
+        Object.assign(store.repo(SLUG), repoState)
+        store.save()
+      }
+      const read = () => (existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')).repos[SLUG] : undefined)
+      return { ...h, read, text: () => h.out.join('\n') }
+    }
+
+    it('is refused while a tag deploy is out with its workflow: the bot records that one when the run ends', async () => {
+      const tagDeploy = { pr: 7, mergeSha: OLD, tag: 'v0.22.0.1', pushedAt: '2026-10-09T11:50:00.000Z' }
+      const h = recordHarness({ repoState: { tagDeploy } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+      assert.match(h.text(), /the deploy of v0\.22\.0\.1 is still out with its workflow/)
+      assert.deepEqual(h.read(), { tagDeploy })
+    })
+
+    it('records a commit on main for a repo with no deploy on record, and writes nothing to GitHub', async () => {
+      const h = recordHarness()
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0, h.text())
+      assert.equal(h.read().lastDeployedSha, NEW)
+      assert.equal(h.read().lastReleasedAt, undefined, 'a hand record is not a release time')
+      assert.match(h.text(), /recorded eeeeeee as deployed \(no deploy was on record\)/)
+      assert.equal(h.github.writes.length, 0)
+      assert.deepEqual(h.github.calls.filter((c) => c.name === 'compareStatus').map((c) => c.args), [[SLUG, 'main', NEW]])
+      assert.equal(existsSync(join(h.config.stateDir, 'run.lock')), false, 'the lock is released')
+    })
+
+    it('moves a recorded deploy forward, and accepts the same commit again without a GitHub call', async () => {
+      const h = recordHarness({ repoState: { lastDeployedSha: OLD }, compares: { [`${OLD}...${NEW}`]: 'ahead' } })
+      assert.equal(await main(['--record-deployed', 'site', NEW.toUpperCase(), ...LIVE], h.deps), 0, h.text())
+      assert.equal(h.read().lastDeployedSha, NEW)
+      assert.match(h.text(), /was ddddddd/)
+      const calls = h.github.calls.length
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0)
+      assert.match(h.text(), /already the recorded deploy/)
+      assert.equal(h.github.calls.length, calls)
+    })
+
+    it('refuses a sha behind the recorded deploy, or one that does not follow it', async () => {
+      for (const status of ['behind', 'diverged', null]) {
+        const h = recordHarness({ repoState: { lastDeployedSha: OLD }, compares: { [`${OLD}...${NEW}`]: status } })
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, `${status}: ${h.text()}`)
+        assert.equal(h.read().lastDeployedSha, OLD, `${status}: the record stays`)
+        assert.match(h.text(), status === 'behind' ? /eeeeeee is behind the recorded deploy ddddddd\. Nothing was changed/ : /does not follow the recorded deploy ddddddd/)
+      }
+    })
+
+    it('refuses a sha that is not on main, and one GitHub cannot compare', async () => {
+      for (const status of ['ahead', 'diverged', null]) {
+        const h = recordHarness({ compares: { [`main...${NEW}`]: status } })
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, `${status}: ${h.text()}`)
+        assert.match(h.text(), /eeeeeee is not on main/)
+        assert.equal(h.read()?.lastDeployedSha, undefined, `${status}: nothing recorded`)
+      }
+      const gone = recordHarness({ compares: { [`main...${NEW}`]: new Error(`GET /compare -> 404 ${TOKEN}`) } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], gone.deps), 1)
+      assert.match(gone.text(), /GitHub could not compare eeeeeee/)
+      assert.ok(!gone.text().includes(TOKEN))
+      assert.equal(gone.read()?.lastDeployedSha, undefined)
+    })
+
+    it('refuses a blocked repo, names --unblock, and makes no GitHub call', async () => {
+      const blocked = { reason: 'deploy failed', at: 'x', failedSha: NEW }
+      const h = recordHarness({ repoState: { blocked, lastDeployedSha: OLD } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2)
+      assert.match(h.text(), /blocked \(deploy failed\).*ship-bot --unblock site --deployed <sha>.*Nothing was changed/)
+      assert.deepEqual(h.read(), { blocked, lastDeployedSha: OLD })
+      assert.equal(h.constructed(), 0)
+    })
+
+    it('refuses an unknown repo and a short or malformed sha before anything runs', async () => {
+      const h = recordHarness()
+      assert.equal(await main(['--record-deployed', 'nope', NEW, ...LIVE], h.deps), 2)
+      assert.equal(await main(['--record-deployed', 'site', 'eeeeeee', ...LIVE], h.deps), 2)
+      assert.equal(await main(['--record-deployed', 'site', 'not-a-sha', ...LIVE], h.deps), 2)
+      assert.match(h.text(), /not a full 40-character commit sha/)
+      assert.equal(h.read(), undefined)
+      assert.equal(h.constructed(), 0)
+      assert.equal(h.runner.calls.length, 0)
+    })
+
+    it('--live-id is required and must end in the sha: without it, or on a mismatch, nothing is recorded', async () => {
+      const h = recordHarness()
+      assert.equal(await main(['--record-deployed', 'site', NEW], h.deps), 2)
+      assert.match(h.text(), /--live-id is required\. `site-deploy\.sh list` marks the current release; pass its id, which must end in eeeeeee\. Nothing was changed/)
+      assert.equal(h.read(), undefined)
+      for (const id of ['20261121T150000Z-ddddddd', '20261121T150000Z', 'eeeeeee-20261121T150000Z', '20261121T150000Z-eee', 'eeeeeee', NEW, '-eeeeeee']) {
+        assert.equal(await main(['--record-deployed', 'site', NEW, '--live-id', id], h.deps), 2, id)
+      }
+      assert.match(h.text(), /--live-id 20261121T150000Z-ddddddd does not end in eeeeeee/)
+      assert.equal(h.read(), undefined)
+      assert.equal(h.constructed(), 0)
+      h.out.length = 0
+      assert.equal(await main(['--record-deployed', 'site', NEW, '--live-id', '20261121T150000Z-eeeeeee'], h.deps), 0, h.text())
+      assert.equal(h.read().lastDeployedSha, NEW)
+    })
+
+    it('records the tip of main, which GitHub compares as identical', async () => {
+      const h = recordHarness({ repoState: { lastDeployedSha: OLD }, compares: { [`main...${NEW}`]: 'identical', [`${OLD}...${NEW}`]: 'ahead' } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0, h.text())
+      assert.equal(h.read().lastDeployedSha, NEW)
+    })
+
+    it('refuses a repo with a deploy on record as in progress', async () => {
+      const deployInProgress = { pr: 7, sha: NEW, stage: 'deploy', startedAt: 'x' }
+      const h = recordHarness({ repoState: { deployInProgress } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2)
+      assert.match(h.text(), /a deploy of eeeeeee is on record as in progress/)
+      assert.deepEqual(h.read(), { deployInProgress })
+      assert.equal(h.constructed(), 0)
+    })
+
+    it('refuses a repo whose row has onlyIfChanged steps: a site release id cannot vouch for them', async () => {
+      const row = repoEntry({ envFiles: [], deploy: [{ name: 'site', command: ['make', 'deploy'] }, { name: 'api', command: ['make', 'api'], onlyIfChanged: ['api/'] }] })
+      const h = recordHarness({ configOverrides: { repos: [row] } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+      assert.match(h.text(), /onlyIfChanged deploy steps.*Nothing was changed/)
+      assert.equal(h.read(), undefined)
+      assert.equal(h.constructed(), 0)
+    })
+
+    describe('a row with pausedIfChanged paths (plan row 1.113)', () => {
+      const paused = { configOverrides: { repos: [repoEntry({ envFiles: [], pausedIfChanged: ['server/', 'deploy/'] })] } }
+      const pausedHarness = (extra = {}) => recordHarness({ ...paused, repoState: { lastDeployedSha: OLD }, compares: { [`${OLD}...${NEW}`]: 'ahead' }, ...extra })
+
+      it('records when no paused path changed since the recorded deploy (a rename out of one counts)', async () => {
+        const h = pausedHarness()
+        h.github.compareFileLists[`${OLD}...${NEW}`] = ['src/app.js', 'README.md']
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0, h.text())
+        assert.equal(h.read().lastDeployedSha, NEW)
+        assert.deepEqual(h.github.calls.filter((c) => c.name === 'compareFiles').map((c) => c.args), [[SLUG, OLD, NEW]])
+        assert.equal(h.github.writes.length, 0)
+      })
+
+      it('refuses, changing nothing, when a paused path changed since the recorded deploy', async () => {
+        const h = pausedHarness()
+        h.github.compareFileLists[`${OLD}...${NEW}`] = ['src/app.js', 'server/test/x.test.mjs']
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+        assert.match(h.text(), /server\/test\/x\.test\.mjs \(pausedIfChanged\) changed since the recorded deploy ddddddd.*--unblock --deployed.*Nothing was changed/)
+        assert.equal(h.read().lastDeployedSha, OLD)
+      })
+
+      it('refuses when the file list may be partial, and exits 1 when GitHub cannot give it', async () => {
+        const partial = pausedHarness()
+        partial.github.compareFileLists[`${OLD}...${NEW}`] = null
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], partial.deps), 2, partial.text())
+        assert.match(partial.text(), /may be partial.*Nothing was changed/)
+        assert.equal(partial.read().lastDeployedSha, OLD)
+        const failing = pausedHarness()
+        failing.github.compareFileLists[`${OLD}...${NEW}`] = new Error('boom')
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], failing.deps), 1, failing.text())
+        assert.equal(failing.read().lastDeployedSha, OLD)
+      })
+
+      it('refuses when no full-sha deploy is on record: every path counts as changed', async () => {
+        for (const repoState of [undefined, { lastDeployedSha: 'not-a-sha' }]) {
+          const h = recordHarness({ ...paused, repoState })
+          assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+          assert.equal(h.github.calls.filter((c) => c.name === 'compareFiles').length, 0)
+        }
+      })
+    })
+
+    describe('a pausedIfChanged row through the real GitHub client (a stub answers the compare endpoints)', () => {
+      const paused = { configOverrides: { repos: [repoEntry({ envFiles: [], pausedIfChanged: ['server/'] })] } }
+      /** The real client over a stub fetch: `files` is what GitHub's compare returns for OLD...NEW. */
+      const viaClient = (files) => {
+        const h = recordHarness({ ...paused, repoState: { lastDeployedSha: OLD } })
+        const fetchImpl = async (url) => {
+          const body = url.includes(`${OLD}...${NEW}`) ? { status: 'ahead', files } : url.includes(`main...${NEW}`) ? { status: 'behind' } : { default_branch: 'main' }
+          return { ok: true, status: 200, headers: new Map(), text: async () => JSON.stringify(body) }
+        }
+        h.deps.makeGithub = (token) => createGitHubClient({ token, fetchImpl })
+        return h
+      }
+
+      it('refuses a file renamed out of a paused path: GitHub gives the old name as previous_filename', async () => {
+        const h = viaClient([{ filename: 'src/db.sql', previous_filename: 'server/db.sql', status: 'renamed' }])
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+        assert.match(h.text(), /server\/db\.sql \(pausedIfChanged\) changed since the recorded deploy ddddddd.*Nothing was changed/)
+        assert.equal(h.read().lastDeployedSha, OLD)
+      })
+
+      it('records when no paused path changed, including a rename that stays outside them', async () => {
+        const h = viaClient([{ filename: 'src/b.js', previous_filename: 'src/a.js', status: 'renamed' }, { filename: 'README.md', status: 'modified' }])
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0, h.text())
+        assert.equal(h.read().lastDeployedSha, NEW)
+      })
+
+      it('refuses a plain edit inside a paused path', async () => {
+        const h = viaClient([{ filename: 'server/x.js', status: 'modified' }])
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+        assert.match(h.text(), /server\/x\.js \(pausedIfChanged\)/)
+        assert.equal(h.read().lastDeployedSha, OLD)
+      })
+    })
+
+    it('fails closed, exit 1 or 2, with the record intact: no token, no default branch, a GitHub error, a recorded value that is no sha', async () => {
+      const seeded = (extra = {}) => recordHarness({ repoState: { lastDeployedSha: OLD }, compares: { [`${OLD}...${NEW}`]: 'ahead' }, ...extra })
+      const noToken = seeded()
+      noToken.deps.runner = makeRunner({ handle: () => ({ code: 1, stderr: 'no auth' }) })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], noToken.deps), 1)
+      assert.match(noToken.text(), /no GitHub token/)
+      assert.equal(noToken.read().lastDeployedSha, OLD)
+      const noBranch = seeded()
+      noBranch.github.getRepo = async () => ({})
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], noBranch.deps), 2)
+      assert.match(noBranch.text(), /did not report a default branch/)
+      assert.equal(noBranch.read().lastDeployedSha, OLD)
+      const failing = seeded({ compares: { [`${OLD}...${NEW}`]: new Error('boom') } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], failing.deps), 1)
+      assert.equal(failing.read().lastDeployedSha, OLD)
+      const odd = recordHarness({ repoState: { lastDeployedSha: 'ddddddd' } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], odd.deps), 2)
+      assert.match(odd.text(), /recorded lastDeployedSha is not a commit sha/)
+      assert.equal(odd.read().lastDeployedSha, 'ddddddd')
+    })
+
+    it('writes nothing while a pass holds the lock, and says to run it again', async () => {
+      const h = recordHarness({ repoState: { lastDeployedSha: OLD }, compares: { [`${OLD}...${NEW}`]: 'ahead' }, lock: { pid: process.pid, startedAt: 'now' } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 1)
+      assert.match(h.text(), /a pass is running/)
+      assert.equal(h.read().lastDeployedSha, OLD)
+      assert.equal(h.constructed(), 0)
+    })
+
+    it('its arguments: two values, never with --unblock or --deployed, and --live-id only with it', () => {
+      assert.deepEqual(parseArgs(['--record-deployed', 'site', NEW]).recordDeployed, { name: 'site', sha: NEW })
+      assert.throws(() => parseArgs(['--record-deployed', 'site']), /--record-deployed needs a value/)
+      assert.throws(() => parseArgs(['--record-deployed', 'site', NEW, '--unblock', 'site']), /cannot be used with --unblock/)
+      assert.throws(() => parseArgs(['--record-deployed', 'site', NEW, '--deployed', NEW]), /--deployed belongs to --unblock/)
+      assert.throws(() => parseArgs(['--live-id', 'x']), /--live-id is only for --record-deployed/)
+      assert.throws(() => parseArgs(['--record-deployed', 'site', NEW, '--dry-run']), /has no dry run/)
+      assert.throws(() => parseArgs(['--record-deployed', 'site', NEW, '--record-deployed', 'site', NEW]), /can be given once/)
+      assert.throws(() => parseArgs(['--record-deployed', 'site', NEW, '--live-id', 'a-eeeeeee', '--live-id', 'b-eeeeeee']), /can be given once/)
+      for (const other of [['--set-live', 'true'], ['--set-repo-live', 'gorfednet/site', 'true'], ['--self-test']]) {
+        assert.throws(() => parseArgs(['--record-deployed', 'site', NEW, ...other]), /cannot be combined/)
+      }
+    })
   })
 
   it('a queued unblock of a failed block records --deployed when the next pass applies it', async () => {
@@ -657,5 +910,58 @@ describe('--check-preflight', () => {
     const none = harness({ live: false })
     assert.equal(await main(['--check-preflight'], none.deps), 0)
     assert.match(none.out.join('\n'), /no steps configured/)
+  })
+
+  it('--unblock is the exit for a tag deploy that never settles: it names the tag and run, and frees the repository', async () => {
+    const MERGED = 'e'.repeat(40)
+    const tagDeploy = { pr: 7, mergeSha: MERGED, tag: 'v0.22.0.1', pushedAt: '2026-10-09T09:00:00.000Z', runId: 91 }
+    const start = (lock) => {
+      const h = harness({ lock })
+      const statePath = join(h.config.stateDir, 'state.json')
+      const store = new StateStore(statePath)
+      store.repo('gorfednet/site').tagDeploy = { ...tagDeploy }
+      store.save()
+      return { ...h, read: () => JSON.parse(readFileSync(statePath, 'utf8')).repos['gorfednet/site'], text: () => h.out.join('\n') }
+    }
+    // The run never completes (or was deleted): nothing else would ever clear the record.
+    const h = start()
+    assert.equal(await main(['--unblock', 'site'], h.deps), 0, h.text())
+    assert.match(h.text(), /gave up watching the deploy of v0\.22\.0\.1 \(#7, run 91\)/)
+    assert.deepEqual(h.read(), {})
+    // --deployed records the tagged commit and no other; a wrong one changes nothing.
+    const d = start()
+    assert.equal(await main(['--unblock', 'site', '--deployed', 'f'.repeat(40)], d.deps), 2)
+    assert.deepEqual(d.read(), { tagDeploy })
+    assert.equal(await main(['--unblock', 'site', '--deployed', MERGED], d.deps), 0, d.text())
+    assert.equal(d.read().tagDeploy, undefined)
+    assert.equal(d.read().blocked, undefined)
+    assert.equal(d.read().lastDeployedSha, MERGED)
+    // While a pass holds the lock nothing is written, and it says so instead of "is not blocked".
+    const busy = start({ pid: process.pid, startedAt: 'now' })
+    assert.equal(await main(['--unblock', 'site'], busy.deps), 2)
+    assert.match(busy.text(), /v0\.22\.0\.1 is on record; nothing was changed\. Run it again/)
+    assert.deepEqual(busy.read(), { tagDeploy })
+  })
+
+  it('--plan-tag prints the planned tag, or "paused", for one pull request of a version-file row, and writes nothing', async () => {
+    const release = { tagPrefix: 'v', parts: 4, versionFile: 'site-version.txt', workflow: 'milestone-release.yml', smokeJob: 'post-deploy-smoke', rollbackJob: 'rollback' }
+    const start = (files) => {
+      const github = new FakeGitHub({ pulls: [makePr({ labels: [], draft: true, title: 'Fix the binder page' })], files })
+      github.tags = ['v0.22.0.0', 'v0.22.0.1']
+      github.versionFile = '0.22.0.0'
+      return harness({ github, configOverrides: { repos: [{ slug: 'gorfednet/site', dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release, pausedIfChanged: ['db/migrations/'] }] } })
+    }
+    const h = start(['src/app.ts'])
+    assert.equal(await main(['--plan-tag', 'site', '7'], h.deps), 0)
+    assert.deepEqual(h.out, ['gorfednet/site#7: planned tag v0.22.0.2 ("Fix the binder page"); milestone-release.yml would deploy it. Read from this pull request\'s own files: the merge also pauses on a paused path merged since the last recorded deploy, and on any tracked paused path while no deploy is on record'])
+    assert.deepEqual(h.github.writes, [])
+    const p = start(['db/migrations/041.sql'])
+    assert.equal(await main(['--dry-run', '--plan-tag', 'site', '7'], p.deps), 0)
+    assert.match(p.out.join('\n'), /#7: paused: would merge and push no tag, because it changes db\/migrations\/041\.sql/)
+    assert.throws(() => parseArgs(['--live', '--plan-tag', 'site', '7']), /only reads/)
+    assert.throws(() => parseArgs(['--plan-tag', 'site', 'seven']), /pull request number/)
+    const plain = harness()
+    assert.equal(await main(['--plan-tag', 'site', '7'], plain.deps), 2)
+    assert.match(plain.out.join('\n'), /not a version-file row/)
   })
 })

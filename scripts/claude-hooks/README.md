@@ -44,6 +44,32 @@ A `PreToolUse` hook on Bash and Monitor. It refuses the git and gh commands the 
 - Known passes, out of scope: `caffeinate -t`, `time -p`, `stdbuf`, `arch`, `find -exec`, `git -c alias.*`, `git rebase --exec`, `git submodule foreach` and `gh api graphql -F query=@file`.
 - Install it the same way as gh-poll-guard.py: a copy of this file at origin/main.
 
+## context-cap.py (plan row 1.61)
+
+A `PreToolUse` hook on every tool. Once a session's context passes 200,000 tokens it refuses new work. The refusal tells the session to write `/handoff`, start its successor from it and end the turn.
+
+- Context size is the newest main-chain assistant message's usage in the transcript (`transcript_path`): input plus cache read plus cache creation tokens. 200,000 passes and 200,001 is refused.
+- Nothing lifts the hold. It lasts until the session ends, unless compaction brings the context back under the cap.
+- Why: sessions past the cap processed 26% of all tokens in the week of 13 to 19 November 2026, and 3 sessions passed 300,000 on 20 November. The cap was a rule nothing enforced.
+- At 180,000 it warns once per session, as context for the model, on the first tool call at or past that line. It refuses nothing there. The record is an empty file named for the session in `~/.desk/context-cap-warned/`. With nowhere to write it, there's no warning and the hold still works. A compacted session that climbs back is warned again.
+- Refused past the cap: `Agent`, `Task`, `Workflow`, `WebFetch`, `WebSearch`, and `Edit`, `Write`, `MultiEdit` or `NotebookEdit` outside the handoff's files.
+- The handoff's files, from the file's repository root: `docs/handoff/<date>-*.md`, `control/handoff/<date>-*.md` and `docs/backlog.json`. The root is the nearest directory above the file with a `.git`. `src/docs/handoff/` doesn't count. A memory file (`~/.claude/projects/*/memory/*.md`) and temp files (`/tmp`, `/private/tmp`, `$TMPDIR`) count too.
+- Every other tool passes: `Read`, `Grep`, `Glob`, `Skill`, session tools, MCP tools.
+- `Bash` and `Monitor` aren't read in this version. So git, gh, labels (`--remove-label`, `--add-label hold`, `gh pr ready --undo`), cleanup (`hc kill`, `hc rm`, `kill`, `git worktree remove`), waits (`hc wait`) and gate scripts always run. A session can also still do work through the shell. Reading shell commands was cut from this version: each review round found new holes in the allowlist.
+- A subagent's calls pass (`agent_id` in the input). Its context isn't this transcript's, and no `Agent` call starts past the cap.
+- Desk is exempt up to 300,000, with its warning at 280,000. Past 300,000 it's held too. Its refusal names `/desk-rotate`, and it can still write what a rotation writes: `control/desk/*.md` and `control/briefs/*.md`. Desk keeps running past 300,000 until the owner's next message, so those writes must pass.
+- Desk is the session whose transcript id is a line in `~/.desk/context-cap-exempt`. The id is the transcript's file name without `.jsonl`, a UUID. It's also the `session_id` hooks get, and the hook checks both. The app's own `local_` id for a session is a different value and never matches. An id belongs to 1 session. A session Desk starts inherits Desk's environment and never its id, so none is exempt by accident.
+- It fails open. A missing or unreadable transcript, no usage in it, bad input, an unknown event, an internal error and a 4-second alarm all let the call run.
+- A refusal is exit 2 with the reason on stderr, the only non-zero exit. So the settings command has no `|| true`. It starts with `[ -r ~/.claude/hooks/context-cap.py ] || exit 0`, because `python3` also exits 2 on a missing script.
+- Install order:
+  1. Desk writes its transcript UUID, alone on a line, to `~/.desk/context-cap-exempt`. Desk reads it from its own scratchpad or tool-results path: it's the directory named with a UUID, after the project directory. `/desk-rotate` gains that step for each successor, and drops the retired id once the old Desk has stopped.
+  2. One live subagent tool call proves `agent_id` is in the `PreToolUse` input. Without it a subagent of a session past the cap is held too.
+  3. Copy this file at origin/main to `~/.claude/hooks/`, the same way as gh-poll-guard.py.
+  4. Merge `context-cap.settings.json` into the `hooks` block of `~/.claude/settings.json`.
+- Settings before the file lets every call through. Settings before the Desk id holds Desk at 200,000.
+- Tests: `test/contextCap.test.mjs`. Test overrides: `CONTEXT_CAP_EXEMPT_FILE`, `CONTEXT_CAP_TEMP_ROOTS`, `CONTEXT_CAP_STATE_DIR`.
+- Not covered: work done through `Bash`, `SendMessage` to a subagent that is still running, a skill that forks, and MCP tools that do work. The warning relies on `additionalContext` in a `PreToolUse` hook's output. A client that ignores it loses the warning and keeps the hold. Nothing prunes `~/.desk/context-cap-warned/` yet.
+
 ## always-pr-remind.py
 
 A `PostToolUse` hook on Bash. After a commit or push on a feature branch it reminds the session to open a PR when the branch has none.
@@ -59,12 +85,27 @@ A `PostToolUse` hook on Bash. After a commit or push on a feature branch it remi
 Keeps private detail (private addresses, session ids, tailnet and internal host names, private repository names, owner quotes) out of pushes to public repositories. It replaces the shell-text parser of .github 216, which refused everyday commands.
 
 - Git runs it, so the shell spelling of the push doesn't matter. It reads the remote URL and the refs and shas git is about to send: branches, tags, `--all`, `--mirror`, a push from a worktree.
-- Outgoing commits are those reachable from the sent shas and not from anything the remote holds now. The hook asks the remote with `git ls-remote` (tracking refs go stale, or point at another repository after a `set-url`) and refuses the push when it can't. `scripts/privacy-guard.mjs` reads them (messages, every commit's diff, the net diff). The hook itself reads ref names and annotated tag messages. A delete sends no commits and passes.
+- Outgoing commits are those reachable from the sent shas and not from anything the remote holds now. The hook asks the remote with `git ls-remote` (tracking refs go stale, or point at another repository after a `set-url`) and refuses the push when it can't. `scripts/privacy-guard.mjs` reads them (messages, every commit's diff, the net diff). The hook itself reads ref names and each annotated tag in a chain: its own `tag` name, its tagger line and its message (below). A delete sends no commits and passes.
 - A repository on the local private list passes untouched. A remote that is a path on this machine (or `file://`) publishes nothing and passes. Any other remote, including one it has never heard of, counts as public. For a `gorfednet/` repository that isn't on the list yet, the hook asks `gh` for the whole list once more first: a repository made since the list was cut (`gh repo create --private --push`) is on it by then. Other owners are never looked up.
-- The target repository's `.github/privacy-guard-allow.txt` is read from the remote's default branch tip, as `git ls-remote` reports it now (fetched when this clone is behind), never from the working tree, the push's own base or any commit the pusher sent. A change in the push can't clear itself, and a branch cut before an exemption landed still sees it. The file goes to `privacy-guard.mjs` with `--allow`. A name a `repo` line clears isn't flagged in ref names or tag messages.
+- The target repository's `.github/privacy-guard-allow.txt` is read from the remote's default branch tip, as `git ls-remote` reports it now (fetched when this clone is behind), never from the working tree, the push's own base or any commit the pusher sent. A change in the push can't clear itself (a single new `site` line is the exception: it counts for the push that adds it), and a branch cut before an exemption landed still sees it. The file goes to `privacy-guard.mjs` with `--allow`. A name a `repo` line clears isn't flagged in ref names or tag messages.
+- The public sites `fleet.json` lists (each project whose repository name is a web domain, unless it sets `"publicSite": false`) count as said in every repository, as a `site` allowlist line does. The hook reads the copy `install-git-hooks.sh` puts beside the guard, never one a push carries, so reinstall after the fleet gains a site. A broken copy refuses the push; a missing one (an older install) adds no sites.
 - The list is `~/.claude/git-hooks/private-repos.txt`, one `owner/name` a line. It is refreshed from `gh repo list gorfednet` at install, at most once a day by the first push after it goes stale, and by the one extra ask above. A failed refresh is ignored (the list stands, retry in an hour). `gh` is only ever asked for the whole list, never about one repository. The list can't live in this public repository because it names private ones.
 - Known limitation: the first push to an empty remote that is public, or not on the list after the extra ask, is refused whatever it holds. An empty remote has no published commit to diff against, so the hook can't tell outgoing commits from published ones, and it fails closed. Create the repository with its first commit by hand (the web UI or `gh repo create --add-readme`), then push. A private repository made since the list was cut is not caught by this: the extra ask puts it on the list first.
-- Once the remote is public it fails closed: a missing or empty list, a missing guard script, a root commit with no published ancestor or a crash all refuse. Exit 1 blocks the push.
+- Once the remote is public it fails closed: a missing or empty list, a missing guard script, a root commit with no published ancestor or a crash all refuse. So do a chain of more than 20 tags, a tag object with no `tag` or `object` line, and an object whose type git can't read. Exit 1 blocks the push.
+
+### How names are read in refs and tags (plan rows 1.30h and 1.30i)
+
+- A ref name and a tag's own name are read three ways for a private repository name. As path parts with any extension (`notes/<name>.bak`). As words, which also split on `_`, `@`, `+`, `=` and `,` (`notes/<name>_v2`). As words again with every dot read as a slash, except a dotted private name's own dots (`v2.<name>`, `<site>.migration`, `v2.<name>_x`, `private.<name>`). The third reading finds everything the first two do. They stay as a second stop.
+- A name the target's default branch already says counts only on a line that says `private` or `visibility`, as in the CI guard. So `private/<name>` is refused on such a repository and `notes/<name>` passes.
+- A tag message is read as words, with the owner-quote rule too.
+- The tagger line is read for addresses, session ids and host names, since a default git identity is built from the machine's host name. Private repository names aren't read there, because an everyday address can sit at a domain that shares one.
+
+### Known gaps
+
+- A hyphen join passes by design: `fix-<name>`, `<name>-v2`, `<name>-v1.2.3`. In every reading a hyphen makes a longer name, as in the CI guard. Refusing it would refuse every public repository whose name extends a private one.
+- Commit author and committer lines aren't read, here or in the CI guard. A commit made under a default identity publishes the host name.
+- A private name that is also a common word is refused in a ref on a public repository that has never said it, for example `docs/<word>_notes`, `<word>.test.mjs` or `<word>.md-fix`. A session that hits this renames its branch, or the repository gets a `repo` line in its allowlist.
+- The guard's own check for a tag with no `tag` line is a second stop. Git can't peel such a tag, so the outgoing-commit step refuses it first.
 
 Install it (copies from origin/main, never a working tree):
 
@@ -77,3 +118,42 @@ It puts `hook` in `~/.claude/git-hooks` under every client hook name (`pre-commi
 - A clone with its own local `core.hooksPath` (husky, `.githooks`) skips the global hook. The installer lists those clones. For a public one, add `node ~/.claude/git-hooks/public-push-guard.mjs "$@"` to its own pre-push hook.
 - `git push --no-verify` skips every git hook. Its deny entry goes in `control/claude-home/settings.json` in `gorfednet/ops`.
 - Tests: `test/publicPushGuard.test.mjs` installs the hook into a throwaway HOME and pushes to a local bare repository through an insteadOf rewrite of a fake github.com URL. The values it plants are invented and built at run time.
+
+## desk-event.py (plan row 1.56)
+
+A hook on `Stop`, `StopFailure`, `Notification` and `PermissionRequest`. It appends one JSON line to `~/.desk/events.jsonl`, so a control session reads one file instead of polling terminal screens.
+
+- Line: `{"session","cwd","event","kind","at","ts"}` (`ts` is epoch seconds), plus `background_tasks` or `session_crons` (a count) on a `Stop` that arrives with background tasks or scheduled wakes pending (a pause, not a finish; the `session_crons` field is read when present and I haven't seen it in the docs, so a reader treats its absence as no information), plus `permission_mode` on a `PermissionRequest`, plus a `message` (first 200 characters) on a `Notification`. `event` is `turn-ended` (a `Stop`, or a `StopFailure` with `kind` `StopFailure`) or `waiting-on-prompt` (`kind` `permission_request`, `permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog` or `agent_needs_input`). `at` is Toronto time with its EST or EDT label, from the system zone database.
+- `session` is `DESK_SESSION_NAME` when the starter set it (`desk-start` does), else the session id. The hook input has no session name on these events.
+- `PermissionRequest` fires when the dialog opens. `Notification` `permission_prompt` follows about 6 seconds later, so a prompt can appear twice. Readers take the first. On a `PermissionRequest` line, tool input and tool name are never copied (a test plants a command and checks the whole line). The `Notification` `message` is copied as it comes, cut at 200 characters: it can name the tool ("Claude needs your permission to use Bash") or carry text an MCP server sent, so treat `events.jsonl` as holding tool names.
+- `PermissionRequest` also fires when a call that can't prompt is auto-denied. The hook input has no field that tells that apart from a real dialog (`permission_mode` is recorded as the only hint, and it can't settle it). A real dialog is the one followed, about 6 seconds later, by a `permission_prompt` line from the same session. A `permission_request` with no such line and a later event of another kind was not a dialog.
+- It only writes that line. It prints nothing, exits 0 on any error and changes no tool call.
+- Docs it rests on (code.claude.com/docs/en/hooks): Stop "runs when the main Claude Code agent has finished responding", API errors fire `StopFailure`. Notification exit code and stderr are ignored. `permission_prompt` fires "about six seconds after Claude asks for permission". `PermissionRequest` ignores exit 2.
+- Dialogs with no event: folder trust (hooks wait until it's accepted) and the autocompact size dialog. A read outside the working directory is a permission prompt, so it does report.
+- Limits: nothing marks a prompt answered (the next `turn-ended` or later line from that session does), a user interrupt fires no `Stop`, a session started from another session's shell inherits `DESK_SESSION_NAME`, and the file has no rotation yet.
+- Settings entry: `desk-event.settings.json`, merged into the `hooks` block of `~/.claude/settings.json`. Install the file the same way as gh-poll-guard.py.
+- Tests: `test/deskEvent.test.mjs`.
+
+## desk-message-guard.py (plan row 1.62)
+
+A `PreToolUse` hook on the session-message tools. It refuses a message to Desk from a turn the owner didn't start. The refusal tells the session to put the result in the PR's `## Next` and end the turn.
+
+- Why: every message to Desk starts a turn that re-reads its whole context. Turns the owner didn't start cost Desk 1,270M processed tokens in the week of 13 to 19 November 2026, 46% of its total. On 20 November 33 of its 170 turns were messages from other sessions. The rule already sent results to `## Next`. Nothing enforced it.
+- Tools read: `SendMessage`, `send_message` and any `mcp__*__send_message`. No other tool is read.
+- The target is every top-level string in the call, or list of strings, except the message's own text (`message`, `summary`, `body`, `subject` and the like).
+- A target is Desk when it's a title that starts `Active Remote Control [Desk`, with no letter, digit, hyphen or underscore straight after. `[Desk (28 Nov)]` is Desk. `[Desktop sync]` and `[Desk2]` aren't. The match is at the start and case-sensitive.
+- A target is also Desk when it's an app session id (`local_…`) whose record carries that title. The desktop app keeps 1 record a session under `~/Library/Application Support/Claude/claude-code-sessions/`, with `title`, `sessionId` and `cliSessionId`. That store isn't documented, so a release can move it. Then a send by id passes and a send by title is still refused.
+- An id listed in `~/.desk/context-cap-exempt` is Desk too, as a target and as a sender. It's the file `context-cap.py` reads.
+- Desk's own sends pass, so a handover to its successor works. The sender is Desk when its id is in that file, or when the record whose `cliSessionId` is the hook's `session_id` carries the Desk title. `Retiring Desk` counts as a sender too: `/desk-rotate` gives the outgoing Desk that name while it finishes the handover. `Retired Desk` doesn't. That file doesn't exist until `context-cap.py`'s install writes it, so today the records decide.
+- The owner's turn passes. The hook reads the newest prompt in the transcript: a main-chain `user` line with an `origin`, a `promptSource` or a `turnOrigin`. `origin.kind` `human` is the owner, typed at the Mac or sent from another device.
+- A session's first prompt never counts as the owner's turn. It's the session's brief. A brief typed into a new session records as `human` whoever typed it, and 151 of the 1,408 `human` prompts measured were first prompts. So a session he opens with "tell Desk X" is refused once, and the message says a later turn of his passes.
+- A scheduled task's turn passes (`origin.subkind` `scheduled-trigger`). The Desk timer and the owner's reminders are scheduled-task sessions, and each exists to send Desk 1 message. A session's own scheduled wake has no such origin and is refused.
+- Refused: a turn started by a background-task notice, by another session's message, by a starter session's brief (`turnOrigin` `host_synthetic`) or by the session's own scheduled wake. A subagent's send is held like its session's.
+- Only those shapes are refused. They were measured over 400 transcripts on 28 November 2026. A turn start of any other shape passes, so a renamed field stops the guard and never the Desk timer or the owner.
+- Each refusal appends 1 line to `~/.desk/desk-message-guard.jsonl`: `ts`, `tool` and `start` (what began the turn). It holds no id and no message text. That count is the row's measure.
+- Known false refusals. A notice or another session's message that lands in the middle of his turn becomes the newest prompt (13 of 1,571 notices and 102 of 712 session messages landed mid-turn). His answer to a question dialog inside a turn he didn't start isn't a prompt. A reply to a question Desk itself sent is another session's message. A scheduled task that waits on a background job before it sends is woken by a notice. Each gets the refusal and its `## Next` route.
+- It fails open. Bad input, another event, no string target, a missing or unreadable transcript, a transcript with no prompt in it, a missing or corrupt session record, an internal error and a 4-second alarm all let the call run.
+- A refusal is exit 2 with the reason on stderr, the only non-zero exit. The settings command starts with `[ -r ~/.claude/hooks/desk-message-guard.py ] || exit 0`, because `python3` also exits 2 on a missing script.
+- Install: copy this file at origin/main to `~/.claude/hooks/`, the same way as gh-poll-guard.py. Then merge `desk-message-guard.settings.json` into the `hooks` block of `~/.claude/settings.json`. Settings before the file lets every call through.
+- Tests: `test/deskMessageGuard.test.mjs`. Test overrides: `DESK_MESSAGE_GUARD_SESSIONS_DIR`, `DESK_MESSAGE_GUARD_DESK_FILE`, `DESK_MESSAGE_GUARD_LOG`.
+- Not covered: a message typed into a session's terminal from a shell (`hc send`), a session in a cloud or on another machine, and a Desk whose title was changed. Text typed into a session by `hc send` records as his, so that session's next send to Desk passes. So does any send in a turn he started, whatever he asked for, and a scheduled task a session creates to do the sending. A target nested inside an object isn't read. A transcript that restarts in a new file makes the owner's next message read as a first prompt, and it's refused once.
