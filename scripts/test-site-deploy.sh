@@ -355,6 +355,28 @@ assert "the rollback target must survive a failed deploy" test -d "${site_dir}/r
 assert "a failed deploy after a rollback must return current to that old release" test "$(current_id)" = "${oldest}"
 cp "${src}/index.html" "${STUB_BODY_FILE}"
 
+# Row 1.174: 6 failed deploys in a row are kept for inspection and count toward
+# SITE_KEEP. The next deploy that passes its live check must still leave the release
+# that was current before it, so a caller's own verify step can roll back to it.
+printf '<!doctype html><title>stable</title>' >"${src}/index.html"
+cp "${src}/index.html" "${STUB_BODY_FILE}"
+run deploy dist >/dev/null 2>&1 || fail "stable deploy for the 1.174 case failed"
+stable="$(current_id)"
+for k in 1 2 3 4 5 6; do
+  printf '<!doctype html><title>failing%s</title>' "${k}" >"${src}/index.html"
+  printf '<!doctype html><title>not this release</title>' >"${STUB_BODY_FILE}"
+  if run deploy dist >/dev/null 2>&1; then fail "failing deploy ${k} must fail"; fi
+done
+assert "6 failed deploys must leave current on the stable release" test "$(current_id)" = "${stable}"
+printf '<!doctype html><title>passes</title>' >"${src}/index.html"
+cp "${src}/index.html" "${STUB_BODY_FILE}"
+run deploy dist >/dev/null 2>&1 || fail "deploy after 6 failures must pass its live check"
+assert "the previous release must survive the prune after 6 failures" test -d "${site_dir}/releases/${stable}"
+cp "${site_dir}/releases/${stable}/index.html" "${STUB_BODY_FILE}"
+run rollback "${stable}" >/dev/null 2>&1 || fail "rollback to the previous release must work after 6 failures"
+assert "rollback must reach the previous release" test "$(current_id)" = "${stable}"
+cp "${src}/index.html" "${STUB_BODY_FILE}"
+
 # default live URL comes from fleet.json; a non-fleet SITE skips, loudly
 : >"${STUB_CURL_LOG}"
 run deploy dist >/dev/null 2>&1 || fail "deploy for the URL check failed"
