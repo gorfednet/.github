@@ -103,7 +103,7 @@ export async function runOnce(deps) {
    */
   const summary = Object.assign(deps.summary ?? {}, { repoErrors: [], quota: false, complete: false, freshness: undefined, swapped: false })
   const repos = selectRepos(config.repos, deps.repoNames)
-  recoverInterruptedDeploys(ctx)
+  recoverInterruptedDeploys(ctx, config.repos)
   await flushSelfInstallNotices(ctx)
   if (quotaPaused(ctx)) {
     summary.quota = true
@@ -272,10 +272,22 @@ function repoContext(ctx, repo, deps) {
  * A deploy that was running when the bot last stopped has an unknown outcome.
  * The repo is blocked rather than deployed over.
  */
-function recoverInterruptedDeploys(ctx) {
+function recoverInterruptedDeploys(ctx, repos = []) {
   for (const [slug, rs] of Object.entries(ctx.state.data.repos)) {
     if (!rs.deployInProgress) continue
     const d = rs.deployInProgress
+    // A tag deploy records its planned tag before the push (`tag`), so a stop after the push still knows which run to read. The tag may or may not have reached GitHub: watchTagDeploy finds a run, or blocks with "no run" after its grace.
+    if (d.tag && d.mergeSha && repos.find((r) => r.slug === slug)?.release?.workflow) {
+      if (ctx.dry) {
+        ctx.say('warn', `${slug}: a previous run stopped around the push of ${d.tag} (#${d.pr}); a live run would watch its workflow run`)
+        continue
+      }
+      rs.tagDeploy = { pr: d.pr, mergeSha: d.mergeSha, tag: d.tag, pushedAt: ctx.clock.now().toISOString() }
+      delete rs.deployInProgress
+      ctx.state.forgetPr(slug, d.pr)
+      ctx.say('warn', `${slug}: a previous run stopped around the push of ${d.tag} (#${d.pr}); watching for its workflow run`)
+      continue
+    }
     const reason = `a previous run stopped during ${d.stage} of #${d.pr} (${short(d.sha)}) at ${d.startedAt}; the outcome is unknown`
     if (ctx.dry) {
       ctx.say('warn', `${slug}: ${reason} (live run would block this repo)`)
@@ -373,6 +385,34 @@ async function processRepo(ctx, repo) {
 export const TAG_RUN_GRACE_MS = 15 * 60_000
 
 /**
+ * How long a tag deploy's run may be out before the owner is told once. The repository's own workflow finishes well
+ * inside this when it is only slow, so past it the run is stuck or queued, and `ship-bot --unblock <repo>` is the exit.
+ */
+export const TAG_RUN_LONG_MS = 4 * 60 * 60_000
+
+/**
+ * Has the tag deploy's run already ended? A Mac asleep or a bot down for hours makes a deploy look long out when its run ended long ago, and
+ * the pass that follows settles it, so the long-out notice stays silent. A run that cannot be read, has no id yet or has no workflow to read
+ * is not known to be finished, so the notice goes out. Returns 'finished', 'none' (no run was ever found: a tag with no run 4 hours on is a stuck deploy, and the notice says so) or 'open'.
+ */
+async function runFinished(ctx, repo, workflow, d) {
+  if (!workflow) return 'open'
+  try {
+    // The merge pass records no run id, so look the run up like watchTagDeploy does: a pass after a long sleep right after a merge has none yet.
+    const id = d.runId ?? (await findTagRun(ctx, repo, workflow, d))?.id
+    if (!id) return 'none'
+    return (await ctx.github.getWorkflowRun(repo.slug, id))?.status === 'completed' ? 'finished' : 'open'
+  } catch {
+    return 'open'
+  }
+}
+
+/** The workflow run the tag's push started: a push event on the tag, from the tagged commit, of the row's workflow. */
+async function findTagRun(ctx, repo, workflow, d) {
+  return (await ctx.github.listWorkflowRuns(repo.slug, d.mergeSha)).find((r) => r.event === 'push' && r.head_branch === d.tag && String(r.path).split('@')[0].endsWith(`/${workflow}`))
+}
+
+/**
  * A tag the bot pushed is deployed by the repository's own workflow (`release.workflow`, plan row 1.109), which can
  * take hours. So the merge only records the tag, and each later pass reads its run here: the run id once it exists,
  * then how the finished run ended (lib/release.mjs `tagDeployStatus`). Until it ends nothing else merges in the
@@ -387,12 +427,23 @@ async function watchTagDeploy(ctx, repo, rs) {
     return true
   }
   if (ctx.dry) return waiting('a tag deploy is on record (a dry run does not read its run)')
+  // Before anything that can throw or return: a run that cannot be read (GitHub 404 or 5xx) or a row that lost its workflow is exactly when the owner needs to hear a deploy is out long.
+  // The flag is saved before the send, not after it: with ntfy unset or down the send reports false, and saving only on success would repeat the notice every pass.
+  const longOut = !d.longNotified && ctx.clock.now() - new Date(d.pushedAt) >= TAG_RUN_LONG_MS
+  const ran = longOut ? await runFinished(ctx, repo, workflow, d) : null
+  if (longOut && ran !== 'finished') {
+    d.longNotified = true
+    ctx.state.save()
+    const what = ran === 'none' ? ' with no run started' : d.runId ? ` (run ${d.runId})` : ''
+    ctx.say('warn', `${repo.slug}#${d.pr}: the deploy of ${d.tag} has been out over 4 hours${what}`)
+    await notify(ctx, `${repo.name} #${d.pr}: the deploy of ${d.tag} has been out over 4 hours${what}; if it is stuck, ship-bot --unblock ${repo.name}`, true)
+  }
   // The row changed under a running deploy: nothing says which workflow to read, so a person decides.
   if (!workflow) return waiting(`this row no longer names the workflow that deploys ${d.tag}`)
   checkQuota(ctx)
   let status = null
   if (!d.runId) {
-    const run = (await ctx.github.listWorkflowRuns(repo.slug, d.mergeSha)).find((r) => r.event === 'push' && r.head_branch === d.tag && String(r.path).split('@')[0].endsWith(`/${workflow}`))
+    const run = await findTagRun(ctx, repo, workflow, d)
     if (run) {
       d.runId = run.id
       ctx.state.save()
@@ -401,7 +452,9 @@ async function watchTagDeploy(ctx, repo, rs) {
   }
   if (!status) {
     const run = await ctx.github.getWorkflowRun(repo.slug, d.runId)
-    if (run?.status !== 'completed') return waiting(`${workflow} run ${d.runId} is ${run?.status ?? 'unreadable'}`)
+    if (run?.status !== 'completed') {
+      return waiting(`${workflow} run ${d.runId} is ${run?.status ?? 'unreadable'}`)
+    }
     status = tagDeployStatus(await ctx.github.listRunJobs(repo.slug, d.runId), repo.release)
   }
   delete rs.tagDeploy
@@ -413,7 +466,7 @@ async function watchTagDeploy(ctx, repo, rs) {
     ctx.say('info', `${tag}: ${d.tag} deployed by ${workflow} run ${d.runId}`)
   } else {
     const what = {
-      'no-run': `no ${workflow} run started within 15 minutes of pushing ${d.tag}; nothing was deployed`,
+      'no-run': `no ${workflow} run started within 15 minutes of pushing ${d.tag}; the bot can't tell whether ${d.tag} reached GitHub or whether anything was deployed, so check the tag and the site`,
       'rolled-back': `the deploy of ${d.tag} failed and the workflow's rollback passed (run ${d.runId}); the previous build is live`,
       'rollback-failed': `THE DEPLOY OF ${d.tag} FAILED AND THE WORKFLOW'S ROLLBACK FAILED TOO (run ${d.runId}); the live site may be broken`,
       'failed-not-rolled-back': `${workflow} run ${d.runId} for ${d.tag} ended with no passing smoke and no rollback; check whether anything was deployed`,
@@ -1808,6 +1861,11 @@ async function liveMerge(ctx, repo, pr, tag, plan) {
     } catch (cause) {
       unplanned = cause.message
     }
+  }
+  // The planned tag goes on record before the push, so a stop after the push (state save, crash, power loss) still knows which tag to watch (recoverInterruptedDeploys).
+  if (!unplanned && repo.release?.workflow && release?.kind === 'release') {
+    rs.deployInProgress.tag = release.tag
+    ctx.state.save()
   }
   const outcome = unplanned
     ? { status: 'not-started', error: `no tag could be planned for the merge commit: ${unplanned}` }

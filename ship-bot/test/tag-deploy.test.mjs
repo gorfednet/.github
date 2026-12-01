@@ -213,13 +213,200 @@ describe('a version-file row in a pass', () => {
     assert.equal(JSON.stringify(s.state().repo(SLUG)), before)
   })
 
-  it('no run 15 minutes after the tag push: blocks', async () => {
+  it('no run 15 minutes after the tag push: blocks, and says the bot cannot know whether anything was deployed', async () => {
     const s = start()
     await s.run()
     s.clock.advance(15)
     await s.run()
-    assert.match(s.state().repo(SLUG).blocked.reason, /no milestone-release\.yml run started within 15 minutes of pushing v0\.22\.0\.11/)
+    const reason = s.state().repo(SLUG).blocked.reason
+    assert.match(reason, /no milestone-release\.yml run started within 15 minutes of pushing v0\.22\.0\.11/)
+    assert.match(reason, /can't tell whether v0\.22\.0\.11 reached GitHub or whether anything was deployed, so check the tag and the site/)
+    assert.doesNotMatch(reason, /nothing was deployed/)
     assert.deepEqual(merged(s), [7])
+  })
+
+  it('records the planned tag in deployInProgress before the push, and a stop after the push resumes watching that tag', async () => {
+    let seen = null
+    let sc = null
+    const runner = makeRunner({
+      changed: ['src/app.ts'],
+      handle: (cmd) => {
+        if (cmd.args?.includes('push')) seen = JSON.parse(JSON.stringify(sc.state().repo(SLUG).deployInProgress ?? null))
+        return undefined
+      },
+    })
+    const github = new FakeGitHub({ pulls: [makePr({ title: 'Fix the binder page' }), makePr({ number: 8 })] })
+    github.tags = [...TAGS]
+    github.versionFile = '0.22.0.0'
+    sc = scenario({ runner, github, repos: [row()] })
+    await sc.run()
+    assert.equal(seen?.tag, 'v0.22.0.11', 'the tag is on disk when the push starts')
+    assert.equal(seen.mergeSha, MERGE)
+    // The stop: the record is all a restarted bot finds (the pass died after the push, before tagDeploy was saved).
+    const crashed = start()
+    const st = crashed.state()
+    st.repo(SLUG).deployInProgress = seen
+    st.save()
+    await crashed.run()
+    const rs = crashed.state().repo(SLUG)
+    assert.equal(rs.blocked, undefined, 'a recorded tag is watched, not blocked as unknown')
+    assert.equal(rs.deployInProgress, undefined)
+    assert.deepEqual(Object.keys(rs.tagDeploy).sort(), ['mergeSha', 'pr', 'pushedAt', 'tag'])
+    assert.equal(rs.tagDeploy.tag, 'v0.22.0.11')
+    assert.deepEqual(merged(crashed), [], 'nothing else merges while the tag is watched')
+    // The run exists: it is read like any tag deploy.
+    crashed.github.workflowRuns = [tagRun()]
+    crashed.github.workflowRun = tagRun({ status: 'completed', conclusion: 'success' })
+    crashed.github.runJobs = jobs('success', 'skipped')
+    await crashed.run()
+    assert.equal(crashed.state().repo(SLUG).lastDeployedSha, MERGE)
+    // A stop with no tag on record still blocks, as before.
+    const bare = start()
+    const bs = bare.state()
+    bs.repo(SLUG).deployInProgress = { pr: 7, sha: MERGE, stage: 'deploy', mergeSha: MERGE, startedAt: '2026-10-09T12:00:00.000Z' }
+    bs.save()
+    await bare.run()
+    assert.match(bare.state().repo(SLUG).blocked.reason, /outcome is unknown/)
+  })
+
+  it('a run out over 4 hours notifies once, not on every pass, and keeps holding the repository', async () => {
+    const s = start()
+    await s.run()
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun()
+    await s.run()
+    const notified = s.runner.ofKind('notify').length
+    s.clock.advance(239)
+    await s.run()
+    assert.equal(s.runner.ofKind('notify').length, notified, 'not yet 4 hours')
+    s.clock.advance(2)
+    await s.run()
+    assert.equal(s.runner.ofKind('notify').length, notified + 1)
+    assert.match(s.runner.ofKind('notify').at(-1).args.join(' '), /v0\.22\.0\.11 has been out over 4 hours[\s\S]*ship-bot --unblock site/)
+    s.clock.advance(30)
+    await s.run()
+    await s.run()
+    assert.equal(s.runner.ofKind('notify').length, notified + 1, 'once per tag deploy')
+    assert.equal(s.state().repo(SLUG).tagDeploy.longNotified, true)
+    assert.deepEqual(merged(s), [7])
+  })
+
+  it('a recorded tag on a row that names no workflow still blocks as unknown, and a dry run changes nothing', async () => {
+    const rec = { pr: 7, sha: MERGE, stage: 'deploy', mergeSha: MERGE, tag: 'v0.22.0.11', startedAt: '2026-10-09T12:00:00.000Z' }
+    const seed = (sc) => {
+      const st = sc.state()
+      st.repo(SLUG).deployInProgress = { ...rec }
+      st.save()
+    }
+    const plain = scenario({ runner: makeRunner({ changed: ['src/app.ts'] }), github: new FakeGitHub({ pulls: [makePr({ number: 9 })] }), repos: [repoEntry()] })
+    seed(plain)
+    await plain.run()
+    assert.match(plain.state().repo(SLUG).blocked.reason, /outcome is unknown/)
+    assert.equal(plain.state().repo(SLUG).tagDeploy, undefined)
+    // Dry run on the version-file row: says what a live pass would do and writes nothing.
+    const dry = start()
+    seed(dry)
+    const before = JSON.stringify(dry.state().repo(SLUG))
+    const said = (await dry.run('dry-run')).map((d) => d.text).join('\n') + dry.logs.join('\n')
+    assert.match(said, /stopped around the push of v0\.22\.0\.11 \(#7\); a live run would watch its workflow run/)
+    assert.equal(JSON.stringify(dry.state().repo(SLUG)), before)
+  })
+
+  it('a stop before the push: the recovered watch finds no run and then blocks with the no-run message', async () => {
+    const s = start()
+    const st = s.state()
+    st.repo(SLUG).deployInProgress = { pr: 7, sha: MERGE, stage: 'deploy', mergeSha: MERGE, tag: 'v0.22.0.11', startedAt: '2026-10-09T12:00:00.000Z' }
+    st.save()
+    await s.run()
+    assert.equal(s.state().repo(SLUG).tagDeploy.tag, 'v0.22.0.11')
+    s.clock.advance(14)
+    await s.run()
+    assert.equal(s.state().repo(SLUG).blocked, undefined, 'inside the grace it only waits')
+    s.clock.advance(2)
+    await s.run()
+    const rs = s.state().repo(SLUG)
+    assert.match(rs.blocked.reason, /no milestone-release\.yml run started within 15 minutes of pushing v0\.22\.0\.11; the bot can't tell whether/)
+    assert.equal(rs.tagDeploy, undefined)
+    assert.deepEqual(merged(s), [])
+  })
+
+  it('a run that finished while the bot was away does not raise the 4-hour notice', async () => {
+    const s = start()
+    await s.run()
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun()
+    await s.run()
+    const notified = s.runner.ofKind('notify').length
+    // The Mac slept 5 hours and the run ended in 20 minutes: the pass settles it and says nothing about a long deploy.
+    s.clock.advance(300)
+    s.github.workflowRun = tagRun({ status: 'completed', conclusion: 'success' })
+    s.github.runJobs = jobs('success', 'skipped')
+    await s.run()
+    const rs = s.state().repo(SLUG)
+    assert.equal(rs.lastDeployedSha, MERGE)
+    assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 0)
+    assert.equal(s.runner.ofKind('notify').length, notified + 1, 'only the deployed notice')
+  })
+
+  it('a run that ended after a long sleep right after the merge, with no run id on record yet, raises no 4-hour notice', async () => {
+    const s = start()
+    await s.run()
+    assert.equal(s.state().repo(SLUG).tagDeploy.runId, undefined)
+    const notified = s.runner.ofKind('notify').length
+    s.clock.advance(300)
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun({ status: 'completed', conclusion: 'success' })
+    s.github.runJobs = jobs('success', 'skipped')
+    await s.run()
+    assert.equal(s.state().repo(SLUG).lastDeployedSha, MERGE)
+    assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 0)
+    assert.equal(s.runner.ofKind('notify').length, notified + 1, 'only the deployed notice')
+    // Near miss: the same sleep with the run still going does notify.
+    const live = start()
+    await live.run()
+    live.clock.advance(300)
+    live.github.workflowRuns = [tagRun()]
+    live.github.workflowRun = tagRun()
+    await live.run()
+    assert.equal(live.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 1)
+  })
+
+  it('a tag with no run started 4 hours on is a stuck deploy: the notice says no run started', async () => {
+    const s = start()
+    await s.run()
+    const notified = s.runner.ofKind('notify').length
+    s.clock.advance(241)
+    await s.run()
+    const said = s.runner.ofKind('notify').map((n) => n.args.join(' ')).slice(notified)
+    assert.match(said[0], /v0\.22\.0\.11 has been out over 4 hours with no run started; if it is stuck, ship-bot --unblock site/)
+    assert.match(s.state().repo(SLUG).blocked.reason, /no milestone-release\.yml run started within 15 minutes/)
+  })
+
+  it('the 4-hour notice still fires when the run cannot be read, and when the row lost its workflow', async () => {
+    const s = start()
+    await s.run()
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun()
+    await s.run()
+    s.github.getWorkflowRun = async () => {
+      throw new Error('GitHub answered 502')
+    }
+    const notified = s.runner.ofKind('notify').length
+    s.clock.advance(241)
+    await s.run().catch(() => {})
+    assert.equal(s.runner.ofKind('notify').length, notified + 1, 'a run that cannot be read still notifies')
+    assert.equal(s.state().repo(SLUG).tagDeploy.longNotified, true)
+    // A row that lost release.workflow: nothing reads the run, and the notice still goes out, once.
+    const lost = scenario({ runner: makeRunner({ changed: ['src/app.ts'] }), github: new FakeGitHub({ pulls: [makePr({ number: 9 })] }), repos: [repoEntry()] })
+    const st = lost.state()
+    st.repo(SLUG).tagDeploy = { pr: 7, mergeSha: MERGE, tag: 'v0.22.0.11', pushedAt: '2026-10-09T12:00:00.000Z', runId: 91 }
+    st.save()
+    lost.clock.advance(241)
+    await lost.run()
+    assert.equal(lost.runner.ofKind('notify').length, 1)
+    assert.ok(lost.logs.some((l) => /no longer names the workflow/.test(l)), lost.logs.join('\n'))
+    await lost.run()
+    assert.equal(lost.runner.ofKind('notify').length, 1)
   })
 
   it('pausedIfChanged: merges, pushes no tag, and holds later merges until --unblock --deployed', async () => {
