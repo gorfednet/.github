@@ -135,6 +135,19 @@ export class FakeGitHub {
     return this.compare
   }
 
+  async listRulesets(slug) {
+    this.log('listRulesets', slug)
+    if (this.rulesets instanceof Error) throw this.rulesets
+    return structuredClone(this.rulesets ?? [])
+  }
+
+  /** Every file path at a ref (the check of a literal pausedIfChanged list, plan row 1.173); null is a list GitHub cut short. */
+  async listTreePaths(slug, ref) {
+    this.log('listTreePaths', slug, ref)
+    if (this.treePaths instanceof Error) throw this.treePaths
+    return this.treePaths ?? null
+  }
+
   async compareFiles(slug, base, head) {
     this.log('compareFiles', slug, base, head)
     const list = this.compareFileLists[`${base}...${head}`]

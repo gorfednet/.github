@@ -308,6 +308,26 @@ export function swapLink({ home, sha, fs = nodeFs }) {
 }
 
 /**
+ * Would installed version `sha` accept the live config? A build from before a config key existed refuses a row
+ * that carries it (plan row 1.109c: `release` and `pausedIfChanged` on a merge-only row), and a bot that refuses
+ * its config stops every pass. install.sh runs this same load for a new version; this is the same load for an
+ * older one, before the link moves back to it. Reads only. Returns null when it loads, else why not.
+ * @returns {string|null}
+ */
+export function versionRefusesConfig({ home, sha, configPath = join(home, 'config.json'), fs = nodeFs, run = execFileSync }) {
+  const lib = join(versionPath(home, sha), 'lib', 'config.mjs')
+  if (!fs.existsSync(configPath)) return null
+  if (!fs.existsSync(lib)) return `version ${short(sha)} has no lib/config.mjs to check ${configPath} with`
+  try {
+    run(process.execPath, ['--input-type=module', '-e', 'const [lib, config] = process.argv.slice(1)\nconst { pathToFileURL } = await import("node:url")\ntry { (await import(pathToFileURL(lib).href)).loadConfig(config) } catch (e) { console.error(String(e.message).split("\\n").slice(0, 3).join(" | ")); process.exit(1) }', lib, configPath], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 30_000 })
+    return null
+  } catch (cause) {
+    const said = String(cause.stderr ?? '').trim() || cause.message
+    return `version ${short(sha)} does not accept ${configPath} (${said.slice(0, 300)})`
+  }
+}
+
+/**
  * The hand install's migration: an `app` directory from before this layout
  * moves to versions/<its SOURCE>, so it can be rolled back to like any other.
  * `app` is missing between this rename and the caller's swapLink, as it was
@@ -440,12 +460,15 @@ export function swapForProbation({ home, sha, from, latest, baselineErrors, now,
  * A rollback that fails queues one loud message, once per swap (`queued`).
  * @returns {{ok: true, marker: object} | {ok: false, reason: string, queued: boolean}}
  */
-export function rollBack({ home, reason, step = 'health', refuseLatest = true, now, fs = nodeFs }) {
+export function rollBack({ home, reason, step = 'health', refuseLatest = true, now, fs = nodeFs, configPath }) {
   const marker = readMarker(home, fs)
   if (!marker.from || !marker.sha) return { ok: false, reason: 'the marker names no version to go back to', queued: false }
   marker.rollback = { reason, step, refuse: refuseLatest }
   writeMarker(home, marker, fs)
   try {
+    // A version from before the live config's keys would stop every pass on load: keep the running one instead (row 1.173).
+    const refused = versionRefusesConfig({ home, sha: marker.from, ...(configPath ? { configPath } : {}), fs })
+    if (refused) throw new Error(`the version to go back to cannot run on the live config: ${refused}`)
     swapLink({ home, sha: marker.from, fs })
   } catch (cause) {
     const queued = !marker.rollbackFailed

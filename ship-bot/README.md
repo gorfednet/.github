@@ -115,6 +115,29 @@ row merging and deploying are split (`deployOn`, default `"release"`;
   - `--plan-tag <name> <pr>` prints the planned tag or "paused" for one real
     pull request. A `merge-only` row may carry the `release` and
     `pausedIfChanged` keys so this works before the row flips.
+  - Stage 3 gates (plan row 1.173). All five hold before the flip patch is applied:
+    - `--seed-deployed <name> <sha>`: the first record of what is live. `--record-deployed` refuses a
+      `pausedIfChanged` row with no record, and with none the first flipped merge pauses and pushes no tag. The
+      proof is the tag's own workflow: a finished `release.workflow` run pushed on a `vX.Y.Z.W` tag at exactly that
+      commit, whose smoke job passed and whose rollback job did not run, with the commit on the default branch. It
+      seeds only an empty record, and not while the repository is blocked or a tag deploy is out. Exit 0 seeded, 2 refused, 1 could not check.
+    - `--check-tag-ruleset <name>` (read-only): a tag push starts the deploy, so who may create `vX.Y.Z.W` is who may
+      deploy. Passes only when an active tag ruleset covers `refs/tags/v*.*.*.*` with `creation`, `update` and
+      `deletion`, no exclusions, and bypass only for an app, the organisation's admins and the Admin role, with at
+      least one app (ship-bot pushes the tag as its GitHub App). Exit 0 in place, 2 missing or too loose, 1 could not read: never a pass.
+      The owner creates the ruleset; the steps are on the pull request that added this check.
+    - `--check-paused-paths <name>` (read-only): the literal Dockerfile and compose list. Every Dockerfile and
+      compose file in the default branch's tree must be matched by a `pausedIfChanged` entry, and every entry must
+      match a file. Exit 0 matches, 2 drifted, 1 could not read (a cut-short tree is never a pass). Run it before the flip, and after any PR that adds one.
+    - The run lookup finds an annotated tag's run: GitHub gives a tag push's run the tagged commit's sha as
+      `head_sha` and the tag name as `head_branch`, never the tag object's sha. Read on 30 November 2026 from public runs:
+      `ai-use-levels` v1.3.0 (tag object `ec2631b0`, commit `5b16d551`, run 44803030228, `head_sha` 5b16d551). `test/stage3-gates.test.mjs` holds those values.
+    - `--check-rollback <version sha>` (read-only), and `rollBack` itself: a build from before this change refuses a
+      `merge-only` row that carries `release` or `pausedIfChanged`, which stops every pass on config load. The
+      self-install's automatic rollback now loads the live config with the version it would go back to, and keeps
+      the running version (with the one loud message) when that load fails. Before moving the `app` link back by
+      hand, run `--check-rollback <sha>` and don't move it on exit 2. An already-installed older build can't be
+      changed, so this guards the way back, not the build.
 
 A release deploys everything merged since the commit last deployed
 (`lastDeployedSha` in `~/.ship-bot/state.json`): changed paths,
