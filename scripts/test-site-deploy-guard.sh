@@ -243,10 +243,13 @@ for sub in "rollback some-id" "list"; do
   grep -q 'deploy helper itself is not the merged tip' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "${sub}: the refusal must name the helper"; }
   [[ ! -s "${tmp_dir}/calls.log" ]] || fail "a stale helper must not reach ssh for ${sub}"
 done
-# the no-id rollback is the automatic recovery path: it warns and goes on (reaches ssh)
+# the no-id rollback is the automatic recovery path: it warns and goes on, past
+# load_config (a minimal .deploy-env) and into ssh, which the fake logs
+printf 'SITE=example.test\nSITE_HOST=nowhere.invalid\n' > "${c}/.deploy-env"
 : > "${tmp_dir}/calls.log"
 ( cd "${c}" && PATH="${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1 || true
-grep -q 'never blocked by this check' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "rollback with no id must warn and go on"; }
+grep -q 'never blocked by this check' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "rollback with no id must warn"; }
+[[ -s "${tmp_dir}/calls.log" ]] || { cat "${tmp_dir}/out" >&2; fail "rollback with no id must go on to ssh despite a stale helper"; }
 git -C "${helper_repo}" pull -q --ff-only
 
 echo "site-deploy fresh-tree guard tests passed."
