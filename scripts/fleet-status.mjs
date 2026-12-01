@@ -486,8 +486,11 @@ export function readFace(slug, repo, now, json = ghJson) {
     const commits = Array.isArray(cmp.commits) ? cmp.commits : []
     const landed = commits.find((c) => Array.isArray(c.parents) && c.parents.length > 1) ?? commits[0]
     const oldest = landed?.commit?.committer?.date
+    // Nothing missing from the release reached main before the release existed, so a sync merge made earlier cannot date it.
+    const releasedAt = Date.parse(latest.published_at ?? latest.created_at)
+    const since = Number.isFinite(releasedAt) ? Math.max(Date.parse(oldest), releasedAt) : Date.parse(oldest)
     if (cmp.ahead_by === 0) face.unreleasedDays = 0
-    else if (Number.isInteger(cmp.ahead_by) && oldest) face.unreleasedDays = Math.max(0, Math.floor((now - Date.parse(oldest)) / DAY))
+    else if (Number.isInteger(cmp.ahead_by) && oldest) face.unreleasedDays = Math.max(0, Math.floor((now - since) / DAY))
     else face.unread = true
   } catch (cause) {
     if (/rate limit/i.test(String(cause.stderr || cause.message))) throw cause
