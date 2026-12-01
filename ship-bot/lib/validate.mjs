@@ -111,10 +111,13 @@ export function formatValidation(results) {
  * has said may be absent from the merged history (a check whose caller merges later).
  */
 export function patchedExpectedChecks(patch) {
-  const allowUnseen = patch.allowUnseen ?? {}
+  const allowUnseen = patch.allowUnseen === undefined ? {} : patch.allowUnseen
   const out = []
   const add = (slug, fields, row) => {
-    if (Array.isArray(fields?.expectedChecks) && fields.expectedChecks.length > 0) out.push({ slug, names: fields.expectedChecks, allow: new Set(allowUnseen[slug] ?? []), row })
+    if (!Array.isArray(fields?.expectedChecks) || fields.expectedChecks.length === 0) return
+    const listed = allowUnseen !== null && typeof allowUnseen === 'object' && !Array.isArray(allowUnseen) ? allowUnseen[slug] : undefined
+    const bad = (patch.allowUnseen !== undefined && (allowUnseen === null || typeof allowUnseen !== 'object' || Array.isArray(allowUnseen))) || (listed !== undefined && !(Array.isArray(listed) && listed.every((n) => typeof n === 'string')))
+    out.push({ slug, names: fields.expectedChecks, allow: new Set(bad ? [] : (listed ?? [])), allowBad: bad, row })
   }
   for (const [slug, fields] of Object.entries(patch.repos ?? {})) add(slug, fields, fields)
   for (const row of patch.add ?? []) add(row.slug, row, row)
@@ -133,24 +136,31 @@ export function patchedExpectedChecks(patch) {
  */
 export async function checkPatchedNames({ patch, config, github, sample = VALIDATE_SAMPLE }) {
   const results = []
-  for (const { slug, names, allow, row } of patchedExpectedChecks(patch)) {
-    const result = { slug, sampled: [], absent: [], allowed: [], ok: false }
+  for (const { slug, names, allow, allowBad, row } of patchedExpectedChecks(patch)) {
+    const result = { slug, sampled: [], absent: [], allowed: [], counts: {}, ok: false }
     results.push(result)
     try {
+      if (allowBad) throw new Error('allowUnseen must be {"owner/name": ["check name", ...]}')
       const live = config?.repos?.find((r) => r.slug === slug)
       // A key the patch sets to null is removed by applyPatch, so it must not fall back to the live row.
       const own = Object.hasOwn(row, 'requireChecksAfterLabel') ? row.requireChecksAfterLabel : live?.requireChecksAfterLabel
       const afterLabel = own === true
       const pulls = afterLabel ? await github.listMergedPulls(slug, sample, READY_LABEL) : await github.listMergedPulls(slug, sample)
-      const seen = new Set()
+      const seen = new Map()
       for (const pr of pulls) {
         result.sampled.push(pr.number)
         const sha = pr.head?.sha ?? pr.merge_commit_sha
         const [runs, statuses] = await Promise.all([github.listCheckRuns(slug, sha), github.listStatuses(slug, sha)])
-        for (const r of latestPerName(runs)) seen.add(r.name)
-        for (const s of latestPerContext(statuses)) seen.add(s.context)
+        // A skipped or neutral run decides nothing, and the merge gate fails an expected check whose latest run is one:
+        // a skipped reusable-workflow caller posts the caller's bare name.
+        const here = new Set([
+          ...latestPerName(runs).filter((r) => !NON_GATING.has(r.conclusion)).map((r) => r.name),
+          ...latestPerContext(statuses).map((s) => s.context),
+        ])
+        for (const name of here) seen.set(name, (seen.get(name) ?? 0) + 1)
       }
       for (const name of names) {
+        result.counts[name] = seen.get(name) ?? 0
         if (seen.has(name)) continue
         if (allow.has(name)) result.allowed.push(name)
         else result.absent.push(name)
@@ -168,10 +178,12 @@ export function formatPatchCheck(results) {
   for (const r of results) {
     const on = r.sampled.length === 0 ? 'no merged pull request' : `last ${r.sampled.length} merged: #${r.sampled.join(', #')}`
     if (r.error) lines.push(`${r.slug}: could not check: ${r.error}`)
-    else if (r.ok) lines.push(`${r.slug}: ok (${on})${r.allowed.length ? `, allowed unseen: ${r.allowed.join(', ')}` : ''}`)
     else {
-      lines.push(`${r.slug}: refused (${on})`)
-      for (const n of r.absent) lines.push(`  no merged pull request carried "${n}"`)
+      lines.push(r.ok ? `${r.slug}: ok (${on})${r.allowed.length ? `, allowed unseen: ${r.allowed.join(', ')}` : ''}` : `${r.slug}: refused (${on})`)
+      for (const [name, n] of Object.entries(r.counts)) lines.push(`  "${name}" on ${n} of ${r.sampled.length} sampled PRs`)
+      for (const n of r.absent) {
+        lines.push(`  no merged pull request carried "${n}" in the sample (the ${VALIDATE_SAMPLE} most recently updated merged PRs); a name that cannot have run yet goes in the patch's "allowUnseen"`)
+      }
     }
   }
   const bad = results.filter((r) => !r.ok).length
