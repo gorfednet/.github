@@ -14,6 +14,12 @@
 /** A first `## Next` line that names the owner. A line addressed to Desk first ("Desk: ...") is Desk's move. */
 const OWNER = /\b(owner|michael)\b/i
 const DESK_FIRST = /^\W*desk\b/i
+/**
+ * Reasons ship-bot logs for a pull request that is not its to merge: a draft it ignores, or an author, base or fork it refuses.
+ * An unlabelled non-draft PR is logged `ignored (no ready-to-merge label)` first of all, whatever its review: that is the
+ * ordinary state of a PR waiting for review, so it stays in the count. Dependency-bot PRs carry the `dependencies` label and are left out.
+ */
+const NOT_OURS = /^draft ignored\b|^ignored \((?!no ready-to-merge label)/i
 const DAY = 86400000
 const firstLine = (s) => String(s ?? '').split('\n')[0].trim().slice(0, 200)
 
@@ -41,9 +47,9 @@ export function fourCounts({ board, shipState, repos = [], now = Date.now() }) {
     } else if (labels.includes('ready-to-merge') || r.state === 'ready') {
       // Labelled, or every gate passed, and it has not merged: the reason says what it waits on.
       out.ready.push(entry(r, labels.includes('hold') ? `hold label: ${why}` : why || 'gates pass, not merged yet'))
-    } else if (r.state !== 'held' && r.state !== 'in-progress' && !/^(draft )?ignored\b/i.test(why)) {
+    } else if (r.state !== 'held' && r.state !== 'in-progress' && !NOT_OURS.test(why) && !labels.includes('dependencies')) {
       // Unlabelled, not held, not a session's own draft, and not a pull request the bot ignores: no review yet, or findings open.
-      if (r.review !== 'clean') out.inReview.push(entry(r, `review ${r.review ?? 'not read'}, checks ${r.checks ?? 'not read'}: ${why}`))
+      if (r.review !== 'clean') out.inReview.push(entry(r, r.review === null && r.checks === null ? why : `review ${r.review ?? 'not read'}, checks ${r.checks ?? 'not read'}: ${why}`))
     }
   }
   const ageSort = (a, b) => (b.ageDays ?? -1) - (a.ageDays ?? -1)

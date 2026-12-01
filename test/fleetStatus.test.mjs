@@ -804,11 +804,14 @@ describe('the four counts (plan row 1.169)', () => {
       row(9, { review: 'clean' }),
       row(10, { state: 'held', labels: ['hold'] }),
       row(11, { state: 'in-progress' }),
-      row(12, { reason: 'ignored (author dependabot[bot] is not allowlisted)' }),
+      row(12, { reason: 'ignored (author someone is not allowlisted)' }),
       row(15, { draft: true, reason: 'draft ignored (author x is not allowlisted)' }),
+      row(16, { reason: 'ignored (no ready-to-merge label)' }),
+      row(17, { reason: 'ignored (no ready-to-merge label)', labels: ['dependencies', 'javascript'] }),
       row(13, { state: 'merged' }),
     ])
-    assert.deepEqual(got.inReview.map((x) => x.number).sort((a, b) => a - b), [7, 8])
+    assert.deepEqual(got.inReview.map((x) => x.number).sort((a, b) => a - b), [7, 8, 16])
+    assert.equal(got.inReview.find((x) => x.number === 16).reason, 'ignored (no ready-to-merge label)')
     assert.match(got.inReview.find((x) => x.number === 7).reason, /^review not-run, checks passing: review not run/)
   })
   it('lists a repository whose main is past lastDeployedSha, a tag repository with work since its release, and nothing else', () => {
