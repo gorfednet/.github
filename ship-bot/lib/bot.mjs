@@ -18,7 +18,7 @@ import { controlPlaneFiles, draftClaim, draftIneligibleReason } from './drafts.m
 import { CONFLICTED, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, ineligibleReason, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
 import { HOTFIX_LABEL, RELEASE_LABEL, planDeploy } from './deploy-plan.mjs'
-import { planVersionFileTag, tagDeployStatus } from './release.mjs'
+import { isTagRunOf, planVersionFileTag, tagDeployStatus } from './release.mjs'
 import { Redactor, publicNames } from './redact.mjs'
 import { guardCommands, succeeded } from './runner.mjs'
 import { GATES_REPO, advanceGatesWorktree, ownInstallFreshness, toolWorktreeFor } from './gates-worktree.mjs'
@@ -409,7 +409,7 @@ async function runFinished(ctx, repo, workflow, d) {
 
 /** The workflow run the tag's push started: a push event on the tag, from the tagged commit, of the row's workflow. */
 async function findTagRun(ctx, repo, workflow, d) {
-  return (await ctx.github.listWorkflowRuns(repo.slug, d.mergeSha)).find((r) => r.event === 'push' && r.head_branch === d.tag && String(r.path).split('@')[0].endsWith(`/${workflow}`))
+  return (await ctx.github.listWorkflowRuns(repo.slug, d.mergeSha)).find((r) => isTagRunOf(r, workflow) && r.head_branch === d.tag)
 }
 
 /**
@@ -1657,7 +1657,7 @@ async function stageValidateSwap(ctx, { installedSha, latest, stage, attempt }) 
     const lt = jsonLine(linked.stdout, 'ok')
     if (!succeeded(linked) || lt?.ok !== true || lt.source !== sha) {
       const reason = ctx.redactor.apply(`its self-test through the app link failed (${lt?.problem ?? how(linked)})`)
-      const back = rollBack({ home, reason, step: 'post-swap self-test', now: ctx.clock.now(), fs })
+      const back = rollBack({ home, reason, step: 'post-swap self-test', now: ctx.clock.now(), fs, configPath })
       // A rollback that worked queued its message; one that failed queued one only if it could.
       if (back.ok || back.queued) ctx.noticesQueued = true
       ctx.say('error', `self-install ${short(sha)}: ${reason}; ${back.ok ? `the link is back at ${short(installedSha)}` : `AND THE ROLLBACK FAILED (${back.reason})`}`)

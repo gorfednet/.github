@@ -144,6 +144,14 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     /** The core quota is under minRemaining: the next request would throw RateLimitError. */
     lowQuota,
     getRepo: (slug) => request('GET', `/repos/${slug}`),
+    /** Every ruleset that applies to the repository, organisation ones included, each fetched singly so its conditions, rules and bypass list are there (plan row 1.173). */
+    listRulesets: async (slug) => {
+      const list = await paginate(`/repos/${slug}/rulesets?includes_parents=true`)
+      return Promise.all(list.map((r) => request('GET', `/repos/${slug}/rulesets/${r.id}?includes_parents=true`)))
+    },
+    /** Every file path at a ref, or null when GitHub says the list is cut short (a check that needs all of them must refuse then). */
+    listTreePaths: (slug, ref) =>
+      request('GET', `/repos/${slug}/git/trees/${encodeURIComponent(ref)}?recursive=1`).then((d) => (d && Array.isArray(d.tree) && !d.truncated ? d.tree.filter((t) => t.type === 'blob').map((t) => t.path) : null)),
     listOpenPulls: (slug) => paginate(`/repos/${slug}/pulls?state=open&sort=created&direction=asc`),
     getPull: (slug, n) => request('GET', `/repos/${slug}/pulls/${n}`),
     /** The branch's head commit right now, for a hotfix's "main is still what was deployed" check (lib/deploy-plan.mjs). */

@@ -115,6 +115,46 @@ row merging and deploying are split (`deployOn`, default `"release"`;
   - `--plan-tag <name> <pr>` prints the planned tag or "paused" for one real
     pull request. A `merge-only` row may carry the `release` and
     `pausedIfChanged` keys so this works before the row flips.
+  - Stage 3 gates (plan row 1.173). All five hold before the flip patch is applied:
+    - `--seed-deployed <name> <sha>`: the first record of what is live. `--record-deployed` refuses a
+      `pausedIfChanged` row with no record, and with none the first flipped merge pauses and pushes no tag. The
+      proof is the tag's own workflow: a finished `release.workflow` run pushed on a `vX.Y.Z.W` tag at exactly that
+      commit, whose smoke job passed and whose rollback job did not run, with the commit on the default branch. It
+      seeds only an empty record, and not while the repository is blocked or a tag deploy is out. Exit 0 seeded, 2 refused, 1 could not check.
+    - `--check-tag-ruleset <name>` (read-only): a tag push starts the deploy, so who may create `vX.Y.Z.W` is who may
+      deploy. Passes only when an active tag ruleset covers `refs/tags/v*.*.*.*` with `creation`, `update` and
+      `deletion`, no exclusions, and bypass only for ship-bot's GitHub App (`githubApp.appId`, mode `always`, on every ruleset
+      that restricts creating the tag, exclusions included), the organisation's admins and the Admin role. Exit 0 in place, 2 missing or too loose, 1 could not read: never a pass.
+      Exit 1 also means GitHub hid a ruleset's bypass list: it returns that list only to a token that can administer
+      rulesets, so the App needs the repository permission Administration: read. Without it the check can never pass.
+      Grant it to the App, or have the owner's own `gh` token read the ruleset (`gh api repos/<owner>/<repo>/rulesets/<id>`)
+      and confirm `bypass_actors` by eye.
+      Owner steps (gate 2), when Desk says it is his turn:
+      1. Read the ship-bot App's id: `APP_ID=$(gh api /orgs/gorfednet/installations -q '.installations[] | select(.app_slug=="gorfednet-ship-bot") | .app_id'); echo "$APP_ID"`. Expect one number. If it prints nothing, stop: the App's slug isn't what's assumed.
+      2. Create the ruleset (<owner>/<repo> is the tag-deploy repository; the Admin role may bypass, so his own `/ship` tag pushes still work):
+         ```
+         gh api -X POST repos/<owner>/<repo>/rulesets --input - <<JSON
+         {"name":"release-tags","target":"tag","enforcement":"active",
+          "conditions":{"ref_name":{"include":["refs/tags/v*.*.*.*"],"exclude":[]}},
+          "rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"}],
+          "bypass_actors":[{"actor_id":$APP_ID,"actor_type":"Integration","bypass_mode":"always"},
+                           {"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]}
+         JSON
+         ```
+         Expect JSON back with `"enforcement":"active"` and a ruleset id.
+      3. Check it: `node ~/.ship-bot/app/ship-bot.mjs --check-tag-ruleset <row name>`. Expect exit 0. Exit 1 about a hidden bypass list: see above. Exit 2 names what's wrong.
+    - `--check-paused-paths <name>` (read-only): the literal Dockerfile and compose list. Every Dockerfile and
+      compose file in the default branch's tree must be matched by a `pausedIfChanged` entry, and every entry must
+      match a file. Exit 0 matches, 2 drifted, 1 could not read (a cut-short tree is never a pass). Run it before the flip, and after any PR that adds one.
+    - The run lookup finds an annotated tag's run: GitHub gives a tag push's run the tagged commit's sha as
+      `head_sha` and the tag name as `head_branch`, never the tag object's sha. Read on 30 November 2026 from public runs:
+      `ai-use-levels` v1.3.0 (tag object `ec2631b0`, commit `5b16d551`, run 44803030228, `head_sha` 5b16d551). `test/stage3-gates.test.mjs` holds those values.
+    - `--check-rollback <version sha>` (read-only), and `rollBack` itself: a build from before this change refuses a
+      `merge-only` row that carries `release` or `pausedIfChanged`, which stops every pass on config load. The
+      self-install's automatic rollback now loads the live config with the version it would go back to, and keeps
+      the running version (with the one loud message) when that load fails. Before moving the `app` link back by
+      hand, run `--check-rollback <sha>` and don't move it on exit 2. An already-installed older build can't be
+      changed, so this guards the way back, not the build.
 
 A release deploys everything merged since the commit last deployed
 (`lastDeployedSha` in `~/.ship-bot/state.json`): changed paths,

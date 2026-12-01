@@ -22,6 +22,27 @@ export const splitNul = (out) => out.split('\0').filter(Boolean)
 
 export const matchingFiles = (changed, patterns) => changed.filter((f) => patterns.some((p) => pathMatches(f, p)))
 
+/** A Dockerfile or compose file by name: `Dockerfile`, `api.Dockerfile`, `Dockerfile.dev`, `docker-compose.yml`, `compose.prod.yaml`. Narrow on purpose: a `.md` or a test that mentions compose is no deploy file. */
+export const isImageOrComposeFile = (path) => {
+  const base = path.split('/').pop()
+  if (/\.(?:md|txt|ts|tsx|js|mjs|json)$/i.test(base)) return false
+  return /^(?:[^/]*\.)?Dockerfile(?:\.[^/]*)?$/i.test(base) || /^(?:docker-)?compose(?:[.-][^/]*)?\.ya?ml$/i.test(base)
+}
+
+/**
+ * Does the literal `pausedIfChanged` list still match the repository (plan row 1.173)? A version-file row lists its
+ * Dockerfiles and compose files by name, never a prefix, because a new one has to be a decision. So every such file
+ * in the tree must be matched by an entry, and every entry must name something in the tree (a renamed or mistyped
+ * entry would match nothing and never pause).
+ * @returns {{unlisted: string[], dead: string[]}}
+ */
+export function pausedPathsDrift(paths, pausedIfChanged) {
+  return {
+    unlisted: paths.filter((f) => isImageOrComposeFile(f) && !pausedIfChanged.some((p) => pathMatches(f, p))).sort(),
+    dead: pausedIfChanged.filter((p) => !paths.some((f) => pathMatches(f, p))),
+  }
+}
+
 export function selectSteps(steps, changed) {
   return steps.filter((s) => !s.onlyIfChanged || matchingFiles(changed, s.onlyIfChanged).length > 0)
 }
