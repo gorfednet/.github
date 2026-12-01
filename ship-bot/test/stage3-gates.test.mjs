@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { main, parseArgs } from '../ship-bot.mjs'
 import { normalizeConfig } from '../lib/config.mjs'
-import { rollBack, versionRefusesConfig, writeMarker } from '../lib/install.mjs'
+import { rollBack, settleProbation, versionRefusesConfig, writeMarker } from '../lib/install.mjs'
 import { isTagRunOf } from '../lib/release.mjs'
 import { StateStore } from '../lib/state.mjs'
 import { FakeGitHub, TOKEN, makeRunner, repoEntry } from './fakes.mjs'
@@ -173,6 +173,20 @@ describe('rolling back to an older build (gate 5: it must accept the live config
     rmSync(join(s.home, 'config.json'))
     const r = rollBack({ home: s.home, reason: 'x', now: new Date('2026-10-09T12:00:00Z'), configPath: join(elsewhere, 'config.json') })
     assert.equal(r.ok, false, 'the default path is gone, and the guard still read the real config')
+    assert.equal(readlinkSync(join(s.home, 'app')), join('versions', s.TO))
+  })
+
+  it('an unhealthy probation verdict rolls back through the same check, with the config path of the pass', async () => {
+    const s = setup({ fromConfig: OLD_BUILD })
+    probation(s)
+    const { symlinkSync, readlinkSync } = await import('node:fs')
+    symlinkSync(join('versions', s.TO), join(s.home, 'app'))
+    const cfg = join(s.home, 'other.json')
+    writeFileSync(cfg, '{"repos":[{"release":{}}]}')
+    rmSync(join(s.home, 'config.json'))
+    const r = settleProbation({ home: s.home, sha: s.TO, verdict: 'unhealthy', reason: 'x', now: new Date('2026-10-09T12:00:00Z'), configPath: cfg })
+    assert.equal(r.outcome, 'rollback-failed', JSON.stringify(r))
+    assert.match(r.reason, /cannot run on the live config/)
     assert.equal(readlinkSync(join(s.home, 'app')), join('versions', s.TO))
   })
 
