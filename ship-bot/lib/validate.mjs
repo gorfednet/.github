@@ -13,6 +13,8 @@ import { READY_LABEL } from './config.mjs'
 import { latestPerContext, latestPerName } from './gates.mjs'
 
 export const VALIDATE_SAMPLE = 3
+/** --check-patch reads this many merged PRs (listed by last update) and keeps the newest VALIDATE_SAMPLE by merge date. */
+export const PATCH_CHECK_POOL = 30
 
 /** Conclusions of a check run that gated nothing. */
 const NON_GATING = new Set(['skipped', 'neutral'])
@@ -126,18 +128,18 @@ export function patchedExpectedChecks(patch) {
 
 /**
  * A patched expectedChecks name must be one that a check run or status carried on
- * at least one of the repository's last few merged pull requests. The merge gate
+ * the newest of the repository's last few merged pull requests (row 1.184). The merge gate
  * matches names exactly, so a name nobody posts blocks every pull request there
  * (28 November 2026: "ci-runner / test", where the check run is "test").
  * A repository with no merged pull request fails closed unless the patch allows
  * the names. An exact match only: a prefix or a job name alone is absent.
  *
- * @returns {Promise<{slug: string, sampled: number[], absent: string[], allowed: string[], ok: boolean, error?: string}[]>}
+ * @returns {Promise<{slug: string, sampled: number[], absent: string[], stale: string[], allowed: string[], ok: boolean, error?: string}[]>}
  */
 export async function checkPatchedNames({ patch, config, github, sample = VALIDATE_SAMPLE }) {
   const results = []
   for (const { slug, names, allow, allowBad, row } of patchedExpectedChecks(patch)) {
-    const result = { slug, sampled: [], absent: [], allowed: [], counts: {}, ok: false }
+    const result = { slug, sampled: [], absent: [], stale: [], allowed: [], counts: {}, ok: false }
     results.push(result)
     try {
       if (allowBad) throw new Error('allowUnseen must be {"owner/name": ["check name", ...]}')
@@ -145,9 +147,15 @@ export async function checkPatchedNames({ patch, config, github, sample = VALIDA
       // A key the patch sets to null is removed by applyPatch, so it must not fall back to the live row.
       const own = Object.hasOwn(row, 'requireChecksAfterLabel') ? row.requireChecksAfterLabel : live?.requireChecksAfterLabel
       const afterLabel = own === true
-      const pulls = afterLabel ? await github.listMergedPulls(slug, sample, READY_LABEL) : await github.listMergedPulls(slug, sample)
+      // The list is cut by last update, so a comment on old PRs can push the latest merge out of a short page: read a wider pool, keep the newest merges.
+      const pool = afterLabel ? await github.listMergedPulls(slug, PATCH_CHECK_POOL, READY_LABEL) : await github.listMergedPulls(slug, PATCH_CHECK_POOL)
+      const pulls = [...pool].sort((a, b) => Date.parse(b.merged_at ?? 0) - Date.parse(a.merged_at ?? 0)).slice(0, sample)
       const seen = new Map()
-      for (const pr of pulls) {
+      let newest = new Set()
+      for (const [i, pr] of pulls.entries()) {
+        // About 7 calls a repository: stop, never spend what the bot's own passes need.
+        const low = github.lowQuota?.()
+        if (low) throw new Error(`GitHub quota low (${low.remaining} left, resets ${low.resetAt}); stopped before reading #${pr.number}`)
         result.sampled.push(pr.number)
         const sha = pr.head?.sha ?? pr.merge_commit_sha
         const [runs, statuses] = await Promise.all([github.listCheckRuns(slug, sha), github.listStatuses(slug, sha)])
@@ -158,14 +166,17 @@ export async function checkPatchedNames({ patch, config, github, sample = VALIDA
           ...latestPerContext(statuses).map((s) => s.context),
         ])
         for (const name of here) seen.set(name, (seen.get(name) ?? 0) + 1)
+        if (i === 0) newest = here
       }
       for (const name of names) {
         result.counts[name] = seen.get(name) ?? 0
-        if (seen.has(name)) continue
+        // Row 1.184: a name must gate on the newest sampled pull request, so a name renamed away 2 merges ago is refused.
+        if (newest.has(name)) continue
         if (allow.has(name)) result.allowed.push(name)
+        else if (seen.has(name)) result.stale.push(name)
         else result.absent.push(name)
       }
-      result.ok = result.absent.length === 0
+      result.ok = result.absent.length === 0 && result.stale.length === 0
     } catch (cause) {
       result.error = cause.message
     }
@@ -181,8 +192,11 @@ export function formatPatchCheck(results) {
     else {
       lines.push(r.ok ? `${r.slug}: ok (${on})${r.allowed.length ? `, allowed unseen: ${r.allowed.join(', ')}` : ''}` : `${r.slug}: refused (${on})`)
       for (const [name, n] of Object.entries(r.counts)) lines.push(`  "${name}" on ${n} of ${r.sampled.length} sampled PRs`)
+      for (const n of r.stale) {
+        lines.push(`  "${n}" ran on an older sampled PR but not on the newest, #${r.sampled[0]}: it was renamed or runs only on some PRs, and would stall as expected-missing; a name that cannot have run yet goes in the patch's "allowUnseen"`)
+      }
       for (const n of r.absent) {
-        lines.push(`  no merged pull request carried "${n}" in the sample (the ${VALIDATE_SAMPLE} most recently updated merged PRs); a name that cannot have run yet goes in the patch's "allowUnseen"`)
+        lines.push(`  no merged pull request carried "${n}" in the sample (the ${VALIDATE_SAMPLE} most recently merged PRs); a name that cannot have run yet goes in the patch's "allowUnseen"`)
       }
     }
   }
