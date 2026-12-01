@@ -264,7 +264,7 @@
           "timeoutMinutes": 20
         }
       ],
-      "note": "make deploy = npm run deploy:ssh = build, then scripts/deploy-ssh.sh (assets first with --delete, then the tree; live check on the second rsync)."
+      "note": "make deploy = npm run deploy:ssh = build, then scripts/deploy-ssh.sh, which makes one shared site-deploy.sh deploy call: one immutable release of dist/, one byte-for-byte live check of index.html, and the engine switches current back itself on a mismatch."
     },
     {
       "slug": "gorfednet/ssatcy.com",
