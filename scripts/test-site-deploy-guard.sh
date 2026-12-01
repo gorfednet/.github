@@ -233,6 +233,16 @@ if ( cd "${c}" && PATH="${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" deploy dist
 fi
 grep -q 'deploy helper itself is not the merged tip' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "self-check: the refusal must name the helper"; }
 [[ ! -s "${tmp_dir}/calls.log" ]] || fail "a stale helper must not reach ssh or rsync"
+# rollback and list reach the host too, so they refuse a stale helper the same way (row 1.179)
+for sub in "rollback" "rollback some-id" "list"; do
+  : > "${tmp_dir}/calls.log"
+  # shellcheck disable=SC2086
+  if ( cd "${c}" && PATH="${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" ${sub} ) >"${tmp_dir}/out" 2>&1; then
+    fail "site-deploy.sh ${sub} must refuse when its own clone is behind origin"
+  fi
+  grep -q 'deploy helper itself is not the merged tip' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "${sub}: the refusal must name the helper"; }
+  [[ ! -s "${tmp_dir}/calls.log" ]] || fail "a stale helper must not reach ssh for ${sub}"
+done
 git -C "${helper_repo}" pull -q --ff-only
 
 echo "site-deploy fresh-tree guard tests passed."

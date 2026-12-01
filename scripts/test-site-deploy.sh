@@ -429,7 +429,7 @@ while IFS= read -r line; do
 done < <(find "${site_dir}/releases" -mindepth 1 -maxdepth 1 -type d | sed 's#.*/##' | sort -r)
 cp "${src}/index.html" "${STUB_BODY_FILE}"
 older="${ids[1]}"
-# Earlier cases rolled away from some releases, which unmarks them (8d). Mark the target as a good deploy.
+# Earlier cases rolled back, which unmarks every release newer than their target (8d). Mark this target as a good deploy again.
 mkdir -p "${site_dir}/verified"; : >"${site_dir}/verified/${older}"
 rb_out="$(cd "${work}" && bash "${RUN_DEPLOY}" rollback 2>&1)" || { echo "${rb_out}"; fail "rollback without id failed"; }
 assert "rollback without an id must go to the newest release older than current" test "$(current_id)" = "${older}"
@@ -464,7 +464,6 @@ pass
 # stepped back to it. The fixtures copy a real release under newer ids.
 good="20270101T000001Z-good"; bad="20270101T000002Z-bad"; newest="20270101T000003Z-cur"
 for r in "${good}" "${bad}" "${newest}"; do cp -R "${site_dir}/releases/${ids[0]}" "${site_dir}/releases/${r}"; done
-cp "${src}/index.html" "${STUB_BODY_FILE}"
 cp "${site_dir}/releases/${ids[0]}/index.html" "${STUB_BODY_FILE}"
 mkdir -p "${site_dir}/verified"
 : >"${site_dir}/verified/${good}"; : >"${site_dir}/verified/${newest}"
@@ -546,16 +545,38 @@ cp "${abc}/releases/${rel_a}/index.html" "${STUB_BODY_FILE}"
 (cd "${work}" && SITE_ROOT="${abc_root}" bash "${RUN_DEPLOY}" rollback >/dev/null 2>&1) || fail "8d: rollback from C failed"
 assert "8d: rollback from C lands on A, never on B" test "$(readlink "${abc}/current")" = "releases/${rel_a}"
 assert "8d: a no-id rollback unmarks the release it leaves" test ! -f "${abc}/verified/${rel_c}"
-assert "8d: the release it lands on stays marked" test -f "${abc}/verified/${rel_a}"
-# 8e. a by-id rollback is an operator move: it marks its target, and the departing
-# release keeps the marker it had.
+# 8e. a by-id rollback marks its target, leaves older markers and, like any rollback,
+# unmarks every release newer than it (row 1.179). Rolling forward to B from A keeps A.
 cp "${abc}/releases/${rel_b}/index.html" "${STUB_BODY_FILE}"
-assert "8e: B was unmarked by the earlier no-id rollback" test ! -f "${abc}/verified/${rel_b}"
 (cd "${work}" && SITE_ROOT="${abc_root}" bash "${RUN_DEPLOY}" rollback "${rel_b}" >/dev/null 2>&1) || fail "8e: rollback by id failed"
 assert "8e: a by-id rollback marks its target" test -f "${abc}/verified/${rel_b}"
-assert "8e: a by-id rollback leaves the departing release's marker" test -f "${abc}/verified/${rel_a}"
-# 8f. A, B and C all deploy well; a flake after C sends the caller's no-id rollback
-# back, and it must land on B (the newest marked), never skip to A.
+assert "8e: a by-id rollback leaves an older release's marker" test -f "${abc}/verified/${rel_a}"
+# 8g. step back by id, deploy, then a no-id rollback must land on what was live before
+# that deploy. Old code left the newer marker of the release stepped back from, so the
+# no-id rollback skipped to the wrong one.
+abg_root="${tmp}/srv-abg"
+abg="${abg_root}/example.test"
+abg_deploy() { # abg_deploy <stamp> <title>
+  printf '<!doctype html><title>%s</title>' "$2" >"${src}/index.html"
+  cp "${src}/index.html" "${STUB_BODY_FILE}"
+  (cd "${work}" && SITE_ROOT="${abg_root}" SITE_NOW="$1" bash "${RUN_DEPLOY}" deploy dist >"${tmp}/abg.out" 2>&1) || { cat "${tmp}/abg.out"; fail "8g: deploy $1 failed"; }
+  readlink "${abg}/current" | sed 's#^releases/##'
+}
+g_a="$(abg_deploy 20260501T000001Z gA)"
+g_b="$(abg_deploy 20260501T000002Z gB)"
+g_c="$(abg_deploy 20260501T000003Z gC)"
+cp "${abg}/releases/${g_a}/index.html" "${STUB_BODY_FILE}"
+(cd "${work}" && SITE_ROOT="${abg_root}" bash "${RUN_DEPLOY}" rollback "${g_a}" >/dev/null 2>&1) || fail "8g: step back by id failed"
+assert "8g: stepping back by id unmarks every newer release (B)" test ! -f "${abg}/verified/${g_b}"
+assert "8g: stepping back by id unmarks every newer release (C)" test ! -f "${abg}/verified/${g_c}"
+assert "8g: stepping back by id marks its target" test -f "${abg}/verified/${g_a}"
+g_d="$(abg_deploy 20260501T000004Z gD)"
+cp "${abg}/releases/${g_a}/index.html" "${STUB_BODY_FILE}"
+(cd "${work}" && SITE_ROOT="${abg_root}" bash "${RUN_DEPLOY}" rollback >/dev/null 2>&1) || fail "8g: no-id rollback after the deploy failed"
+assert "8g: a no-id rollback after a deploy lands on what was live before it (A), not a stale newer marker" test "$(readlink "${abg}/current")" = "releases/${g_a}"
+assert "8g: and the release it left (D) has no marker" test ! -f "${abg}/verified/${g_d}"
+# 8f. A, B and C all deploy well; the caller's no-id rollback from C lands on B, then
+# on A: a marker is dropped only for what a rollback leaves behind.
 abd_root="${tmp}/srv-abd"
 abd="${abd_root}/example.test"
 for st in 1 2 3; do
@@ -564,7 +585,7 @@ for st in 1 2 3; do
 done
 cp "$(ls -d "${abd}"/releases/20260402T000000Z-*)/index.html" "${STUB_BODY_FILE}"
 (cd "${work}" && SITE_ROOT="${abd_root}" bash "${RUN_DEPLOY}" rollback >/dev/null 2>&1) || fail "8f: no-id rollback from C failed"
-assert "8f: a no-id rollback from C lands on B, not A" test "$(readlink "${abd}/current" | sed 's#.*/20260402#20260402#; s#-.*##')" = 20260402T000000Z
+assert "8f: a no-id rollback from C lands on B" test "$(readlink "${abd}/current" | sed 's#^releases/##; s#-.*##')" = 20260402T000000Z
 cp "${site_dir}/releases/${ids[0]}/index.html" "${src}/index.html"
 cp "${src}/index.html" "${STUB_BODY_FILE}"
 pass
