@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T16:37:59.742Z",
-  "renderedAt": "2026-12-01T16:37:59.742Z",
+  "generatedAt": "2026-12-01T18:40:46.761Z",
+  "renderedAt": "2026-12-01T18:40:46.761Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -38,14 +38,14 @@
     {
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 0,
+      "mainRed": false,
+      "openPrCount": 1,
       "lapsedBacklogCount": 5,
       "noPrCount": 7,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.74.0",
+      "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
@@ -61,7 +61,7 @@
       "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.76.0",
+      "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
@@ -141,7 +141,7 @@
       "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.74.0",
+      "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
@@ -170,7 +170,7 @@
       "openPrCount": 4,
       "lapsedBacklogCount": 1,
       "noPrCount": 6,
-      "idlePrCount": 2,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.81.0",
@@ -185,15 +185,27 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 335,
-          "title": "ship-bot: image/compose gate follow-ups (row 1.178)",
+          "number": 337,
+          "title": "ship-bot: refuse a patched expectedChecks name no recent merged PR carried (row 1.181)",
           "ageDays": 0,
           "labels": [],
-          "draft": true,
-          "review": "findings",
-          "headSha": "982dd88b47b56da8915513d45f572dd55728f1d5",
-          "ci": "green",
-          "next": "Merge once CI and review are clean (Desk: Fable R2 read first, then label).",
+          "draft": false,
+          "review": "clean",
+          "headSha": "0b3c01ccb0e820d8a411f2112f5e69b2713e7907",
+          "ci": "pending",
+          "next": "Merge once the review is clean and CI is green (Desk labels after the Fable read).",
+          "author": "gorfednet"
+        },
+        {
+          "number": 336,
+          "title": "site-deploy: rollback unmarks newer releases in one ssh call (row 1.179)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "f7e7a7da78b143623701082294ffd9527333d7b2",
+          "ci": "pending",
+          "next": "Merge once review is clean on the new head and CI green (Desk labels after the Fable read; round 1 fixed)",
           "author": "gorfednet"
         },
         {
@@ -677,7 +689,7 @@
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 9,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
@@ -758,7 +770,7 @@
       "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.65.0",
+      "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
@@ -784,7 +796,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 5,
       "noPrCount": 5,
       "idlePrCount": 0,
@@ -818,21 +830,9 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 33,
-          "title": "AI Use trailer gate: add the caller, exempt mode (row 1.90a)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "63070814754b31f7c137786e3a74f7f71693daff",
-          "ci": "green",
-          "next": "Merge once gates are clean.",
-          "author": "gorfednet"
-        },
-        {
           "number": 23,
           "title": "Spec 1.2.1: a site footer mark, and ordering a long Tool list",
-          "ageDays": 18,
+          "ageDays": 19,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -865,7 +865,7 @@
       "idlePrs": [
         {
           "number": 23,
-          "idleDays": 18
+          "idleDays": 19
         },
         {
           "number": 3,
@@ -940,16 +940,16 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 30,
+      "openPrCount": 31,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
-      "idlePrCount": 22,
+      "idlePrCount": 23,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
       "kitPin": {
-        "ref": "kit-v0.76.0",
-        "version": "0.76.0"
+        "ref": "kit-v0.81.0",
+        "version": "0.81.0"
       },
       "alertsOverdue": 0
     }
@@ -1007,10 +1007,10 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-01T16:37:59.742Z",
+    "measuredAt": "2026-12-01T18:40:46.761Z",
     "counts": {
       "pr": {
-        "total": 135,
+        "total": 136,
         "orphans": 71
       },
       "session": null,
@@ -1024,17 +1024,17 @@
     "orphans": [
       {
         "kind": "pr",
-        "repo": "gorfednet/ai-use-levels",
-        "ref": "#33",
-        "label": "AI Use trailer gate: add the caller, exempt mode (row 1.90a)",
+        "repo": "gorfednet/.github",
+        "ref": "#337",
+        "label": "ship-bot: refuse a patched expectedChecks name no recent merged PR carried (row 1.181)",
         "private": false,
         "lapsed": false
       },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#335",
-        "label": "ship-bot: image/compose gate follow-ups (row 1.178)",
+        "ref": "#336",
+        "label": "site-deploy: rollback unmarks newer releases in one ssh call (row 1.179)",
         "private": false,
         "lapsed": false
       },
@@ -1164,8 +1164,8 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-01T16:39:21.168Z",
-    "branches": 47,
+    "measuredAt": "2026-12-01T18:41:55.354Z",
+    "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
