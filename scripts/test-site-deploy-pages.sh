@@ -870,5 +870,19 @@ missing = [name for name, p in lock.items() if name and not p.get("link") and no
 sys.exit(0 if w["version"] == "4.156.1" and w["integrity"].startswith("sha512-") and not missing else "missing integrity: %r" % missing[:5])' "${SCRIPT_DIR}/pages/package-lock.json"
 assert "pin: the engine never calls npx" bash -c "! grep -nE '^[^#]*\\bnpx\\b' '${DEPLOY}'"
 
+# Row 1.174: with "live": "pages" nginx is not checked, and that path prunes too. 6
+# failed releases newer than the previous one must not push it out of retention.
+row "${BOTH_LIVE_PAGES}"
+reset
+printf '<!doctype html><title>before six failures</title>' >"${src}/index.html"
+cp "${src}/index.html" "${served}"
+STUB_BODY_FILE="${served}" FAKE_WRANGLER_SERVES="${served}" must_run 'live pages: the release before 6 failures' deploy dist
+before6="$(current_id)"
+for k in 1 2 3 4 5 6; do mkdir "${site_dir}/releases/20260101T23000${k}Z-failed"; done
+printf '<!doctype html><title>after six failures</title>' >"${src}/index.html"
+cp "${src}/index.html" "${served}"
+STUB_BODY_FILE="${served}" FAKE_WRANGLER_SERVES="${served}" must_run 'live pages: a deploy after 6 failed releases' deploy dist
+assert "live pages: the previous release survives the prune after 6 failed releases" test -d "${site_dir}/releases/${before6}"
+
 if [[ "${CHECKS}" -lt 400 ]]; then fail "only ${CHECKS} checks ran"; fi
 echo "site-deploy Pages tests passed (${CHECKS} checks)."

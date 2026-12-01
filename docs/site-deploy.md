@@ -23,7 +23,7 @@ The web server serves `current` read-only.
 1. Uploads to `releases/<id>.partial`. Unchanged files are hard-linked from the current release.
 2. Refuses an empty release, or one without `index.html`. `SITE_NO_INDEX=1` overrides the second.
 3. Renames the upload into place and switches `current` with a rename. The web server isn't restarted.
-4. Keeps the newest `SITE_KEEP` releases
+4. Keeps the newest `SITE_KEEP` releases, and the release that was current before the deploy, so up to `SITE_KEEP`+1 stay on disk
 5. Compares the live site's `index.html` with the uploaded one byte for byte. If they differ, it switches `current` back and exits non-zero.
 
 `scripts/test-site-deploy.sh` runs all of this against a temporary directory.
