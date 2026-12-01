@@ -23,7 +23,8 @@
  * refuses a name no one of the repository's last 3 merged pull requests carried, since the merge gate matches
  * names exactly and a name nobody posts blocks every pull request there. A patch may carry
  * "allowUnseen": {"owner/name": ["check name"]} for a name that cannot have run yet.
- * It prints the slugs and key names it set, never a value from the file.
+ * It prints the slugs and key names it set, never a value from the file, except that the name check prints the
+ * expectedChecks names it read (check names, not secrets).
  */
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
