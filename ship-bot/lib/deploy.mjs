@@ -31,15 +31,15 @@ export const matchingFiles = (changed, patterns) => changed.filter((f) => patter
 export const isImageOrComposeFile = (path) => {
   if (path.startsWith('.github/')) return false
   const base = path.split('/').pop()
-  // An allowlist of real names. The word must start the name or follow a dot (`api.Dockerfile`), and take at most one
-  // plain suffix (`Dockerfile.dev`, `Dockerfile-api`, `Dockerfile_prod`), so build_dockerfile.py, test_dockerfile.py
-  // and dockerfile_test.go are out. A source, script or doc extension never counts.
-  if (/\.(?:md|ts|tsx|js|mjs|cjs|json|py|sh|go|rb|rs|java|yml|yaml)$/i.test(base) && !/compose|stack/i.test(base)) return false
-  return (
-    /^(?:[^/]+\.)?(?:Dockerfile|Containerfile)(?:[._-][A-Za-z0-9]+)?$/i.test(base) ||
-    /^(?:[^/]+\.)?(?:docker[._-])?compose(?:[._-][A-Za-z0-9]+)*\.ya?ml$/i.test(base) ||
-    /^(?:[^/]+\.)?stack\.ya?ml$/i.test(base)
-  )
+  // By basename. An image file starts with Dockerfile or Containerfile and then ends or runs on in any `.`, `-` or `_`
+  // segments (`Dockerfile.prod.arm64`, `Dockerfile.base-image`), or ends in `.Dockerfile` (`api.Dockerfile`, with an
+  // optional suffix). build_dockerfile.py, test_dockerfile.py and dockerfile_test.go never start that way, and a
+  // source, script or doc extension rules out the rest (`dockerfile.sh`, `Dockerfile.rb`).
+  const source = /\.(?:md|ts|tsx|js|mjs|cjs|json|py|sh|go|rb|rs|java)$/i.test(base)
+  const image = /^(?:Dockerfile|Containerfile)(?:[._-][^/]*)?$/i.test(base) || /^[^/]+\.(?:Dockerfile|Containerfile)(?:[._-][^/]*)?$/i.test(base)
+  const compose = /^(?:[^/]+\.)?(?:docker[._-])?compose(?:[._-][^/]+)*\.ya?ml$/i.test(base)
+  const stack = /^(?:docker-stack(?:[._-][^/]*)?|(?:[^/]*[.-])?stack)\.ya?ml$/i.test(base)
+  return (image && !source) || compose || stack
 }
 
 /**

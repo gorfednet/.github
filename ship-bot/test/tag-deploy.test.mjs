@@ -46,7 +46,7 @@ describe('planVersionFileTag: the tag is the version', () => {
 describe('isImageOrComposeFile and pausingFiles (plan row 1.178)', () => {
   const v4 = { release: REL, pausedIfChanged: ['api/Dockerfile', 'db/migrations/'] }
   it('names every spelling of an image or compose file, and not a doc or source file that mentions one', () => {
-    for (const f of ['Dockerfile', 'api.Dockerfile', 'Dockerfile.dev', 'Dockerfile-api', 'Dockerfile_prod', 'Dockerfile.txt', 'Containerfile', 'docker-compose.yml', 'docker_compose.yml', 'compose.prod.yaml', 'dev.compose.yml', 'stack.yml', 'a/b/Dockerfile-api']) assert.equal(isImageOrComposeFile(f), true, f)
+    for (const f of ['Dockerfile', 'api.Dockerfile', 'Dockerfile.dev', 'Dockerfile-api', 'Dockerfile_prod', 'Dockerfile.txt', 'Containerfile', 'docker-compose.yml', 'docker_compose.yml', 'compose.prod.yaml', 'dev.compose.yml', 'stack.yml', 'a/b/Dockerfile-api', 'Dockerfile.prod.arm64', 'Dockerfile.dev.local', 'Dockerfile.base-image', 'api.Dockerfile.dev', 'docker-stack.yml', 'docker-stack.prod.yml', 'deploy/prod-stack.yml', 'deploy/prod.stack.yml', 'compose.prod.override.yaml']) assert.equal(isImageOrComposeFile(f), true, f)
     for (const f of ['Dockerfile.md', 'docs/compose.md', 'container.ts', 'src/dockerfile-notes.ts', 'composer.yml', 'stack.ts', 'Dockerfiles', 'README.md', 'scripts/build_dockerfile.py', 'test_dockerfile.py', 'src/dockerfile_test.go', 'scripts/dockerfile.sh', 'Dockerfile.rb', '.github/workflows/docker-compose-lint.yml', '.github/workflows/dockerfile-check.yml', 'ci/lint-dockerfile.yml']) assert.equal(isImageOrComposeFile(f), false, f)
   })
 
