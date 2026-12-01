@@ -14,6 +14,7 @@ scripts/site-deploy.sh rollback <id>    # to a named release
 ```
 <SITE_ROOT>/<site>/releases/<UTC-stamp>-<gitsha>/   immutable, one per deploy
 <SITE_ROOT>/<site>/current -> releases/<id>          relative symlink
+<SITE_ROOT>/<site>/verified/<id>                     empty marker, outside the served release
 ```
 
 The web server serves `current` read-only.
@@ -26,7 +27,9 @@ The web server serves `current` read-only.
 4. Keeps the newest `SITE_KEEP` releases, and the release that was current before the deploy, so up to `SITE_KEEP`+1 stay on disk
 5. Compares the live site's `index.html` with the uploaded one byte for byte. If they differ, it switches `current` back and exits non-zero. If they match, it writes a marker, `<site>/verified/<id>`, outside the served release. A deploy with no live check to run (Pages-served domain, no live URL) is marked too.
 
-`rollback` with no id steps back to the newest older release that has a marker. A failed deploy is kept and has none, so it is skipped. With no marked older release it refuses and says so. Any rollback marks the release it lands on, so the current release always has a marker. Only a rollback with no id, the failed-live-check path, removes the marker of the release it leaves, so that release is never a target again. A rollback by id is an operator move and leaves the departing marker as it was. It never guesses. The first deploy to a site with no `verified/` directory also marks the release that was current before it, since it was live and serving. Use `rollback <id>` with an id from `list` for anything else. `rollback <id>` switches to any release. Prune removes a pruned release's marker.
+`rollback` with no id steps back to the newest older release that has a marker. A failed deploy is kept and has none, so it is skipped. With no marked older release it refuses and says so. Any rollback, with an id or without, marks the release it lands on and removes the marker of every release newer than it, in one remote step. So the current release always has a marker, and a no-id rollback after a later deploy lands on what was live before that deploy, never on a release that was stepped back from. It never guesses. The first deploy to a site with no `verified/` directory also marks the release that was current before it, since it was live and serving. Use `rollback <id>` with an id from `list` for anything else. `rollback <id>` switches to any release. Prune removes a pruned release's marker.
+
+`rollback <id>`, `list` and `prune` refuse when the helper's own clone isn't the merged tip of its repository, as `deploy` does. `rollback` with no id, the automatic recovery path, switches first, then prints the same finding as a warning, so a slow or failed fetch or a later merge never delays taking a bad release off.
 
 `scripts/test-site-deploy.sh` runs all of this against a temporary directory.
 
