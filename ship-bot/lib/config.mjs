@@ -69,6 +69,7 @@ const DEPLOY_REPO_KEYS = [
   'deploy',
   'rollback',
   'pausedIfChanged',
+  'notDeployFiles',
   'release',
   'needsHeadroom',
   'deployOn',
@@ -76,7 +77,7 @@ const DEPLOY_REPO_KEYS = [
 ]
 const ALLOWED_REPO_KEYS = {
   deploy: new Set([...COMMON_REPO_KEYS, ...DEPLOY_REPO_KEYS]),
-  'merge-only': new Set([...COMMON_REPO_KEYS, 'reason', 'release', 'pausedIfChanged']),
+  'merge-only': new Set([...COMMON_REPO_KEYS, 'reason', 'release', 'pausedIfChanged', 'notDeployFiles']),
   off: new Set([...COMMON_REPO_KEYS, ...DEPLOY_REPO_KEYS, 'reason']),
 }
 /**
@@ -119,6 +120,15 @@ const isStringArray = (v) => Array.isArray(v) && v.every(isNonEmptyString)
 function noGlobs(repo, label, problems) {
   for (const p of Array.isArray(repo.pausedIfChanged) ? repo.pausedIfChanged : []) {
     if (typeof p === 'string' && /[*?]/.test(p)) problems.push(`${label}.pausedIfChanged: "${p}" has a * or ?, and a pattern is a path or a "dir/" prefix, never a glob: it would match nothing and never pause`)
+  }
+  for (const p of Array.isArray(repo.notDeployFiles) ? repo.notDeployFiles : []) {
+    if (typeof p === 'string' && /[*?]/.test(p)) problems.push(`${label}.notDeployFiles: "${p}" has a * or ?, and a pattern is a path or a "dir/" prefix, never a glob: it would match nothing and clear nothing`)
+    // A prefix would clear every Dockerfile later added under it, and a new one has to be a decision (plan row 1.182).
+    if (typeof p === 'string' && p.endsWith('/')) problems.push(`${label}.notDeployFiles: "${p}" is a directory prefix: name each non-deploy file exactly, so a Dockerfile added later under it still pauses`)
+  }
+  // The same entry in both would say "pause" and "not a deploy file" at once.
+  if (Array.isArray(repo.notDeployFiles) && Array.isArray(repo.pausedIfChanged)) {
+    for (const p of repo.notDeployFiles) if (repo.pausedIfChanged.includes(p)) problems.push(`${label}.notDeployFiles: "${p}" is also in pausedIfChanged: a file is one or the other`)
   }
 }
 
@@ -285,10 +295,11 @@ function validateRepo(repo, i, problems, seen) {
     if (!isNonEmptyString(repo.reason)) problems.push(`${label}.reason: required for merge-only (it is quoted in the PR comment)`)
     // A merge-only row may carry the tag plan it will deploy by (plan row 1.109): a dry run prints the planned tag, and nothing is tagged.
     if (repo.pausedIfChanged !== undefined && !(Array.isArray(repo.pausedIfChanged) && repo.pausedIfChanged.every(isSafeRelative))) problems.push(`${label}.pausedIfChanged: must be an array of relative paths inside the repository (no "..", no leading "/")`)
+    if (repo.notDeployFiles !== undefined && !(Array.isArray(repo.notDeployFiles) && repo.notDeployFiles.every(isSafeRelative))) problems.push(`${label}.notDeployFiles: must be an array of relative paths inside the repository (no "..", no leading "/")`)
     noGlobs(repo, label, problems)
     validateRelease(repo, label, problems)
     // Nothing else reads these two on a merge-only row, so any other shape would be a key the bot quietly ignores.
-    for (const key of ['release', 'pausedIfChanged']) {
+    for (const key of ['release', 'pausedIfChanged', 'notDeployFiles']) {
       if (repo[key] !== undefined && repo.release?.parts !== 4) problems.push(`${label}: unknown key "${key}" (a merge-only row takes it only with release.parts 4, for a dry run)`)
     }
     return
@@ -298,7 +309,7 @@ function validateRepo(repo, i, problems, seen) {
   for (const key of ['sourceDir', 'workDir', 'cloneUrl']) {
     if (repo[key] !== undefined && !isNonEmptyString(repo[key])) problems.push(`${label}.${key}: must be a non-empty string`)
   }
-  for (const key of ['envFiles', 'copyFromSource', 'preserve', 'pausedIfChanged']) {
+  for (const key of ['envFiles', 'copyFromSource', 'preserve', 'pausedIfChanged', 'notDeployFiles']) {
     if (repo[key] === undefined) continue
     if (!Array.isArray(repo[key]) || !repo[key].every(isSafeRelative)) {
       problems.push(`${label}.${key}: must be an array of relative paths inside the repository (no "..", no leading "/")`)
@@ -340,6 +351,7 @@ function validateRepo(repo, i, problems, seen) {
     if (Array.isArray(repo.pausedIfChanged) && repo.pausedIfChanged.length > 0) problems.push(`${label}.release: cannot be combined with pausedIfChanged (a release deploys everything merged since the last one, not just its own diff)`)
     if (Array.isArray(repo.deploy) && repo.deploy.some((d) => d?.onlyIfChanged)) problems.push(`${label}.release: cannot be combined with onlyIfChanged deploy steps (same reason)`)
   }
+  if (!versionFileRow && Array.isArray(repo.notDeployFiles) && repo.notDeployFiles.length > 0) problems.push(`${label}.notDeployFiles: only a version-file row (release.parts 4) reads it, since only it pauses on an unlisted Dockerfile or compose file`)
   if (versionFileRow) {
     // pausingFiles (lib/deploy.mjs) pauses on an unlisted Dockerfile or compose file only when the literal list exists, so an empty or missing list would switch that check off (plan row 1.178).
     if (!Array.isArray(repo.pausedIfChanged) || repo.pausedIfChanged.length === 0) problems.push(`${label}.pausedIfChanged: a version-file row (release.parts 4) needs a non-empty literal list of its Dockerfiles and compose files, since an empty one switches the unlisted-image-file pause off`)
@@ -519,7 +531,7 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         // false opts a repo out of marking its own drafts ready (lib/drafts.mjs).
         draftReady: repo.draftReady ?? true,
         reason: repo.reason ?? '',
-        ...(repo.mode === 'merge-only' && repo.release?.parts === 4 ? { release: releaseOf(repo.release), pausedIfChanged: repo.pausedIfChanged ?? [] } : {}),
+        ...(repo.mode === 'merge-only' && repo.release?.parts === 4 ? { release: releaseOf(repo.release), pausedIfChanged: repo.pausedIfChanged ?? [], notDeployFiles: repo.notDeployFiles ?? [] } : {}),
         // null: no tool runs from this row's clone beyond the built-in ones (lib/gates-worktree.mjs).
         toolWorktree: repo.toolWorktree
           ? { name: repo.toolWorktree.name, tools: repo.toolWorktree.tools, refresh: repo.toolWorktree.refresh ?? null, refreshTimeoutMinutes: repo.toolWorktree.refreshTimeoutMinutes ?? 15 }
@@ -546,6 +558,7 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         // null: no list given, so a failure redeploys the previous commit. An explicit [] (or a list no step of which applies) rolls nothing back.
         rollback: repo.rollback ?? null,
         pausedIfChanged: repo.pausedIfChanged ?? [],
+        notDeployFiles: repo.notDeployFiles ?? [],
         // With `parts: 4` the tag is the version file's X.Y.Z.W and the tag's workflow deploys (plan row 1.109). Otherwise:
         // null: no tag. An object: a deploy tags the merge commit from the description's `Release: X.Y.Z sentence` (lib/release.mjs). With no line, a `deployOn: "merge"` row tags one patch above the newest tag with the title as the sentence; a `release` row needs the line.
         release: releaseOf(repo.release),

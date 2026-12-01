@@ -114,6 +114,12 @@ row merging and deploying are split (`deployOn`, default `"release"`;
     one (plan row 1.178). A `merge-only` row is not checked for it, since it deploys nothing yet. It allows the pause: the merge gets no tag and the
     repository waits for `--unblock <name> --deployed <sha>`. A pattern is a
     path or a `dir/` prefix, never a glob.
+  - `notDeployFiles` (plan row 1.182), optional, version-file rows only: paths that look like a Dockerfile or compose file
+    and are not one (`docs/tech-stack.yml`). They need no `pausedIfChanged` entry and stop pausing the merge. Exact file
+    paths only: no glob and no `dir/` prefix, so a Dockerfile added later still pauses. No entry in both lists. `--check-paused-paths` fails on an entry that matches no file. The name
+    test also pauses on `stack.<x>.yml`, `<x>_stack.yml`, templated `.yml.j2` and `.tmpl` compose and stack files,
+    `.dockerignore`, `docker-bake.hcl` and a capital `Dockerfile.<lang>`. Still unpaused: anything under `.github/` (list
+    the tag workflow by hand) and a lowercase `dockerfile.sh`.
   - `--plan-tag <name> <pr>` prints the planned tag or "paused" for one real
     pull request. A `merge-only` row may carry the `release` and
     `pausedIfChanged` keys so this works before the row flips.

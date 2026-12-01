@@ -33,13 +33,21 @@ export const isImageOrComposeFile = (path) => {
   const base = path.split('/').pop()
   // By basename. An image file starts with Dockerfile or Containerfile and then ends or runs on in any `.`, `-` or `_`
   // segments (`Dockerfile.prod.arm64`, `Dockerfile.base-image`), or ends in `.Dockerfile` (`api.Dockerfile`, with an
-  // optional suffix). build_dockerfile.py, test_dockerfile.py and dockerfile_test.go never start that way, and a
-  // source, script or doc extension rules out the rest (`dockerfile.sh`, `Dockerfile.rb`).
-  const source = /\.(?:md|ts|tsx|js|mjs|cjs|json|py|sh|go|rb|rs|java)$/i.test(base)
+  // optional suffix). build_dockerfile.py, test_dockerfile.py and dockerfile_test.go never start that way. A doc
+  // extension rules a name out (`Dockerfile.md`). A source or script extension does too, unless the name starts with a
+  // capital `Dockerfile` or `Containerfile` (plan row 1.182): `Dockerfile.go` and `Dockerfile.sh` are images named by
+  // language, `dockerfile.sh` and `lint-dockerfile.py` are scripts. A false pause is cheap (`notDeployFiles` clears it).
+  const doc = /\.md$/i.test(base)
+  const code = /\.(?:ts|tsx|js|mjs|cjs|json|py|sh|go|rb|rs|java)$/i.test(base)
+  const capital = /^(?:Dockerfile|Containerfile)/.test(base)
   const image = /^(?:Dockerfile|Containerfile)(?:[._-][^/]*)?$/i.test(base) || /^[^/]+\.(?:Dockerfile|Containerfile)(?:[._-][^/]*)?$/i.test(base)
-  const compose = /^(?:[^/]*[._-])?compose(?:[._-][^/]*)?\.ya?ml$/i.test(base)
-  const stack = /^(?:docker-stack(?:[._-][^/]*)?|(?:[^/]*[.-])?stack)\.ya?ml$/i.test(base)
-  return (image && !source) || compose || stack
+  // Compose and stack files may end in a template extension (`compose.yml.j2`, `stack.yml.tmpl`).
+  const tmpl = '(?:\\.(?:j2|jinja2?|tmpl|tpl|template))?'
+  const compose = new RegExp(`^(?:[^/]*[._-])?compose(?:[._-][^/]*)?\\.ya?ml${tmpl}$`, 'i').test(base)
+  const stack = new RegExp(`^(?:docker-stack(?:[._-][^/]*)?|(?:[^/]*[._-])?stack(?:[._-][^/]*)?)\\.ya?ml${tmpl}$`, 'i').test(base)
+  // Files that change what an image holds without being one: the build context filter and the bake file.
+  const buildInput = /^[^/]*\.dockerignore$/i.test(base) || /^docker-bake(?:[._-][^/]*)?\.(?:hcl|json)$/i.test(base)
+  return (image && !doc && (!code || capital)) || compose || stack || buildInput
 }
 
 /**
@@ -47,12 +55,15 @@ export const isImageOrComposeFile = (path) => {
  * Dockerfiles and compose files by name, never a prefix, because a new one has to be a decision. So every such file
  * in the tree must be matched by an entry, and every entry must name something in the tree (a renamed or mistyped
  * entry would match nothing and never pause).
- * @returns {{unlisted: string[], dead: string[]}}
+ * `notDeployFiles` (plan row 1.182) names the files that look like deploy files and are not: they need no entry, and an entry that
+ * matches nothing is dead too.
+ * @returns {{unlisted: string[], dead: string[], deadNot: string[]}}
  */
-export function pausedPathsDrift(paths, pausedIfChanged) {
+export function pausedPathsDrift(paths, pausedIfChanged, notDeployFiles = []) {
   return {
-    unlisted: paths.filter((f) => isImageOrComposeFile(f) && !pausedIfChanged.some((p) => pathMatches(f, p))).sort(),
+    unlisted: paths.filter((f) => isImageOrComposeFile(f) && !pausedIfChanged.some((p) => pathMatches(f, p)) && !notDeployFiles.includes(f)).sort(),
     dead: pausedIfChanged.filter((p) => !paths.some((f) => pathMatches(f, p))),
+    deadNot: notDeployFiles.filter((p) => !paths.includes(p)),
   }
 }
 
@@ -65,7 +76,8 @@ export function pausedPathsDrift(paths, pausedIfChanged) {
 export function pausingFiles(repo, changed) {
   const listed = matchingFiles(changed, repo.pausedIfChanged ?? [])
   if (repo.release?.parts !== 4 || !repo.pausedIfChanged?.length) return listed
-  return [...listed, ...changed.filter((f) => isImageOrComposeFile(f) && !listed.includes(f))]
+  const known = repo.notDeployFiles ?? []
+  return [...listed, ...changed.filter((f) => isImageOrComposeFile(f) && !listed.includes(f) && !known.includes(f))]
 }
 
 /**

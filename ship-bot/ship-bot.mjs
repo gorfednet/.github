@@ -1032,10 +1032,11 @@ async function checkPausedPaths(config, name, deps, print) {
     deps.out(`${repo.slug}: GitHub's file list is missing, empty or cut short, so the pausedIfChanged list cannot be checked.`)
     return 1
   }
-  const { unlisted, dead } = pausedPathsDrift(paths, repo.pausedIfChanged)
-  for (const f of unlisted) deps.out(`${repo.slug}: ${f} is a Dockerfile or compose file that pausedIfChanged does not list: a merge changing it would deploy unpaused.`)
+  const { unlisted, dead, deadNot } = pausedPathsDrift(paths, repo.pausedIfChanged, repo.notDeployFiles ?? [])
+  for (const f of unlisted) deps.out(`${repo.slug}: ${f} is a Dockerfile or compose file that neither pausedIfChanged nor notDeployFiles lists: a merge changing it pauses until the list gets an entry.`)
   for (const p of dead) deps.out(`${repo.slug}: pausedIfChanged lists ${p}, which matches no file: it never pauses.`)
-  if (unlisted.length || dead.length) return 2
+  for (const p of deadNot) deps.out(`${repo.slug}: notDeployFiles lists ${p}, which matches no file: remove it.`)
+  if (unlisted.length || dead.length || deadNot.length) return 2
   deps.out(`${repo.slug}: pausedIfChanged matches the repository (${repo.pausedIfChanged.length} entries, ${paths.length} files read).`)
   return 0
 }
