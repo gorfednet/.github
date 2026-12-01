@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T14:35:32.915Z",
-  "renderedAt": "2026-12-01T14:35:32.915Z",
+  "generatedAt": "2026-12-01T16:37:59.742Z",
+  "renderedAt": "2026-12-01T16:37:59.742Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 12,
       "lapsedBacklogCount": 30,
       "noPrCount": 37,
       "idlePrCount": 8,
@@ -87,13 +87,13 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 7,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.80.0",
+      "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
@@ -151,13 +151,13 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 1,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.80.0",
+      "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
@@ -185,9 +185,21 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 335,
+          "title": "ship-bot: image/compose gate follow-ups (row 1.178)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "findings",
+          "headSha": "982dd88b47b56da8915513d45f572dd55728f1d5",
+          "ci": "green",
+          "next": "Merge once CI and review are clean (Desk: Fable R2 read first, then label).",
+          "author": "gorfednet"
+        },
+        {
           "number": 306,
           "title": ".github: B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
-          "ageDays": 3,
+          "ageDays": 4,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -215,7 +227,7 @@
           "labels": [],
           "draft": true,
           "review": "findings",
-          "headSha": "79c3573425ea357ab6baa1b626b364340e05d7b7",
+          "headSha": "efc354c71f74b3741e9729ffe476d2aea95f3561",
           "ci": "green",
           "next": "merge once review reads clean (Desk labels)",
           "author": "gorfednet"
@@ -641,15 +653,11 @@
       "idlePrs": [
         {
           "number": 306,
-          "idleDays": 3
+          "idleDays": 4
         },
         {
           "number": 297,
           "idleDays": 4
-        },
-        {
-          "number": 281,
-          "idleDays": 10
         },
         {
           "number": 270,
@@ -669,7 +677,7 @@
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 9,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
@@ -702,7 +710,7 @@
         {
           "number": 8,
           "title": "Drain: Acid3 sample fixtures",
-          "ageDays": 17,
+          "ageDays": 18,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -727,7 +735,7 @@
         },
         {
           "number": 8,
-          "idleDays": 17
+          "idleDays": 18
         }
       ],
       "duplicatePrs": [],
@@ -766,7 +774,7 @@
       "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.74.0",
+      "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
@@ -782,7 +790,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.74.0",
+      "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
@@ -810,13 +818,13 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 31,
-          "title": "AI Use trailer gate: add the caller (row 1.90a)",
-          "ageDays": 3,
+          "number": 33,
+          "title": "AI Use trailer gate: add the caller, exempt mode (row 1.90a)",
+          "ageDays": 0,
           "labels": [],
           "draft": false,
-          "review": "findings",
-          "headSha": "0c23d31d94651348ff32ffe385be50f359db020a",
+          "review": "clean",
+          "headSha": "63070814754b31f7c137786e3a74f7f71693daff",
           "ci": "green",
           "next": "Merge once gates are clean.",
           "author": "gorfednet"
@@ -999,7 +1007,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-01T14:35:32.915Z",
+    "measuredAt": "2026-12-01T16:37:59.742Z",
     "counts": {
       "pr": {
         "total": 135,
@@ -1017,8 +1025,16 @@
       {
         "kind": "pr",
         "repo": "gorfednet/ai-use-levels",
-        "ref": "#31",
-        "label": "AI Use trailer gate: add the caller (row 1.90a)",
+        "ref": "#33",
+        "label": "AI Use trailer gate: add the caller, exempt mode (row 1.90a)",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#335",
+        "label": "ship-bot: image/compose gate follow-ups (row 1.178)",
         "private": false,
         "lapsed": false
       },
@@ -1143,13 +1159,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 62,
+    "hiddenPrivate": 61,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-01T14:37:01.313Z",
-    "branches": 46,
+    "measuredAt": "2026-12-01T16:39:21.168Z",
+    "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
