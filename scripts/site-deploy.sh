@@ -1438,6 +1438,7 @@ cmd_list() {
 }
 
 cmd_prune() {
+  require_helper_tip
   load_config
   approve_ssh
   remote_prune
@@ -1445,7 +1446,10 @@ cmd_prune() {
 
 cmd_rollback() {
   local want="${1:-}"
-  if [[ -n "${want}" ]]; then require_helper_tip; else require_helper_tip warn; fi
+  # A rollback by id is an operator move and refuses a stale helper. The no-id rollback is
+  # the automatic recovery, so its check runs only after the switch (below): the check
+  # fetches from origin with no timeout, and nothing may delay taking the bad release off.
+  if [[ -n "${want}" ]]; then require_helper_tip; fi
   load_config
   approve_ssh
   local cur name target=""
@@ -1471,6 +1475,7 @@ cmd_rollback() {
   # unmarks every release newer than it, so the caller's failed-live-check path and an
   # operator's step back by id leave the same state: the newest marker is current.
   remote_land "${target}"
+  if [[ -z "${want}" ]]; then require_helper_tip warn; fi
   echo "current -> releases/${target} (was ${cur})"
   # When Pages serves the domain, switching nginx changes nothing a visitor sees and
   # the domain cannot show what nginx serves. A registry that cannot be read here

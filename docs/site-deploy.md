@@ -29,7 +29,7 @@ The web server serves `current` read-only.
 
 `rollback` with no id steps back to the newest older release that has a marker. A failed deploy is kept and has none, so it is skipped. With no marked older release it refuses and says so. Any rollback, with an id or without, marks the release it lands on and removes the marker of every release newer than it, in one remote step. So the current release always has a marker, and a no-id rollback after a later deploy lands on what was live before that deploy, never on a release that was stepped back from. It never guesses. The first deploy to a site with no `verified/` directory also marks the release that was current before it, since it was live and serving. Use `rollback <id>` with an id from `list` for anything else. `rollback <id>` switches to any release. Prune removes a pruned release's marker.
 
-`rollback <id>` and `list` refuse when the helper's own clone isn't the merged tip of its repository, as `deploy` does. `rollback` with no id, the automatic recovery path, prints the same finding as a warning and goes on, so a network blip or a later merge never leaves a bad release serving.
+`rollback <id>`, `list` and `prune` refuse when the helper's own clone isn't the merged tip of its repository, as `deploy` does. `rollback` with no id, the automatic recovery path, switches first, then prints the same finding as a warning, so a slow or failed fetch or a later merge never delays taking a bad release off.
 
 `scripts/test-site-deploy.sh` runs all of this against a temporary directory.
 
