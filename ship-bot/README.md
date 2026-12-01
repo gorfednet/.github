@@ -115,8 +115,8 @@ row merging and deploying are split (`deployOn`, default `"release"`;
     repository waits for `--unblock <name> --deployed <sha>`. A pattern is a
     path or a `dir/` prefix, never a glob.
   - `notDeployFiles` (plan row 1.182), optional, version-file rows only: paths that look like a Dockerfile or compose file
-    and are not one (`docs/tech-stack.yml`). They need no `pausedIfChanged` entry and stop pausing the merge. Same path
-    rules, no glob, and no entry in both lists. `--check-paused-paths` fails on an entry that matches no file. The name
+    and are not one (`docs/tech-stack.yml`). They need no `pausedIfChanged` entry and stop pausing the merge. Exact file
+    paths only: no glob and no `dir/` prefix, so a Dockerfile added later still pauses. No entry in both lists. `--check-paused-paths` fails on an entry that matches no file. The name
     test also pauses on `stack.<x>.yml`, `<x>_stack.yml`, templated `.yml.j2` and `.tmpl` compose and stack files,
     `.dockerignore`, `docker-bake.hcl` and a capital `Dockerfile.<lang>`. Still unpaused: anything under `.github/` (list
     the tag workflow by hand) and a lowercase `dockerfile.sh`.

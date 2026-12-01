@@ -123,6 +123,8 @@ function noGlobs(repo, label, problems) {
   }
   for (const p of Array.isArray(repo.notDeployFiles) ? repo.notDeployFiles : []) {
     if (typeof p === 'string' && /[*?]/.test(p)) problems.push(`${label}.notDeployFiles: "${p}" has a * or ?, and a pattern is a path or a "dir/" prefix, never a glob: it would match nothing and clear nothing`)
+    // A prefix would clear every Dockerfile later added under it, and a new one has to be a decision (plan row 1.182).
+    if (typeof p === 'string' && p.endsWith('/')) problems.push(`${label}.notDeployFiles: "${p}" is a directory prefix: name each non-deploy file exactly, so a Dockerfile added later under it still pauses`)
   }
   // The same entry in both would say "pause" and "not a deploy file" at once.
   if (Array.isArray(repo.notDeployFiles) && Array.isArray(repo.pausedIfChanged)) {

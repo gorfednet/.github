@@ -58,10 +58,10 @@ describe('isImageOrComposeFile and pausingFiles (plan row 1.178)', () => {
   })
 
   it('notDeployFiles: a flagged non-deploy file stops pausing, a listed one still pauses, a near miss still pauses (plan row 1.182)', () => {
-    const known = { ...v4, notDeployFiles: ['docs/tech-stack.yml', 'infra/ci-runner/'] }
+    const known = { ...v4, notDeployFiles: ['docs/tech-stack.yml', 'infra/ci-runner/Dockerfile'] }
     assert.deepEqual(pausingFiles(v4, ['docs/tech-stack.yml', 'infra/ci-runner/Dockerfile']), ['docs/tech-stack.yml', 'infra/ci-runner/Dockerfile'])
     assert.deepEqual(pausingFiles(known, ['docs/tech-stack.yml', 'infra/ci-runner/Dockerfile', 'src/app.ts']), [])
-    assert.deepEqual(pausingFiles(known, ['docs/other-stack.yml', 'infra/ci-runner-2/Dockerfile']), ['docs/other-stack.yml', 'infra/ci-runner-2/Dockerfile'])
+    assert.deepEqual(pausingFiles(known, ['docs/other-stack.yml', 'infra/ci-runner-2/Dockerfile', 'infra/ci-runner/Dockerfile.new']), ['docs/other-stack.yml', 'infra/ci-runner-2/Dockerfile', 'infra/ci-runner/Dockerfile.new'])
     assert.deepEqual(pausingFiles(known, ['api/Dockerfile']), ['api/Dockerfile'])
   })
 
@@ -140,7 +140,7 @@ describe('config: release.parts 4', () => {
   })
 
   it('notDeployFiles: allowed on a version-file row, no globs, no overlap with pausedIfChanged, and only there (plan row 1.182)', () => {
-    assert.equal(problems(row({ notDeployFiles: ['docs/tech-stack.yml', 'infra/ci-runner/'] })), '')
+    assert.equal(problems(row({ notDeployFiles: ['docs/tech-stack.yml', 'infra/ci-runner/Dockerfile'] })), '')
     assert.equal(problems({ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release: REL, pausedIfChanged: ['db/migrations/'], notDeployFiles: ['docs/tech-stack.yml'] }), '')
     assert.match(problems(row({ notDeployFiles: ['docs/*.yml'] })), /notDeployFiles: "docs\/\*\.yml" has a \* or \?/)
     assert.match(problems(row({ notDeployFiles: ['db/migrations/'] })), /notDeployFiles: "db\/migrations\/" is also in pausedIfChanged/)
