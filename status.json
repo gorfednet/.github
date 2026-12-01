@@ -1,20 +1,20 @@
 {
-  "generatedAt": "2026-12-01T02:41:20.108Z",
-  "renderedAt": "2026-12-01T02:41:20.108Z",
+  "generatedAt": "2026-12-01T04:39:37.177Z",
+  "renderedAt": "2026-12-01T04:39:37.177Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 18,
+      "openPrCount": 17,
       "lapsedBacklogCount": 26,
       "noPrCount": 81,
       "idlePrCount": 16,
       "duplicatePrCount": 0,
       "dependabotRedCount": 9,
-      "kitVersion": "0.78.0",
+      "kitVersion": "0.80.0",
       "kitPin": {
-        "version": "0.78.0",
+        "version": "0.80.0",
         "vendored": true
       },
       "alertsOverdue": 42
@@ -26,7 +26,7 @@
       "openPrCount": 9,
       "lapsedBacklogCount": 30,
       "noPrCount": 37,
-      "idlePrCount": 7,
+      "idlePrCount": 8,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.74.0",
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 5,
       "noPrCount": 7,
       "idlePrCount": 0,
@@ -185,15 +185,15 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 329,
-          "title": "ship-bot config.example: denseware note matches the one-call deploy (row 1.103)",
+          "number": 330,
+          "title": "ship-bot: the five stage 3 gates for BinderCurve's tag deploy (row 1.173)",
           "ageDays": 0,
           "labels": [],
           "draft": false,
-          "review": "clean",
-          "headSha": "ab292204d9831a5cabcf5da08459693bdf45e73c",
+          "review": "findings",
+          "headSha": "2768057ca3d031397682e96715f2dd1a4e027fb9",
           "ci": "green",
-          "next": "merge (docs-only note; ship-bot's example config comment)",
+          "next": "Desk: round 4 of 4 left 2 Lows (replies in their threads), so the builder stopped. keep or cut round 3: fix both in one small follow-up commit (gate 2 must count every active tag ruleset that could match `vX.Y.Z.W`, exclusions or `~ALL` included, or report it unverifiable; README bypass wording), then merge. A hand-off to a builder, not to the owner. Gate 2 is the only fail-open left and only matters once a second tag ruleset exists.",
           "author": "gorfednet"
         },
         {
@@ -682,12 +682,12 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 9,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 2,
       "kitVersion": null,
       "kitPin": {
         "none": true
@@ -848,7 +848,7 @@
         {
           "number": 3,
           "title": "Verification kit 0.48.0: the content guidelines and check-voice",
-          "ageDays": 35,
+          "ageDays": 36,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -933,7 +933,7 @@
       "noPrCount": 8,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "kitVersion": "0.65.0",
       "kitPin": {
         "ref": "main"
@@ -944,7 +944,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 32,
+      "openPrCount": 31,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 15,
@@ -963,7 +963,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-01T02:41:20.108Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1011,11 +1011,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-01T02:41:20.108Z",
+    "measuredAt": "2026-12-01T04:39:37.177Z",
     "counts": {
       "pr": {
         "total": 131,
-        "orphans": 73
+        "orphans": 71
       },
       "session": null,
       "worktree": null,
@@ -1029,8 +1029,8 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#329",
-        "label": "ship-bot config.example: denseware note matches the one-call deploy (row 1.103)",
+        "ref": "#330",
+        "label": "ship-bot: the five stage 3 gates for BinderCurve's tag deploy (row 1.173)",
         "private": false,
         "lapsed": false
       },
@@ -1163,12 +1163,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 63,
+    "hiddenPrivate": 61,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-01T02:42:59.226Z",
+    "measuredAt": "2026-12-01T04:40:38.011Z",
     "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
