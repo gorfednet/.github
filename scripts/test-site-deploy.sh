@@ -429,6 +429,8 @@ while IFS= read -r line; do
 done < <(find "${site_dir}/releases" -mindepth 1 -maxdepth 1 -type d | sed 's#.*/##' | sort -r)
 cp "${src}/index.html" "${STUB_BODY_FILE}"
 older="${ids[1]}"
+# Earlier cases rolled away from some releases, which unmarks them (8d). Mark the target as a good deploy.
+mkdir -p "${site_dir}/verified"; : >"${site_dir}/verified/${older}"
 rb_out="$(cd "${work}" && bash "${RUN_DEPLOY}" rollback 2>&1)" || { echo "${rb_out}"; fail "rollback without id failed"; }
 assert "rollback without an id must go to the newest release older than current" test "$(current_id)" = "${older}"
 # the stub still serves the newest release's bytes; make it serve the target's
@@ -518,6 +520,32 @@ rm -f "${legacy}/verified/${old_rel}"; : >"${legacy}/verified/20260201T000000Z-k
 cp "${src}/index.html" "${STUB_BODY_FILE}"
 (cd "${work}" && SITE_ROOT="${legacy_root}" SITE_NOW=20260202T000000Z bash "${RUN_DEPLOY}" deploy dist >/dev/null 2>&1) || fail "8c: second deploy failed"
 assert "8c: a site that already has markers is not backfilled" test ! -f "${legacy}/verified/${old_rel}"
+cp "${site_dir}/releases/${ids[0]}/index.html" "${src}/index.html"
+cp "${src}/index.html" "${STUB_BODY_FILE}"
+pass
+
+# 8d. a release rolled away from is never a target again: A good, B passes the deploy
+# but fails the caller's own live check, rollback to A, C the same, no-id rollback
+# from C must land on A and never on B.
+abc_root="${tmp}/srv-abc"
+abc="${abc_root}/example.test"
+abc_deploy() { # abc_deploy <stamp> <title>
+  printf '<!doctype html><title>%s</title>' "$2" >"${src}/index.html"
+  cp "${src}/index.html" "${STUB_BODY_FILE}"
+  (cd "${work}" && SITE_ROOT="${abc_root}" SITE_NOW="$1" bash "${RUN_DEPLOY}" deploy dist >"${tmp}/abc.out" 2>&1) || { cat "${tmp}/abc.out"; fail "8d: deploy $1 failed"; }
+  readlink "${abc}/current" | sed 's#^releases/##'
+}
+rel_a="$(abc_deploy 20260301T000001Z releaseA)"
+rel_b="$(abc_deploy 20260301T000002Z releaseB)"
+cp "${abc}/releases/${rel_a}/index.html" "${STUB_BODY_FILE}"
+(cd "${work}" && SITE_ROOT="${abc_root}" bash "${RUN_DEPLOY}" rollback >/dev/null 2>&1) || fail "8d: rollback from B failed"
+assert "8d: rollback from B lands on A" test "$(readlink "${abc}/current")" = "releases/${rel_a}"
+assert "8d: the release rolled away from loses its marker" test ! -f "${abc}/verified/${rel_b}"
+rel_c="$(abc_deploy 20260301T000003Z releaseC)"
+cp "${abc}/releases/${rel_a}/index.html" "${STUB_BODY_FILE}"
+(cd "${work}" && SITE_ROOT="${abc_root}" bash "${RUN_DEPLOY}" rollback >/dev/null 2>&1) || fail "8d: rollback from C failed"
+assert "8d: rollback from C lands on A, never on B" test "$(readlink "${abc}/current")" = "releases/${rel_a}"
+assert "8d: a rollback by id also unmarks the release it leaves" test ! -f "${abc}/verified/${rel_c}"
 cp "${site_dir}/releases/${ids[0]}/index.html" "${src}/index.html"
 cp "${src}/index.html" "${STUB_BODY_FILE}"
 pass

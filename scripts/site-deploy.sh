@@ -572,6 +572,14 @@ if [ ! -d \"\$d/verified\" ] && [ -d \"\$d/releases/${id}\" ]; then
 fi"
 }
 
+# remote_unmark <release-id>: drop a marker. A release rolled away from is never a
+# rollback target again (row 1.177, review round 3).
+remote_unmark() {
+  local id="$1"
+  remote "set -eu
+rm -f '${SITE_DIR}/verified/${id}'"
+}
+
 # Names of marked releases, one per line.
 remote_verified() {
   remote "set -eu
@@ -1417,6 +1425,9 @@ cmd_rollback() {
   fi
   [[ "${target}" != "${cur}" ]] || die "${target} is already current"
   remote_switch "${target}"
+  # In the same step: the release rolled away from stops being a target. It may have
+  # passed this script's byte-compare and still failed the caller's own live check.
+  remote_unmark "${cur}"
   echo "current -> releases/${target} (was ${cur})"
   # When Pages serves the domain, switching nginx changes nothing a visitor sees and
   # the domain cannot show what nginx serves. A registry that cannot be read here
