@@ -314,9 +314,10 @@ export function swapLink({ home, sha, fs = nodeFs }) {
  * older one, before the link moves back to it. Reads only. Returns null when it loads, else why not.
  * @returns {string|null}
  */
-export function versionRefusesConfig({ home, sha, configPath = join(home, 'config.json'), fs = nodeFs, run = execFileSync }) {
+export function versionRefusesConfig({ home, sha, configPath: given, fs = nodeFs, run = execFileSync }) {
+  const configPath = given ?? join(home, 'config.json')
   const lib = join(versionPath(home, sha), 'lib', 'config.mjs')
-  if (!fs.existsSync(configPath)) return null
+  if (!fs.existsSync(configPath)) return null // the bot that is running loaded this file, so it is there; a stub config in a test has none
   if (!fs.existsSync(lib)) return `version ${short(sha)} has no lib/config.mjs to check ${configPath} with`
   try {
     run(process.execPath, ['--input-type=module', '-e', 'const [lib, config] = process.argv.slice(1)\nconst { pathToFileURL } = await import("node:url")\ntry { (await import(pathToFileURL(lib).href)).loadConfig(config) } catch (e) { console.error(String(e.message).split("\\n").slice(0, 3).join(" | ")); process.exit(1) }', lib, configPath], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 30_000 })
@@ -583,7 +584,7 @@ const superseded = (marker, sha) => ({ outcome: 'superseded', reason: `the marke
  * one loud message per swap.
  * @returns {{outcome: 'rolled-back' | 'rollback-failed' | 'superseded', reason: string, refused?: boolean, marker?: object}}
  */
-function rollBackProbation({ home, sha, why, refuseLatest, now, fs, lock }) {
+function rollBackProbation({ home, sha, why, refuseLatest, now, fs, lock, configPath }) {
   const held = lock(installLockPath(home))
   if (!held.ok) {
     // The holder is a live install, which owns the marker: only the message is added, once per swap.
@@ -599,7 +600,7 @@ function rollBackProbation({ home, sha, why, refuseLatest, now, fs, lock }) {
   try {
     const current = readMarker(home, fs)
     if (!sameProbation(current, sha)) return superseded(current, sha)
-    const r = rollBack({ home, reason: why, refuseLatest, now, fs })
+    const r = rollBack({ home, reason: why, refuseLatest, now, fs, configPath })
     if (!r.ok) return { outcome: 'rollback-failed', reason: `${why}; not rolled back: ${r.reason}` }
     const done = r.marker.refused?.[r.marker.latest]
     return { outcome: 'rolled-back', reason: done?.reason ?? why, refused: Boolean(done), marker: r.marker }
@@ -628,7 +629,7 @@ function rollBackProbation({ home, sha, why, refuseLatest, now, fs, lock }) {
  * @returns {{outcome: 'started' | 'rolled-back' | 'rollback-failed' | 'superseded', reason?: string, refused?: boolean, marker?: object}}
  *   `marker` is the probation's marker on `started` and `rollback-failed`: the pass runs and is judged.
  */
-export function beginProbationPass({ home, sha, now, fs = nodeFs, lock = acquireInstallLock, limit = PROBATION_LIMIT, unsettledLimit = UNSETTLED_START_LIMIT }) {
+export function beginProbationPass({ home, sha, now, configPath, fs = nodeFs, lock = acquireInstallLock, limit = PROBATION_LIMIT, unsettledLimit = UNSETTLED_START_LIMIT }) {
   const marker = readMarker(home, fs)
   if (!sameProbation(marker, sha)) return superseded(marker, sha)
   const starts = marker.starts ?? 0
@@ -643,7 +644,7 @@ export function beginProbationPass({ home, sha, now, fs = nodeFs, lock = acquire
   if (unsettled >= unsettledLimit) why = `${unsettled} probation passes in a row started and never reached their health check (a crash, an exit or a kill mid-pass)`
   else if (starts >= limit) why = `${starts} probation passes started and none decided its health`
   if (why === null) return { outcome: 'started', marker: count(marker) }
-  const r = rollBackProbation({ home, sha, why, refuseLatest: unsettled >= unsettledLimit, now, fs, lock })
+  const r = rollBackProbation({ home, sha, why, refuseLatest: unsettled >= unsettledLimit, now, fs, lock, configPath })
   if (r.outcome !== 'rollback-failed') return r
   const current = readMarker(home, fs)
   if (!sameProbation(current, sha)) return superseded(current, sha)
@@ -665,7 +666,7 @@ export function beginProbationPass({ home, sha, now, fs = nodeFs, lock = acquire
  *
  * @returns {{outcome: 'healthy' | 'undecided' | 'rolled-back' | 'rollback-failed' | 'superseded', reason: string, refused?: boolean, marker?: object}}
  */
-export function settleProbation({ home, sha, verdict, reason, newErrors, now, fs = nodeFs, lock = acquireInstallLock, limit = PROBATION_LIMIT }) {
+export function settleProbation({ home, sha, verdict, reason, newErrors, now, configPath, fs = nodeFs, lock = acquireInstallLock, limit = PROBATION_LIMIT }) {
   const marker = readMarker(home, fs)
   if (sha !== undefined && !sameProbation(marker, sha)) return superseded(marker, sha)
   const judged = sha ?? marker.sha
@@ -688,7 +689,7 @@ export function settleProbation({ home, sha, verdict, reason, newErrors, now, fs
   } else if (wasUnsettled) {
     writeMarker(home, marker, fs)
   }
-  return rollBackProbation({ home, sha: judged, why, refuseLatest: verdict !== 'undecided', now, fs, lock })
+  return rollBackProbation({ home, sha: judged, why, refuseLatest: verdict !== 'undecided', now, fs, lock, configPath })
 }
 
 /**

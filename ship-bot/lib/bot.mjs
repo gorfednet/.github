@@ -1657,7 +1657,7 @@ async function stageValidateSwap(ctx, { installedSha, latest, stage, attempt }) 
     const lt = jsonLine(linked.stdout, 'ok')
     if (!succeeded(linked) || lt?.ok !== true || lt.source !== sha) {
       const reason = ctx.redactor.apply(`its self-test through the app link failed (${lt?.problem ?? how(linked)})`)
-      const back = rollBack({ home, reason, step: 'post-swap self-test', now: ctx.clock.now(), fs })
+      const back = rollBack({ home, reason, step: 'post-swap self-test', now: ctx.clock.now(), fs, configPath })
       // A rollback that worked queued its message; one that failed queued one only if it could.
       if (back.ok || back.queued) ctx.noticesQueued = true
       ctx.say('error', `self-install ${short(sha)}: ${reason}; ${back.ok ? `the link is back at ${short(installedSha)}` : `AND THE ROLLBACK FAILED (${back.reason})`}`)

@@ -1,6 +1,6 @@
 /** Plan row 1.173: the gates that stand between the BinderCurve stage 2 patch and its flip (gorfednet/.github PR 326). */
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -163,6 +163,19 @@ describe('rolling back to an older build (gate 5: it must accept the live config
     assert.equal(readlinkSync(join(s.home, 'app')), join('versions', s.TO), 'the link did not move')
   })
 
+  it('rollBack checks the config path it is given, not <home>/config.json', async () => {
+    const s = setup({ fromConfig: OLD_BUILD })
+    probation(s)
+    const { symlinkSync, readlinkSync } = await import('node:fs')
+    symlinkSync(join('versions', s.TO), join(s.home, 'app'))
+    const elsewhere = mkdtempSync(join(tmpdir(), 'ship-bot-cfg-'))
+    writeFileSync(join(elsewhere, 'config.json'), '{"repos":[{"release":{}}]}')
+    rmSync(join(s.home, 'config.json'))
+    const r = rollBack({ home: s.home, reason: 'x', now: new Date('2026-10-09T12:00:00Z'), configPath: join(elsewhere, 'config.json') })
+    assert.equal(r.ok, false, 'the default path is gone, and the guard still read the real config')
+    assert.equal(readlinkSync(join(s.home, 'app')), join('versions', s.TO))
+  })
+
   it('rollBack still goes back when the older build accepts the config', async () => {
     const s = setup({ fromConfig: NEW_BUILD })
     probation(s)
@@ -247,7 +260,7 @@ describe('--check-tag-ruleset (gate 2: only an app and the admins may push a rel
   const run = async (rulesets) => {
     const home = mkdtempSync(join(tmpdir(), 'ship-bot-rs-'))
     const config = normalizeConfig(
-      { live: true, stateDir: join(home, 'state'), sourceRoot: join(home, 'src'), scripts: { assertChecksStarted: 'a.mjs', reviewStatus: 'b.mjs', checkClosingKeywords: 'c.mjs' }, repos: [repoEntry({ release: REL, deploy: [], setup: [], envFiles: [], pausedIfChanged: ['db/migrations/'] })] },
+      { live: true, githubApp: { appId: 123, privateKeyFile: '~/k.pem' }, stateDir: join(home, 'state'), sourceRoot: join(home, 'src'), scripts: { assertChecksStarted: 'a.mjs', reviewStatus: 'b.mjs', checkClosingKeywords: 'c.mjs' }, repos: [repoEntry({ release: REL, deploy: [], setup: [], envFiles: [], pausedIfChanged: ['db/migrations/'] })] },
       { home },
     )
     const github = new FakeGitHub({})
@@ -293,7 +306,11 @@ describe('--check-tag-ruleset (gate 2: only an app and the admins may push a rel
     assert.match(team.text, /lets Team 7 bypass it/)
     const noApp = await run(variant({ bypass_actors: [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }] }))
     assert.equal(noApp.code, 2)
-    assert.match(noApp.text, /no app is allowed to bypass/)
+    assert.match(noApp.text, /ship-bot's App \(123\) is not allowed to bypass/)
+    const other = await run(variant({ bypass_actors: [{ actor_id: 999, actor_type: 'Integration', bypass_mode: 'always' }, { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }] }))
+    assert.equal(other.code, 2)
+    assert.match(other.text, /lets Integration 999 bypass it/)
+    assert.match(other.text, /ship-bot's App \(123\) is not allowed to bypass/)
     const pr = await run(variant({ bypass_actors: [{ actor_id: 123, actor_type: 'Integration', bypass_mode: 'pull_request' }] }))
     assert.match(pr.text, /is "pull_request", so it cannot create the tag by itself/)
   })

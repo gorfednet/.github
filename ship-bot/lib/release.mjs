@@ -181,7 +181,7 @@ const ADMIN_ROLE = 5
  * @param {object[]} rulesets every ruleset that applies to the repository, organisation ones included
  * @returns {string[]} problems; empty means the ruleset is in place
  */
-export function tagRulesetProblems(rulesets, { tagPrefix }) {
+export function tagRulesetProblems(rulesets, { tagPrefix }, appId) {
   const covering = []
   for (const r of Array.isArray(rulesets) ? rulesets : []) {
     if (r?.target !== 'tag' || r.enforcement !== 'active') continue
@@ -197,10 +197,10 @@ export function tagRulesetProblems(rulesets, { tagPrefix }) {
   for (const need of ['creation', 'update', 'deletion']) if (!types.has(need)) problems.push(`no covering tag ruleset has the "${need}" rule`)
   const bypass = covering.flatMap((r) => (Array.isArray(r.bypass_actors) ? r.bypass_actors : []))
   for (const b of bypass) {
-    const ok = b?.actor_type === 'Integration' || b?.actor_type === 'OrganizationAdmin' || (b?.actor_type === 'RepositoryRole' && b.actor_id === ADMIN_ROLE)
-    if (!ok) problems.push(`the ruleset lets ${b?.actor_type ?? 'an unknown actor'} ${b?.actor_id ?? ''} bypass it: only an app, the organisation's admins and the Admin role may`.replace('  ', ' '))
+    const ok = (b?.actor_type === 'Integration' && b.actor_id === appId) || b?.actor_type === 'OrganizationAdmin' || (b?.actor_type === 'RepositoryRole' && b.actor_id === ADMIN_ROLE)
+    if (!ok) problems.push(`the ruleset lets ${b?.actor_type ?? 'an unknown actor'} ${b?.actor_id ?? ''} bypass it: only ship-bot's App (${appId}), the organisation's admins and the Admin role may`.replace('  ', ' '))
     else if (b.bypass_mode && b.bypass_mode !== 'always') problems.push(`a bypass for ${b.actor_type} ${b.actor_id ?? ''} is "${b.bypass_mode}", so it cannot create the tag by itself`.replace('  ', ' '))
   }
-  if (!bypass.some((b) => b?.actor_type === 'Integration')) problems.push('no app is allowed to bypass: ship-bot pushes the tag as its GitHub App, so its tag push would be refused')
+  if (!bypass.some((b) => b?.actor_type === 'Integration' && b.actor_id === appId)) problems.push(`ship-bot's App (${appId}) is not allowed to bypass: it pushes the tag as that App, so its tag push would be refused`)
   return problems
 }

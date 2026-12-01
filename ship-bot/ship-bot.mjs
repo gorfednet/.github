@@ -315,7 +315,7 @@ async function selfTest(configPath, deps) {
  * version whose passes keep dying is rolled back: `{marker: null, ended: true}`
  * says the link is back at the version before it, and this pass must end.
  */
-function readProbation(home, print, deps, { count = true } = {}) {
+function readProbation(home, print, deps, { count = true, configPath } = {}) {
   let marker
   try {
     const read = recoverSwapping({ home })
@@ -330,7 +330,7 @@ function readProbation(home, print, deps, { count = true } = {}) {
   if (!count) return { marker }
   const who = `self-install ${short(marker.sha)}`
   try {
-    const r = beginProbationPass({ home, sha: marker.sha, now: deps.clock.now() })
+    const r = beginProbationPass({ home, sha: marker.sha, now: deps.clock.now(), configPath })
     if (r.outcome === 'started') return { marker: r.marker }
     if (r.outcome === 'rolled-back') {
       print('error', `${who}: ${r.refused === false ? '' : 'unhealthy: '}${r.reason}; rolled back${r.refused === false ? ' without refusing it' : ''} before this pass did anything, and the next pass runs ${short(marker.from)}`)
@@ -350,11 +350,11 @@ function readProbation(home, print, deps, { count = true } = {}) {
 }
 
 /** The health check of a version on probation: this pass is the evidence, and an unhealthy one puts the link back. */
-function settleHealth(home, marker, pass, deps, print) {
+function settleHealth(home, marker, pass, deps, print, configPath) {
   const who = `self-install ${short(marker.sha)}`
   try {
     const { verdict, reason, newErrors } = judgeHealth(marker, pass)
-    const r = settleProbation({ home, sha: marker.sha, verdict, reason, newErrors, now: deps.clock.now() })
+    const r = settleProbation({ home, sha: marker.sha, verdict, reason, newErrors, now: deps.clock.now(), configPath })
     if (r.outcome === 'healthy') print('info', `${who}: health OK`)
     else if (r.outcome === 'undecided') print('info', `${who}: health undecided: ${r.reason}`)
     else if (r.outcome === 'superseded') print('info', `${who}: ${r.reason}`)
@@ -383,8 +383,8 @@ async function onePass(loaded, args, deps, print) {
       if (lock.ok) {
         try {
           const home = deps.botHome(loaded)
-          const probation = home ? readProbation(home, print, deps).marker : null
-          if (probation) settleHealth(home, probation, { refusedGates: true }, deps, print)
+          const probation = home ? readProbation(home, print, deps, { configPath: args.configPath }).marker : null
+          if (probation) settleHealth(home, probation, { refusedGates: true }, deps, print, args.configPath)
         } finally {
           lock.release()
         }
@@ -406,7 +406,7 @@ async function onePass(loaded, args, deps, print) {
   const home = live ? deps.botHome(config) : null
   // A pass over named repos only is no evidence about the rest, so it settles nothing and counts no start.
   const judged = args.repos.length === 0
-  const { marker: probation, ended } = home ? readProbation(home, print, deps, { count: judged }) : { marker: null }
+  const { marker: probation, ended } = home ? readProbation(home, print, deps, { count: judged, configPath: args.configPath }) : { marker: null }
   if (ended) {
     // The version was rolled back before this pass began: it does no work as the version just judged.
     print('error', 'pass ended: this version was rolled back; nothing is checked, readied or merged by it')
@@ -478,7 +478,7 @@ async function onePass(loaded, args, deps, print) {
   } finally {
     const { summary } = pass
     if (probation && judged) {
-      settleHealth(home, probation, { code: pass.code, authOk: pass.authOk, threw: pass.threw, quota: summary.quota, freshness: summary.freshness, latest: summary.latest, repoErrors: summary.repoErrors }, deps, print)
+      settleHealth(home, probation, { code: pass.code, authOk: pass.authOk, threw: pass.threw, quota: summary.quota, freshness: summary.freshness, latest: summary.latest, repoErrors: summary.repoErrors }, deps, print, args.configPath)
     }
     // `undecided`: the pass stopped short of every repo (a quota pause) or could not read GitHub's main.
     const undecided = summary.quota ? 'a GitHub quota pause' : pass.code === 0 && summary.freshness === 'unknown' ? "the install's freshness could not be read" : null
@@ -938,6 +938,11 @@ async function checkTagRuleset(config, name, deps, print) {
     deps.out(`${repo.slug}: is not a tag-deploy row (release.parts 4).`)
     return 2
   }
+  const appId = config.githubApp?.appId
+  if (!Number.isInteger(appId)) {
+    deps.out(`${repo.slug}: the config has no githubApp.appId, so the ruleset cannot be checked against ship-bot's App.`)
+    return 1
+  }
   const auth = await readAuth(config, deps, print)
   if (!auth) {
     deps.out(`${repo.slug}: no GitHub token, so nothing was checked.`)
@@ -950,10 +955,10 @@ async function checkTagRuleset(config, name, deps, print) {
     deps.out(`${repo.slug}: GitHub would not list the rulesets (${new Redactor([auth.token]).apply(String(cause.message)).slice(0, 300)}). Nothing was checked, and an unread ruleset is not a pass.`)
     return 1
   }
-  const problems = tagRulesetProblems(rulesets, repo.release)
+  const problems = tagRulesetProblems(rulesets, repo.release, appId)
   for (const p of problems) deps.out(`${repo.slug}: ${p}.`)
   if (problems.length) return 2
-  deps.out(`${repo.slug}: a tag ruleset covers ${repo.release.tagPrefix}X.Y.Z.W tags, with creation, update and deletion restricted to an app and the admins.`)
+  deps.out(`${repo.slug}: a tag ruleset covers ${repo.release.tagPrefix}X.Y.Z.W tags, with creation, update and deletion restricted to ship-bot's App (${appId}) and the admins.`)
   return 0
 }
 
