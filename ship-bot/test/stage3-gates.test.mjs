@@ -226,6 +226,9 @@ describe('rolling back to an older build (gate 5: it must accept the live config
     assert.equal(await main(['--check-rollback', old.TO, '--config', cfg], deps), 0)
     assert.equal(await main(['--check-rollback', 'nothere', '--config', cfg], deps), 2)
     assert.match(out.join('\n'), /no installed version nothere/)
+    out.length = 0
+    assert.equal(await main(['--check-rollback', old.TO, '--config', join(old.home, 'confg.json')], deps), 1, 'a mistyped config path is not a pass')
+    assert.match(out.join('\n'), /no config file at .*confg\.json/)
   })
 })
 

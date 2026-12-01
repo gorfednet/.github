@@ -916,6 +916,11 @@ function checkRollback(configPath, sha, deps) {
     deps.out(`no installed version ${sha} under ${join(home, 'versions')}. Nothing was changed.`)
     return 2
   }
+  // Nothing to load is no pass: a mistyped --config must not read as "the older build accepts it".
+  if (!existsSync(configPath)) {
+    deps.out(`no config file at ${configPath}, so there is nothing to check the version against. Nothing was changed.`)
+    return 1
+  }
   const refused = versionRefusesConfig({ home, sha, configPath })
   deps.out(refused ? `${refused}. Do not move the app link back to it.` : `version ${sha.slice(0, 7)} accepts ${configPath}.`)
   return refused ? 2 : 0
