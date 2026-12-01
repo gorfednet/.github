@@ -184,7 +184,7 @@ export function cancelledRunsToRerun({ runs, statuses, workflowRuns, sha, now, a
     if (named.length === 0 && !contexts.has(name)) return none
     if (named.some((r) => r.conclusion !== 'success' && r.conclusion !== 'cancelled')) return none
     // The same after-label test evaluateChecks applies: a green required check from before the label still blocks, and no rerun of another run lifts that.
-    if (requireAfterLabel) {
+    if (requireAfterLabel && !NO_LABEL_RERUN_CHECKS.has(name)) {
       if (named.some((r) => r.conclusion === 'success' && !(labeledAt && r.started_at && r.started_at >= labeledAt))) return none
       if (latestPerContext(statuses).some((x) => x.context === name && !(labeledAt && x.created_at && x.created_at >= labeledAt))) return none
     }

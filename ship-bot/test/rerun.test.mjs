@@ -157,6 +157,15 @@ describe('cancelledRunsToRerun: the run must be the labelled one, and its cancel
     assert.deepEqual(required({ runs: green('2026-10-09T11:30:00Z'), requireAfterLabel: false }), OFFER)
   })
 
+  it('a green pre-label trailers check never blocks the rerun: its workflow cannot re-run on the label (row 1.187)', () => {
+    const AFTER = '2026-10-09T11:36:00Z'
+    const runs = [jobRun('trailers / trailers', 'success', 2, 11, { started_at: '2026-10-09T11:30:00Z' }), jobRun('e2e', 'cancelled', 1, 10)]
+    assert.deepEqual(labelled(AFTER, { runs, expectedChecks: ['trailers / trailers', 'e2e'] }), OFFER)
+    // Near miss: any other green pre-label check still blocks.
+    const other = [jobRun('check / check', 'success', 2, 11, { started_at: '2026-10-09T11:30:00Z' }), jobRun('e2e', 'cancelled', 1, 10)]
+    assert.deepEqual(labelled(AFTER, { runs: other, expectedChecks: ['check / check', 'e2e'] }), NONE)
+  })
+
   it('names the cancelled check runs of each offered run, and offers nothing when one has no id or there are too many to read', () => {
     const many = (n) => runs(...Array.from({ length: n - 1 }, (_, i) => jobRun(`e2e (${i})`, 'cancelled', 1, 100 + i)))
     assert.deepEqual(plan({ runs: many(3) }).checks, { 1: [10, 100, 101] })
