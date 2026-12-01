@@ -102,7 +102,8 @@ describe('annotated tags (gate 4: the run lookup)', () => {
   // COMMIT, never the tag object. The bot looks runs up by the merge commit, which is the peeled commit.
   const TAG_OBJECT = 'ec2631b0ddb12147fb6805dc815aa60e6dc62b3d'
   const COMMIT = '5b16d551d5e2da5f937632f1294298942e5c1f81'
-  const run = { id: 44803030228, event: 'push', head_branch: 'v1.3.0', head_sha: COMMIT, path: '.github/workflows/milestone-release.yml@refs/tags/v1.3.0', status: 'completed' }
+  // The shas and run id are the real ones. The tag name is padded to four parts (v1.3.0.0), the shape this row's tags have.
+  const run = { id: 44803030228, event: 'push', head_branch: 'v1.3.0.0', head_sha: COMMIT, path: '.github/workflows/milestone-release.yml@refs/tags/v1.3.0.0', status: 'completed' }
 
   it('isTagRunOf reads the workflow from a tag ref path, and only a push', () => {
     assert.equal(isTagRunOf(run, 'milestone-release.yml'), true)
@@ -111,12 +112,27 @@ describe('annotated tags (gate 4: the run lookup)', () => {
     assert.equal(isTagRunOf({ ...run, path: '.github/workflows/x-milestone-release.yml@refs/tags/v1.3.0' }, 'milestone-release.yml'), false)
   })
 
-  it('a pass finds the run of an annotated tag by the merge commit, and a lookup by the tag object finds none', async () => {
-    const { FakeGitHub: GH } = await import('./fakes.mjs')
-    const github = new GH({})
-    github.workflowRunsBySha = { [COMMIT]: [run] }
-    assert.equal((await github.listWorkflowRuns('gorfednet/ai-use-levels', COMMIT)).filter((r) => isTagRunOf(r, 'milestone-release.yml') && r.head_branch === 'v1.3.0').length, 1)
-    assert.equal((await github.listWorkflowRuns('gorfednet/ai-use-levels', TAG_OBJECT)).length, 0)
+  it('--seed-deployed accepts the real annotated tag run by the commit, and finds nothing by the tag object', async () => {
+    const make = (sha) => {
+      const home = mkdtempSync(join(tmpdir(), 'ship-bot-ann-'))
+      const config = normalizeConfig(
+        { live: true, stateDir: join(home, 'state'), sourceRoot: join(home, 'src'), scripts: { assertChecksStarted: 'a.mjs', reviewStatus: 'b.mjs', checkClosingKeywords: 'c.mjs' }, repos: [repoEntry({ release: REL, deploy: [], setup: [], envFiles: [], pausedIfChanged: ['db/migrations/'] })] },
+        { home },
+      )
+      const github = new FakeGitHub({})
+      github.compares = { [`main...${COMMIT}`]: 'behind', [`main...${TAG_OBJECT}`]: 'behind' }
+      github.workflowRunsBySha = { [COMMIT]: [run] } // GitHub lists the run under the commit's sha only
+      github.runJobs = [{ name: 'post-deploy-smoke', conclusion: 'success' }]
+      const out = []
+      const deps = { loadConfig: () => config, gateScripts: (c) => ({ scripts: c.scripts, source: 'test' }), makeGithub: () => github, runner: makeRunner({ handle: (cmd) => (cmd.kind === 'auth' ? { stdout: `${TOKEN}\n` } : undefined) }), heartbeat: async () => {}, clock: { now: () => new Date('2026-10-09T12:00:00Z') }, out: (l) => out.push(l), sleep: async () => {}, baseEnv: {} }
+      return { deps, out, sha }
+    }
+    const byCommit = make(COMMIT)
+    assert.equal(await main(['--seed-deployed', 'site', COMMIT], byCommit.deps), 0, byCommit.out.join('\n'))
+    assert.match(byCommit.out.join('\n'), /v1\.3\.0\.0 \(run 44803030228\) deployed 5b16d55/)
+    const byObject = make(TAG_OBJECT)
+    assert.equal(await main(['--seed-deployed', 'site', TAG_OBJECT], byObject.deps), 2)
+    assert.match(byObject.out.join('\n'), /no milestone-release\.yml run was pushed on a vX\.Y\.Z\.W tag/)
   })
 })
 
@@ -330,11 +346,14 @@ describe('--check-tag-ruleset (gate 2: only an app and the admins may push a rel
     assert.match(team.text, /lets Team 7 bypass it/)
     const noApp = await run(variant({ bypass_actors: [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }] }))
     assert.equal(noApp.code, 2)
-    assert.match(noApp.text, /ship-bot's App \(123\) is not allowed to bypass/)
+    assert.match(noApp.text, /ship-bot's App \(123\) is not allowed to bypass ruleset/)
     const other = await run(variant({ bypass_actors: [{ actor_id: 999, actor_type: 'Integration', bypass_mode: 'always' }, { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }] }))
     assert.equal(other.code, 2)
     assert.match(other.text, /lets Integration 999 bypass it/)
-    assert.match(other.text, /ship-bot's App \(123\) is not allowed to bypass/)
+    assert.match(other.text, /ship-bot's App \(123\) is not allowed to bypass ruleset/)
+    const second = await run([GOOD, { ...GOOD, id: 10, name: 'org-tags', conditions: { ref_name: { include: ['refs/tags/*'], exclude: [] } }, bypass_actors: [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }] }])
+    assert.equal(second.code, 2, 'the App bypasses one covering ruleset but not the other')
+    assert.match(second.text, /not allowed to bypass ruleset "org-tags"/)
     const pr = await run(variant({ bypass_actors: [{ actor_id: 123, actor_type: 'Integration', bypass_mode: 'pull_request' }] }))
     assert.match(pr.text, /is "pull_request", so it cannot create the tag by itself/)
   })

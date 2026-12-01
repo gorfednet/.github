@@ -201,6 +201,11 @@ export function tagRulesetProblems(rulesets, { tagPrefix }, appId) {
     if (!ok) problems.push(`the ruleset lets ${b?.actor_type ?? 'an unknown actor'} ${b?.actor_id ?? ''} bypass it: only ship-bot's App (${appId}), the organisation's admins and the Admin role may`.replace('  ', ' '))
     else if (b.bypass_mode && b.bypass_mode !== 'always') problems.push(`a bypass for ${b.actor_type} ${b.actor_id ?? ''} is "${b.bypass_mode}", so it cannot create the tag by itself`.replace('  ', ' '))
   }
-  if (!bypass.some((b) => b?.actor_type === 'Integration' && b.actor_id === appId)) problems.push(`ship-bot's App (${appId}) is not allowed to bypass: it pushes the tag as that App, so its tag push would be refused`)
+  // GitHub enforces each ruleset on its own, so the App must bypass every covering ruleset that restricts creation, not just one.
+  for (const r of covering) {
+    if (!(Array.isArray(r.rules) && r.rules.some((x) => x?.type === 'creation'))) continue
+    const ok = (Array.isArray(r.bypass_actors) ? r.bypass_actors : []).some((b) => b?.actor_type === 'Integration' && b.actor_id === appId && b.bypass_mode === 'always')
+    if (!ok) problems.push(`ship-bot's App (${appId}) is not allowed to bypass ruleset "${r.name ?? r.id}", which restricts creating the tag: it pushes the tag as that App, so its tag push would be refused`)
+  }
   return problems
 }
