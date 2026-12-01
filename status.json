@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T10:36:57.991Z",
-  "renderedAt": "2026-12-01T10:36:57.991Z",
+  "generatedAt": "2026-12-01T12:44:42.183Z",
+  "renderedAt": "2026-12-01T12:44:42.183Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -124,7 +124,7 @@
       "noPrCount": 7,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 2,
       "kitVersion": "0.80.0",
       "kitPin": {
         "ref": "main"
@@ -185,15 +185,27 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 331,
+          "title": "site-deploy: prune keeps the previous release (row 1.174)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "f6194d064074f5d9da670736afd3863e2b92c367",
+          "ci": "pending",
+          "next": "merge (checks and review clean)",
+          "author": "gorfednet"
+        },
+        {
           "number": 330,
           "title": "ship-bot: the five stage 3 gates for BinderCurve's tag deploy (row 1.173)",
           "ageDays": 0,
           "labels": [],
           "draft": false,
-          "review": "findings",
-          "headSha": "2768057ca3d031397682e96715f2dd1a4e027fb9",
-          "ci": "green",
-          "next": "Desk: round 4 of 4 left 2 Lows (replies in their threads), so the builder stopped. keep or cut round 3: fix both in one small follow-up commit (gate 2 must count every active tag ruleset that could match `vX.Y.Z.W`, exclusions or `~ALL` included, or report it unverifiable; README bypass wording), then merge. A hand-off to a builder, not to the owner. Gate 2 is the only fail-open left and only matters once a second tag ruleset exists.",
+          "review": "not-run",
+          "headSha": "d2fb22d02d6958a8be595b422832695819101cb7",
+          "ci": "pending",
+          "next": "merge (checks and review clean). Round 5 Low fixed (`--check-rollback` exits 1 on a missing config; test seen red once). No more pushes except for a Medium or High. Round 4's two Lows are fixed in the last push (gate 2 now also checks rulesets with exclusions or `~ALL`; README wording). If the next review still has a Low, it gets a reply in its thread, no push.",
           "author": "gorfednet"
         },
         {
@@ -682,7 +694,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 10,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
@@ -1011,11 +1023,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-01T10:36:57.991Z",
+    "measuredAt": "2026-12-01T12:44:42.183Z",
     "counts": {
       "pr": {
-        "total": 135,
-        "orphans": 71
+        "total": 137,
+        "orphans": 73
       },
       "session": null,
       "worktree": null,
@@ -1026,6 +1038,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#331",
+        "label": "site-deploy: prune keeps the previous release (row 1.174)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1163,13 +1183,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 61,
+    "hiddenPrivate": 62,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-01T10:38:00.399Z",
-    "branches": 47,
+    "measuredAt": "2026-12-01T12:45:51.779Z",
+    "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
