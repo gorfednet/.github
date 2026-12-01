@@ -104,3 +104,75 @@ export function formatValidation(results) {
   lines.push(bad === 0 ? `validate: ${results.length} repo(s) match their expectedChecks` : `validate: ${bad} of ${results.length} repo(s) differ`)
   return lines.join('\n')
 }
+
+/**
+ * Row 1.181. The expectedChecks a patch sets, as {slug, names, allow} per repository.
+ * `allowUnseen` in the patch is {"owner/name": ["check name", ...]}: names a person
+ * has said may be absent from the merged history (a check whose caller merges later).
+ */
+export function patchedExpectedChecks(patch) {
+  const allowUnseen = patch.allowUnseen ?? {}
+  const out = []
+  const add = (slug, fields, row) => {
+    if (Array.isArray(fields?.expectedChecks) && fields.expectedChecks.length > 0) out.push({ slug, names: fields.expectedChecks, allow: new Set(allowUnseen[slug] ?? []), row })
+  }
+  for (const [slug, fields] of Object.entries(patch.repos ?? {})) add(slug, fields, fields)
+  for (const row of patch.add ?? []) add(row.slug, row, row)
+  return out
+}
+
+/**
+ * A patched expectedChecks name must be one that a check run or status carried on
+ * at least one of the repository's last few merged pull requests. The merge gate
+ * matches names exactly, so a name nobody posts blocks every pull request there
+ * (28 November 2026: "ci-runner / test", where the check run is "test").
+ * A repository with no merged pull request fails closed unless the patch allows
+ * the names. An exact match only: a prefix or a job name alone is absent.
+ *
+ * @returns {Promise<{slug: string, sampled: number[], absent: string[], allowed: string[], ok: boolean, error?: string}[]>}
+ */
+export async function checkPatchedNames({ patch, config, github, sample = VALIDATE_SAMPLE }) {
+  const results = []
+  for (const { slug, names, allow, row } of patchedExpectedChecks(patch)) {
+    const result = { slug, sampled: [], absent: [], allowed: [], ok: false }
+    results.push(result)
+    try {
+      const live = config?.repos?.find((r) => r.slug === slug)
+      const afterLabel = (row.requireChecksAfterLabel ?? live?.requireChecksAfterLabel) === true
+      const pulls = afterLabel ? await github.listMergedPulls(slug, sample, READY_LABEL) : await github.listMergedPulls(slug, sample)
+      const seen = new Set()
+      for (const pr of pulls) {
+        result.sampled.push(pr.number)
+        const sha = pr.head?.sha ?? pr.merge_commit_sha
+        const [runs, statuses] = await Promise.all([github.listCheckRuns(slug, sha), github.listStatuses(slug, sha)])
+        for (const r of latestPerName(runs)) seen.add(r.name)
+        for (const s of latestPerContext(statuses)) seen.add(s.context)
+      }
+      for (const name of names) {
+        if (seen.has(name)) continue
+        if (allow.has(name)) result.allowed.push(name)
+        else result.absent.push(name)
+      }
+      result.ok = result.absent.length === 0
+    } catch (cause) {
+      result.error = cause.message
+    }
+  }
+  return results
+}
+
+export function formatPatchCheck(results) {
+  const lines = []
+  for (const r of results) {
+    const on = r.sampled.length === 0 ? 'no merged pull request' : `last ${r.sampled.length} merged: #${r.sampled.join(', #')}`
+    if (r.error) lines.push(`${r.slug}: could not check: ${r.error}`)
+    else if (r.ok) lines.push(`${r.slug}: ok (${on})${r.allowed.length ? `, allowed unseen: ${r.allowed.join(', ')}` : ''}`)
+    else {
+      lines.push(`${r.slug}: refused (${on})`)
+      for (const n of r.absent) lines.push(`  no merged pull request carried "${n}"`)
+    }
+  }
+  const bad = results.filter((r) => !r.ok).length
+  lines.push(bad === 0 ? `check-patch: ${results.length} repo(s) name only checks that ran` : `check-patch: ${bad} of ${results.length} repo(s) refused`)
+  return lines.join('\n')
+}

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { normalizeConfig, validateConfig } from '../lib/config.mjs'
-import { applyPatch } from '../patch-config.mjs'
+import { applyPatch, main as runPatch } from '../patch-config.mjs'
 
 const example = () => JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url), 'utf8'))
 const patchesDir = fileURLToPath(new URL('../patches/', import.meta.url))
@@ -69,7 +69,7 @@ describe('patch-config', () => {
     const config = join(dir, 'config.json')
     writeFileSync(config, `${JSON.stringify(example(), null, 2)}\n`)
     const patch = join(dir, 'p.json')
-    const row = { slug: 'gorfednet/new-thing', dir: 'new-thing', mode: 'merge-only', reason: 'secret-reason-xyz', claudeReview: true, live: false, expectedChecks: ['check / check'] }
+    const row = { slug: 'gorfednet/new-thing', dir: 'new-thing', mode: 'merge-only', reason: 'secret-reason-xyz', claudeReview: true, live: false, expectedChecks: [] }
     writeFileSync(patch, JSON.stringify({ label: 't-add', add: [row] }))
     const out = execFileSync(process.execPath, [script, patch, config], { encoding: 'utf8' })
     assert.match(out, /gorfednet\/new-thing: added row/)
@@ -154,5 +154,39 @@ describe('patch-config', () => {
       assert.equal(readFileSync(config, 'utf8'), before)
       assert.equal(existsSync(`${config}.bak-${label}`), false)
     }
+  })
+})
+
+describe('patch-config: expectedChecks names are read against merged pull requests (row 1.181)', () => {
+  const setup = (patch) => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-config-'))
+    const config = join(dir, 'config.json')
+    const before = `${JSON.stringify(example(), null, 2)}\n`
+    writeFileSync(config, before)
+    const file = join(dir, 'p.json')
+    writeFileSync(file, JSON.stringify(patch))
+    return { config, file, before }
+  }
+  const patch = { label: 't-names', repos: { 'gorfednet/ops': { expectedChecks: ['ci-runner / test'] } } }
+
+  it('writes nothing when the name check fails', () => {
+    const { config, file, before } = setup(patch)
+    const asked = []
+    const code = runPatch([file, config], { checkNames: (...a) => (asked.push(a), 1) })
+    assert.equal(code, 1)
+    assert.deepEqual(asked, [[file, config]])
+    assert.equal(readFileSync(config, 'utf8'), before)
+    assert.equal(existsSync(`${config}.bak-t-names`), false)
+  })
+
+  it('writes when the name check passes', () => {
+    const { config, file } = setup(patch)
+    assert.equal(runPatch([file, config], { checkNames: () => 0 }), 0)
+    assert.ok(existsSync(`${config}.bak-t-names`))
+  })
+
+  it('does not ask GitHub for a patch that sets no expectedChecks', () => {
+    const { config, file } = setup({ label: 't-env', repos: { 'gorfednet/blackpixelrecords.com': { envFiles: ['.x'] } } })
+    assert.equal(runPatch([file, config], { checkNames: () => { throw new Error('asked') } }), 0)
   })
 })
