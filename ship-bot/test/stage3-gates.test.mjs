@@ -321,6 +321,17 @@ describe('--check-tag-ruleset (gate 2: only an app and the admins may push a rel
     assert.equal(r.github.writes.length, 0)
   })
 
+  it('refuses when another ruleset with exclusions would block the App\'s tag push', async () => {
+    const org = { id: 10, name: 'org-tags', target: 'tag', enforcement: 'active', conditions: { ref_name: { include: ['~ALL'], exclude: ['refs/tags/nightly-*'] } }, rules: [{ type: 'creation' }], bypass_actors: [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }] }
+    const r = await run([GOOD, org])
+    assert.equal(r.code, 2, r.text)
+    assert.match(r.text, /not allowed to bypass ruleset "org-tags"/)
+    const ok = await run([GOOD, { ...org, bypass_actors: [{ actor_id: 123, actor_type: 'Integration', bypass_mode: 'always' }] }])
+    assert.equal(ok.code, 0, ok.text)
+    const unrelated = await run([GOOD, { ...org, conditions: { ref_name: { include: ['refs/tags/nightly-*'], exclude: [] } } }])
+    assert.equal(unrelated.code, 0, unrelated.text)
+  })
+
   it('fails closed on no ruleset, a branch ruleset, an evaluate-only one, and a pattern that misses the tags', async () => {
     for (const [label, rulesets, pattern] of [
       ['none', [], /no active tag ruleset covers/],

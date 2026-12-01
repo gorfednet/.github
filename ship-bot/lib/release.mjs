@@ -174,6 +174,13 @@ const tagPatterns = (prefix) => new Set([`refs/tags/${prefix}*.*.*.*`, `refs/tag
 /** GitHub's role ids for a ruleset bypass: 5 is Admin, the owner. Any lower role is a writer, and a writer's tag push deploys. */
 const ADMIN_ROLE = 5
 
+/** Does a ruleset ref pattern match this full ref? `*` stays inside a path part, `**` crosses them, `~ALL` is every ref. */
+const refGlobMatches = (pattern, ref) => {
+  if (pattern === '~ALL') return true
+  const re = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*').replace(/\?/g, '[^/]')
+  return new RegExp(`^${re}$`).test(ref)
+}
+
 /**
  * Does the repository have a tag ruleset that stops a writer's push of `<prefix>X.Y.Z.W` (plan row 1.109/1.173)? Its
  * tag push starts the deploy workflow unattended, so who may create such a tag is who may deploy. Reads rulesets as
@@ -202,7 +209,17 @@ export function tagRulesetProblems(rulesets, { tagPrefix }, appId) {
     else if (b.bypass_mode && b.bypass_mode !== 'always') problems.push(`a bypass for ${b.actor_type} ${b.actor_id ?? ''} is "${b.bypass_mode}", so it cannot create the tag by itself`.replace('  ', ' '))
   }
   // GitHub enforces each ruleset on its own, so the App must bypass every covering ruleset that restricts creation, not just one.
-  for (const r of covering) {
+  // A ruleset with exclusions or an odd pattern is not "covering", but it still binds the tag when it matches a sample one.
+  const sample = `refs/tags/${tagPrefix}1.2.3.4`
+  const binding = new Set(covering)
+  for (const r of Array.isArray(rulesets) ? rulesets : []) {
+    if (r?.target !== 'tag' || r.enforcement !== 'active' || binding.has(r)) continue
+    const inc = r.conditions?.ref_name?.include
+    const exc = r.conditions?.ref_name?.exclude ?? []
+    if (!Array.isArray(inc) || !Array.isArray(exc)) continue
+    if (inc.some((p) => refGlobMatches(p, sample)) && !exc.some((p) => refGlobMatches(p, sample))) binding.add(r)
+  }
+  for (const r of binding) {
     if (!(Array.isArray(r.rules) && r.rules.some((x) => x?.type === 'creation'))) continue
     const ok = (Array.isArray(r.bypass_actors) ? r.bypass_actors : []).some((b) => b?.actor_type === 'Integration' && b.actor_id === appId && b.bypass_mode === 'always')
     if (!ok) problems.push(`ship-bot's App (${appId}) is not allowed to bypass ruleset "${r.name ?? r.id}", which restricts creating the tag: it pushes the tag as that App, so its tag push would be refused`)

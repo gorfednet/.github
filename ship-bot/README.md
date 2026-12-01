@@ -123,8 +123,8 @@ row merging and deploying are split (`deployOn`, default `"release"`;
       seeds only an empty record, and not while the repository is blocked or a tag deploy is out. Exit 0 seeded, 2 refused, 1 could not check.
     - `--check-tag-ruleset <name>` (read-only): a tag push starts the deploy, so who may create `vX.Y.Z.W` is who may
       deploy. Passes only when an active tag ruleset covers `refs/tags/v*.*.*.*` with `creation`, `update` and
-      `deletion`, no exclusions, and bypass only for an app, the organisation's admins and the Admin role, with at
-      least one app (ship-bot pushes the tag as its GitHub App). Exit 0 in place, 2 missing or too loose, 1 could not read: never a pass.
+      `deletion`, no exclusions, and bypass only for ship-bot's GitHub App (`githubApp.appId`, mode `always`, on every ruleset
+      that restricts creating the tag, exclusions included), the organisation's admins and the Admin role. Exit 0 in place, 2 missing or too loose, 1 could not read: never a pass.
       The owner creates the ruleset; the steps are on the pull request that added this check.
     - `--check-paused-paths <name>` (read-only): the literal Dockerfile and compose list. Every Dockerfile and
       compose file in the default branch's tree must be matched by a `pausedIfChanged` entry, and every entry must
