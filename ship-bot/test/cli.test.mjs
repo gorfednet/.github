@@ -377,7 +377,7 @@ describe('command line', () => {
         const h = v4Harness()
         h.github.compareFileLists[`${OLD}...${NEW}`] = ['src/app.js', 'worker/Dockerfile-worker']
         assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
-        assert.match(h.text(), /worker\/Dockerfile-worker not in pausedIfChanged: the list needs an entry\) changed since the recorded deploy ddddddd/)
+        assert.match(h.text(), /worker\/Dockerfile-worker not in pausedIfChanged: the list needs an entry, or notDeployFiles if it deploys nothing\) changed since the recorded deploy ddddddd/)
         assert.equal(h.read().lastDeployedSha, OLD)
       })
 
