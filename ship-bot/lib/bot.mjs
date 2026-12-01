@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { Board } from './board.mjs'
 import { HOLD_LABEL, READY_LABEL } from './config.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
-import { DeployLog, deployMerged, envSecrets, matchingFiles, pagesSecrets, preflight, realFs, selectSteps } from './deploy.mjs'
+import { DeployLog, deployMerged, envSecrets, pagesSecrets, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
 import { controlPlaneFiles, draftClaim, draftIneligibleReason } from './drafts.mjs'
 import { CONFLICTED, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, ineligibleReason, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
@@ -489,7 +489,7 @@ const PREVIEW_LIMIT = "Read from this pull request's own files: the merge also p
  * tag, or why no tag can be planned. Reads only; the pass's dry run and `--plan-tag` print it.
  */
 export async function plannedTag(github, repo, pr) {
-  const paused = matchingFiles((await github.listPullFiles(repo.slug, pr.number)).map((f) => f.filename), repo.pausedIfChanged ?? [])
+  const paused = pausingFiles(repo, (await github.listPullFiles(repo.slug, pr.number)).map((f) => f.filename))
   if (paused.length > 0) return `paused: would merge and push no tag, because it changes ${paused.join(', ')} (pausedIfChanged, deployed by hand); later merges would wait for --unblock ${repo.name} --deployed <sha>`
   const plan = planVersionFileTag(repo.release, await github.getFileText(repo.slug, repo.release.versionFile, pr.merge_commit_sha ?? pr.head.sha), await github.listTags(repo.slug), pr.title)
   return plan.kind === 'release' ? `planned tag ${plan.tag} ("${plan.message}"); ${repo.release.workflow} would deploy it${(repo.pausedIfChanged ?? []).length > 0 ? `. ${PREVIEW_LIMIT}` : ''}` : `no tag could be planned: ${plan.reason}`
@@ -1772,7 +1772,7 @@ async function dryRunMerge(ctx, repo, pr, tag, plan) {
   // The real deploy diffs the merge commit against the last deployed commit;
   // before merging, the PR's own file list is the closest read-only answer.
   const files = (await ctx.github.listPullFiles(repo.slug, pr.number)).map((f) => f.filename)
-  const paused = matchingFiles(files, repo.pausedIfChanged)
+  const paused = pausingFiles(repo, files)
   if (paused.length > 0) {
     ctx.say('info', `${tag}: would NOT deploy: changes ${paused.join(', ')} (pausedIfChanged), and would block the repo for deploys`)
     return

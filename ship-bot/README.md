@@ -145,7 +145,7 @@ row merging and deploying are split (`deployOn`, default `"release"`;
       3. Check it: `node ~/.ship-bot/app/ship-bot.mjs --check-tag-ruleset <row name>`. Expect exit 0. Exit 1 about a hidden bypass list: see above. Exit 2 names what's wrong.
     - `--check-paused-paths <name>` (read-only): the literal Dockerfile and compose list. Every Dockerfile and
       compose file in the default branch's tree must be matched by a `pausedIfChanged` entry, and every entry must
-      match a file. Exit 0 matches, 2 drifted, 1 could not read (a cut-short tree is never a pass). Run it before the flip, and after any PR that adds one.
+      match a file. Exit 0 matches, 2 drifted, 1 could not read (a cut-short tree is never a pass). Run it before the flip, and after any PR that adds one. A merge also checks this itself (plan row 1.175): on a version-file row an unlisted Dockerfile or compose file in the changes since the last deploy pauses the deploy like a listed one, so the list gets a decision.
     - The run lookup finds an annotated tag's run: GitHub gives a tag push's run the tagged commit's sha as
       `head_sha` and the tag name as `head_branch`, never the tag object's sha. Read on 30 November 2026 from public runs:
       `ai-use-levels` v1.3.0 (tag object `ec2631b0`, commit `5b16d551`, run 44803030228, `head_sha` 5b16d551). `test/stage3-gates.test.mjs` holds those values.

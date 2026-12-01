@@ -110,12 +110,12 @@ describe('config: release.parts 4', () => {
 
 describe('a version-file row in a pass', () => {
   const row = (over = {}) => repoEntry({ release: REL, deploy: [], setup: [], envFiles: [], pausedIfChanged: ['db/migrations/'], ...over })
-  const start = ({ changed = ['src/app.ts'], pulls = [makePr({ title: 'Fix the binder page' }), makePr({ number: 8, title: 'Second' })], file = '0.22.0.0\n' } = {}) => {
+  const start = ({ changed = ['src/app.ts'], pulls = [makePr({ title: 'Fix the binder page' }), makePr({ number: 8, title: 'Second' })], file = '0.22.0.0\n', rows = [row()] } = {}) => {
     const runner = makeRunner({ changed })
     const github = new FakeGitHub({ pulls })
     github.tags = [...TAGS]
     github.versionFile = file
-    return scenario({ runner, github, repos: [row()] })
+    return scenario({ runner, github, repos: rows })
   }
   const merged = (s) => s.github.writes.filter((w) => w.name === 'mergePull').map((w) => w.n)
   const bodies = (s) => s.github.commentsPosted().map((w) => w.body)
@@ -422,6 +422,25 @@ describe('a version-file row in a pass', () => {
     assert.deepEqual(merged(s), [7])
   })
 
+  it('an unlisted Dockerfile or compose file pauses at merge time too (plan row 1.175), a listed or non-image file does not add one', async () => {
+    for (const added of ['api/Dockerfile', 'deploy/docker-compose.staging.yml', 'compose.yaml']) {
+      const s = start({ changed: [added, 'src/app.ts'] })
+      await s.run()
+      assert.deepEqual(merged(s), [7], added)
+      assert.equal(s.runner.commandLines('workspace').some((l) => / tag |refs\/tags/.test(l)), false, added)
+      assert.equal(s.state().repo(SLUG).blocked.pausedSha, MERGE, added)
+      assert.match(s.state().repo(SLUG).blocked.reason, new RegExp(added.replace(/[.]/g, '\\.')), added)
+    }
+    // Near misses: a docs file about compose, and a source file, change nothing about the tag.
+    const ok = start({ changed: ['docs/compose.md', 'src/dockerfile-notes.ts'] })
+    await ok.run()
+    assert.equal(ok.state().repo(SLUG).blocked, undefined)
+    // A row with no literal list (pausedIfChanged empty) is left as it was.
+    const bare = start({ changed: ['api/Dockerfile'], rows: [row({ pausedIfChanged: [] })] })
+    await bare.run()
+    assert.equal(bare.state().repo(SLUG).blocked, undefined)
+  })
+
   it('refuses before the merge when the version file is on a lower line, and blocks when the merge commit\'s file cannot be planned', async () => {
     const low = start({ file: '0.21.0.0' })
     await low.run()
@@ -444,6 +463,9 @@ describe('a version-file row in a pass', () => {
     const paused = (await p.run('dry-run')).map((d) => d.text).join('\n')
     assert.match(paused, /#7 \(aaaaaaa\): paused: would merge and push no tag, because it changes db\/migrations\/041\.sql/)
     assert.doesNotMatch(paused, /planned tag/)
+    const u = start()
+    u.github.files = ['api/Dockerfile']
+    assert.match((await u.run('dry-run')).map((d) => d.text).join('\n'), /paused: would merge and push no tag, because it changes api\/Dockerfile/)
     const github = new FakeGitHub()
     github.tags = [...TAGS]
     github.versionFile = '0.23.0.0'
