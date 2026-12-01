@@ -119,7 +119,8 @@ row merging and deploying are split (`deployOn`, default `"release"`;
     paths only: no glob and no `dir/` prefix, so a Dockerfile added later still pauses. No entry in both lists. `--check-paused-paths` fails on an entry that matches no file. The name
     test also pauses on `stack.<x>.yml`, `<x>_stack.yml`, templated `.yml.j2` and `.tmpl` compose and stack files,
     `.dockerignore`, `docker-bake.hcl` and a capital `Dockerfile.<lang>`. Still unpaused: anything under `.github/` (list
-    the tag workflow by hand) and a lowercase `dockerfile.sh`.
+    the tag workflow by hand), a lowercase `dockerfile.sh` or all-caps `DOCKERFILE.sh`, a `.containerignore`, and compose or stack files templated
+    as `.yml.erb`, `.yml.gotmpl` or `.yml.tftpl`.
   - `--plan-tag <name> <pr>` prints the planned tag or "paused" for one real
     pull request. A `merge-only` row may carry the `release` and
     `pausedIfChanged` keys so this works before the row flips.
