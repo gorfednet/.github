@@ -47,7 +47,7 @@ describe('isImageOrComposeFile and pausingFiles (plan row 1.178)', () => {
   const v4 = { release: REL, pausedIfChanged: ['api/Dockerfile', 'db/migrations/'] }
   it('names every spelling of an image or compose file, and not a doc or source file that mentions one', () => {
     for (const f of ['Dockerfile', 'api.Dockerfile', 'Dockerfile.dev', 'Dockerfile-api', 'Dockerfile_prod', 'Dockerfile.txt', 'Containerfile', 'docker-compose.yml', 'docker_compose.yml', 'compose.prod.yaml', 'dev.compose.yml', 'stack.yml', 'a/b/Dockerfile-api', 'Dockerfile.prod.arm64', 'Dockerfile.dev.local', 'Dockerfile.base-image', 'api.Dockerfile.dev', 'docker-stack.yml', 'docker-stack.prod.yml', 'deploy/prod-stack.yml', 'deploy/prod.stack.yml', 'compose.prod.override.yaml', 'prod-docker-compose.yml', 'staging-compose.yml', 'prod_compose.yaml', 'docker-compose.override.yml', 'stack.prod.yml', 'stack-prod.yml', 'prod_stack.yml', 'docs/tech-stack.yml', 'compose.yml.j2', 'docker-compose.prod.yml.tmpl', 'stack.yaml.j2', '.dockerignore', 'api/Dockerfile.dockerignore', 'docker-bake.hcl', 'docker-bake.override.hcl', 'docker-bake.json', 'Dockerfile.go', 'Dockerfile.py', 'Dockerfile.js', 'Dockerfile.ts', 'Dockerfile.rb', 'Dockerfile.sh', 'Dockerfile.json']) assert.equal(isImageOrComposeFile(f), true, f)
-    for (const f of ['Dockerfile.md', 'docs/compose.md', 'container.ts', 'src/dockerfile-notes.ts', 'composer.yml', 'stack.ts', 'Dockerfiles', 'README.md', 'scripts/build_dockerfile.py', 'test_dockerfile.py', 'src/dockerfile_test.go', 'scripts/dockerfile.sh', '.github/workflows/docker-compose-lint.yml', '.github/workflows/dockerfile-check.yml', 'ci/lint-dockerfile.yml', 'composer.yaml', 'src/compose.ts', 'scripts/compose.py', 'dockerignore.md', 'docs/dockerignore', 'docker-bake.ts', 'stack.yml.bak', 'compose.yml.j2.md', 'dockerfile.sh', 'dockerfile.py']) assert.equal(isImageOrComposeFile(f), false, f)
+    for (const f of ['Dockerfile.md', 'docs/compose.md', 'container.ts', 'src/dockerfile-notes.ts', 'composer.yml', 'stack.ts', 'Dockerfiles', 'README.md', 'scripts/build_dockerfile.py', 'test_dockerfile.py', 'src/dockerfile_test.go', 'scripts/dockerfile.sh', '.github/workflows/docker-compose-lint.yml', '.github/workflows/dockerfile-check.yml', 'ci/lint-dockerfile.yml', 'composer.yaml', 'src/compose.ts', 'scripts/compose.py', 'dockerignore.md', 'docs/dockerignore', 'docker-bake.ts', 'stack.yml.bak', 'compose.yml.j2.md', 'dockerfile.sh', 'dockerfile.py', 'haystack.yml', 'stacks.yml', 'docs/haystack.yaml', 'DOCKERFILE.sh', '.containerignore', 'compose.yml.erb', 'compose.yml.gotmpl', 'stack.yml.tftpl']) assert.equal(isImageOrComposeFile(f), false, f)
   })
 
   it('a listed image file adds no second entry; an unlisted one is added once; a non-version-file row adds nothing', () => {
@@ -78,7 +78,7 @@ describe('isImageOrComposeFile and pausingFiles (plan row 1.178)', () => {
 
   it('the pause reason says the list needs an entry for an unlisted file only', () => {
     assert.equal(pauseReason(v4, ['api/Dockerfile']), 'pausedIfChanged')
-    assert.match(pauseReason(v4, ['worker/Dockerfile-worker']), /^worker\/Dockerfile-worker not in pausedIfChanged: the list needs an entry$/)
+    assert.match(pauseReason(v4, ['worker/Dockerfile-worker']), /^worker\/Dockerfile-worker not in pausedIfChanged: the list needs an entry, or notDeployFiles if it deploys nothing$/)
     assert.match(pauseReason(v4, ['api/Dockerfile', 'x/Dockerfile']), /^pausedIfChanged; x\/Dockerfile not in pausedIfChanged/)
   })
 })
@@ -146,6 +146,9 @@ describe('config: release.parts 4', () => {
     assert.equal(problems({ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release: REL, pausedIfChanged: ['db/migrations/'], notDeployFiles: ['docs/tech-stack.yml'] }), '')
     assert.match(problems(row({ notDeployFiles: ['docs/*.yml'] })), /notDeployFiles: "docs\/\*\.yml" has a \* or \?/)
     assert.match(problems(row({ notDeployFiles: ['db/migrations/'] })), /notDeployFiles: "db\/migrations\/" is also in pausedIfChanged/)
+    // A trailing slash is a directory prefix and is refused, so a Dockerfile added under it still pauses (row 1.189).
+    assert.match(problems(row({ notDeployFiles: ['infra/ci-runner/'] })), /notDeployFiles: "infra\/ci-runner\/" is a directory prefix: name each non-deploy file exactly/)
+    assert.doesNotMatch(problems(row({ notDeployFiles: ['docs/*.yml'] })), /dir\/" prefix/)
     assert.match(problems(row({ notDeployFiles: ['../x'] })), /notDeployFiles: must be an array of relative paths/)
     assert.match(problems(repoEntry({ notDeployFiles: ['docs/tech-stack.yml'] })), /notDeployFiles: only a version-file row/)
     assert.match(problems({ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], notDeployFiles: ['a.yml'] }), /unknown key "notDeployFiles"/)

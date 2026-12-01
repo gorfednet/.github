@@ -1037,7 +1037,8 @@ async function checkPausedPaths(config, name, deps, print) {
   for (const p of dead) deps.out(`${repo.slug}: pausedIfChanged lists ${p}, which matches no file: it never pauses.`)
   for (const p of deadNot) deps.out(`${repo.slug}: notDeployFiles lists ${p}, which matches no file: remove it.`)
   if (unlisted.length || dead.length || deadNot.length) return 2
-  deps.out(`${repo.slug}: pausedIfChanged matches the repository (${repo.pausedIfChanged.length} entries, ${paths.length} files read).`)
+  const nd = repo.notDeployFiles ?? []
+  deps.out(`${repo.slug}: pausedIfChanged matches the repository (${repo.pausedIfChanged.length} entries, ${paths.length} files read${nd.length ? `; notDeployFiles clears ${nd.length}: ${nd.join(', ')}` : ''}).`)
   return 0
 }
 

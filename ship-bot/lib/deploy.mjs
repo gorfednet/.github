@@ -87,7 +87,7 @@ export function pausingFiles(repo, changed) {
 export function pauseReason(repo, paused) {
   const unlisted = paused.filter((f) => matchingFiles([f], repo.pausedIfChanged ?? []).length === 0)
   if (unlisted.length === 0) return 'pausedIfChanged'
-  const need = `${unlisted.slice(0, 5).join(', ')}${unlisted.length > 5 ? ` and ${unlisted.length - 5} more` : ''} not in pausedIfChanged: the list needs an entry`
+  const need = `${unlisted.slice(0, 5).join(', ')}${unlisted.length > 5 ? ` and ${unlisted.length - 5} more` : ''} not in pausedIfChanged: the list needs an entry, or notDeployFiles if it deploys nothing`
   return unlisted.length === paused.length ? need : `pausedIfChanged; ${need}`
 }
 
