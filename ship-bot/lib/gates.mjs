@@ -237,6 +237,13 @@ export function latestPerContext(statuses) {
  * and every expected check is present, successful and (optionally) newer than
  * the ready-to-merge label.
  */
+/**
+ * Checks whose workflow never runs on the `labeled` event (the shared ai-use-trailers caller triggers on
+ * opened, synchronize, reopened and ready_for_review), so no run can follow the label. The "after the label"
+ * wait skips them: their pre-label result on the same head is the only one there will be (plan row 1.187).
+ */
+export const NO_LABEL_RERUN_CHECKS = new Set(['trailers / trailers'])
+
 export function evaluateChecks({ runs, statuses, expectedChecks, graceOver, labeledAt = undefined, requireAfterLabel = false, workflowRuns = undefined, sha = undefined }) {
   const blocks = []
   if (!Array.isArray(runs) || !Array.isArray(statuses)) {
@@ -278,11 +285,11 @@ export function evaluateChecks({ runs, statuses, expectedChecks, graceOver, labe
     }
     for (const r of matchedRuns) {
       if (r.status === 'completed' && r.conclusion !== 'success' && !waitingCancels.includes(r)) notSuccess.push(`${name} (${r.conclusion ?? 'no conclusion'})`)
-      if (requireAfterLabel && !(labeledAt && r.started_at && r.started_at >= labeledAt)) beforeLabel.push(name)
+      if (requireAfterLabel && !NO_LABEL_RERUN_CHECKS.has(name) && !(labeledAt && r.started_at && r.started_at >= labeledAt)) beforeLabel.push(name)
     }
     for (const s of matchedStatuses) {
       if (s.state !== 'pending' && s.state !== 'success') notSuccess.push(`${name} (${s.state})`)
-      if (requireAfterLabel && !(labeledAt && s.created_at && s.created_at >= labeledAt)) beforeLabel.push(name)
+      if (requireAfterLabel && !NO_LABEL_RERUN_CHECKS.has(name) && !(labeledAt && s.created_at && s.created_at >= labeledAt)) beforeLabel.push(name)
     }
   }
   if (requireAfterLabel && !labeledAt) {
