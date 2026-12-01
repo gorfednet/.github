@@ -960,6 +960,12 @@ async function checkTagRuleset(config, name, deps, print) {
     deps.out(`${repo.slug}: GitHub would not list the rulesets (${new Redactor([auth.token]).apply(String(cause.message)).slice(0, 300)}). Nothing was checked, and an unread ruleset is not a pass.`)
     return 1
   }
+  // GitHub returns `bypass_actors` only to a caller who can administer the ruleset. Without it the list is hidden, not empty: nothing can be verified.
+  const hidden = rulesets.filter((r) => r?.target === 'tag' && r.enforcement === 'active' && !Array.isArray(r.bypass_actors))
+  if (hidden.length) {
+    deps.out(`${repo.slug}: GitHub hid the bypass list of ${hidden.map((r) => `"${r.name ?? r.id}"`).join(', ')}, so who may create the tag cannot be checked. The token needs Administration: read on the repository (ship-bot's App lacks it); nothing was checked, and this is not a pass.`)
+    return 1
+  }
   const problems = tagRulesetProblems(rulesets, repo.release, appId)
   for (const p of problems) deps.out(`${repo.slug}: ${p}.`)
   if (problems.length) return 2

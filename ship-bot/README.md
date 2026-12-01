@@ -125,7 +125,24 @@ row merging and deploying are split (`deployOn`, default `"release"`;
       deploy. Passes only when an active tag ruleset covers `refs/tags/v*.*.*.*` with `creation`, `update` and
       `deletion`, no exclusions, and bypass only for ship-bot's GitHub App (`githubApp.appId`, mode `always`, on every ruleset
       that restricts creating the tag, exclusions included), the organisation's admins and the Admin role. Exit 0 in place, 2 missing or too loose, 1 could not read: never a pass.
-      The owner creates the ruleset; the steps are on the pull request that added this check.
+      Exit 1 also means GitHub hid a ruleset's bypass list: it returns that list only to a token that can administer
+      rulesets, so the App needs the repository permission Administration: read. Without it the check can never pass.
+      Grant it to the App, or have the owner's own `gh` token read the ruleset (`gh api repos/<owner>/<repo>/rulesets/<id>`)
+      and confirm `bypass_actors` by eye.
+      Owner steps (gate 2), when Desk says it is his turn:
+      1. Read the ship-bot App's id: `APP_ID=$(gh api /orgs/gorfednet/installations -q '.installations[] | select(.app_slug=="gorfednet-ship-bot") | .app_id'); echo "$APP_ID"`. Expect one number. If it prints nothing, stop: the App's slug isn't what's assumed.
+      2. Create the ruleset (<owner>/<repo> is the tag-deploy repository; the Admin role may bypass, so his own `/ship` tag pushes still work):
+         ```
+         gh api -X POST repos/<owner>/<repo>/rulesets --input - <<JSON
+         {"name":"release-tags","target":"tag","enforcement":"active",
+          "conditions":{"ref_name":{"include":["refs/tags/v*.*.*.*"],"exclude":[]}},
+          "rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"}],
+          "bypass_actors":[{"actor_id":$APP_ID,"actor_type":"Integration","bypass_mode":"always"},
+                           {"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]}
+         JSON
+         ```
+         Expect JSON back with `"enforcement":"active"` and a ruleset id.
+      3. Check it: `node ~/.ship-bot/app/ship-bot.mjs --check-tag-ruleset <row name>`. Expect exit 0. Exit 1 about a hidden bypass list: see above. Exit 2 names what's wrong.
     - `--check-paused-paths <name>` (read-only): the literal Dockerfile and compose list. Every Dockerfile and
       compose file in the default branch's tree must be matched by a `pausedIfChanged` entry, and every entry must
       match a file. Exit 0 matches, 2 drifted, 1 could not read (a cut-short tree is never a pass). Run it before the flip, and after any PR that adds one.

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { main, parseArgs } from '../ship-bot.mjs'
+import { createGitHubClient } from '../lib/github.mjs'
 import { normalizeConfig } from '../lib/config.mjs'
 import { rollBack, settleProbation, versionRefusesConfig, writeMarker } from '../lib/install.mjs'
 import { isTagRunOf } from '../lib/release.mjs'
@@ -335,6 +336,17 @@ describe('--check-tag-ruleset (gate 2: only an app and the admins may push a rel
     assert.equal(unrelated.code, 0, unrelated.text)
   })
 
+  it('a ruleset whose bypass list GitHub hid is exit 1, never a pass or a false failure', async () => {
+    const { bypass_actors, ...hiddenGood } = GOOD
+    const one = await run([hiddenGood])
+    assert.equal(one.code, 1, one.text)
+    assert.match(one.text, /hid the bypass list of "release-tags"/)
+    const second = await run([GOOD, { ...hiddenGood, id: 11, name: 'second' }])
+    assert.equal(second.code, 1, 'a hidden list on a second covering ruleset is not tight')
+    const inactive = await run([GOOD, { ...hiddenGood, id: 12, enforcement: 'disabled' }])
+    assert.equal(inactive.code, 0, inactive.text)
+  })
+
   it('fails closed on no ruleset, a branch ruleset, an evaluate-only one, and a pattern that misses the tags', async () => {
     for (const [label, rulesets, pattern] of [
       ['none', [], /no active tag ruleset covers/],
@@ -376,5 +388,24 @@ describe('--check-tag-ruleset (gate 2: only an app and the admins may push a rel
     const r = await run(new Error('403 Resource not accessible'))
     assert.equal(r.code, 1)
     assert.match(r.text, /an unread ruleset is not a pass/)
+  })
+})
+
+describe('the GitHub client reads rulesets and the tree whole', () => {
+  const resp = (body) => ({ status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(body), json: async () => body })
+  const client = (routes, seen = []) => createGitHubClient({ token: 't', cache: null, fetchImpl: async (url) => { const u = String(url).replace(/^https:\/\/api\.github\.com/, ''); seen.push(u); return resp(routes(u)) } })
+
+  it('listRulesets fetches each ruleset singly, since the list leaves out rules and bypass actors', async () => {
+    const seen = []
+    const c = client((u) => (u.includes('/rulesets/7') ? { id: 7, rules: [{ type: 'creation' }], bypass_actors: [] } : [{ id: 7 }]), seen)
+    const got = await c.listRulesets('o/r')
+    assert.deepEqual(got, [{ id: 7, rules: [{ type: 'creation' }], bypass_actors: [] }])
+    assert.ok(seen.some((u) => u.startsWith('/repos/o/r/rulesets/7')), seen.join(' '))
+  })
+
+  it('listTreePaths gives the blobs of a whole tree and null for a truncated one', async () => {
+    const tree = [{ type: 'blob', path: 'Dockerfile' }, { type: 'tree', path: 'db' }]
+    assert.deepEqual(await client(() => ({ tree, truncated: false })).listTreePaths('o/r', 'main'), ['Dockerfile'])
+    assert.equal(await client(() => ({ tree, truncated: true })).listTreePaths('o/r', 'main'), null)
   })
 })
