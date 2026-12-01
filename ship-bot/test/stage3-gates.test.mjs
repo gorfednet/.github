@@ -269,6 +269,16 @@ describe('--check-paused-paths (gate 3: the literal Dockerfile and compose list 
   })
 })
 
+describe('a read-only check is never skipped by a flag that runs first (review round 2)', () => {
+  it('--check-* with --set-live, --set-repo-live or --self-test is refused, so exit 0 always means the check ran', () => {
+    for (const check of [['--check-tag-ruleset', 'site'], ['--check-paused-paths', 'site'], ['--check-rollback', 'abc1234']]) {
+      for (const other of [['--set-live', 'false'], ['--set-repo-live', 'gorfednet/site', 'false'], ['--self-test']]) {
+        assert.throws(() => parseArgs([...check, ...other]), /only reads/, [...check, ...other].join(' '))
+      }
+    }
+  })
+})
+
 describe('--check-tag-ruleset (gate 2: only an app and the admins may push a release tag)', () => {
   const GOOD = { id: 9, name: 'release-tags', target: 'tag', enforcement: 'active', conditions: { ref_name: { include: ['refs/tags/v*.*.*.*'], exclude: [] } }, rules: [{ type: 'creation' }, { type: 'update' }, { type: 'deletion' }], bypass_actors: [{ actor_id: 123, actor_type: 'Integration', bypass_mode: 'always' }, { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }] }
   const run = async (rulesets) => {
