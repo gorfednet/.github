@@ -268,7 +268,7 @@ It backs the config up, refuses a slug the config already has, validates the res
 slugs and key names only; for a patch that sets `expectedChecks` it also prints the check names it read (names, never a secret). A patch's row should set `live: false`; `--set-repo-live` turns it on.
 
 A patch that sets `expectedChecks` is read against GitHub first (row 1.181): `ship-bot.mjs --check-patch <patch.json>`
-(patch-config runs it) refuses a name the newest merged pull request (by merge date, among the last 3) didn't gate on, by exact match, and
+(patch-config runs it) refuses a name the newest merged pull request into the default branch (the one behind its head commit, else the newest by merge date among the last 30 touched) didn't gate on, by exact match. The verdict rests on that one head's checks, so a name an earlier merge added after its CI ran is refused until a later merge runs it. The run reads up to 11 calls a repository and stops before the first when the quota is low. It also
 refuses all names for a repository with no merged pull request. A name that cannot have run yet goes in the patch's
 `"allowUnseen": {"owner/name": ["check name"]}`. Nothing is written when it refuses.
 

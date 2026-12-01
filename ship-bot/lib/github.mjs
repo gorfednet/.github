@@ -177,15 +177,23 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
       return [...names]
     },
 
-    async listMergedPulls(slug, limit = 3, label) {
+    async listMergedPulls(slug, limit = 3, label, base) {
       const out = []
       for (let page = 1; page <= 5 && out.length < limit; page += 1) {
         const batch = await request('GET', `/repos/${slug}/pulls?state=closed&sort=updated&direction=desc&per_page=50&page=${page}`)
         if (!Array.isArray(batch)) throw new GitHubError('GET', `/repos/${slug}/pulls`, 'bad-shape', 'expected an array')
-        out.push(...batch.filter((p) => p.merged_at && (!label || p.labels?.some((l) => l.name === label))))
+        out.push(...batch.filter((p) => p.merged_at && (!base || p.base?.ref === base) && (!label || p.labels?.some((l) => l.name === label))))
         if (batch.length < 50) break
       }
       return out.slice(0, limit)
+    },
+    /** The pull request merged into `branch` behind its head commit (one call), or null when the head is no PR merge (row 1.192). */
+    async getMergedPullAtHead(slug, branch) {
+      const data = await request('GET', `/repos/${slug}/commits/${encodeURIComponent(branch)}/pulls?per_page=10`)
+      if (!Array.isArray(data)) throw new GitHubError('GET', `/repos/${slug}/commits/${branch}/pulls`, 'bad-shape', 'expected an array')
+      const merged = data.filter((p) => p.merged_at && p.base?.ref === branch)
+      merged.sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at) || b.number - a.number)
+      return merged[0] ?? null
     },
     listPullFiles: (slug, n) => paginate(`/repos/${slug}/pulls/${n}/files`, (d) => d, 3000),
     listCheckRuns: (slug, sha) =>

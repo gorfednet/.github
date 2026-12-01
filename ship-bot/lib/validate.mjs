@@ -13,7 +13,7 @@ import { READY_LABEL } from './config.mjs'
 import { latestPerContext, latestPerName } from './gates.mjs'
 
 export const VALIDATE_SAMPLE = 3
-/** --check-patch reads this many merged PRs (listed by last update) and keeps the newest VALIDATE_SAMPLE by merge date. */
+/** --check-patch reads this many merged PRs (listed by last update, default base branch only) and keeps the newest VALIDATE_SAMPLE by merge date. */
 export const PATCH_CHECK_POOL = 30
 
 /** Conclusions of a check run that gated nothing. */
@@ -128,7 +128,11 @@ export function patchedExpectedChecks(patch) {
 
 /**
  * A patched expectedChecks name must be one that a check run or status carried on
- * the newest of the repository's last few merged pull requests (row 1.184). The merge gate
+ * the newest merged pull request into the default branch (rows 1.184 and 1.192): the PR
+ * behind the branch's head commit when it is one, else the newest by merge date (ties: higher
+ * number). The verdict rests on that one head's checks: a name an earlier merge added after
+ * the newest PR's CI ran is refused until a later merge runs it, or the patch allows it.
+ * The older PRs of the sample only fill the counts. The merge gate
  * matches names exactly, so a name nobody posts blocks every pull request there
  * (28 November 2026: "ci-runner / test", where the check run is "test").
  * A repository with no merged pull request fails closed unless the patch allows
@@ -147,13 +151,24 @@ export async function checkPatchedNames({ patch, config, github, sample = VALIDA
       // A key the patch sets to null is removed by applyPatch, so it must not fall back to the live row.
       const own = Object.hasOwn(row, 'requireChecksAfterLabel') ? row.requireChecksAfterLabel : live?.requireChecksAfterLabel
       const afterLabel = own === true
-      // The list is cut by last update, so a comment on old PRs can push the latest merge out of a short page: read a wider pool, keep the newest merges.
-      const pool = afterLabel ? await github.listMergedPulls(slug, PATCH_CHECK_POOL, READY_LABEL) : await github.listMergedPulls(slug, PATCH_CHECK_POOL)
-      const pulls = [...pool].sort((a, b) => Date.parse(b.merged_at ?? 0) - Date.parse(a.merged_at ?? 0)).slice(0, sample)
+      // About 3 calls to find the newest merge, then up to 8 for each of 3 pulls' checks (a label row up to 11 in all):
+      // stop before the first one, never spend what the bot's own passes need.
+      const quota = () => {
+        const low = github.lowQuota?.()
+        if (low) throw new Error(`GitHub quota low (${low.remaining} left, resets ${low.resetAt}); stopped before reading ${slug}`)
+      }
+      quota()
+      const branch = (await github.getRepo(slug))?.default_branch
+      // The list is cut by last update, so a comment on old PRs can push the latest merge out of a short page: read the PR behind the branch head exactly, then a wider pool for the counts.
+      const atHead = branch && github.getMergedPullAtHead ? await github.getMergedPullAtHead(slug, branch) : null
+      const pool = afterLabel ? await github.listMergedPulls(slug, PATCH_CHECK_POOL, READY_LABEL, branch) : await github.listMergedPulls(slug, PATCH_CHECK_POOL, undefined, branch)
+      const headOk = atHead && (!afterLabel || atHead.labels?.some((l) => l.name === READY_LABEL))
+      const byMerge = (a, b) => Date.parse(b.merged_at ?? 0) - Date.parse(a.merged_at ?? 0) || b.number - a.number
+      const rest = [...pool].filter((p) => !headOk || p.number !== atHead.number).sort(byMerge)
+      const pulls = (headOk ? [atHead, ...rest] : rest).slice(0, sample)
       const seen = new Map()
       let newest = new Set()
       for (const [i, pr] of pulls.entries()) {
-        // About 7 calls a repository: stop, never spend what the bot's own passes need.
         const low = github.lowQuota?.()
         if (low) throw new Error(`GitHub quota low (${low.remaining} left, resets ${low.resetAt}); stopped before reading #${pr.number}`)
         result.sampled.push(pr.number)
@@ -176,6 +191,7 @@ export async function checkPatchedNames({ patch, config, github, sample = VALIDA
         else if (seen.has(name)) result.stale.push(name)
         else result.absent.push(name)
       }
+      result.newestNames = [...newest]
       result.ok = result.absent.length === 0 && result.stale.length === 0
     } catch (cause) {
       result.error = cause.message
@@ -193,7 +209,8 @@ export function formatPatchCheck(results) {
       lines.push(r.ok ? `${r.slug}: ok (${on})${r.allowed.length ? `, allowed unseen: ${r.allowed.join(', ')}` : ''}` : `${r.slug}: refused (${on})`)
       for (const [name, n] of Object.entries(r.counts)) lines.push(`  "${name}" on ${n} of ${r.sampled.length} sampled PRs`)
       for (const n of r.stale) {
-        lines.push(`  "${n}" ran on an older sampled PR but not on the newest, #${r.sampled[0]}: it was renamed or runs only on some PRs, and would stall as expected-missing; a name that cannot have run yet goes in the patch's "allowUnseen"`)
+        const now = (r.newestNames ?? []).slice(0, 8)
+        lines.push(`  "${n}" ran on an older sampled PR but not on the newest, #${r.sampled[0]}: it was renamed or runs only on some PRs, and would stall as expected-missing; use the name the newest carried${now.length ? ` (${now.map((x) => `"${x}"`).join(', ')}${(r.newestNames ?? []).length > now.length ? ', ...' : ''})` : ''}. If a later merge added it after #${r.sampled[0]}'s CI ran, merge once more and check again`)
       }
       for (const n of r.absent) {
         lines.push(`  no merged pull request carried "${n}" in the sample (the ${VALIDATE_SAMPLE} most recently merged PRs); a name that cannot have run yet goes in the patch's "allowUnseen"`)

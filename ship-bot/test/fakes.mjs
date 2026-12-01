@@ -156,10 +156,15 @@ export class FakeGitHub {
     return list
   }
 
-  async listMergedPulls(slug, limit, label) {
+  async getMergedPullAtHead(slug, branch) {
+    this.log('getMergedPullAtHead', slug, branch)
+    return this.headPull ? structuredClone(this.headPull) : null
+  }
+
+  async listMergedPulls(slug, limit, label, base) {
     this.log('listMergedPulls', slug, ...(label ? [limit, label] : [limit]))
     const all = this.mergedPullsBySlug?.[slug] ?? this.mergedPulls
-    const kept = label ? all.filter((p) => p.labels?.some((l) => l.name === label)) : all
+    const kept = all.filter((p) => (!label || p.labels?.some((l) => l.name === label)) && (!base || !p.base || p.base.ref === base))
     return structuredClone(kept.slice(0, limit))
   }
 

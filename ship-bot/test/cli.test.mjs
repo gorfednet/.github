@@ -1148,3 +1148,59 @@ describe('--check-patch, round 4 (row 1.181)', () => {
     }
   })
 })
+
+describe('--check-patch, row 1.192', () => {
+  const slug = 'gorfednet/site'
+  const at = (number, sha, merged_at, base = 'main') => ({ number, merged_at, head: { sha }, base: { ref: base } })
+  const check = async (patch, github) => {
+    const h = harness({ live: false, github })
+    const file = join(h.config.stateDir, '..', 'patch.json')
+    writeFileSync(file, JSON.stringify({ label: 'p', ...patch }))
+    return { code: await main(['--check-patch', file], h.deps), out: h.out.join('\n') }
+  }
+  const want = (n) => ({ repos: { [slug]: { expectedChecks: [n] } } })
+
+  it('reads the PR behind the default branch head, though 30 older ones were touched after it', async () => {
+    const old = Array.from({ length: 30 }, (_, i) => at(i + 1, `o${i}`, `2026-11-${String((i % 28) + 1).padStart(2, '0')}T12:00:00Z`))
+    const gh = new FakeGitHub({ mergedPulls: old, runs: greenRuns(['old']) })
+    gh.headPull = at(99, 'n', '2026-11-30T12:00:00Z')
+    gh.runsBySha = { n: greenRuns(['new']) }
+    const r = await check(want('new'), gh)
+    assert.equal(r.code, 0, r.out)
+    assert.match(r.out, /#99/)
+  })
+
+  it('ignores a merge into a non-default branch', async () => {
+    const gh = new FakeGitHub({
+      mergedPulls: [at(9, 'rel', '2026-11-09T12:00:00Z', 'release'), at(5, 'm', '2026-11-05T12:00:00Z')],
+      runsBySha: { rel: greenRuns(['rel-only']), m: greenRuns(['main-check']) },
+    })
+    const r = await check(want('main-check'), gh)
+    assert.equal(r.code, 0, r.out)
+    assert.doesNotMatch(r.out, /#9\b/)
+  })
+
+  it('a merged-date tie goes to the higher number, not the list order', async () => {
+    const t = '2026-11-07T12:00:00Z'
+    const gh = new FakeGitHub({ mergedPulls: [at(3, 's3', t), at(4, 's4', t)], runsBySha: { s3: greenRuns(['old']), s4: greenRuns(['new']) } })
+    const r = await check(want('new'), gh)
+    assert.equal(r.code, 0, r.out)
+  })
+
+  it('the stale line points to the name the newest PR carried, not to allowUnseen', async () => {
+    const t = (n) => at(n, `s${n}`, `2026-11-0${n}T12:00:00Z`)
+    const gh = new FakeGitHub({ mergedPulls: [t(5), t(4)], runsBySha: { s5: greenRuns(['renamed']), s4: greenRuns(['old']) } })
+    const r = await check(want('old'), gh)
+    assert.equal(r.code, 1, r.out)
+    assert.match(r.out, /use the name the newest carried \("renamed"\)/)
+    assert.doesNotMatch(r.out.split('\n').find((l) => l.includes('older sampled PR')) ?? '', /allowUnseen/)
+  })
+
+  it('a low quota stops before any list call', async () => {
+    const gh = new FakeGitHub({ mergedPulls: [at(5, 's5', '2026-11-05T12:00:00Z')], runs: greenRuns(['x']) })
+    gh.lowQuota = () => ({ remaining: 10, resetAt: 'soon' })
+    const r = await check(want('x'), gh)
+    assert.match(r.out, /quota low/)
+    assert.deepEqual(gh.calls.filter((c) => /^list|^get/.test(c.name)).map((c) => c.name), [])
+  })
+})
