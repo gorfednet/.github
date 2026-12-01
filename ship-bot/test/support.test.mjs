@@ -191,6 +191,20 @@ describe('gate helpers', () => {
     assert.deepEqual(blocks, [])
   })
 
+  it('a check whose workflow cannot re-run on the label does not wait for a post-label run (row 1.187)', () => {
+    const label = '2026-12-01T12:00:00Z'
+    const run = (name, started_at) => ({ name, status: 'completed', conclusion: 'success', started_at, id: 1 })
+    const base = { statuses: [], graceOver: true, requireAfterLabel: true, labeledAt: label }
+    // The stuck case: trailers ran before the label and never again.
+    assert.deepEqual(evaluateChecks({ ...base, runs: [run('trailers / trailers', '2026-12-01T11:00:00Z')], expectedChecks: ['trailers / trailers'] }), [])
+    // A failed one still fails.
+    const red = { ...run('trailers / trailers', '2026-12-01T11:00:00Z'), conclusion: 'failure' }
+    assert.ok(evaluateChecks({ ...base, runs: [red], expectedChecks: ['trailers / trailers'] }).some((b) => b.kind === 'fail'))
+    // Near miss: any other check from before the label still waits.
+    const blocks = evaluateChecks({ ...base, runs: [run('test', '2026-12-01T11:00:00Z')], expectedChecks: ['test'] })
+    assert.equal(blocks[0].key, 'checks-before-label')
+  })
+
   it('unreadable check data is not a pass', () => {
     assert.equal(evaluateChecks({ runs: undefined, statuses: [], expectedChecks: ['x'], graceOver: true }).length, 1)
   })
