@@ -46,8 +46,8 @@ describe('planVersionFileTag: the tag is the version', () => {
 describe('isImageOrComposeFile and pausingFiles (plan row 1.178)', () => {
   const v4 = { release: REL, pausedIfChanged: ['api/Dockerfile', 'db/migrations/'] }
   it('names every spelling of an image or compose file, and not a doc or source file that mentions one', () => {
-    for (const f of ['Dockerfile', 'api.Dockerfile', 'Dockerfile.dev', 'Dockerfile-api', 'Dockerfile_prod', 'Dockerfile.txt', 'Containerfile', 'docker-compose.yml', 'docker_compose.yml', 'compose.prod.yaml', 'dev.compose.yml', 'stack.yml', 'a/b/Dockerfile-api', 'Dockerfile.prod.arm64', 'Dockerfile.dev.local', 'Dockerfile.base-image', 'api.Dockerfile.dev', 'docker-stack.yml', 'docker-stack.prod.yml', 'deploy/prod-stack.yml', 'deploy/prod.stack.yml', 'compose.prod.override.yaml', 'prod-docker-compose.yml', 'staging-compose.yml', 'prod_compose.yaml', 'docker-compose.override.yml']) assert.equal(isImageOrComposeFile(f), true, f)
-    for (const f of ['Dockerfile.md', 'docs/compose.md', 'container.ts', 'src/dockerfile-notes.ts', 'composer.yml', 'stack.ts', 'Dockerfiles', 'README.md', 'scripts/build_dockerfile.py', 'test_dockerfile.py', 'src/dockerfile_test.go', 'scripts/dockerfile.sh', 'Dockerfile.rb', '.github/workflows/docker-compose-lint.yml', '.github/workflows/dockerfile-check.yml', 'ci/lint-dockerfile.yml', 'composer.yaml', 'src/compose.ts', 'scripts/compose.py']) assert.equal(isImageOrComposeFile(f), false, f)
+    for (const f of ['Dockerfile', 'api.Dockerfile', 'Dockerfile.dev', 'Dockerfile-api', 'Dockerfile_prod', 'Dockerfile.txt', 'Containerfile', 'docker-compose.yml', 'docker_compose.yml', 'compose.prod.yaml', 'dev.compose.yml', 'stack.yml', 'a/b/Dockerfile-api', 'Dockerfile.prod.arm64', 'Dockerfile.dev.local', 'Dockerfile.base-image', 'api.Dockerfile.dev', 'docker-stack.yml', 'docker-stack.prod.yml', 'deploy/prod-stack.yml', 'deploy/prod.stack.yml', 'compose.prod.override.yaml', 'prod-docker-compose.yml', 'staging-compose.yml', 'prod_compose.yaml', 'docker-compose.override.yml', 'stack.prod.yml', 'stack-prod.yml', 'prod_stack.yml', 'docs/tech-stack.yml', 'compose.yml.j2', 'docker-compose.prod.yml.tmpl', 'stack.yaml.j2', '.dockerignore', 'api/Dockerfile.dockerignore', 'docker-bake.hcl', 'docker-bake.override.hcl', 'docker-bake.json', 'Dockerfile.go', 'Dockerfile.py', 'Dockerfile.js', 'Dockerfile.ts', 'Dockerfile.rb', 'Dockerfile.sh', 'Dockerfile.json']) assert.equal(isImageOrComposeFile(f), true, f)
+    for (const f of ['Dockerfile.md', 'docs/compose.md', 'container.ts', 'src/dockerfile-notes.ts', 'composer.yml', 'stack.ts', 'Dockerfiles', 'README.md', 'scripts/build_dockerfile.py', 'test_dockerfile.py', 'src/dockerfile_test.go', 'scripts/dockerfile.sh', '.github/workflows/docker-compose-lint.yml', '.github/workflows/dockerfile-check.yml', 'ci/lint-dockerfile.yml', 'composer.yaml', 'src/compose.ts', 'scripts/compose.py', 'dockerignore.md', 'docs/dockerignore', 'docker-bake.ts', 'stack.yml.bak', 'compose.yml.j2.md', 'dockerfile.sh', 'dockerfile.py']) assert.equal(isImageOrComposeFile(f), false, f)
   })
 
   it('a listed image file adds no second entry; an unlisted one is added once; a non-version-file row adds nothing', () => {
@@ -55,6 +55,14 @@ describe('isImageOrComposeFile and pausingFiles (plan row 1.178)', () => {
     assert.deepEqual(pausingFiles(v4, ['api/Dockerfile', 'worker/Dockerfile-worker', 'db/migrations/1.sql']), ['api/Dockerfile', 'db/migrations/1.sql', 'worker/Dockerfile-worker'])
     assert.deepEqual(pausingFiles({ pausedIfChanged: ['api/'] }, ['worker/Dockerfile']), [])
     assert.deepEqual(pausingFiles(v4, ['Dockerfile.md', 'src/container.ts']), [])
+  })
+
+  it('notDeployFiles: a flagged non-deploy file stops pausing, a listed one still pauses, a near miss still pauses (plan row 1.182)', () => {
+    const known = { ...v4, notDeployFiles: ['docs/tech-stack.yml', 'infra/ci-runner/'] }
+    assert.deepEqual(pausingFiles(v4, ['docs/tech-stack.yml', 'infra/ci-runner/Dockerfile']), ['docs/tech-stack.yml', 'infra/ci-runner/Dockerfile'])
+    assert.deepEqual(pausingFiles(known, ['docs/tech-stack.yml', 'infra/ci-runner/Dockerfile', 'src/app.ts']), [])
+    assert.deepEqual(pausingFiles(known, ['docs/other-stack.yml', 'infra/ci-runner-2/Dockerfile']), ['docs/other-stack.yml', 'infra/ci-runner-2/Dockerfile'])
+    assert.deepEqual(pausingFiles(known, ['api/Dockerfile']), ['api/Dockerfile'])
   })
 
   it('a long name with many separators is matched in linear time (no backtracking blow-up)', () => {
@@ -129,6 +137,16 @@ describe('config: release.parts 4', () => {
     // Near miss: plain paths and prefixes pass, and preserve keeps its git clean -e patterns.
     assert.equal(problems(row({ pausedIfChanged: ['db/migrations/', 'infra/docker-compose.yml', 'infra/api.Dockerfile'], preserve: ['node_modules', '*.cache'] })), '')
     assert.equal(problems({ ...mergeOnly, pausedIfChanged: ['db/migrations/'] }), '')
+  })
+
+  it('notDeployFiles: allowed on a version-file row, no globs, no overlap with pausedIfChanged, and only there (plan row 1.182)', () => {
+    assert.equal(problems(row({ notDeployFiles: ['docs/tech-stack.yml', 'infra/ci-runner/'] })), '')
+    assert.equal(problems({ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release: REL, pausedIfChanged: ['db/migrations/'], notDeployFiles: ['docs/tech-stack.yml'] }), '')
+    assert.match(problems(row({ notDeployFiles: ['docs/*.yml'] })), /notDeployFiles: "docs\/\*\.yml" has a \* or \?/)
+    assert.match(problems(row({ notDeployFiles: ['db/migrations/'] })), /notDeployFiles: "db\/migrations\/" is also in pausedIfChanged/)
+    assert.match(problems(row({ notDeployFiles: ['../x'] })), /notDeployFiles: must be an array of relative paths/)
+    assert.match(problems(repoEntry({ notDeployFiles: ['docs/tech-stack.yml'] })), /notDeployFiles: only a version-file row/)
+    assert.match(problems({ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], notDeployFiles: ['a.yml'] }), /unknown key "notDeployFiles"/)
   })
 
   it('refuses a half-written row, steps of its own, and a three-part row that pauses', () => {

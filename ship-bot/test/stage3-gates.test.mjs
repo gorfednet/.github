@@ -234,7 +234,7 @@ describe('rolling back to an older build (gate 5: it must accept the live config
 })
 
 describe('--check-paused-paths (gate 3: the literal Dockerfile and compose list matches the repository)', () => {
-  const PAUSED = ['db/migrations/', 'infra/nginx/', 'infra/docker-compose.yml', 'infra/api.Dockerfile', 'infra/worker.Dockerfile', 'infra/ci-runner/Dockerfile', 'infra/llm/docker-compose.model-service.yml']
+  const PAUSED = ['.dockerignore', 'db/migrations/', 'infra/nginx/', 'infra/docker-compose.yml', 'infra/api.Dockerfile', 'infra/worker.Dockerfile', 'infra/ci-runner/Dockerfile', 'infra/llm/docker-compose.model-service.yml']
   // The shape of the BinderCurve repository's tree on 30 November 2026, plus files that look close but are not deploy files.
   const TREE = ['.dockerignore', 'db/migrations/001.sql', 'infra/nginx/templates/x.template', 'infra/docker-compose.yml', 'infra/api.Dockerfile', 'infra/worker.Dockerfile', 'infra/ci-runner/Dockerfile', 'infra/llm/docker-compose.model-service.yml', 'src/lib/testing/composeLoggingContract.test.ts', 'docs/compose-notes.md', 'src/components/Dockerfile.md']
   const run = async ({ tree = TREE, paused = PAUSED, row = {} } = {}) => {
@@ -257,7 +257,7 @@ describe('--check-paused-paths (gate 3: the literal Dockerfile and compose list 
   it('passes when every Dockerfile and compose file is listed and every entry names something', async () => {
     const r = await run()
     assert.equal(r.code, 0, r.text)
-    assert.match(r.text, /matches the repository \(7 entries, 11 files read\)/)
+    assert.match(r.text, /matches the repository \(8 entries, 11 files read\)/)
     assert.equal(r.github.writes.length, 0)
   })
 
@@ -265,7 +265,7 @@ describe('--check-paused-paths (gate 3: the literal Dockerfile and compose list 
     for (const added of ['infra/web.Dockerfile', 'Dockerfile', 'infra/staging/compose.yaml', 'infra/docker-compose.override.yml', 'infra/Dockerfile.dev']) {
       const r = await run({ tree: [...TREE, added] })
       assert.equal(r.code, 2, `${added}: ${r.text}`)
-      assert.match(r.text, new RegExp(`${added.replaceAll('.', '\\.')} is a Dockerfile or compose file that pausedIfChanged does not list`), added)
+      assert.match(r.text, new RegExp(`${added.replaceAll('.', '\\.')} is a Dockerfile or compose file that neither pausedIfChanged nor notDeployFiles lists`), added)
     }
   })
 
@@ -273,6 +273,16 @@ describe('--check-paused-paths (gate 3: the literal Dockerfile and compose list 
     const r = await run({ paused: [...PAUSED.slice(0, 2), 'infra/docker-compse.yml', ...PAUSED.slice(2)] })
     assert.equal(r.code, 2, r.text)
     assert.match(r.text, /lists infra\/docker-compse\.yml, which matches no file/)
+  })
+
+  it('notDeployFiles clears a flagged non-deploy file, and a dead entry in it fails (plan row 1.182)', async () => {
+    const tree = [...TREE, 'docs/tech-stack.yml']
+    assert.equal((await run({ tree })).code, 2)
+    const ok = await run({ tree, row: { notDeployFiles: ['docs/tech-stack.yml'] } })
+    assert.equal(ok.code, 0, ok.text)
+    const dead = await run({ tree, row: { notDeployFiles: ['docs/tech-stack.yml', 'docs/gone.yml'] } })
+    assert.equal(dead.code, 2)
+    assert.match(dead.text, /notDeployFiles lists docs\/gone\.yml, which matches no file/)
   })
 
   it('never passes on a list it could not read: cut short, empty, or an error is exit 1', async () => {
