@@ -57,6 +57,15 @@ describe('isImageOrComposeFile and pausingFiles (plan row 1.178)', () => {
     assert.deepEqual(pausingFiles(v4, ['Dockerfile.md', 'src/container.ts']), [])
   })
 
+  it('a long name with many separators is matched in linear time (no backtracking blow-up)', () => {
+    const long = (head, n) => `${head}${'-a'.repeat(n)}.png`
+    const start = Date.now()
+    for (const f of [long('compose', 60), long('docker-stack', 60), long('x', 60) + '/compose' + '.a'.repeat(60) + '.png', 'compose' + '-'.repeat(60) + '.png']) assert.equal(isImageOrComposeFile(f), false, f)
+    assert.equal(isImageOrComposeFile(`compose${'-a'.repeat(60)}.yml`), true)
+    assert.equal(isImageOrComposeFile(`Dockerfile${'-a'.repeat(60)}.x`), true)
+    assert.ok(Date.now() - start < 100, `took ${Date.now() - start} ms`)
+  })
+
   it('the pause reason says the list needs an entry for an unlisted file only', () => {
     assert.equal(pauseReason(v4, ['api/Dockerfile']), 'pausedIfChanged')
     assert.match(pauseReason(v4, ['worker/Dockerfile-worker']), /^worker\/Dockerfile-worker not in pausedIfChanged: the list needs an entry$/)
@@ -452,7 +461,7 @@ describe('a version-file row in a pass', () => {
     assert.deepEqual(merged(s), [7])
   })
 
-  it('an unlisted Dockerfile or compose file pauses at merge time too (plan rows 1.175 and 1.178), a listed or non-image file does not add one', async () => {
+  it('an unlisted Dockerfile or compose file pauses at merge time too (plan rows 1.175 and 1.178), a listed file pauses as pausedIfChanged and a non-image file adds none', async () => {
     for (const added of ['api/Dockerfile', 'deploy/docker-compose.staging.yml', 'compose.yaml', 'api/Dockerfile-api', 'Dockerfile_prod', 'Containerfile', 'dev.compose.yml', 'docker_compose.yml', 'infra/stack.yml', 'Dockerfile.txt']) {
       const s = start({ changed: [added, 'src/app.ts'] })
       await s.run()
@@ -470,7 +479,7 @@ describe('a version-file row in a pass', () => {
     assert.equal(ok.state().repo(SLUG).blocked, undefined)
     assert.deepEqual(merged(ok), [7])
     assert.ok(ok.runner.commandLines('workspace').some((l) => l.endsWith('push origin refs/tags/v0.22.0.11')))
-    // A Dockerfile the list names adds no pause of its own: the row's deploy merged and tagged.
+    // A Dockerfile the list names pauses through the list itself, not as a missing entry.
     const listed = start({ changed: ['api/Dockerfile', 'src/app.ts'], rows: [row({ pausedIfChanged: ['db/migrations/', 'api/Dockerfile', 'api/Dockerfile-api'] })] })
     await listed.run()
     // A listed file still pauses (it is on the list), and says so as pausedIfChanged, not as a missing entry.
