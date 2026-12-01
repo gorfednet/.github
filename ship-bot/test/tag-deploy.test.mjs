@@ -371,6 +371,17 @@ describe('a version-file row in a pass', () => {
     assert.equal(live.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 1)
   })
 
+  it('a tag with no run started 4 hours on is a stuck deploy: the notice says no run started', async () => {
+    const s = start()
+    await s.run()
+    const notified = s.runner.ofKind('notify').length
+    s.clock.advance(241)
+    await s.run()
+    const said = s.runner.ofKind('notify').map((n) => n.args.join(' ')).slice(notified)
+    assert.match(said[0], /v0\.22\.0\.11 has been out over 4 hours with no run started; if it is stuck, ship-bot --unblock site/)
+    assert.match(s.state().repo(SLUG).blocked.reason, /no milestone-release\.yml run started within 15 minutes/)
+  })
+
   it('the 4-hour notice still fires when the run cannot be read, and when the row lost its workflow', async () => {
     const s = start()
     await s.run()

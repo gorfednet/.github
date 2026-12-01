@@ -393,17 +393,17 @@ export const TAG_RUN_LONG_MS = 4 * 60 * 60_000
 /**
  * Has the tag deploy's run already ended? A Mac asleep or a bot down for hours makes a deploy look long out when its run ended long ago, and
  * the pass that follows settles it, so the long-out notice stays silent. A run that cannot be read, has no id yet or has no workflow to read
- * is not known to be finished, so the notice goes out.
+ * is not known to be finished, so the notice goes out. Returns 'finished', 'none' (no run was ever found: a tag with no run 4 hours on is a stuck deploy, and the notice says so) or 'open'.
  */
 async function runFinished(ctx, repo, workflow, d) {
-  if (!workflow) return false
+  if (!workflow) return 'open'
   try {
     // The merge pass records no run id, so look the run up like watchTagDeploy does: a pass after a long sleep right after a merge has none yet.
     const id = d.runId ?? (await findTagRun(ctx, repo, workflow, d))?.id
-    if (!id) return false
-    return (await ctx.github.getWorkflowRun(repo.slug, id))?.status === 'completed'
+    if (!id) return 'none'
+    return (await ctx.github.getWorkflowRun(repo.slug, id))?.status === 'completed' ? 'finished' : 'open'
   } catch {
-    return false
+    return 'open'
   }
 }
 
@@ -429,11 +429,14 @@ async function watchTagDeploy(ctx, repo, rs) {
   if (ctx.dry) return waiting('a tag deploy is on record (a dry run does not read its run)')
   // Before anything that can throw or return: a run that cannot be read (GitHub 404 or 5xx) or a row that lost its workflow is exactly when the owner needs to hear a deploy is out long.
   // The flag is saved before the send, not after it: with ntfy unset or down the send reports false, and saving only on success would repeat the notice every pass.
-  if (!d.longNotified && ctx.clock.now() - new Date(d.pushedAt) >= TAG_RUN_LONG_MS && !(await runFinished(ctx, repo, workflow, d))) {
+  const longOut = !d.longNotified && ctx.clock.now() - new Date(d.pushedAt) >= TAG_RUN_LONG_MS
+  const ran = longOut ? await runFinished(ctx, repo, workflow, d) : null
+  if (longOut && ran !== 'finished') {
     d.longNotified = true
     ctx.state.save()
-    ctx.say('warn', `${repo.slug}#${d.pr}: the deploy of ${d.tag} has been out over 4 hours`)
-    await notify(ctx, `${repo.name} #${d.pr}: the deploy of ${d.tag} has been out over 4 hours${d.runId ? ` (run ${d.runId})` : ''}; if it is stuck, ship-bot --unblock ${repo.name}`, true)
+    const what = ran === 'none' ? ' with no run started' : d.runId ? ` (run ${d.runId})` : ''
+    ctx.say('warn', `${repo.slug}#${d.pr}: the deploy of ${d.tag} has been out over 4 hours${what}`)
+    await notify(ctx, `${repo.name} #${d.pr}: the deploy of ${d.tag} has been out over 4 hours${what}; if it is stuck, ship-bot --unblock ${repo.name}`, true)
   }
   // The row changed under a running deploy: nothing says which workflow to read, so a person decides.
   if (!workflow) return waiting(`this row no longer names the workflow that deploys ${d.tag}`)
