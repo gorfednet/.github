@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T18:40:46.761Z",
-  "renderedAt": "2026-12-01T18:40:46.761Z",
+  "generatedAt": "2026-12-01T20:37:41.775Z",
+  "renderedAt": "2026-12-01T20:37:41.775Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 5,
       "noPrCount": 7,
       "idlePrCount": 0,
@@ -119,7 +119,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 2,
       "noPrCount": 7,
       "idlePrCount": 1,
@@ -167,7 +167,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 1,
       "noPrCount": 6,
       "idlePrCount": 1,
@@ -185,28 +185,31 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 337,
-          "title": "ship-bot: refuse a patched expectedChecks name no recent merged PR carried (row 1.181)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "0b3c01ccb0e820d8a411f2112f5e69b2713e7907",
-          "ci": "pending",
-          "next": "Merge once the review is clean and CI is green (Desk labels after the Fable read).",
-          "author": "gorfednet"
-        },
-        {
-          "number": 336,
-          "title": "site-deploy: rollback unmarks newer releases in one ssh call (row 1.179)",
+          "number": 339,
+          "title": "site-deploy: rollback follow-ups from 336 (row 1.186)",
           "ageDays": 0,
           "labels": [],
           "draft": false,
           "review": "not-run",
-          "headSha": "f7e7a7da78b143623701082294ffd9527333d7b2",
+          "headSha": "0ef036770cd193c5eb4724144012706c9405272d",
           "ci": "pending",
-          "next": "Merge once review is clean on the new head and CI green (Desk labels after the Fable read; round 1 fixed)",
+          "next": "Merge once CI and review are clean.",
           "author": "gorfednet"
+        },
+        {
+          "number": 338,
+          "title": "build(deps): bump anthropics/claude-code-action from 1.0.276 to 1.0.290 in the actions group across 1 directory",
+          "ageDays": 0,
+          "labels": [
+            "dependencies",
+            "github_actions"
+          ],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "b6d2a1a80a41c71541ce806754cd306754cb23ee",
+          "ci": "red",
+          "next": null,
+          "author": "app/dependabot"
         },
         {
           "number": 306,
@@ -223,7 +226,7 @@
         {
           "number": 297,
           "title": "Register gorfednet/gorfednet (profile) with the fleet and ship-bot (plan row 1.81)",
-          "ageDays": 9,
+          "ageDays": 10,
           "labels": [],
           "draft": false,
           "review": "findings",
@@ -679,7 +682,7 @@
       "duplicatePrs": [],
       "lastDeploy": null,
       "incidents7d": 0,
-      "dependabotRed": 0,
+      "dependabotRed": 1,
       "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
@@ -796,12 +799,12 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 5,
       "noPrCount": 5,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
@@ -906,7 +909,7 @@
       "idlePrs": [
         {
           "number": 4,
-          "idleDays": 9
+          "idleDays": 10
         }
       ],
       "duplicatePrs": [],
@@ -940,7 +943,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 31,
+      "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 23,
@@ -1007,11 +1010,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-01T18:40:46.761Z",
+    "measuredAt": "2026-12-01T20:37:41.775Z",
     "counts": {
       "pr": {
-        "total": 136,
-        "orphans": 71
+        "total": 135,
+        "orphans": 67
       },
       "session": null,
       "worktree": null,
@@ -1025,16 +1028,8 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#337",
-        "label": "ship-bot: refuse a patched expectedChecks name no recent merged PR carried (row 1.181)",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#336",
-        "label": "site-deploy: rollback unmarks newer releases in one ssh call (row 1.179)",
+        "ref": "#339",
+        "label": "site-deploy: rollback follow-ups from 336 (row 1.186)",
         "private": false,
         "lapsed": false
       },
@@ -1159,12 +1154,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 61,
+    "hiddenPrivate": 58,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-01T18:41:55.354Z",
+    "measuredAt": "2026-12-01T20:38:36.781Z",
     "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
