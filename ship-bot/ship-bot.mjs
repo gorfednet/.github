@@ -168,6 +168,7 @@ export function parseArgs(argv) {
   if (args.checkPausedPaths && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed || args.checkRollback)) throw new Error('--check-paused-paths only reads; it takes no other action')
   if (args.checkRollback && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed)) throw new Error('--check-rollback only reads; it takes no other action')
   if (args.checkPatch && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed || args.checkRollback || args.checkPausedPaths || args.checkTagRuleset)) throw new Error('--check-patch only reads; it takes no other action')
+  if (args.checkPatch && (args.validate || args.board || args.planTag || args.checkPreflight)) throw new Error('--check-patch cannot be combined with --validate, --board, --plan-tag or --check-preflight')
   if (args.liveId !== undefined && !args.recordDeployed) throw new Error('--live-id is only for --record-deployed')
   if (args.planTag && (args.mode === 'live' || !Number.isSafeInteger(args.planTag.number) || args.planTag.number <= 0)) throw new Error('--plan-tag takes a repo name and a pull request number, and only reads; it cannot be used with --live')
   args.mode ??= 'dry-run'

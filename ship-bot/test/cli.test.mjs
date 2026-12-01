@@ -1027,10 +1027,34 @@ describe('--check-patch', () => {
     for (const n of ['ci-runner', 'test', 'ci-runner / tes']) assert.ok(out.includes(`carried "${n}"`), n)
   })
 
-  it('accepts a name that ran on only 1 of the 3 merged pull requests', async () => {
-    const gh = new FakeGitHub({ mergedPulls: three, runsBySha: { s3: greenRuns(['trailers / trailers']), s1: greenRuns(['a']), s2: greenRuns(['a']) } })
+  it('accepts a name that ran on the newest merged PR only', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runsBySha: { s1: greenRuns(['trailers / trailers']), s2: greenRuns(['a']), s3: greenRuns(['a']) } })
     const { code } = await check({ repos: { [slug]: { expectedChecks: ['trailers / trailers'] } } }, gh)
     assert.equal(code, 0)
+  })
+
+  it('row 1.184: refuses a name renamed away on the newest PR, though 2 older ones carried it', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runsBySha: { s1: greenRuns(['new']), s2: greenRuns(['old']), s3: greenRuns(['old']) } })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['old'] } } }, gh)
+    assert.equal(code, 1, out)
+    assert.match(out, /"old" ran on an older sampled PR but not on the newest, #5/)
+    const allowed = await check({ repos: { [slug]: { expectedChecks: ['old'] } }, allowUnseen: { [slug]: ['old'] } }, gh)
+    assert.equal(allowed.code, 0, allowed.out)
+  })
+
+  it('row 1.184: a low quota stops the check before it reads, as an error', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) })
+    gh.lowQuota = () => ({ remaining: 100, resetAt: '2026-10-09T13:00:00Z', resource: 'core' })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['x'] } } }, gh)
+    assert.equal(code, 1, out)
+    assert.match(out, /could not check: GitHub quota low/)
+    assert.equal(gh.calls.filter((c) => c.name === 'listCheckRuns').length, 0)
+  })
+
+  it('row 1.184: it cannot be combined with --validate, --board, --plan-tag or --check-preflight', () => {
+    for (const other of [['--validate'], ['--board'], ['--plan-tag', 'site', '7'], ['--check-preflight']]) {
+      assert.throws(() => parseArgs(['--check-patch', 'p.json', ...other]), /--check-patch cannot be combined/, other.join(' '))
+    }
   })
 
   it('a repository with no merged pull request fails closed, and passes only with an explicit allowance', async () => {
@@ -1083,7 +1107,7 @@ describe('--check-patch, round 4 (row 1.181)', () => {
     assert.equal(a.code, 1, a.out)
     assert.match(a.out, /carried "caller"/)
     assert.match(a.out, /carried "other"/)
-    const ok = await check({ repos: { [slug]: { expectedChecks: ['caller'] } } }, new FakeGitHub({ mergedPulls: three, runsBySha: { s1: [run('caller', 'skipped')], s2: [run('caller', 'success')], s3: [run('caller', 'skipped')] } }))
+    const ok = await check({ repos: { [slug]: { expectedChecks: ['caller'] } } }, new FakeGitHub({ mergedPulls: three, runsBySha: { s1: [run('caller', 'success')], s2: [run('caller', 'skipped')], s3: [run('caller', 'skipped')] } }))
     assert.equal(ok.code, 0, ok.out)
     assert.match(ok.out, /"caller" on 1 of 3 sampled PRs/)
   })
