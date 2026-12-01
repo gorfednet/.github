@@ -367,6 +367,32 @@ describe('command line', () => {
       })
     })
 
+    describe('a version-file row (release.parts 4, plan row 1.178): an unlisted Dockerfile or compose file counts as paused too', () => {
+      const REL = { tagPrefix: 'v', parts: 4, versionFile: 'site-version.txt', workflow: 'milestone-release.yml', smokeJob: 'post-deploy-smoke', rollbackJob: 'rollback' }
+      const v4 = { configOverrides: { repos: [repoEntry({ envFiles: [], release: REL, deploy: [], setup: [], pausedIfChanged: ['db/migrations/', 'api/Dockerfile'] })] } }
+      // A deploy on record, and a diff from that base: the fixture's own default has none.
+      const v4Harness = () => recordHarness({ ...v4, repoState: { lastDeployedSha: OLD }, compares: { [`${OLD}...${NEW}`]: 'ahead' } })
+
+      it('refuses when a Dockerfile the list does not name changed since the recorded deploy, and says the list needs an entry', async () => {
+        const h = v4Harness()
+        h.github.compareFileLists[`${OLD}...${NEW}`] = ['src/app.js', 'worker/Dockerfile-worker']
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+        assert.match(h.text(), /worker\/Dockerfile-worker not in pausedIfChanged: the list needs an entry\) changed since the recorded deploy ddddddd/)
+        assert.equal(h.read().lastDeployedSha, OLD)
+      })
+
+      it('records when only docs and source files that mention one changed, and refuses a listed one as pausedIfChanged', async () => {
+        const ok = v4Harness()
+        ok.github.compareFileLists[`${OLD}...${NEW}`] = ['docs/compose.md', 'src/container.ts', 'Dockerfile.md']
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], ok.deps), 0, ok.text())
+        assert.equal(ok.read().lastDeployedSha, NEW)
+        const listed = v4Harness()
+        listed.github.compareFileLists[`${OLD}...${NEW}`] = ['api/Dockerfile']
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], listed.deps), 2, listed.text())
+        assert.match(listed.text(), /api\/Dockerfile \(pausedIfChanged\) changed since/)
+      })
+    })
+
     describe('a pausedIfChanged row through the real GitHub client (a stub answers the compare endpoints)', () => {
       const paused = { configOverrides: { repos: [repoEntry({ envFiles: [], pausedIfChanged: ['server/'] })] } }
       /** The real client over a stub fetch: `files` is what GitHub's compare returns for OLD...NEW. */

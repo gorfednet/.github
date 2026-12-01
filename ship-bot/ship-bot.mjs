@@ -48,7 +48,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BOARD_FILE, formatBoard, readBoard, writeBoard } from './lib/board.mjs'
 import { plannedTag, runOnce, selectRepos } from './lib/bot.mjs'
-import { pausedPathsDrift, pausingFiles } from './lib/deploy.mjs'
+import { pauseReason, pausedPathsDrift, pausingFiles } from './lib/deploy.mjs'
 import { ping as heartbeat } from './lib/heartbeat.mjs'
 import { ConfigError, expandHome, loadConfig, validateConfig } from './lib/config.mjs'
 import { mintInstallationToken } from './lib/app-auth.mjs'
@@ -1161,7 +1161,7 @@ async function recordDeployed(config, { name, sha: given }, liveId, deps, print)
       }
       if (!files) return refuse(`GitHub's list of files changed since ${rs.lastDeployedSha.slice(0, 7)} may be partial, so the pausedIfChanged paths cannot be checked.`)
       const hit = pausingFiles(repo, files)
-      if (hit.length) return refuse(`${hit.slice(0, 5).join(', ')}${hit.length > 5 ? ` and ${hit.length - 5} more` : ''} (pausedIfChanged) changed since the recorded deploy ${rs.lastDeployedSha.slice(0, 7)}, and a hand record cannot prove those parts were deployed. Deploy them by hand and use --unblock --deployed on the paused merge instead.`)
+      if (hit.length) return refuse(`${hit.slice(0, 5).join(', ')}${hit.length > 5 ? ` and ${hit.length - 5} more` : ''} (${pauseReason(repo, hit)}) changed since the recorded deploy ${rs.lastDeployedSha.slice(0, 7)}, and a hand record cannot prove those parts were deployed. Deploy them by hand and use --unblock --deployed on the paused merge instead.`)
     }
     const was = rs.lastDeployedSha
     rs.lastDeployedSha = sha

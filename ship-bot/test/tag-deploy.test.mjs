@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { validateConfig } from '../lib/config.mjs'
+import { isImageOrComposeFile, pauseReason, pausingFiles } from '../lib/deploy.mjs'
 import { planDeploy } from '../lib/deploy-plan.mjs'
 import { planVersionFileTag, tagDeployStatus } from '../lib/release.mjs'
 import { FakeGitHub, MERGE, SLUG, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
@@ -42,6 +43,27 @@ describe('planVersionFileTag: the tag is the version', () => {
   })
 })
 
+describe('isImageOrComposeFile and pausingFiles (plan row 1.178)', () => {
+  const v4 = { release: REL, pausedIfChanged: ['api/Dockerfile', 'db/migrations/'] }
+  it('names every spelling of an image or compose file, and not a doc or source file that mentions one', () => {
+    for (const f of ['Dockerfile', 'api.Dockerfile', 'Dockerfile.dev', 'Dockerfile-api', 'Dockerfile_prod', 'Dockerfile.txt', 'Containerfile', 'docker-compose.yml', 'docker_compose.yml', 'compose.prod.yaml', 'dev.compose.yml', 'stack.yml', 'a/b/Dockerfile-api']) assert.equal(isImageOrComposeFile(f), true, f)
+    for (const f of ['Dockerfile.md', 'docs/compose.md', 'container.ts', 'src/dockerfile-notes.ts', 'composer.yml', 'stack.ts', 'Dockerfiles', 'README.md']) assert.equal(isImageOrComposeFile(f), false, f)
+  })
+
+  it('a listed image file adds no second entry; an unlisted one is added once; a non-version-file row adds nothing', () => {
+    assert.deepEqual(pausingFiles(v4, ['api/Dockerfile', 'src/app.ts']), ['api/Dockerfile'])
+    assert.deepEqual(pausingFiles(v4, ['api/Dockerfile', 'worker/Dockerfile-worker', 'db/migrations/1.sql']), ['api/Dockerfile', 'db/migrations/1.sql', 'worker/Dockerfile-worker'])
+    assert.deepEqual(pausingFiles({ pausedIfChanged: ['api/'] }, ['worker/Dockerfile']), [])
+    assert.deepEqual(pausingFiles(v4, ['Dockerfile.md', 'src/container.ts']), [])
+  })
+
+  it('the pause reason says the list needs an entry for an unlisted file only', () => {
+    assert.equal(pauseReason(v4, ['api/Dockerfile']), 'pausedIfChanged')
+    assert.match(pauseReason(v4, ['worker/Dockerfile-worker']), /^worker\/Dockerfile-worker not in pausedIfChanged: the list needs an entry$/)
+    assert.match(pauseReason(v4, ['api/Dockerfile', 'x/Dockerfile']), /^pausedIfChanged; x\/Dockerfile not in pausedIfChanged/)
+  })
+})
+
 describe('planDeploy on a version-file row', () => {
   const ctx = (file) => ({ tags: async () => TAGS, versionFile: async () => file, mainSha: async () => 'a', headCovers: async () => 'ahead', repoState: {} })
   const row = { release: REL, deployOn: 'merge' }
@@ -79,6 +101,14 @@ describe('config: release.parts 4', () => {
   it('accepts the row: no deploy steps, pausedIfChanged allowed', () => {
     assert.equal(problems(row()), '')
     assert.equal(problems({ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release: REL, pausedIfChanged: ['db/migrations/'] }), '')
+  })
+
+  it('refuses a version-file row with an empty or missing pausedIfChanged list: the unlisted-image-file pause needs the literal list (plan row 1.178)', () => {
+    assert.match(problems(row({ pausedIfChanged: [] })), /pausedIfChanged: a version-file row \(release\.parts 4\) needs a non-empty literal list/)
+    const missing = { ...row() }
+    delete missing.pausedIfChanged
+    assert.match(problems(missing), /pausedIfChanged: a version-file row \(release\.parts 4\) needs a non-empty literal list/)
+    assert.equal(problems(row({ pausedIfChanged: ['api/Dockerfile'] })), '')
   })
 
   it('refuses a glob in pausedIfChanged: a pattern is a path or a dir/ prefix, so a glob would match nothing and never pause', () => {
@@ -422,23 +452,31 @@ describe('a version-file row in a pass', () => {
     assert.deepEqual(merged(s), [7])
   })
 
-  it('an unlisted Dockerfile or compose file pauses at merge time too (plan row 1.175), a listed or non-image file does not add one', async () => {
-    for (const added of ['api/Dockerfile', 'deploy/docker-compose.staging.yml', 'compose.yaml']) {
+  it('an unlisted Dockerfile or compose file pauses at merge time too (plan rows 1.175 and 1.178), a listed or non-image file does not add one', async () => {
+    for (const added of ['api/Dockerfile', 'deploy/docker-compose.staging.yml', 'compose.yaml', 'api/Dockerfile-api', 'Dockerfile_prod', 'Containerfile', 'dev.compose.yml', 'docker_compose.yml', 'infra/stack.yml', 'Dockerfile.txt']) {
       const s = start({ changed: [added, 'src/app.ts'] })
       await s.run()
       assert.deepEqual(merged(s), [7], added)
       assert.equal(s.runner.commandLines('workspace').some((l) => / tag |refs\/tags/.test(l)), false, added)
       assert.equal(s.state().repo(SLUG).blocked.pausedSha, MERGE, added)
       assert.match(s.state().repo(SLUG).blocked.reason, new RegExp(added.replace(/[.]/g, '\\.')), added)
+      // The text says the list needs an entry, not that the file is "pausedIfChanged" when the list does not name it.
+      assert.match(s.state().repo(SLUG).blocked.reason, /not in pausedIfChanged: the list needs an entry/, added)
+      assert.match(bodies(s).join('\n'), /not in pausedIfChanged: the list needs an entry/, added)
     }
-    // Near misses: a docs file about compose, and a source file, change nothing about the tag.
-    const ok = start({ changed: ['docs/compose.md', 'src/dockerfile-notes.ts'] })
+    // Near misses: docs and source files that only mention one change nothing about the tag. The deploy merged and tagged.
+    const ok = start({ changed: ['docs/compose.md', 'src/dockerfile-notes.ts', 'Dockerfile.md', 'src/container.ts', 'composer.yml'] })
     await ok.run()
     assert.equal(ok.state().repo(SLUG).blocked, undefined)
-    // A row with no literal list (pausedIfChanged empty) is left as it was.
-    const bare = start({ changed: ['api/Dockerfile'], rows: [row({ pausedIfChanged: [] })] })
-    await bare.run()
-    assert.equal(bare.state().repo(SLUG).blocked, undefined)
+    assert.deepEqual(merged(ok), [7])
+    assert.ok(ok.runner.commandLines('workspace').some((l) => l.endsWith('push origin refs/tags/v0.22.0.11')))
+    // A Dockerfile the list names adds no pause of its own: the row's deploy merged and tagged.
+    const listed = start({ changed: ['api/Dockerfile', 'src/app.ts'], rows: [row({ pausedIfChanged: ['db/migrations/', 'api/Dockerfile', 'api/Dockerfile-api'] })] })
+    await listed.run()
+    // A listed file still pauses (it is on the list), and says so as pausedIfChanged, not as a missing entry.
+    assert.equal(listed.state().repo(SLUG).blocked.pausedSha, MERGE)
+    assert.doesNotMatch(listed.state().repo(SLUG).blocked.reason, /the list needs an entry/)
+    assert.match(listed.state().repo(SLUG).blocked.reason, /\(pausedIfChanged\)/)
   })
 
   it('refuses before the merge when the version file is on a lower line, and blocks when the merge commit\'s file cannot be planned', async () => {
