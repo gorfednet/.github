@@ -1025,6 +1025,15 @@ describe('--check-patch', () => {
     assert.equal(none.code, 0, none.out)
   })
 
+  it('a patch that removes requireChecksAfterLabel samples every merged PR, not the labelled ones', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) })
+    const h = harness({ live: false, github: gh, configOverrides: { repos: [repoEntry({ requireChecksAfterLabel: true })] } })
+    const file = join(h.config.stateDir, '..', 'patch.json')
+    writeFileSync(file, JSON.stringify({ label: 'p', repos: { [slug]: { requireChecksAfterLabel: null, expectedChecks: ['x'] } } }))
+    assert.equal(await main(['--check-patch', file], h.deps), 0, h.out.join('\n'))
+    assert.deepEqual(gh.calls.filter((c) => c.name === 'listMergedPulls').map((c) => c.args), [[slug, 3]])
+  })
+
   it('only reads: it cannot be combined with another action', () => {
     assert.throws(() => parseArgs(['--check-patch', 'p.json', '--live']), /only reads/)
   })

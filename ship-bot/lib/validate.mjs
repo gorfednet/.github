@@ -138,7 +138,9 @@ export async function checkPatchedNames({ patch, config, github, sample = VALIDA
     results.push(result)
     try {
       const live = config?.repos?.find((r) => r.slug === slug)
-      const afterLabel = (row.requireChecksAfterLabel ?? live?.requireChecksAfterLabel) === true
+      // A key the patch sets to null is removed by applyPatch, so it must not fall back to the live row.
+      const own = Object.hasOwn(row, 'requireChecksAfterLabel') ? row.requireChecksAfterLabel : live?.requireChecksAfterLabel
+      const afterLabel = own === true
       const pulls = afterLabel ? await github.listMergedPulls(slug, sample, READY_LABEL) : await github.listMergedPulls(slug, sample)
       const seen = new Set()
       for (const pr of pulls) {
