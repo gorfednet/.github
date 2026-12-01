@@ -600,12 +600,12 @@ else
   exit 7
 fi
 mkdir -p \"\$d/verified\"
+: > \"\$d/verified/${id}\"
 for m in \$(ls -1 \"\$d/verified\"); do
   if [ \"\$m\" != '${id}' ] && [ \"\$(printf '%s\\n%s\\n' '${id}' \"\$m\" | sort | tail -n 1)\" = \"\$m\" ]; then
     rm -f \"\$d/verified/\$m\"
   fi
-done
-: > \"\$d/verified/${id}\""
+done"
 }
 
 # Names of marked releases, one per line.
@@ -1475,8 +1475,22 @@ cmd_rollback() {
   # unmarks every release newer than it, so the caller's failed-live-check path and an
   # operator's step back by id leave the same state: the newest marker is current.
   remote_land "${target}"
-  if [[ -z "${want}" ]]; then require_helper_tip warn; fi
   echo "current -> releases/${target} (was ${cur})"
+  # The no-id rollback's stale-helper check fetches from origin with no timeout, so it
+  # runs last: after the switch and the live check, with their exit code kept (row 1.186).
+  # A subshell with its own set -e keeps the old fail-fast behaviour while the exit
+  # code is read without ending this shell.
+  local rc=0
+  set +e
+  ( set -e; rollback_verify )
+  rc=$?
+  set -e
+  if [[ -z "${want}" ]]; then require_helper_tip warn; fi
+  return "${rc}"
+}
+
+# The part of a rollback after the switch: the Pages notice, then the live check.
+rollback_verify() {
   # When Pages serves the domain, switching nginx changes nothing a visitor sees and
   # the domain cannot show what nginx serves. A registry that cannot be read here
   # must not stop a rollback, so anything but a clear "pages" takes the usual check.

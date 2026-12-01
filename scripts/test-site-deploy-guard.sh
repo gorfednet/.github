@@ -250,7 +250,25 @@ mkdir -p "${rb}/releases/20260101T000001Z-aaa" "${rb}/releases/20260101T000002Z-
 : > "${rb}/verified/20260101T000001Z-aaa"
 ln -s releases/20260101T000002Z-bbb "${rb}/current"
 printf 'SITE=example.test\nSITE_SSH=local\nSITE_ROOT=%s\n' "${rb_root}" > "${c}/.deploy-env"
-( cd "${c}" && PATH="${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1 || true
+# A git shim records whether current still pointed at -bbb when ls-remote ran: the warn
+# check must come after the switch (row 1.186).
+real_git="$(command -v git)"
+mkdir -p "${tmp_dir}/gitshim"
+cat > "${tmp_dir}/gitshim/git" <<SHIM
+#!/bin/bash
+for a in "\$@"; do
+  if [[ "\$a" == ls-remote && "\$(readlink "${rb}/current")" == releases/20260101T000002Z-bbb ]]; then
+    echo "ls-remote ran before the switch" >> "${tmp_dir}/order.log"
+  fi
+done
+exec "${real_git}" "\$@"
+SHIM
+chmod +x "${tmp_dir}/gitshim/git"
+rm -f "${tmp_dir}/order.log"
+if ! ( cd "${c}" && PATH="${tmp_dir}/gitshim:${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1; then
+  cat "${tmp_dir}/out" >&2; fail "rollback with no id must exit 0 when only the helper check warns"
+fi
+[[ ! -e "${tmp_dir}/order.log" ]] || fail "the stale-helper check must run after the switch, not before"
 [[ "$(readlink "${rb}/current")" == releases/20260101T000001Z-aaa ]] || { cat "${tmp_dir}/out" >&2; fail "rollback with no id must switch despite a stale helper"; }
 grep -q 'never blocked by this check' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "rollback with no id must warn about the stale helper"; }
 git -C "${helper_repo}" pull -q --ff-only
