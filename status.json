@@ -1,35 +1,35 @@
 {
-  "generatedAt": "2026-12-01T20:37:41.775Z",
-  "renderedAt": "2026-12-01T20:37:41.775Z",
+  "generatedAt": "2026-12-01T22:34:28.227Z",
+  "renderedAt": "2026-12-01T22:34:28.227Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 20,
+      "mainRed": false,
+      "openPrCount": 18,
       "lapsedBacklogCount": 26,
       "noPrCount": 81,
-      "idlePrCount": 16,
+      "idlePrCount": 10,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 11,
+      "dependabotRedCount": 10,
       "kitVersion": "0.80.0",
       "kitPin": {
         "version": "0.80.0",
         "vendored": true
       },
-      "alertsOverdue": 42
+      "alertsOverdue": 20
     },
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 10,
       "lapsedBacklogCount": 30,
       "noPrCount": 37,
       "idlePrCount": 8,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.74.0",
+      "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
@@ -71,7 +71,7 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 3,
       "lapsedBacklogCount": 2,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -103,7 +103,7 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -119,7 +119,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 2,
       "noPrCount": 7,
       "idlePrCount": 1,
@@ -167,7 +167,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 1,
       "noPrCount": 6,
       "idlePrCount": 1,
@@ -185,15 +185,15 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 339,
-          "title": "site-deploy: rollback follow-ups from 336 (row 1.186)",
+          "number": 343,
+          "title": "ship-bot: --check-patch follow-ups (row 1.184)",
           "ageDays": 0,
           "labels": [],
           "draft": false,
-          "review": "not-run",
-          "headSha": "0ef036770cd193c5eb4724144012706c9405272d",
-          "ci": "pending",
-          "next": "Merge once CI and review are clean.",
+          "review": "findings",
+          "headSha": "c567a55ddd80a2289156b92e40cd90f69277557f",
+          "ci": "green",
+          "next": "Merge once CI and review are clean (R2: Desk reads with Fable after a clean review). Round 1 fixed in one push (newest by merged_at); `claude review` commented once.",
           "author": "gorfednet"
         },
         {
@@ -233,18 +233,6 @@
           "headSha": "8da1e243a19ee9207801f69fada0fe1031d2a0df",
           "ci": "green",
           "next": "Desk labels after a clean review of the head (ship-bot, fleet.json and config paths are control-plane). Comment `claude review` once the head is non-draft",
-          "author": "gorfednet"
-        },
-        {
-          "number": 281,
-          "title": "Fleet status: public repository faces and release lag (plan 1.66)",
-          "ageDays": 10,
-          "labels": [],
-          "draft": true,
-          "review": "findings",
-          "headSha": "efc354c71f74b3741e9729ffe476d2aea95f3561",
-          "ci": "green",
-          "next": "merge once review reads clean (Desk labels)",
           "author": "gorfednet"
         },
         {
@@ -681,19 +669,27 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
+      "mainSha": "a67fb37742094aea4ed687c05581e184d1d6d16d",
       "incidents7d": 0,
       "dependabotRed": 1,
       "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
-      "alertsOverdue": 3
+      "alertsOverdue": 3,
+      "face": {
+        "description": true,
+        "homepage": false,
+        "topics": 9,
+        "release": null,
+        "unreleasedDays": null
+      }
     },
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 8,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
@@ -755,13 +751,21 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
+      "mainSha": "fb4488c98887650cc16b296b321501ffa2d4571c",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
       "kitPin": {
         "none": true
       },
-      "alertsOverdue": 0
+      "alertsOverdue": 0,
+      "face": {
+        "description": true,
+        "homepage": false,
+        "topics": 17,
+        "release": "v0.2.0",
+        "unreleasedDays": 42
+      }
     },
     {
       "slug": "gorfednet/career-portfolio",
@@ -877,13 +881,21 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
+      "mainSha": "52c8c929225a3f85c3c396eed170e2f51852e2c4",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
       "kitPin": {
         "none": true
       },
-      "alertsOverdue": 0
+      "alertsOverdue": 0,
+      "face": {
+        "description": true,
+        "homepage": false,
+        "topics": 11,
+        "release": "v1.3.0",
+        "unreleasedDays": 10
+      }
     },
     {
       "slug": "gorfednet/plex-lastfm-sync",
@@ -914,6 +926,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
+      "mainSha": "4732d4f70ccdfa490c577fcfdadd3744b00f990c",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -921,6 +934,13 @@
         "none": true
       },
       "alertsOverdue": null,
+      "face": {
+        "description": true,
+        "homepage": false,
+        "topics": 18,
+        "release": "v1.0.0",
+        "unreleasedDays": 3
+      },
       "alertsUnread": "alerts-off"
     },
     {
@@ -943,12 +963,12 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 28,
+      "openPrCount": 29,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 23,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "kitVersion": null,
       "kitPin": {
         "ref": "kit-v0.81.0",
@@ -1010,11 +1030,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-01T20:37:41.775Z",
+    "measuredAt": "2026-12-01T22:34:28.227Z",
     "counts": {
       "pr": {
-        "total": 135,
-        "orphans": 67
+        "total": 130,
+        "orphans": 65
       },
       "session": null,
       "worktree": null,
@@ -1028,8 +1048,8 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#339",
-        "label": "site-deploy: rollback follow-ups from 336 (row 1.186)",
+        "ref": "#343",
+        "label": "ship-bot: --check-patch follow-ups (row 1.184)",
         "private": false,
         "lapsed": false
       },
@@ -1154,13 +1174,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 58,
+    "hiddenPrivate": 56,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-01T20:38:36.781Z",
-    "branches": 48,
+    "measuredAt": "2026-12-01T22:35:26.239Z",
+    "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
