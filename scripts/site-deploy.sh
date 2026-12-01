@@ -539,9 +539,51 @@ for r in \$(ls -1 | sed '/\\.partial\$/d' | sort -r); do
   if [ \"\$r\" = \"\$cur\" ]; then continue; fi
   if [ -n \"\$keep\" ] && [ \"\$r\" = \"\$keep\" ]; then continue; fi
   echo \"pruned release \$r\"
-  rm -rf -- \"\$r\"
+  rm -rf -- \"\$r\" \"../verified/\$r\"
 done
 find . -maxdepth 1 -type d -name '*.partial' -mmin +60 -print -exec rm -rf {} +"
+}
+
+# remote_mark_ok <release-id>: record that this release finished a deploy whose live
+# check passed (or that had none to run). The marker lives outside the release, in
+# <site>/verified/<id>, because a release directory is served and immutable. A
+# rollback with no id steps back only to a marked release (row 1.177): failed
+# deploys are kept for inspection and sit between current and the last good one.
+remote_mark_ok() {
+  local id="$1"
+  remote "set -eu
+mkdir -p '${SITE_DIR}/verified'
+: > '${SITE_DIR}/verified/${id}'"
+}
+
+# remote_backfill_marker <release-id>: a site deployed before markers existed has no
+# verified/ directory. The release that is current when the first marking deploy runs
+# was live and serving, so it is marked once, or a rollback with no id right after
+# that deploy would find nothing to step back to. Never touches a site that already
+# has markers.
+remote_backfill_marker() {
+  local id="$1"
+  [[ -n "${id}" ]] || return 0
+  remote "set -eu
+d='${SITE_DIR}'
+if [ ! -d \"\$d/verified\" ] && [ -d \"\$d/releases/${id}\" ]; then
+  mkdir -p \"\$d/verified\"
+  : > \"\$d/verified/${id}\"
+fi"
+}
+
+# remote_unmark <release-id>: drop a marker. A release rolled away from is never a
+# rollback target again (row 1.177, review round 3).
+remote_unmark() {
+  local id="$1"
+  remote "set -eu
+rm -f '${SITE_DIR}/verified/${id}'"
+}
+
+# Names of marked releases, one per line.
+remote_verified() {
+  remote "set -eu
+if [ -d '${SITE_DIR}/verified' ]; then ls -1 '${SITE_DIR}/verified'; fi"
 }
 
 # Names of releases, newest first, one per line (partials excluded).
@@ -1247,11 +1289,13 @@ publish_dapyllil() {
     die "release refused (exit ${check}); nothing was published and current is unchanged"
   fi
 
+  remote_backfill_marker "${prev}"
   remote_promote "${id}"
   remote_switch "${id}"
   echo "current -> releases/${id}"
   if ((serving == 0)); then
     echo "dapyllil NOT CHECKED: the domain is served by Pages (\"live\": \"pages\"), so no request can show what nginx serves. No live check, no rollback."
+    remote_mark_ok "${id}"
     remote_prune "${prev}"
     return 0
   fi
@@ -1264,11 +1308,13 @@ publish_dapyllil() {
   url="$(live_url)"
   if [[ -z "${url}" ]]; then
     echo "Live check skipped: no SITE_LIVE_URL and ${SITE} is not a fleet.json slug."
+    remote_mark_ok "${id}"
     remote_prune "${prev}"
     return 0
   fi
   [[ "${SITE_NO_INDEX}" == 1 ]] || artefact="${src%/}/index.html"
   if verify_live "${url}" "${artefact}"; then
+    remote_mark_ok "${id}"
     remote_prune "${prev}"
     return 0
   fi
@@ -1368,13 +1414,24 @@ cmd_rollback() {
       die "'${want}' is not a release id"
     target="${want}"
   else
+    # Only a release that finished a successful deploy counts. A failed deploy is
+    # kept on disk and sits between current and the last good release (row 1.177).
+    local marked
+    marked="$(remote_verified)"
     while IFS= read -r name; do
-      if [[ "${name}" < "${cur}" ]]; then target="${name}"; break; fi
+      if [[ "${name}" < "${cur}" ]] && grep -qxF -- "${name}" <<<"${marked}"; then target="${name}"; break; fi
     done < <(remote_releases)
-    [[ -n "${target}" ]] || die "no release older than ${cur} to roll back to"
+    [[ -n "${target}" ]] || die "no release older than ${cur} is marked as a successful deploy, so there is nothing safe to step back to; run 'rollback <id>' with an id from 'list'"
   fi
   [[ "${target}" != "${cur}" ]] || die "${target} is already current"
   remote_switch "${target}"
+  # In the same step, so the current release always carries a marker: the target is
+  # marked, since it is live and serving now. Only a rollback with no id, the caller's
+  # failed-live-check path, unmarks the release it leaves: that release passed this
+  # script's byte-compare and still failed the caller's check, so it must not be a
+  # target again. A rollback by id is an operator move and leaves the departing marker.
+  remote_mark_ok "${target}"
+  [[ -n "${want}" ]] || remote_unmark "${cur}"
   echo "current -> releases/${target} (was ${cur})"
   # When Pages serves the domain, switching nginx changes nothing a visitor sees and
   # the domain cannot show what nginx serves. A registry that cannot be read here

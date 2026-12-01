@@ -416,6 +416,7 @@ reset
 STUB_BODY_FILE="${served}" FAKE_WRANGLER_SERVES="${served}" must_run 'the domain on Pages and "live": "pages"' deploy dist
 flipped="$(current_id)"
 assert "live pages: nginx still gets the release" test "${flipped}" != "${base}" -a -f "${site_dir}/releases/${flipped}/index.html"
+assert "live pages: the release is marked as a successful deploy" test -f "${site_dir}/verified/${flipped}"
 assert "live pages: the deploy says loudly that nginx was not checked" grep -q 'NOT CHECKED: the domain is served by Pages' "${out}"
 assert "live pages: Pages got the release" cmp -s "${src}/index.html" "${served}"
 assert "live pages: pages.dev and the domain are each checked once, after the upload" test "$(curl_count "https://${PAGES_DEV}/")" = 1 -a "$(curl_count 'https://example.test/')" = 1
