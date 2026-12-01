@@ -1206,7 +1206,11 @@ publish_pages() {
 # that reaches the host (row 1.179): a stale clone runs an old copy of this script, with
 # old checks or none (2026-10-20: the clone was 4 commits behind and its site-deploy.sh
 # had no require_merged_tip at all).
+# With "warn" a failure is printed and the command goes on: the no-id rollback is the
+# automatic recovery from a failed live check, and a network blip or a merge to this
+# repository since the deploy must never leave the bad release serving.
 require_helper_tip() {
+  local mode="${1:-refuse}"
   if ! require_merged_tip "${SCRIPT_DIR}" "" 2>"${TMPDIR:-/tmp}/site-deploy-self.$$"; then
     {
       echo "[site-deploy] The deploy helper itself is not the merged tip of its repository (${SCRIPT_DIR%/scripts}):"
@@ -1214,6 +1218,10 @@ require_helper_tip() {
       echo "[site-deploy] Fix: git -C '${SCRIPT_DIR%/scripts}' pull --ff-only, then run it again."
     } >&2
     rm -f "${TMPDIR:-/tmp}/site-deploy-self.$$"
+    if [[ "${mode}" == warn ]]; then
+      echo "[site-deploy] Going on: a rollback with no id is the recovery path and is never blocked by this check." >&2
+      return 0
+    fi
     exit 1
   fi
   if [[ -s "${TMPDIR:-/tmp}/site-deploy-self.$$" ]]; then cat "${TMPDIR:-/tmp}/site-deploy-self.$$" >&2; fi
@@ -1437,7 +1445,7 @@ cmd_prune() {
 
 cmd_rollback() {
   local want="${1:-}"
-  require_helper_tip
+  if [[ -n "${want}" ]]; then require_helper_tip; else require_helper_tip warn; fi
   load_config
   approve_ssh
   local cur name target=""

@@ -234,7 +234,7 @@ fi
 grep -q 'deploy helper itself is not the merged tip' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "self-check: the refusal must name the helper"; }
 [[ ! -s "${tmp_dir}/calls.log" ]] || fail "a stale helper must not reach ssh or rsync"
 # rollback and list reach the host too, so they refuse a stale helper the same way (row 1.179)
-for sub in "rollback" "rollback some-id" "list"; do
+for sub in "rollback some-id" "list"; do
   : > "${tmp_dir}/calls.log"
   # shellcheck disable=SC2086
   if ( cd "${c}" && PATH="${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" ${sub} ) >"${tmp_dir}/out" 2>&1; then
@@ -243,6 +243,10 @@ for sub in "rollback" "rollback some-id" "list"; do
   grep -q 'deploy helper itself is not the merged tip' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "${sub}: the refusal must name the helper"; }
   [[ ! -s "${tmp_dir}/calls.log" ]] || fail "a stale helper must not reach ssh for ${sub}"
 done
+# the no-id rollback is the automatic recovery path: it warns and goes on (reaches ssh)
+: > "${tmp_dir}/calls.log"
+( cd "${c}" && PATH="${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1 || true
+grep -q 'never blocked by this check' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "rollback with no id must warn and go on"; }
 git -C "${helper_repo}" pull -q --ff-only
 
 echo "site-deploy fresh-tree guard tests passed."
