@@ -821,12 +821,13 @@ describe('the four counts (plan row 1.169)', () => {
       { slug: 'o/tag', mainSha: 'ccccccc1', face: { release: 'v2.0.0', unreleasedDays: 7 } },
       { slug: 'o/tagunread', face: { release: 'v2.0.0', unreleasedDays: null, unread: true } },
       { slug: 'o/new', mainSha: 'ddddddd1' },
+      { slug: 'o/handdeploy', mainSha: 'fffffff1', face: { release: 'v1.0.0', unreleasedDays: 3 } },
       { slug: 'o/gone', unavailable: 'x', mainSha: 'eeeeeee1' },
     ]
-    const shipState = { repos: { 'o/past': { lastDeployedSha: 'aaaaaaa1', lastReleasedAt: '2026-11-26T12:00:00Z' }, 'o/same': { lastDeployedSha: 'aaaaaaa1' }, 'o/tag': { lastReleasedAt: '2026-11-20T00:00:00Z' }, 'o/tagunread': { lastReleasedAt: '2026-11-20T00:00:00Z' }, 'o/gone': { lastDeployedSha: 'x' } } }
+    const shipState = { repos: { 'o/past': { lastDeployedSha: 'aaaaaaa1', lastReleasedAt: '2026-11-26T12:00:00Z' }, 'o/same': { lastDeployedSha: 'aaaaaaa1' }, 'o/tag': { lastReleasedAt: '2026-11-20T00:00:00Z' }, 'o/tagunread': { lastReleasedAt: '2026-11-20T00:00:00Z' }, 'o/gone': { lastDeployedSha: 'x' }, 'o/handdeploy': { lastDeployedSha: 'fffffff1', lastReleasedAt: '2026-11-20T00:00:00Z' } } }
     const got = fourCounts({ board: board([]), shipState, repos, now })
     assert.deepEqual(got.mergedNotLive.map((x) => [x.repo, x.ageDays]), [['o/tag', 7], ['o/past', null]])
-    assert.match(got.mergedNotLive[1].reason, /^main bbbbbbb is past the last deployed aaaaaaa$/)
+    assert.match(got.mergedNotLive[1].reason, /^main bbbbbbb differs from the last deployed aaaaaaa$/)
   })
   it('names a redacted repository "(private)"', () => {
     const got = run([row(14, { next: 'Owner decides' })], { repos: [{ slug: 'o/r', redacted: true }] })

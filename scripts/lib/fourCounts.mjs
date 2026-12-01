@@ -60,9 +60,9 @@ export function fourCounts({ board, shipState, repos = [], now = Date.now() }) {
     const s = state[row.slug]
     const deployed = s?.lastDeployedSha
     if (deployed && typeof row.mainSha === 'string' && row.mainSha !== deployed) {
-      out.mergedNotLive.push({ repo: name(row.slug), number: null, ageDays: null, reason: `main ${row.mainSha.slice(0, 7)} is past the last deployed ${deployed.slice(0, 7)}` })
-    } else if (s?.lastReleasedAt && !row.face?.unread && Number.isInteger(row.face?.unreleasedDays) && row.face.unreleasedDays > 0) {
-      // A tag repository: merged work since its last release.
+      out.mergedNotLive.push({ repo: name(row.slug), number: null, ageDays: null, reason: `main ${row.mainSha.slice(0, 7)} differs from the last deployed ${deployed.slice(0, 7)}` })
+    } else if (!deployed && s?.lastReleasedAt && !row.face?.unread && Number.isInteger(row.face?.unreleasedDays) && row.face.unreleasedDays > 0) {
+      // A tag repository with no deploy on record: merged work since its last release. A recorded deploy decides it above, so a hand deploy that made no release is never listed.
       out.mergedNotLive.push({ repo: name(row.slug), number: null, ageDays: row.face.unreleasedDays, reason: `merged work since ${row.face.release}` })
     }
   }
