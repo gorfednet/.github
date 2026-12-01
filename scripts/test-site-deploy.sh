@@ -486,8 +486,11 @@ run deploy dist >"${tmp}/d8b.out" 2>&1 || { cat "${tmp}/d8b.out"; fail "8b: depl
 assert "8b: a passing deploy marks its release" test -f "${site_dir}/verified/$(current_id)"
 printf 'not what the host holds' >"${STUB_BODY_FILE}"
 before="$(current_id)"
+ls -1 "${site_dir}/releases" | sort >"${tmp}/rel.before"
 if run deploy dist >/dev/null 2>&1; then fail "8b: a mismatching deploy must fail"; fi
-failed_rel="$(ls -1 "${site_dir}/releases" | sort | tail -1)"
+ls -1 "${site_dir}/releases" | sort >"${tmp}/rel.after"
+failed_rel="$(comm -13 "${tmp}/rel.before" "${tmp}/rel.after")"
+assert "8b: the failed deploy left exactly one new release, named directly" test "$(printf '%s\n' "${failed_rel}" | grep -c .)" = 1 -a -d "${site_dir}/releases/${failed_rel}"
 assert "8b: a failed deploy leaves its release unmarked" test ! -f "${site_dir}/verified/${failed_rel}"
 assert "8b: the failed deploy rolled back to the marked one" test "$(current_id)" = "${before}"
 cp "${site_dir}/releases/${before}/index.html" "${STUB_BODY_FILE}"
