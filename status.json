@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T01:04:18.301Z",
-  "renderedAt": "2026-12-01T01:04:18.301Z",
+  "generatedAt": "2026-12-01T02:41:20.108Z",
+  "renderedAt": "2026-12-01T02:41:20.108Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -25,7 +25,7 @@
       "mainRed": false,
       "openPrCount": 9,
       "lapsedBacklogCount": 30,
-      "noPrCount": 36,
+      "noPrCount": 37,
       "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -103,7 +103,7 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -119,9 +119,9 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 2,
-      "noPrCount": 6,
+      "noPrCount": 7,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -137,7 +137,7 @@
       "mainRed": false,
       "openPrCount": 6,
       "lapsedBacklogCount": 5,
-      "noPrCount": 21,
+      "noPrCount": 22,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -169,7 +169,7 @@
       "mainRed": false,
       "openPrCount": 5,
       "lapsedBacklogCount": 1,
-      "noPrCount": 5,
+      "noPrCount": 6,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -185,15 +185,15 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 328,
-          "title": "ship-bot: tag-deploy flip gates, code part (row 1.109c)",
+          "number": 329,
+          "title": "ship-bot config.example: denseware note matches the one-call deploy (row 1.103)",
           "ageDays": 0,
           "labels": [],
           "draft": false,
-          "review": "findings",
-          "headSha": "17e5b403ebff45b61ac3575844f6d020d6f2d2b1",
+          "review": "clean",
+          "headSha": "ab292204d9831a5cabcf5da08459693bdf45e73c",
           "ci": "green",
-          "next": "merge (checks and review clean)",
+          "next": "merge (docs-only note; ship-bot's example config comment)",
           "author": "gorfednet"
         },
         {
@@ -337,6 +337,10 @@
         {
           "branch": "push-guard-hook-1-30f",
           "ahead": 32
+        },
+        {
+          "branch": "row-2-19a",
+          "ahead": 1
         },
         {
           "branch": "scratch-prove-cca-276",
@@ -754,7 +758,7 @@
       "mainRed": false,
       "openPrCount": 3,
       "lapsedBacklogCount": 1,
-      "noPrCount": 2,
+      "noPrCount": 3,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -768,10 +772,10 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 45,
-      "noPrCount": 9,
-      "idlePrCount": 4,
+      "noPrCount": 10,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.74.0",
@@ -890,7 +894,7 @@
         {
           "number": 4,
           "title": "fix: --help exit code, drop arbitrary ratingKey length cap",
-          "ageDays": 9,
+          "ageDays": 10,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -926,7 +930,7 @@
       "mainRed": false,
       "openPrCount": 2,
       "lapsedBacklogCount": 28,
-      "noPrCount": 7,
+      "noPrCount": 8,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -940,7 +944,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 30,
+      "openPrCount": 32,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 15,
@@ -958,8 +962,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-11-30T02:35:12.403Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-01T02:41:20.108Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1007,10 +1011,10 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-01T01:04:18.301Z",
+    "measuredAt": "2026-12-01T02:41:20.108Z",
     "counts": {
       "pr": {
-        "total": 132,
+        "total": 131,
         "orphans": 73
       },
       "session": null,
@@ -1025,8 +1029,8 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#328",
-        "label": "ship-bot: tag-deploy flip gates, code part (row 1.109c)",
+        "ref": "#329",
+        "label": "ship-bot config.example: denseware note matches the one-call deploy (row 1.103)",
         "private": false,
         "lapsed": false
       },
@@ -1164,7 +1168,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-01T01:05:36.461Z",
+    "measuredAt": "2026-12-01T02:42:59.226Z",
     "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
