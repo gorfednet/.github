@@ -280,6 +280,8 @@ describe('--check-paused-paths (gate 3: the literal Dockerfile and compose list 
     assert.equal((await run({ tree })).code, 2)
     const ok = await run({ tree, row: { notDeployFiles: ['docs/tech-stack.yml'] } })
     assert.equal(ok.code, 0, ok.text)
+    // A directory name clears nothing, and is dead: exact files only.
+    assert.equal((await run({ tree: [...tree, 'infra/new/Dockerfile'], row: { notDeployFiles: ['docs/tech-stack.yml', 'infra'] } })).code, 2)
     const dead = await run({ tree, row: { notDeployFiles: ['docs/tech-stack.yml', 'docs/gone.yml'] } })
     assert.equal(dead.code, 2)
     assert.match(dead.text, /notDeployFiles lists docs\/gone\.yml, which matches no file/)

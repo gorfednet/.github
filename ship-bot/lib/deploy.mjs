@@ -61,9 +61,9 @@ export const isImageOrComposeFile = (path) => {
  */
 export function pausedPathsDrift(paths, pausedIfChanged, notDeployFiles = []) {
   return {
-    unlisted: paths.filter((f) => isImageOrComposeFile(f) && !pausedIfChanged.some((p) => pathMatches(f, p)) && !notDeployFiles.some((p) => pathMatches(f, p))).sort(),
+    unlisted: paths.filter((f) => isImageOrComposeFile(f) && !pausedIfChanged.some((p) => pathMatches(f, p)) && !notDeployFiles.includes(f)).sort(),
     dead: pausedIfChanged.filter((p) => !paths.some((f) => pathMatches(f, p))),
-    deadNot: notDeployFiles.filter((p) => !paths.some((f) => pathMatches(f, p))),
+    deadNot: notDeployFiles.filter((p) => !paths.includes(p)),
   }
 }
 
@@ -77,7 +77,7 @@ export function pausingFiles(repo, changed) {
   const listed = matchingFiles(changed, repo.pausedIfChanged ?? [])
   if (repo.release?.parts !== 4 || !repo.pausedIfChanged?.length) return listed
   const known = repo.notDeployFiles ?? []
-  return [...listed, ...changed.filter((f) => isImageOrComposeFile(f) && !listed.includes(f) && !known.some((p) => pathMatches(f, p)))]
+  return [...listed, ...changed.filter((f) => isImageOrComposeFile(f) && !listed.includes(f) && !known.includes(f))]
 }
 
 /**

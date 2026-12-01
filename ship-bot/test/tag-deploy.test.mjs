@@ -63,6 +63,8 @@ describe('isImageOrComposeFile and pausingFiles (plan row 1.178)', () => {
     assert.deepEqual(pausingFiles(known, ['docs/tech-stack.yml', 'infra/ci-runner/Dockerfile', 'src/app.ts']), [])
     assert.deepEqual(pausingFiles(known, ['docs/other-stack.yml', 'infra/ci-runner-2/Dockerfile', 'infra/ci-runner/Dockerfile.new']), ['docs/other-stack.yml', 'infra/ci-runner-2/Dockerfile', 'infra/ci-runner/Dockerfile.new'])
     assert.deepEqual(pausingFiles(known, ['api/Dockerfile']), ['api/Dockerfile'])
+    // A name without a slash is a file, never a directory: it clears nothing under it (review round 2).
+    assert.deepEqual(pausingFiles({ ...v4, notDeployFiles: ['infra', 'infra/ci-runner'] }, ['infra/new/Dockerfile', 'infra/ci-runner/Dockerfile']), ['infra/new/Dockerfile', 'infra/ci-runner/Dockerfile'])
   })
 
   it('a long name with many separators is matched in linear time (no backtracking blow-up)', () => {
