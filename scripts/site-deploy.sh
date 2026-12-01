@@ -23,7 +23,9 @@
 #   SITE            required. The folder name, a single path segment (4thcltr.com).
 #   SITE_HOST       default sitedeploy@dapyllil
 #   SITE_ROOT       default /srv/sites
-#   SITE_KEEP       releases kept after a deploy, default 5, minimum 2
+#   SITE_KEEP       newest releases kept after a deploy, default 5, minimum 2. The
+#                   release current before the deploy is kept too, so up to
+#                   SITE_KEEP+1 stay on disk.
 #   SITE_LIVE_URL   URL whose index.html must equal the deployed one. Default
 #                   https://$SITE/ when $SITE is a fleet.json slug; otherwise
 #                   the live check is skipped, loudly.
@@ -111,9 +113,9 @@
 #
 # A deploy uploads to releases/<id>.partial (hard-linking unchanged files from
 # the current release), refuses an empty release or one with no index.html,
-# renames it into place, switches `current`, prunes old releases, then fetches
-# the live site and compares index.html byte for byte. On a mismatch it
-# switches `current` back to the previous release and exits non-zero.
+# renames it into place, switches `current`, fetches the live site and compares
+# index.html byte for byte, then prunes old releases. On a mismatch it switches
+# `current` back to the previous release and exits non-zero, with no prune.
 #
 # Atomic switch: `ln -s releases/<id> current.new` then a rename over `current`.
 # GNU `mv -T` does that on Linux; BSD mv (macOS, where the tests run) has no -T,
