@@ -805,6 +805,7 @@ describe('the four counts (plan row 1.169)', () => {
       row(10, { state: 'held', labels: ['hold'] }),
       row(11, { state: 'in-progress' }),
       row(12, { reason: 'ignored (author dependabot[bot] is not allowlisted)' }),
+      row(15, { draft: true, reason: 'draft ignored (author x is not allowlisted)' }),
       row(13, { state: 'merged' }),
     ])
     assert.deepEqual(got.inReview.map((x) => x.number).sort((a, b) => a - b), [7, 8])
@@ -821,7 +822,7 @@ describe('the four counts (plan row 1.169)', () => {
     ]
     const shipState = { repos: { 'o/past': { lastDeployedSha: 'aaaaaaa1', lastReleasedAt: '2026-11-26T12:00:00Z' }, 'o/same': { lastDeployedSha: 'aaaaaaa1' }, 'o/tag': { lastReleasedAt: '2026-11-20T00:00:00Z' }, 'o/tagunread': { lastReleasedAt: '2026-11-20T00:00:00Z' }, 'o/gone': { lastDeployedSha: 'x' } } }
     const got = fourCounts({ board: board([]), shipState, repos, now })
-    assert.deepEqual(got.mergedNotLive.map((x) => [x.repo, x.ageDays]), [['o/tag', 7], ['o/past', 5]])
+    assert.deepEqual(got.mergedNotLive.map((x) => [x.repo, x.ageDays]), [['o/tag', 7], ['o/past', null]])
     assert.match(got.mergedNotLive[1].reason, /^main bbbbbbb is past the last deployed aaaaaaa$/)
   })
   it('names a redacted repository "(private)"', () => {

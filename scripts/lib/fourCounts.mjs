@@ -41,7 +41,7 @@ export function fourCounts({ board, shipState, repos = [], now = Date.now() }) {
     } else if (labels.includes('ready-to-merge') || r.state === 'ready') {
       // Labelled, or every gate passed, and it has not merged: the reason says what it waits on.
       out.ready.push(entry(r, labels.includes('hold') ? `hold label: ${why}` : why || 'gates pass, not merged yet'))
-    } else if (r.state !== 'held' && r.state !== 'in-progress' && !/^ignored\b/i.test(why)) {
+    } else if (r.state !== 'held' && r.state !== 'in-progress' && !/^(draft )?ignored\b/i.test(why)) {
       // Unlabelled, not held, not a session's own draft, and not a pull request the bot ignores: no review yet, or findings open.
       if (r.review !== 'clean') out.inReview.push(entry(r, `review ${r.review ?? 'not read'}, checks ${r.checks ?? 'not read'}: ${why}`))
     }
@@ -54,7 +54,7 @@ export function fourCounts({ board, shipState, repos = [], now = Date.now() }) {
     const s = state[row.slug]
     const deployed = s?.lastDeployedSha
     if (deployed && typeof row.mainSha === 'string' && row.mainSha !== deployed) {
-      out.mergedNotLive.push({ repo: name(row.slug), number: null, ageDays: s.lastReleasedAt ? age(s.lastReleasedAt, now) : null, reason: `main ${row.mainSha.slice(0, 7)} is past the last deployed ${deployed.slice(0, 7)}` })
+      out.mergedNotLive.push({ repo: name(row.slug), number: null, ageDays: null, reason: `main ${row.mainSha.slice(0, 7)} is past the last deployed ${deployed.slice(0, 7)}` })
     } else if (s?.lastReleasedAt && !row.face?.unread && Number.isInteger(row.face?.unreleasedDays) && row.face.unreleasedDays > 0) {
       // A tag repository: merged work since its last release.
       out.mergedNotLive.push({ repo: name(row.slug), number: null, ageDays: row.face.unreleasedDays, reason: `merged work since ${row.face.release}` })
