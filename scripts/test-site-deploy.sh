@@ -367,6 +367,7 @@ for k in 1 2 3 4 5 6; do
   printf '<!doctype html><title>not this release</title>' >"${STUB_BODY_FILE}"
   if run deploy dist >/dev/null 2>&1; then fail "failing deploy ${k} must fail"; fi
 done
+assert "the 6 failed releases must exist, kept for inspection" test "$(release_count)" -ge 7
 assert "6 failed deploys must leave current on the stable release" test "$(current_id)" = "${stable}"
 printf '<!doctype html><title>passes</title>' >"${src}/index.html"
 cp "${src}/index.html" "${STUB_BODY_FILE}"
@@ -376,6 +377,18 @@ cp "${site_dir}/releases/${stable}/index.html" "${STUB_BODY_FILE}"
 run rollback "${stable}" >/dev/null 2>&1 || fail "rollback to the previous release must work after 6 failures"
 assert "rollback must reach the previous release" test "$(current_id)" = "${stable}"
 cp "${src}/index.html" "${STUB_BODY_FILE}"
+
+# The same with no live check (a site that is not a fleet.json slug): that path prunes
+# too, and must keep the release that was current before it.
+nolive="${tmp}/work-nolive"
+git clone -q "${tmp}/origin.git" "${nolive}"
+printf 'SITE=nolive.test\nSITE_ROOT=%s\nSITE_KEEP=5\n' "${remote_root}" >"${nolive}/.deploy-env"
+(cd "${nolive}" && SITE_NOW=20260105T000000Z bash "${RUN_DEPLOY}" deploy "${src}" >/dev/null 2>&1) || fail "first deploy of the no-live-check site failed"
+nolive_prev="$(readlink "${remote_root}/nolive.test/current" | sed 's#^releases/##')"
+for k in 1 2 3 4 5 6; do mkdir "${remote_root}/nolive.test/releases/20260105T10000${k}Z-failed"; done
+(cd "${nolive}" && SITE_NOW=20260105T020000Z bash "${RUN_DEPLOY}" deploy "${src}" >"${tmp}/nolive.out" 2>&1) || fail "deploy of the no-live-check site failed"
+grep -q 'Live check skipped' "${tmp}/nolive.out" || fail "the no-live-check path was not taken"
+assert "no live check: the previous release survives the prune after 6 failed releases" test -d "${remote_root}/nolive.test/releases/${nolive_prev}"
 
 # default live URL comes from fleet.json; a non-fleet SITE skips, loudly
 : >"${STUB_CURL_LOG}"
