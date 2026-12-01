@@ -451,6 +451,42 @@ printf 'not what the host holds' >"${STUB_BODY_FILE}"
 if (cd "${work}" && bash "${RUN_DEPLOY}" rollback "${ids[0]}" >/dev/null 2>&1); then fail "a rollback whose live check mismatches must exit non-zero"; fi
 pass
 
+# ---- 8b. rollback with no id skips releases that never finished a deploy (row 1.177) --
+# A failed deploy is kept between current and the last good release. Old behaviour
+# stepped back to it. The fixtures copy a real release under newer ids.
+good="20270101T000001Z-good"; bad="20270101T000002Z-bad"; newest="20270101T000003Z-cur"
+for r in "${good}" "${bad}" "${newest}"; do cp -R "${site_dir}/releases/${ids[0]}" "${site_dir}/releases/${r}"; done
+cp "${src}/index.html" "${STUB_BODY_FILE}"
+cp "${site_dir}/releases/${ids[0]}/index.html" "${STUB_BODY_FILE}"
+mkdir -p "${site_dir}/verified"
+: >"${site_dir}/verified/${good}"; : >"${site_dir}/verified/${newest}"
+(cd "${work}" && bash "${RUN_DEPLOY}" rollback "${newest}" >/dev/null 2>&1) || fail "8b: switching to the fixture current failed"
+(cd "${work}" && bash "${RUN_DEPLOY}" rollback >"${tmp}/rb8b.out" 2>&1) || { cat "${tmp}/rb8b.out"; fail "8b: rollback with no id failed"; }
+assert "8b: rollback with no id must skip the failed release and reach the last marked one" test "$(current_id)" = "${good}"
+# only marked releases count: with every older marker gone, nothing is left
+(cd "${work}" && bash "${RUN_DEPLOY}" rollback "${newest}" >/dev/null 2>&1) || fail "8b: switching back failed"
+find "${site_dir}/verified" -type f ! -name "${newest}" -delete
+if (cd "${work}" && bash "${RUN_DEPLOY}" rollback >"${tmp}/rb8c.out" 2>&1); then fail "8b: rollback with no marked older release must refuse"; fi
+grep -q 'is marked as a successful deploy' "${tmp}/rb8c.out" || { cat "${tmp}/rb8c.out"; fail "8b: the refusal must say why"; }
+assert "8b: a refused rollback must not move current" test "$(current_id)" = "${newest}"
+# a release with no verified/ directory at all (before this change) refuses too, never guesses
+rm -rf "${site_dir}/verified"
+if (cd "${work}" && bash "${RUN_DEPLOY}" rollback >/dev/null 2>&1); then fail "8b: rollback with no markers at all must refuse"; fi
+# rollback <id> still reaches an unmarked release
+(cd "${work}" && bash "${RUN_DEPLOY}" rollback "${bad}" >/dev/null 2>&1) || fail "8b: rollback <id> must reach an unmarked release"
+assert "8b: rollback <id> switched" test "$(current_id)" = "${bad}"
+# a deploy marks its release only once the live check passed
+run deploy dist >"${tmp}/d8b.out" 2>&1 || { cat "${tmp}/d8b.out"; fail "8b: deploy failed"; }
+assert "8b: a passing deploy marks its release" test -f "${site_dir}/verified/$(current_id)"
+printf 'not what the host holds' >"${STUB_BODY_FILE}"
+before="$(current_id)"
+if run deploy dist >/dev/null 2>&1; then fail "8b: a mismatching deploy must fail"; fi
+failed_rel="$(ls -1 "${site_dir}/releases" | sort | tail -1)"
+assert "8b: a failed deploy leaves its release unmarked" test ! -f "${site_dir}/verified/${failed_rel}"
+assert "8b: the failed deploy rolled back to the marked one" test "$(current_id)" = "${before}"
+cp "${site_dir}/releases/${before}/index.html" "${STUB_BODY_FILE}"
+pass
+
 # ---- 9. unsafe SITE values -------------------------------------------------
 for bad in '..' '../x' 'a/b' '' '-rf' '.hidden' 'a..b' '/abs' 'a b'; do
   badwork="${tmp}/bad"
