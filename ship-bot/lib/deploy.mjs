@@ -29,12 +29,16 @@ export const matchingFiles = (changed, patterns) => changed.filter((f) => patter
  * only mentions one (`Dockerfile.md`, `docs/compose.md`, `container.ts`, `composer.yml`) is no deploy file.
  */
 export const isImageOrComposeFile = (path) => {
+  if (path.startsWith('.github/')) return false
   const base = path.split('/').pop()
-  if (/\.(?:md|ts|tsx|js|mjs|cjs|json)$/i.test(base)) return false
+  // An allowlist of real names. The word must start the name or follow a dot (`api.Dockerfile`), and take at most one
+  // plain suffix (`Dockerfile.dev`, `Dockerfile-api`, `Dockerfile_prod`), so build_dockerfile.py, test_dockerfile.py
+  // and dockerfile_test.go are out. A source, script or doc extension never counts.
+  if (/\.(?:md|ts|tsx|js|mjs|cjs|json|py|sh|go|rb|rs|java|yml|yaml)$/i.test(base) && !/compose|stack/i.test(base)) return false
   return (
-    /^(?:.*[._-])?(?:Dockerfile|Containerfile)(?:[._-].*)?$/i.test(base) ||
-    /^(?:.*[._-])?(?:docker[._-])?compose(?:[._-].*)?\.ya?ml$/i.test(base) ||
-    /^(?:.*[._-])?stack\.ya?ml$/i.test(base)
+    /^(?:[^/]+\.)?(?:Dockerfile|Containerfile)(?:[._-][A-Za-z0-9]+)?$/i.test(base) ||
+    /^(?:[^/]+\.)?(?:docker[._-])?compose(?:[._-][A-Za-z0-9]+)*\.ya?ml$/i.test(base) ||
+    /^(?:[^/]+\.)?stack\.ya?ml$/i.test(base)
   )
 }
 

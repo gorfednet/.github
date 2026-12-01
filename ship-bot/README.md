@@ -109,7 +109,9 @@ row merging and deploying are split (`deployOn`, default `"release"`;
   - `ship-bot --unblock <name>` is also the exit for a tag deploy that never
     settles: it gives up the record, names the tag and the run, and frees the
     repository. `--deployed <sha>` records the tagged commit as live.
-  - `pausedIfChanged` is allowed here: the merge gets no tag and the
+  - `pausedIfChanged` is required here, non-empty, on every version-file row (`release.parts` 4), a `merge-only` row
+    with `release` included: it is the literal list of the row's Dockerfiles and compose files, and an empty one
+    switches off the pause on an unlisted one (plan row 1.178). It allows the pause: the merge gets no tag and the
     repository waits for `--unblock <name> --deployed <sha>`. A pattern is a
     path or a `dir/` prefix, never a glob.
   - `--plan-tag <name> <pr>` prints the planned tag or "paused" for one real
