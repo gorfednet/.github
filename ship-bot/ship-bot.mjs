@@ -70,7 +70,7 @@ const USAGE =
   '       ship-bot.mjs --seed-deployed <name> <sha>      (a tag-deploy row only: first record of what is live)\n' +
   '       ship-bot.mjs --check-rollback <version sha>    (read-only: would that installed version accept the live config?)\n' +
   '       ship-bot.mjs --check-paused-paths <name>       (read-only: does the literal pausedIfChanged list match the repository?)\n' +
-  '       ship-bot.mjs --check-patch <patch.json>        (read-only: does every expectedChecks name the patch sets appear on the last 3 merged PRs?)\n' +
+  '       ship-bot.mjs --check-patch <patch.json>        (read-only: does every expectedChecks name the patch sets gate on the newest merged PR?)\n' +
   '       ship-bot.mjs --check-tag-ruleset <name>        (read-only: does a ruleset stop a writer pushing a release tag?)\n' +
   '       ship-bot.mjs --plan-tag <name> <pull request number>\n' +
   '       ship-bot.mjs --set-live true|false | --set-repo-live <slug> true|false | --validate [--repo <name>]... | --check-preflight | --self-test | --board'
@@ -723,7 +723,7 @@ async function validate(config, args, deps, print) {
 
 /**
  * `--check-patch <patch.json>` (row 1.181): read-only. Every expectedChecks name a patch sets must have been carried by one
- * of the repository's last 3 merged pull requests. patch-config.mjs runs it before it writes anything.
+ * of the repository's last 3 merged pull requests, and the newest merge must carry it. patch-config.mjs runs it before it writes anything.
  */
 async function checkPatch(config, patchPath, deps, print) {
   let patch

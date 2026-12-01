@@ -1054,6 +1054,15 @@ describe('--check-patch', () => {
     assert.equal(ok.code, 0, ok.out)
   })
 
+  it('row 1.184: the latest merge is found though 3 older PRs were touched after it', async () => {
+    const at = (number, sha, merged_at) => ({ number, merged_at, head: { sha } })
+    const pulls = [at(1, 'a', '2026-11-01T12:00:00Z'), at(2, 'b', '2026-11-02T12:00:00Z'), at(3, 'c', '2026-11-03T12:00:00Z'), at(9, 'n', '2026-11-09T12:00:00Z')]
+    const gh = new FakeGitHub({ mergedPulls: pulls, runsBySha: { a: greenRuns(['old']), b: greenRuns(['old']), c: greenRuns(['old']), n: greenRuns(['new']) } })
+    const r = await check({ repos: { [slug]: { expectedChecks: ['old'] } } }, gh)
+    assert.equal(r.code, 1, r.out)
+    assert.match(r.out, /not on the newest, #9/)
+  })
+
   it('row 1.184: a low quota stops the check before it reads, as an error', async () => {
     const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) })
     gh.lowQuota = () => ({ remaining: 100, resetAt: '2026-10-09T13:00:00Z', resource: 'core' })
@@ -1093,7 +1102,7 @@ describe('--check-patch', () => {
     const file = join(h.config.stateDir, '..', 'patch.json')
     writeFileSync(file, JSON.stringify({ label: 'p', repos: { [slug]: { requireChecksAfterLabel: null, expectedChecks: ['x'] } } }))
     assert.equal(await main(['--check-patch', file], h.deps), 0, h.out.join('\n'))
-    assert.deepEqual(gh.calls.filter((c) => c.name === 'listMergedPulls').map((c) => c.args), [[slug, 3]])
+    assert.deepEqual(gh.calls.filter((c) => c.name === 'listMergedPulls').map((c) => c.args), [[slug, 30]])
   })
 
   it('only reads: it cannot be combined with another action', () => {
@@ -1127,7 +1136,7 @@ describe('--check-patch, round 4 (row 1.181)', () => {
   it('the refusal names allowUnseen and the sample', async () => {
     const { out } = await check({ repos: { [slug]: { expectedChecks: ['nope'] } } }, new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) }))
     assert.match(out, /"nope" on 0 of 3 sampled PRs/)
-    assert.match(out, /3 most recently updated merged PRs/)
+    assert.match(out, /3 most recently merged PRs/)
     assert.match(out, /allowUnseen/)
   })
 

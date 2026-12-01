@@ -13,6 +13,8 @@ import { READY_LABEL } from './config.mjs'
 import { latestPerContext, latestPerName } from './gates.mjs'
 
 export const VALIDATE_SAMPLE = 3
+/** --check-patch reads this many merged PRs (listed by last update) and keeps the newest VALIDATE_SAMPLE by merge date. */
+export const PATCH_CHECK_POOL = 30
 
 /** Conclusions of a check run that gated nothing. */
 const NON_GATING = new Set(['skipped', 'neutral'])
@@ -145,12 +147,12 @@ export async function checkPatchedNames({ patch, config, github, sample = VALIDA
       // A key the patch sets to null is removed by applyPatch, so it must not fall back to the live row.
       const own = Object.hasOwn(row, 'requireChecksAfterLabel') ? row.requireChecksAfterLabel : live?.requireChecksAfterLabel
       const afterLabel = own === true
-      const pulls = afterLabel ? await github.listMergedPulls(slug, sample, READY_LABEL) : await github.listMergedPulls(slug, sample)
+      // The list is cut by last update, so a comment on old PRs can push the latest merge out of a short page: read a wider pool, keep the newest merges.
+      const pool = afterLabel ? await github.listMergedPulls(slug, PATCH_CHECK_POOL, READY_LABEL) : await github.listMergedPulls(slug, PATCH_CHECK_POOL)
+      const pulls = [...pool].sort((a, b) => Date.parse(b.merged_at ?? 0) - Date.parse(a.merged_at ?? 0)).slice(0, sample)
       const seen = new Map()
       let newest = new Set()
-      // The list is sorted by last update, so a comment on an old PR puts it first: the newest is the latest merge.
-      const byMerge = [...pulls].sort((a, b) => Date.parse(b.merged_at ?? 0) - Date.parse(a.merged_at ?? 0))
-      for (const [i, pr] of byMerge.entries()) {
+      for (const [i, pr] of pulls.entries()) {
         // About 7 calls a repository: stop, never spend what the bot's own passes need.
         const low = github.lowQuota?.()
         if (low) throw new Error(`GitHub quota low (${low.remaining} left, resets ${low.resetAt}); stopped before reading #${pr.number}`)
@@ -194,7 +196,7 @@ export function formatPatchCheck(results) {
         lines.push(`  "${n}" ran on an older sampled PR but not on the newest, #${r.sampled[0]}: it was renamed or runs only on some PRs, and would stall as expected-missing; a name that cannot have run yet goes in the patch's "allowUnseen"`)
       }
       for (const n of r.absent) {
-        lines.push(`  no merged pull request carried "${n}" in the sample (the ${VALIDATE_SAMPLE} most recently updated merged PRs); a name that cannot have run yet goes in the patch's "allowUnseen"`)
+        lines.push(`  no merged pull request carried "${n}" in the sample (the ${VALIDATE_SAMPLE} most recently merged PRs); a name that cannot have run yet goes in the patch's "allowUnseen"`)
       }
     }
   }
