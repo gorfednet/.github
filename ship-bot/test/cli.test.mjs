@@ -991,3 +991,115 @@ describe('--check-preflight', () => {
     assert.match(plain.out.join('\n'), /not a version-file row/)
   })
 })
+
+// Row 1.181: 28 November 2026 a patch set expectedChecks to "ci-runner / test"; the check run is "test".
+describe('--check-patch', () => {
+  const merged = (number, sha) => ({ number, merged_at: '2026-11-07T12:00:00Z', head: { sha } })
+  const three = [merged(5, 's1'), merged(4, 's2'), merged(3, 's3')]
+  const check = async (patch, github) => {
+    const h = harness({ live: false, github })
+    const file = join(h.config.stateDir, '..', 'patch.json')
+    writeFileSync(file, JSON.stringify({ label: 'p', ...patch }))
+    const code = await main(['--check-patch', file], h.deps)
+    return { code, out: h.out.join('\n'), gh: github }
+  }
+  const slug = 'gorfednet/site'
+
+  it('passes a name that a merged pull request carried', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['test', 'check / check']) })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['test', 'check / check'] } } }, gh)
+    assert.equal(code, 0, out)
+    assert.match(out, /check-patch: 1 repo\(s\) name only checks that ran/)
+    assert.equal(gh.writes.length, 0)
+  })
+
+  it('refuses the 28 November value: the job is "test", no check run is "ci-runner / test"', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['test']) })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['ci-runner / test'] } } }, gh)
+    assert.equal(code, 1, out)
+    assert.match(out, /no merged pull request carried "ci-runner \/ test"/)
+  })
+
+  it('near miss: a prefix or the job name alone is refused', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['ci-runner / test']) })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['ci-runner', 'test', 'ci-runner / tes'] } } }, gh)
+    assert.equal(code, 1, out)
+    for (const n of ['ci-runner', 'test', 'ci-runner / tes']) assert.ok(out.includes(`carried "${n}"`), n)
+  })
+
+  it('accepts a name that ran on only 1 of the 3 merged pull requests', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runsBySha: { s3: greenRuns(['trailers / trailers']), s1: greenRuns(['a']), s2: greenRuns(['a']) } })
+    const { code } = await check({ repos: { [slug]: { expectedChecks: ['trailers / trailers'] } } }, gh)
+    assert.equal(code, 0)
+  })
+
+  it('a repository with no merged pull request fails closed, and passes only with an explicit allowance', async () => {
+    const none = () => new FakeGitHub({ mergedPulls: [] })
+    const refused = await check({ repos: { [slug]: { expectedChecks: ['check / check'] } } }, none())
+    assert.equal(refused.code, 1, refused.out)
+    const allowed = await check({ repos: { [slug]: { expectedChecks: ['check / check'] } }, allowUnseen: { [slug]: ['check / check'] } }, none())
+    assert.equal(allowed.code, 0, allowed.out)
+    const other = await check({ repos: { [slug]: { expectedChecks: ['check / check'] } }, allowUnseen: { [slug]: ['other'] } }, none())
+    assert.equal(other.code, 1, other.out)
+  })
+
+  it('checks rows a patch adds, and ignores a patch that sets no expectedChecks', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) })
+    const bad = await check({ add: [{ slug: 'gorfednet/new', expectedChecks: ['y'] }] }, gh)
+    assert.equal(bad.code, 1, bad.out)
+    const none = await check({ repos: { [slug]: { live: true } } }, new FakeGitHub({ mergedPulls: [] }))
+    assert.equal(none.code, 0, none.out)
+  })
+
+  it('a patch that removes requireChecksAfterLabel samples every merged PR, not the labelled ones', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) })
+    const h = harness({ live: false, github: gh, configOverrides: { repos: [repoEntry({ requireChecksAfterLabel: true })] } })
+    const file = join(h.config.stateDir, '..', 'patch.json')
+    writeFileSync(file, JSON.stringify({ label: 'p', repos: { [slug]: { requireChecksAfterLabel: null, expectedChecks: ['x'] } } }))
+    assert.equal(await main(['--check-patch', file], h.deps), 0, h.out.join('\n'))
+    assert.deepEqual(gh.calls.filter((c) => c.name === 'listMergedPulls').map((c) => c.args), [[slug, 3]])
+  })
+
+  it('only reads: it cannot be combined with another action', () => {
+    assert.throws(() => parseArgs(['--check-patch', 'p.json', '--live']), /only reads/)
+  })
+})
+
+describe('--check-patch, round 4 (row 1.181)', () => {
+  const merged = (number, sha) => ({ number, merged_at: '2026-11-07T12:00:00Z', head: { sha } })
+  const three = [merged(5, 's1'), merged(4, 's2'), merged(3, 's3')]
+  const slug = 'gorfednet/site'
+  const run = (name, conclusion) => ({ name, status: 'completed', conclusion, started_at: '2026-10-09T12:00:00Z' })
+  const check = async (patch, github) => {
+    const h = harness({ live: false, github })
+    const file = join(h.config.stateDir, '..', 'patch.json')
+    writeFileSync(file, JSON.stringify({ label: 'p', ...patch }))
+    return { code: await main(['--check-patch', file], h.deps), out: h.out.join('\n') }
+  }
+
+  it('a name carried only by skipped or neutral runs is refused, a success run is accepted', async () => {
+    const skipped = new FakeGitHub({ mergedPulls: three, runs: [run('caller', 'skipped'), run('other', 'neutral')] })
+    const a = await check({ repos: { [slug]: { expectedChecks: ['caller', 'other'] } } }, skipped)
+    assert.equal(a.code, 1, a.out)
+    assert.match(a.out, /carried "caller"/)
+    assert.match(a.out, /carried "other"/)
+    const ok = await check({ repos: { [slug]: { expectedChecks: ['caller'] } } }, new FakeGitHub({ mergedPulls: three, runsBySha: { s1: [run('caller', 'skipped')], s2: [run('caller', 'success')], s3: [run('caller', 'skipped')] } }))
+    assert.equal(ok.code, 0, ok.out)
+    assert.match(ok.out, /"caller" on 1 of 3 sampled PRs/)
+  })
+
+  it('the refusal names allowUnseen and the sample', async () => {
+    const { out } = await check({ repos: { [slug]: { expectedChecks: ['nope'] } } }, new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) }))
+    assert.match(out, /"nope" on 0 of 3 sampled PRs/)
+    assert.match(out, /3 most recently updated merged PRs/)
+    assert.match(out, /allowUnseen/)
+  })
+
+  it('a non-array allowUnseen is refused cleanly, never thrown', async () => {
+    for (const bad of [{ [slug]: 5 }, { [slug]: 'check' }, { [slug]: [1] }, 'x', null, []]) {
+      const r = await check({ repos: { [slug]: { expectedChecks: ['x'] } }, allowUnseen: bad }, new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) }))
+      assert.equal(r.code, 1, JSON.stringify(bad) + r.out)
+      assert.match(r.out, /could not check: allowUnseen must be/)
+    }
+  })
+})

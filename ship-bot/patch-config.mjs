@@ -19,13 +19,21 @@
  *
  * It backs the file up first (config.json.bak-<label>), validates the result
  * with the installed bot's own validator, and writes only when that passes.
- * It prints the slugs and key names it set, never a value from the file.
+ * A patch that sets expectedChecks is also read against GitHub first (row 1.181): `ship-bot.mjs --check-patch`
+ * refuses a name no one of the repository's last 3 merged pull requests carried, since the merge gate matches
+ * names exactly and a name nobody posts blocks every pull request there. A patch may carry
+ * "allowUnseen": {"owner/name": ["check name"]} for a name that cannot have run yet.
+ * It prints the slugs and key names it set, never a value from the file, except that the name check prints the
+ * expectedChecks names it read (check names, not secrets).
  */
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { validateConfig } from './lib/config.mjs'
 import { isMain } from './lib/isMain.mjs'
+import { patchedExpectedChecks } from './lib/validate.mjs'
 
 /** Top-level keys a patch's "set" may not touch: each has its own route. */
 const SET_REFUSED = new Map([
@@ -76,7 +84,14 @@ export function applyPatch(raw, patch) {
   return { changed, problems }
 }
 
-function main(argv) {
+/** Runs `ship-bot.mjs --check-patch` beside this file; the child reads GitHub with the bot's own auth. Returns its exit code. */
+export function checkNamesAgainstGitHub(patchPath, configPath) {
+  const bot = join(dirname(fileURLToPath(import.meta.url)), 'ship-bot.mjs')
+  const r = spawnSync(process.execPath, [bot, '--check-patch', patchPath, '--config', configPath], { stdio: 'inherit' })
+  return r.status ?? 1
+}
+
+export function main(argv, { checkNames = checkNamesAgainstGitHub } = {}) {
   const [patchPath, configPath = join(homedir(), '.ship-bot', 'config.json')] = argv
   if (!patchPath) {
     console.error('usage: patch-config.mjs <patch.json> [config.json]')
@@ -99,6 +114,10 @@ function main(argv) {
   const backup = `${configPath}.bak-${patch.label}`
   if (existsSync(backup)) {
     console.error(`patch-config: ${backup} exists; this patch was applied already, nothing written`)
+    return 1
+  }
+  if (patchedExpectedChecks(patch).length > 0 && checkNames(patchPath, configPath) !== 0) {
+    console.error('patch-config: an expectedChecks name was not seen on a recent merged pull request, or could not be checked; nothing written')
     return 1
   }
   copyFileSync(configPath, backup)

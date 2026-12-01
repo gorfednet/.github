@@ -258,7 +258,12 @@ node ~/.ship-bot/app/patch-config.mjs <patch.json>
 ```
 
 It backs the config up, refuses a slug the config already has, validates the result and prints
-slugs and key names only. A patch's row should set `live: false`; `--set-repo-live` turns it on.
+slugs and key names only; for a patch that sets `expectedChecks` it also prints the check names it read (names, never a secret). A patch's row should set `live: false`; `--set-repo-live` turns it on.
+
+A patch that sets `expectedChecks` is read against GitHub first (row 1.181): `ship-bot.mjs --check-patch <patch.json>`
+(patch-config runs it) refuses a name none of the repository's last 3 merged pull requests carried, by exact match, and
+refuses all names for a repository with no merged pull request. A name that cannot have run yet goes in the patch's
+`"allowUnseen": {"owner/name": ["check name"]}`. Nothing is written when it refuses.
 
 A top-level key such as `ntfy` goes in the patch's `"set": {"ntfy": {...}}`, with `null` to remove
 one. `set` refuses `repos` and `live`: rows go through `add` and `repos`, and `--set-live` turns

@@ -62,7 +62,7 @@ import { STATE_VERSION, StateStore, acquireLock, lockPath } from './lib/state.mj
 import { beginProbationPass, currentVersion, findBotHome, judgeHealth, recoverSwapping, settleProbation, versionRefusesConfig } from './lib/install.mjs'
 import { isMain } from './lib/isMain.mjs'
 import { isTagRunOf, tagDeployStatus, tagRulesetProblems } from './lib/release.mjs'
-import { formatValidation, validateExpectedChecks } from './lib/validate.mjs'
+import { checkPatchedNames, formatPatchCheck, formatValidation, validateExpectedChecks } from './lib/validate.mjs'
 
 const USAGE =
   'usage: ship-bot.mjs [--dry-run | --live] [--once] [--repo <name>]... [--config <path>] [--verbose] [--unblock <name> [--deployed <sha>]] [--rotate-log <path>] [--summary-json]\n' +
@@ -70,6 +70,7 @@ const USAGE =
   '       ship-bot.mjs --seed-deployed <name> <sha>      (a tag-deploy row only: first record of what is live)\n' +
   '       ship-bot.mjs --check-rollback <version sha>    (read-only: would that installed version accept the live config?)\n' +
   '       ship-bot.mjs --check-paused-paths <name>       (read-only: does the literal pausedIfChanged list match the repository?)\n' +
+  '       ship-bot.mjs --check-patch <patch.json>        (read-only: does every expectedChecks name the patch sets appear on the last 3 merged PRs?)\n' +
   '       ship-bot.mjs --check-tag-ruleset <name>        (read-only: does a ruleset stop a writer pushing a release tag?)\n' +
   '       ship-bot.mjs --plan-tag <name> <pull request number>\n' +
   '       ship-bot.mjs --set-live true|false | --set-repo-live <slug> true|false | --validate [--repo <name>]... | --check-preflight | --self-test | --board'
@@ -99,6 +100,7 @@ export function parseArgs(argv) {
     setLive: undefined,
     setRepoLive: undefined,
     validate: false,
+    checkPatch: undefined,
     checkPreflight: false,
     selfTest: false,
     board: false,
@@ -146,6 +148,7 @@ export function parseArgs(argv) {
       const slug = value()
       args.setRepoLive = { slug, live: parseBool(flag, value()) }
     } else if (flag === '--validate') args.validate = true
+    else if (flag === '--check-patch') args.checkPatch = value()
     else if (flag === '--check-preflight') args.checkPreflight = true
     else if (flag === '--self-test') args.selfTest = true
     else if (flag === '--board') args.board = true
@@ -164,6 +167,7 @@ export function parseArgs(argv) {
   if (args.checkTagRuleset && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed || args.checkRollback || args.checkPausedPaths)) throw new Error('--check-tag-ruleset only reads; it takes no other action')
   if (args.checkPausedPaths && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed || args.checkRollback)) throw new Error('--check-paused-paths only reads; it takes no other action')
   if (args.checkRollback && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed)) throw new Error('--check-rollback only reads; it takes no other action')
+  if (args.checkPatch && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed || args.checkRollback || args.checkPausedPaths || args.checkTagRuleset)) throw new Error('--check-patch only reads; it takes no other action')
   if (args.liveId !== undefined && !args.recordDeployed) throw new Error('--live-id is only for --record-deployed')
   if (args.planTag && (args.mode === 'live' || !Number.isSafeInteger(args.planTag.number) || args.planTag.number <= 0)) throw new Error('--plan-tag takes a repo name and a pull request number, and only reads; it cannot be used with --live')
   args.mode ??= 'dry-run'
@@ -255,6 +259,7 @@ export async function main(argv, overrides = {}) {
     if (args.checkPreflight) return checkPreflight(config, deps)
     if (args.board) return showBoard(config, deps)
     if (args.validate) return validate(config, args, deps, print)
+    if (args.checkPatch) return checkPatch(config, args.checkPatch, deps, print)
 
     // Read again on every pass, so "live": false stops a running bot's merges
     // and deploys at its next pass. --live with "live": false does not refuse:
@@ -712,6 +717,25 @@ async function validate(config, args, deps, print) {
   const { token } = auth
   const results = await validateExpectedChecks({ config, github: guardWrites(deps.makeGithub(token)), repoNames: args.repos, selectRepos })
   deps.out(new Redactor([token]).apply(formatValidation(results)))
+  return results.every((r) => r.ok) ? 0 : 1
+}
+
+/**
+ * `--check-patch <patch.json>` (row 1.181): read-only. Every expectedChecks name a patch sets must have been carried by one
+ * of the repository's last 3 merged pull requests. patch-config.mjs runs it before it writes anything.
+ */
+async function checkPatch(config, patchPath, deps, print) {
+  let patch
+  try {
+    patch = JSON.parse(readFileSync(expandHome(patchPath), 'utf8'))
+  } catch (cause) {
+    deps.out(`ship-bot: cannot read the patch: ${cause.message}`)
+    return 2
+  }
+  const auth = await readAuth(config, deps, print)
+  if (!auth) return 1
+  const results = await checkPatchedNames({ patch, config, github: guardWrites(deps.makeGithub(auth.token)) })
+  deps.out(new Redactor([auth.token]).apply(formatPatchCheck(results)))
   return results.every((r) => r.ok) ? 0 : 1
 }
 
