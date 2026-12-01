@@ -480,7 +480,12 @@ export function readFace(slug, repo, now, json = ghJson) {
     if (latest === null || typeof latest.tag_name !== 'string') return face
     face.release = latest.tag_name
     const cmp = json(['api', `repos/${slug}/compare/${encodeURIComponent(latest.tag_name)}...${encodeURIComponent(repo.default_branch)}`])
-    const oldest = cmp.commits?.[0]?.commit?.committer?.date
+    // Age from when the work reached main: the first merge commit past the tag. A branch commit keeps its original
+    // date through a merge commit, so the first commit in the list can predate the release. Without a merge commit
+    // (direct pushes), the first commit's date is the best read.
+    const commits = Array.isArray(cmp.commits) ? cmp.commits : []
+    const landed = commits.find((c) => Array.isArray(c.parents) && c.parents.length > 1) ?? commits[0]
+    const oldest = landed?.commit?.committer?.date
     if (cmp.ahead_by === 0) face.unreleasedDays = 0
     else if (Number.isInteger(cmp.ahead_by) && oldest) face.unreleasedDays = Math.max(0, Math.floor((now - Date.parse(oldest)) / DAY))
     else face.unread = true

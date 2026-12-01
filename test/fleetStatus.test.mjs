@@ -717,6 +717,13 @@ describe('repository faces (first-release rule, plan row 1.66)', () => {
     const cmp = { ahead_by: 3, commits: [{ commit: { committer: { date: '2026-11-01T12:00:00Z' } } }] }
     assert.equal(readFace('o/p', repo, now, answer({ tag_name: 'v1.0.0' }, cmp)).unreleasedDays, 19)
   })
+  it('ages from the first merge commit, not an older branch commit that came in with it', () => {
+    const cmp = { ahead_by: 2, commits: [
+      { parents: [{}], commit: { committer: { date: '2026-10-01T12:00:00Z' } } },
+      { parents: [{}, {}], commit: { committer: { date: '2026-11-19T12:00:00Z' } } },
+    ] }
+    assert.equal(readFace('o/p', repo, now, answer({ tag_name: 'v1.0.0' }, cmp)).unreleasedDays, 1)
+  })
   it('marks a failed release read unread, and still throws on a rate limit', () => {
     const broken = () => { throw new Error('HTTP 500: boom') }
     assert.equal(readFace('o/p', repo, now, broken).unread, true)
