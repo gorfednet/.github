@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-11-30T22:32:14.448Z",
-  "renderedAt": "2026-11-30T22:32:14.448Z",
+  "generatedAt": "2026-12-01T01:04:18.301Z",
+  "renderedAt": "2026-12-01T01:04:18.301Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 18,
-      "lapsedBacklogCount": 17,
+      "lapsedBacklogCount": 26,
       "noPrCount": 81,
       "idlePrCount": 16,
       "duplicatePrCount": 0,
@@ -24,7 +24,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 9,
-      "lapsedBacklogCount": 25,
+      "lapsedBacklogCount": 30,
       "noPrCount": 36,
       "idlePrCount": 7,
       "duplicatePrCount": 0,
@@ -72,12 +72,12 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 2,
-      "lapsedBacklogCount": 1,
+      "lapsedBacklogCount": 2,
       "noPrCount": 3,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.78.0",
+      "kitVersion": "0.80.0",
       "kitPin": {
         "ref": "main"
       },
@@ -93,7 +93,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.78.0",
+      "kitVersion": "0.80.0",
       "kitPin": {
         "ref": "main"
       },
@@ -106,10 +106,10 @@
       "openPrCount": 5,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
-      "idlePrCount": 4,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.78.0",
+      "kitVersion": "0.80.0",
       "kitPin": {
         "ref": "main"
       },
@@ -125,7 +125,7 @@
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.78.0",
+      "kitVersion": "0.80.0",
       "kitPin": {
         "ref": "main"
       },
@@ -136,7 +136,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 6,
-      "lapsedBacklogCount": 3,
+      "lapsedBacklogCount": 5,
       "noPrCount": 21,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
@@ -157,7 +157,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.78.0",
+      "kitVersion": "0.80.0",
       "kitPin": {
         "ref": "main"
       },
@@ -173,7 +173,7 @@
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.78.0",
+      "kitVersion": "0.80.0",
       "kitPin": {
         "ref": "main"
       },
@@ -185,14 +185,14 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 327,
-          "title": "content-guidelines: a term the client acts on stays; privacy link is at most (row 2.19a)",
+          "number": 328,
+          "title": "ship-bot: tag-deploy flip gates, code part (row 1.109c)",
           "ageDays": 0,
           "labels": [],
           "draft": false,
-          "review": "clean",
-          "headSha": "99dfbb1859e54ed394904c430ea6e2f1c5b8a113",
-          "ci": "pending",
+          "review": "findings",
+          "headSha": "17e5b403ebff45b61ac3575844f6d020d6f2d2b1",
+          "ci": "green",
           "next": "merge (checks and review clean)",
           "author": "gorfednet"
         },
@@ -223,7 +223,7 @@
         {
           "number": 281,
           "title": "Fleet status: public repository faces and release lag (plan 1.66)",
-          "ageDays": 9,
+          "ageDays": 10,
           "labels": [],
           "draft": true,
           "review": "findings",
@@ -403,9 +403,29 @@
           "reviewBy": "2026-10-15"
         },
         {
+          "id": "sitemap-checked-only-its-envelope",
+          "status": "landed",
+          "reviewBy": "2026-11-30"
+        },
+        {
+          "id": "guards-nobody-had-watched-fail",
+          "status": "landed",
+          "reviewBy": "2026-11-30"
+        },
+        {
+          "id": "tracked-nginx-conf-describes-nothing",
+          "status": "landed",
+          "reviewBy": "2026-11-30"
+        },
+        {
           "id": "vhost-capture-drift-gorfed-work-and-assist",
           "status": "landed",
           "reviewBy": "2026-11-15"
+        },
+        {
+          "id": "fleet-analytics-one-service",
+          "status": "confirmed-bug",
+          "reviewBy": "2026-11-30"
         },
         {
           "id": "heartbeat-deadman-deliberate-stop-unproven",
@@ -637,7 +657,7 @@
         },
         {
           "number": 281,
-          "idleDays": 9
+          "idleDays": 10
         },
         {
           "number": 270,
@@ -648,7 +668,7 @@
       "lastDeploy": null,
       "incidents7d": 0,
       "dependabotRed": 0,
-      "kitVersion": "0.78.0",
+      "kitVersion": "0.80.0",
       "kitPin": {
         "ref": "main"
       },
@@ -678,7 +698,7 @@
         {
           "number": 9,
           "title": "README: replace the last em dash",
-          "ageDays": 9,
+          "ageDays": 10,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -711,7 +731,7 @@
       "idlePrs": [
         {
           "number": 9,
-          "idleDays": 9
+          "idleDays": 10
         },
         {
           "number": 8,
@@ -732,7 +752,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 1,
       "noPrCount": 2,
       "idlePrCount": 3,
@@ -748,8 +768,8 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
-      "lapsedBacklogCount": 36,
+      "openPrCount": 7,
+      "lapsedBacklogCount": 45,
       "noPrCount": 9,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
@@ -765,7 +785,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 2,
-      "lapsedBacklogCount": 1,
+      "lapsedBacklogCount": 5,
       "noPrCount": 5,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -904,10 +924,10 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 28,
       "noPrCount": 7,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.65.0",
@@ -987,26 +1007,26 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-11-30T22:32:14.448Z",
+    "measuredAt": "2026-12-01T01:04:18.301Z",
     "counts": {
       "pr": {
-        "total": 135,
-        "orphans": 77
+        "total": 132,
+        "orphans": 73
       },
       "session": null,
       "worktree": null,
       "job": null,
       "backlog": {
         "total": 31,
-        "orphans": 6
+        "orphans": 7
       }
     },
     "orphans": [
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#327",
-        "label": "content-guidelines: a term the client acts on stays; privacy link is at most (row 2.19a)",
+        "ref": "#328",
+        "label": "ship-bot: tag-deploy flip gates, code part (row 1.109c)",
         "private": false,
         "lapsed": false
       },
@@ -1101,6 +1121,14 @@
       {
         "kind": "backlog",
         "repo": "gorfednet/.github",
+        "ref": "fleet-analytics-one-service",
+        "label": "The fleet has page-view analytics only, from Cloudflare, and no way to count an enquiry; BinderCurve also runs Google Tag Manager",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
         "ref": "fleet-registry-missing-repos",
         "label": "Six active repositories are missing from fleet.json",
         "private": false,
@@ -1131,13 +1159,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 67,
+    "hiddenPrivate": 63,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-11-30T22:33:05.365Z",
-    "branches": 46,
+    "measuredAt": "2026-12-01T01:05:36.461Z",
+    "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
