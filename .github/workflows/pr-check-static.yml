@@ -247,7 +247,7 @@ jobs:
       # inside the action so an earlier failure cannot switch it off (V18).
       - name: Verification gate
         if: ${{ !cancelled() && inputs.verification-kit != '' }}
-        run: echo skipping the gate
+        uses: gorfednet/.github/.github/actions/verification-gate@main
         with:
           kit: ${{ inputs.verification-kit }}
           backlog: ${{ inputs.verification-backlog }}
