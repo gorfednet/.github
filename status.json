@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-02T06:50:51.495Z",
-  "renderedAt": "2026-12-02T06:50:51.495Z",
+  "generatedAt": "2026-12-02T08:40:30.654Z",
+  "renderedAt": "2026-12-02T08:40:30.654Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 18,
       "lapsedBacklogCount": 26,
       "noPrCount": 81,
@@ -23,13 +23,13 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 10,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
       "idlePrCount": 8,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.83.0",
       "kitPin": {
         "ref": "main"
       },
@@ -39,13 +39,13 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.83.0",
       "kitPin": {
         "ref": "main"
       },
@@ -61,7 +61,7 @@
       "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.84.0",
       "kitPin": {
         "ref": "main"
       },
@@ -77,7 +77,7 @@
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.84.0",
       "kitPin": {
         "ref": "main"
       },
@@ -93,7 +93,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.84.0",
       "kitPin": {
         "ref": "main"
       },
@@ -109,7 +109,7 @@
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.84.0",
       "kitPin": {
         "ref": "main"
       },
@@ -135,13 +135,13 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 5,
       "noPrCount": 22,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.83.0",
       "kitPin": {
         "ref": "main"
       },
@@ -151,13 +151,13 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 1,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.83.0",
       "kitPin": {
         "ref": "main"
       },
@@ -167,13 +167,13 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 1,
       "noPrCount": 6,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.83.0",
       "kitPin": {
         "ref": "main"
       },
@@ -182,8 +182,20 @@
     {
       "slug": "gorfednet/.github",
       "defaultBranch": "main",
-      "mainRed": false,
+      "mainRed": true,
       "openPrs": [
+        {
+          "number": 350,
+          "title": "fleet-status: the kit check skips archived repositories (row 1.198)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "clean",
+          "headSha": "a82e622cdc578acc3b6b04377d489f8ec92d5fe6",
+          "ci": "green",
+          "next": "Merge once the review is clean (R2: Desk reads it with Fable after the clean review)",
+          "author": "gorfednet"
+        },
         {
           "number": 348,
           "title": "build(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 in /ship-bot/mutation in the npm-security group across 1 directory",
@@ -929,13 +941,13 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.83.0",
       "kitPin": {
         "ref": "main"
       },
@@ -951,7 +963,7 @@
       "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.84.0",
       "kitPin": {
         "ref": "main"
       },
@@ -967,7 +979,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.84.0",
       "kitPin": {
         "ref": "main"
       },
@@ -1115,7 +1127,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.84.0",
       "kitPin": {
         "ref": "main"
       },
@@ -1125,7 +1137,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 28,
+      "openPrCount": 29,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 23,
@@ -1133,8 +1145,8 @@
       "dependabotRedCount": 1,
       "kitVersion": null,
       "kitPin": {
-        "ref": "kit-v0.81.0",
-        "version": "0.81.0"
+        "ref": "kit-v0.84.0",
+        "version": "0.84.0"
       },
       "alertsOverdue": 0
     }
@@ -1192,11 +1204,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-02T06:50:51.495Z",
+    "measuredAt": "2026-12-02T08:40:30.654Z",
     "counts": {
       "pr": {
-        "total": 134,
-        "orphans": 68
+        "total": 130,
+        "orphans": 64
       },
       "session": null,
       "worktree": null,
@@ -1207,6 +1219,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#350",
+        "label": "fleet-status: the kit check skips archived repositories (row 1.198)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1480,13 +1500,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 60,
+    "hiddenPrivate": 55,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-02T06:51:58.123Z",
-    "branches": 47,
+    "measuredAt": "2026-12-02T08:41:34.502Z",
+    "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
