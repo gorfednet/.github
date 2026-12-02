@@ -339,6 +339,21 @@ describe('Dependabot alerts past target (plan row 3.20l)', () => {
       assert.deepEqual(validate({ generatedAt: 'x', renderedAt: 'x', repos: [row] }, schema), [])
     }
   })
+  it('a private archived repository keeps archived: true on its redacted row; a live one carries no flag (plan row 1.200)', async () => {
+    const full = fixture.repos[0]
+    assert.equal(redactRepo({ ...full, archived: true }).archived, true)
+    assert.ok(!('archived' in redactRepo(full)))
+    const json = (archived) => (args) => {
+      const row = fakeJson('private', () => [[]])(args)
+      return args[args.length - 1] === 'repos/o/p' ? { ...row, archived } : row
+    }
+    const arch = await collectRepo('o/p', now, { json: json(true), log: () => {} })
+    assert.equal(arch.archived, true)
+    assert.equal(arch.redacted, true)
+    assert.deepEqual(validate({ generatedAt: 'x', renderedAt: 'x', repos: [arch] }, schema), [])
+    const live = await collectRepo('o/p', now, { json: json(false), log: () => {} })
+    assert.ok(!('archived' in live))
+  })
   it('reads every page of alerts', async () => {
     const asked = []
     const json = (args) => {

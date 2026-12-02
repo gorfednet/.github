@@ -422,7 +422,8 @@ export function redactRepo(full) {
     dependabotRedCount: full.dependabotRed,
     // A version number is not private; the fleet-wide check needs it from every row.
     kitVersion: full.kitVersion,
-    // Archived is a public fact about a repository, and the kit check skips it (plan row 1.198).
+    // A private repository's redacted row keeps `archived: true`, so the flag is published for it too. The slug and the counts
+    // are already public, and the kit check needs the flag to skip a repository nobody can change (plan rows 1.198, 1.200).
     ...(full.archived === true ? { archived: true } : {}),
     // A ref and a version number name nothing private; the gate's version is what the fleet-wide check reads.
     ...(full.kitPin ? { kitPin: redactPin(full.kitPin) } : {}),

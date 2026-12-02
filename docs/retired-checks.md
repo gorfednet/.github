@@ -4,6 +4,16 @@ A check taken out on purpose is a recorded decision, not a weakening
 (`~/.claude/rules/shipping.md`, "When CI is red"). Each entry says what the
 check caught, why it went, and what still catches that class. Newest first.
 
+## 2026-12-02: kit check skips archived repositories (plan rows 1.198, 1.200)
+
+**One guarantee narrowed.** `fleet-kit-versions` and `kitSummary` no longer measure a repository GitHub reports archived. `fleet-status.mjs` writes `archived: true` on its row, and a row with no flag still counts as live.
+
+**What it caught:** a vendored kit or gate pin far behind canonical in a repository nobody can change.
+
+**Why it went:** an archived repository is read-only, so the failure could never be fixed and stayed red.
+
+**What catches that class now:** `kitSummary` prints "N archived, not checked", so the skip is visible in STATUS.md. An unarchived repository still fails as before. The redacted row of a private archived repository keeps the flag, and `test/fleetStatus.test.mjs` fails if either producer line drops it.
+
 ## 2026-11-20: hosted runs for the shared reviewer and the production healthcheck
 
 **Two guarantees retired.** On 20 November 2026 the owner moved every paid CI job to local infrastructure. The same day the Actions budget began refusing every hosted job in private repositories.

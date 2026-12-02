@@ -33,6 +33,17 @@ describe('kitGap', () => {
   })
 })
 
+describe('kitSummary archived rows', () => {
+  it('counts archived rows without naming them, and says nothing when there are none (plan row 1.200)', () => {
+    const live = { slug: 'o/a', kitPin: { ref: 'main' } }
+    const arch = { slug: 'o/secret-arch', archived: true, kitPin: { ref: 'main' } }
+    const text = kitSummary([live, arch, { ...arch, slug: 'o/b' }], '0.61.0')
+    assert.match(text, /2 archived, not checked/)
+    assert.doesNotMatch(text, /secret-arch/)
+    assert.doesNotMatch(kitSummary([live], '0.61.0'), /archived/)
+  })
+})
+
 describe('kitFailures', () => {
   const pin = (version, ref = 'v1') => ({ ref, version })
   it('fails far behind, ahead and unreadable pins; passes one minor behind and @main; ignores unavailable', () => {
