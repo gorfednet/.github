@@ -7,6 +7,7 @@ import { childEnv, main, parseArgs } from '../ship-bot.mjs'
 import { ConfigError, normalizeConfig } from '../lib/config.mjs'
 import { StateStore } from '../lib/state.mjs'
 import { createGitHubClient } from '../lib/github.mjs'
+import { checkPatchedNames } from '../lib/validate.mjs'
 import { FakeGitHub, TOKEN, greenRuns, makePr, makeRunner, repoEntry } from './fakes.mjs'
 
 function harness({ live = true, lock, pulls = [], github = new FakeGitHub({ pulls }), configOverrides = {}, handle } = {}) {
@@ -1196,11 +1197,91 @@ describe('--check-patch, row 1.192', () => {
     assert.doesNotMatch(r.out.split('\n').find((l) => l.includes('older sampled PR')) ?? '', /allowUnseen/)
   })
 
-  it('a low quota stops before any list call', async () => {
+  it('a low quota stops right after the first call: a fresh client reads low only after a response', async () => {
     const gh = new FakeGitHub({ mergedPulls: [at(5, 's5', '2026-11-05T12:00:00Z')], runs: greenRuns(['x']) })
-    gh.lowQuota = () => ({ remaining: 10, resetAt: 'soon' })
+    gh.lowQuota = () => (gh.calls.length > 0 ? { remaining: 10, resetAt: 'soon' } : null)
     const r = await check(want('x'), gh)
-    assert.match(r.out, /quota low/)
-    assert.deepEqual(gh.calls.filter((c) => /^list|^get/.test(c.name)).map((c) => c.name), [])
+    assert.match(r.out, /quota low.*stopped after the first call/)
+    assert.deepEqual(gh.calls.map((c) => c.name), ['getRepo'])
+  })
+
+  it('a missing default branch or a client without getMergedPullAtHead is an error, not a silent fallback', async () => {
+    const noBranch = new FakeGitHub({ mergedPulls: [at(5, 's5', '2026-11-05T12:00:00Z')], runs: greenRuns(['x']) })
+    noBranch.getRepo = async () => ({})
+    assert.match((await check(want('x'), noBranch)).out, /could not check: GitHub did not report a default branch/)
+    const old = new FakeGitHub({ mergedPulls: [at(5, 's5', '2026-11-05T12:00:00Z')], runs: greenRuns(['x']) })
+    old.getMergedPullAtHead = undefined
+    assert.match((await check(want('x'), old)).out, /could not check: the GitHub client cannot read the pull request behind the head commit/)
+  })
+
+  it('the head PR that is also in the pool is sampled once', async () => {
+    const head = at(9, 'n', '2026-11-09T12:00:00Z')
+    const gh = new FakeGitHub({ mergedPulls: [at(4, 'a', '2026-11-04T12:00:00Z'), head, at(3, 'b', '2026-11-03T12:00:00Z')], runs: greenRuns(['x']) })
+    gh.headPull = head
+    const r = await check(want('x'), gh)
+    assert.equal(r.code, 0, r.out)
+    assert.match(r.out, /last 3 merged: #9, #4, #3/)
+  })
+
+  it('a label row whose head PR lacks the ready label starts from the newest labelled merge', async () => {
+    const lab = (pr) => ({ ...pr, labels: [{ name: 'ready-to-merge' }] })
+    const gh = new FakeGitHub({ mergedPulls: [lab(at(4, 'a', '2026-11-04T12:00:00Z'))], runsBySha: { n: greenRuns(['unlabelled-only']), a: greenRuns(['gate']) } })
+    gh.headPull = at(9, 'n', '2026-11-09T12:00:00Z')
+    const r = await check({ repos: { [slug]: { expectedChecks: ['gate'], requireChecksAfterLabel: true } } }, gh)
+    assert.equal(r.code, 0, r.out)
+    assert.doesNotMatch(r.out, /#9\b/)
+  })
+})
+
+describe('github client: row 1.192 reads against a stubbed fetch', () => {
+  const slug = 'gorfednet/site'
+  const stub = (routes) => {
+    const urls = []
+    const fetchImpl = async (url) => {
+      urls.push(url.replace('https://api.github.com', ''))
+      const hit = routes.find(([m]) => url.includes(m))
+      return { ok: true, status: 200, headers: new Map(), text: async () => JSON.stringify(hit ? hit[1] : []) }
+    }
+    return { gh: createGitHubClient({ token: TOKEN, fetchImpl }), urls }
+  }
+  const pr = (number, merged_at, base = 'main', extra = {}) => ({ number, merged_at, base: { ref: base }, ...extra })
+
+  it('getMergedPullAtHead asks for the branch, keeps merged PRs into that branch and takes the newest', async () => {
+    const { gh, urls } = stub([['/commits/main/pulls', [pr(7, null), pr(8, '2026-11-08T00:00:00Z', 'release'), pr(5, '2026-11-05T00:00:00Z'), pr(6, '2026-11-06T00:00:00Z')]]])
+    assert.equal((await gh.getMergedPullAtHead(slug, 'main')).number, 6)
+    assert.deepEqual(urls, [`/repos/${slug}/commits/main/pulls?per_page=10`])
+  })
+
+  it('getMergedPullAtHead gives null when the head is no PR merge, and refuses a non-array', async () => {
+    assert.equal(await stub([['/commits/main/pulls', []]]).gh.getMergedPullAtHead(slug, 'main'), null)
+    await assert.rejects(stub([['/commits/main/pulls', { message: 'x' }]]).gh.getMergedPullAtHead(slug, 'main'), /expected an array/)
+  })
+
+  it('listMergedPulls keeps only the base branch, and with a label only labelled ones', async () => {
+    const lab = { labels: [{ name: 'ready-to-merge' }] }
+    const page = [pr(9, '2026-11-09T00:00:00Z', 'release', lab), pr(8, '2026-11-08T00:00:00Z', 'main'), pr(7, '2026-11-07T00:00:00Z', 'main', lab), pr(6, null, 'main', lab)]
+    const all = await stub([['/pulls?state=closed', page]]).gh.listMergedPulls(slug, 30, undefined, 'main')
+    assert.deepEqual(all.map((p) => p.number), [8, 7])
+    const labelled = await stub([['/pulls?state=closed', page]]).gh.listMergedPulls(slug, 30, 'ready-to-merge', 'main')
+    assert.deepEqual(labelled.map((p) => p.number), [7])
+    assert.deepEqual((await stub([['/pulls?state=closed', page]]).gh.listMergedPulls(slug, 30)).map((p) => p.number), [9, 8, 7])
+  })
+
+  it('a real client end to end: the first sampled PR is the one behind the head', async () => {
+    const head = pr(99, '2026-11-30T00:00:00Z', 'main', { head: { sha: 'n' } })
+    const old = pr(1, '2026-11-01T00:00:00Z', 'main', { head: { sha: 'o' } })
+    const runs = (name) => ({ check_runs: [{ name, status: 'completed', conclusion: 'success', started_at: '2026-11-01T00:00:00Z' }] })
+    const { gh } = stub([
+      [`/repos/${slug}/commits/main/pulls`, [head]],
+      [`/repos/${slug}/pulls?state=closed`, [old]],
+      ['/commits/n/check-runs', runs('new')],
+      ['/commits/o/check-runs', runs('old')],
+      ['/commits/n/status', { statuses: [] }],
+      ['/commits/o/status', { statuses: [] }],
+      [`/repos/${slug}`, { default_branch: 'main' }],
+    ])
+    const [r] = await checkPatchedNames({ patch: { repos: { [slug]: { expectedChecks: ['new'] } } }, config: {}, github: gh })
+    assert.deepEqual(r.sampled, [99, 1])
+    assert.equal(r.ok, true, JSON.stringify(r))
   })
 })

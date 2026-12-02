@@ -151,16 +151,20 @@ export async function checkPatchedNames({ patch, config, github, sample = VALIDA
       // A key the patch sets to null is removed by applyPatch, so it must not fall back to the live row.
       const own = Object.hasOwn(row, 'requireChecksAfterLabel') ? row.requireChecksAfterLabel : live?.requireChecksAfterLabel
       const afterLabel = own === true
-      // About 3 calls to find the newest merge, then up to 8 for each of 3 pulls' checks (a label row up to 11 in all):
-      // stop before the first one, never spend what the bot's own passes need.
-      const quota = () => {
+      // Calls a repository: 2 + L + sum(C+S), 9 usually (getRepo, the head PR, 1 list page, then 3 pulls' check runs and
+      // statuses), 13 at the 5-page list cap, plus 1 per extra 100 check runs or statuses. The quota is read before the
+      // first call and after it: a fresh client has seen no response yet, so only the second read can stop a run.
+      const quota = (where) => {
         const low = github.lowQuota?.()
-        if (low) throw new Error(`GitHub quota low (${low.remaining} left, resets ${low.resetAt}); stopped before reading ${slug}`)
+        if (low) throw new Error(`GitHub quota low (${low.remaining} left, resets ${low.resetAt}); stopped ${where}`)
       }
-      quota()
+      quota(`before reading ${slug}`)
       const branch = (await github.getRepo(slug))?.default_branch
+      if (!branch) throw new Error('GitHub did not report a default branch')
+      if (typeof github.getMergedPullAtHead !== 'function') throw new Error('the GitHub client cannot read the pull request behind the head commit')
+      quota(`after the first call on ${slug}`)
       // The list is cut by last update, so a comment on old PRs can push the latest merge out of a short page: read the PR behind the branch head exactly, then a wider pool for the counts.
-      const atHead = branch && github.getMergedPullAtHead ? await github.getMergedPullAtHead(slug, branch) : null
+      const atHead = await github.getMergedPullAtHead(slug, branch)
       const pool = afterLabel ? await github.listMergedPulls(slug, PATCH_CHECK_POOL, READY_LABEL, branch) : await github.listMergedPulls(slug, PATCH_CHECK_POOL, undefined, branch)
       const headOk = atHead && (!afterLabel || atHead.labels?.some((l) => l.name === READY_LABEL))
       const byMerge = (a, b) => Date.parse(b.merged_at ?? 0) - Date.parse(a.merged_at ?? 0) || b.number - a.number
