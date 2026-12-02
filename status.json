@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-02T01:00:24.575Z",
-  "renderedAt": "2026-12-02T01:00:24.575Z",
+  "generatedAt": "2026-12-02T02:41:06.235Z",
+  "renderedAt": "2026-12-02T02:41:06.235Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -119,7 +119,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 2,
       "noPrCount": 7,
       "idlePrCount": 1,
@@ -184,6 +184,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 347,
+          "title": "verification-kit: fail a vendored AI Use Levels copy older than the pinned release (row 2.18)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "clean",
+          "headSha": "f77d53044eefaab403069369daec18f74d7069ed",
+          "ci": "green",
+          "next": "merge once checks and review clean (R2: Desk reads with Fable after a clean review)",
+          "author": "gorfednet"
+        },
         {
           "number": 338,
           "title": "build(deps): bump anthropics/claude-code-action from 1.0.276 to 1.0.290 in the actions group across 1 directory",
@@ -907,7 +919,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 42
+        "unreleasedDays": 43
       }
     },
     {
@@ -948,7 +960,7 @@
       "mainRed": false,
       "openPrCount": 2,
       "lapsedBacklogCount": 5,
-      "noPrCount": 5,
+      "noPrCount": 6,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -1006,6 +1018,10 @@
       ],
       "branchesAhead": [
         {
+          "branch": "ci/ai-use-trailers",
+          "ahead": 5
+        },
+        {
           "branch": "worktree-validated-napping-parnas",
           "ahead": 1
         }
@@ -1048,7 +1064,7 @@
         {
           "number": 4,
           "title": "fix: --help exit code, drop arbitrary ratingKey length cap",
-          "ageDays": 10,
+          "ageDays": 11,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1106,7 +1122,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 28,
+      "openPrCount": 29,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 23,
@@ -1124,8 +1140,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-01T02:41:20.108Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-02T02:41:06.235Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1173,10 +1189,10 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-02T01:00:24.575Z",
+    "measuredAt": "2026-12-02T02:41:06.235Z",
     "counts": {
       "pr": {
-        "total": 130,
+        "total": 131,
         "orphans": 64
       },
       "session": null,
@@ -1466,8 +1482,8 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-02T01:01:29.298Z",
-    "branches": 46,
+    "measuredAt": "2026-12-02T02:42:36.604Z",
+    "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
