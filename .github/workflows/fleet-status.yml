@@ -119,6 +119,14 @@ jobs:
           test "$(git rev-parse --is-shallow-repository)" = false
           node scripts/dotgithub-hygiene.mjs --in status.json
 
+      # Plan row 2.18e. Scheduled, never per pull request: a pin nobody moved is noticed here, since
+      # the kit's own check never asks the network. Writes aiUsePin into status.json; always exits 0.
+      - name: AI Use Levels pin against the latest release
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ai-use-pin-lag.mjs --in status.json
+
       - name: Render STATUS.md
         if: ${{ !cancelled() }}
         run: |

@@ -111,6 +111,8 @@ export function kitSummary(repos, canonical) {
   const none = ok.filter((r) => pinGap(r, canonical) === 'none')
   // Untiered repositories (not in the public fleet.json) are counted, never named: the status branch is public.
   const untiered = ok.filter((r) => pinGap(r, canonical) === 'untiered').length
+  // Counted, never named, like untiered ones: a silent skip would read as a clean fleet (plan row 1.200).
+  const archived = repos.filter((r) => !r.unavailable && r.archived === true).length
   const vendored = ok.filter((r) => r.kitPin?.vendored === true)
   const pinned = ok.filter((r) => !['none', 'untiered'].includes(pinGap(r, canonical)) && !vendored.includes(r))
   const off = [...pinned, ...vendored].filter((r) => pinGap(r, canonical) !== 'current')
@@ -122,6 +124,7 @@ export function kitSummary(repos, canonical) {
   const stale = ok.filter((r) => FAILING.includes(copyGap(r, canonical)))
   if (stale.length) parts.push(`vendored copy not current: ${stale.map((r) => `${r.slug.replace(/^gorfednet\//, '')} ${r.kitVersion || '(unreadable)'} (${copyGap(r, canonical)})`).join(', ')}`)
   if (untiered) parts.push(`${untiered} untiered repo${untiered === 1 ? '' : 's'} not checked`)
+  if (archived) parts.push(`${archived} archived, not checked`)
   if (none.length) parts.push(`no shared gate: ${none.map((r) => r.slug.replace(/^gorfednet\//, '')).join(', ')}`)
   return `${parts.join('; ')}.`
 }
