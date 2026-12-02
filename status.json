@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-02T02:41:06.235Z",
-  "renderedAt": "2026-12-02T02:41:06.235Z",
+  "generatedAt": "2026-12-02T04:40:05.600Z",
+  "renderedAt": "2026-12-02T04:40:05.600Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -119,7 +119,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 2,
       "noPrCount": 7,
       "idlePrCount": 1,
@@ -167,7 +167,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 1,
       "noPrCount": 6,
       "idlePrCount": 1,
@@ -182,19 +182,22 @@
     {
       "slug": "gorfednet/.github",
       "defaultBranch": "main",
-      "mainRed": false,
+      "mainRed": true,
       "openPrs": [
         {
-          "number": 347,
-          "title": "verification-kit: fail a vendored AI Use Levels copy older than the pinned release (row 2.18)",
+          "number": 348,
+          "title": "build(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 in /ship-bot/mutation in the npm-security group across 1 directory",
           "ageDays": 0,
-          "labels": [],
+          "labels": [
+            "dependencies",
+            "javascript"
+          ],
           "draft": false,
-          "review": "clean",
-          "headSha": "f77d53044eefaab403069369daec18f74d7069ed",
-          "ci": "green",
-          "next": "merge once checks and review clean (R2: Desk reads with Fable after a clean review)",
-          "author": "gorfednet"
+          "review": "not-run",
+          "headSha": "e17acafe0fc63788bbd40a8e3d65f88828931531",
+          "ci": "red",
+          "next": null,
+          "author": "app/dependabot"
         },
         {
           "number": 338,
@@ -824,10 +827,10 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "5be5bacb3f0fca497046a8426509780d3984eff4",
+      "mainSha": "6f40feb4e46db167eedb2399bf90cae8834f832d",
       "incidents7d": 0,
-      "dependabotRed": 1,
-      "kitVersion": "0.81.0",
+      "dependabotRed": 2,
+      "kitVersion": "0.83.0",
       "kitPin": {
         "ref": "main"
       },
@@ -844,7 +847,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 8,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
@@ -1006,7 +1009,7 @@
         {
           "number": 3,
           "title": "Verification kit 0.48.0: the content guidelines and check-voice",
-          "ageDays": 36,
+          "ageDays": 37,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1112,7 +1115,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.65.0",
+      "kitVersion": "0.81.0",
       "kitPin": {
         "ref": "main"
       },
@@ -1122,7 +1125,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 29,
+      "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 23,
@@ -1141,7 +1144,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-02T02:41:06.235Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1189,11 +1192,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-02T02:41:06.235Z",
+    "measuredAt": "2026-12-02T04:40:05.600Z",
     "counts": {
       "pr": {
         "total": 131,
-        "orphans": 64
+        "orphans": 63
       },
       "session": null,
       "worktree": null,
@@ -1477,12 +1480,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 56,
+    "hiddenPrivate": 55,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-02T02:42:36.604Z",
+    "measuredAt": "2026-12-02T04:41:12.144Z",
     "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
