@@ -388,6 +388,24 @@ runs:
           echo "::warning title=Paths are derived%2C not named::A tracked file names an absolute machine path. See this step's log; derive the path, or waive it with allow-machine-paths."
         fi
 
+    # Unconditional: it needs no configuration, since it finds a vendored AI Use
+    # Levels spec by what the file says and passes a repository that has none.
+    # Compares to the version pinned in this kit, never the network (rule 5).
+    # A warning until the 3 repositories still vendoring 1.2 have rolled; then
+    # the only change is AI_USE_VERSION_ENFORCE=1, set here, exactly as
+    # PRIVACY_DATE_ENFORCE works below.
+    - name: AI Use Levels copy is the published version
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        if ! node "$VERIFICATION_GATE_KIT/bin/check-ai-use-version.mjs"; then
+          if [ "${AI_USE_VERSION_ENFORCE:-}" = "1" ]; then
+            echo "::error title=AI Use Levels copy is the published version::A vendored AI Use Levels spec is older than the kit's pinned version, or edited. See this step's log."
+            exit 1
+          fi
+          echo "::warning title=AI Use Levels copy is the published version::A vendored AI Use Levels spec is older than the kit's pinned version, or edited. See this step's log."
+        fi
+
     - name: Backlog describes reality
       if: ${{ !cancelled() && inputs.backlog != '' }}
       shell: bash

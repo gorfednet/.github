@@ -274,6 +274,12 @@ jobs:
         # infra/nginx/CAPTURE.json's sourcePath, which went with the vhost record.
         run: node templates/verification-kit/bin/check-machine-paths.mjs
 
+      # No vendored spec here, so this passes as "none". Its wiring is what is
+      # held: the checker, its pin and a test that reads the pin run with the kit.
+      - name: No stale AI Use Levels copy in this repo
+        if: ${{ !cancelled() }}
+        run: node templates/verification-kit/bin/check-ai-use-version.mjs
+
       # The shared rules are cited from fifteen repositories, so a gap or a
       # duplicate here dangles someone else's code comment.
       - name: Shared rule sequence is gapless and every citation resolves

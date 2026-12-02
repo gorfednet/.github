@@ -203,6 +203,7 @@ describe('verification-gate composite action', () => {
       ['The social card is the image it says it is', 'check-og-image.mjs'],
       ['Error pages ship with the site', 'check-error-pages.mjs'],
       ['Paths are derived, not named', 'check-machine-paths.mjs'],
+      ['AI Use Levels copy is the published version', 'check-ai-use-version.mjs'],
       ['Backlog describes reality', 'check-backlog.mjs'],
     ]
 
@@ -625,6 +626,7 @@ describe('verification-gate composite action', () => {
       'check-og-image.mjs',
       'check-error-pages.mjs',
       'check-machine-paths.mjs',
+      'check-ai-use-version.mjs',
       'check-backlog.mjs',
       'assert-tests-executed.mjs',
     ]) {
