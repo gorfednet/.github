@@ -46,6 +46,14 @@ describe('kitFailures', () => {
     ]
     assert.deepEqual(kitFailures(repos, '0.61.0').map((r) => r.slug), ['o/b', 'o/c', 'o/d'])
   })
+  it('skips an archived repository; a live row at the same version and a row with no flag still fail', () => {
+    const repos = [
+      { slug: 'o/arch', archived: true, kitPin: pin('0.62.0', 'v0.62.0') },
+      { slug: 'o/live', archived: false, kitPin: pin('0.62.0', 'v0.62.0') },
+      { slug: 'o/noflag', kitPin: pin('0.62.0', 'v0.62.0') },
+    ]
+    assert.deepEqual(kitFailures(repos, '0.60.0').map((r) => r.slug), ['o/live', 'o/noflag'])
+  })
   it('fails a repository whose pin could not be read, and exempts dormant', () => {
     const projects = [{ slug: 'o/t1', tier: 1, monitorClass: 'active-site' }, { slug: 'o/dorm', tier: 0, monitorClass: 'dormant' }]
     const repos = [{ slug: 'o/t1', kitPin: { error: 'no workflow pins gorfednet/.github' } }, { slug: 'o/dorm', kitPin: pin('0.20.0') }]

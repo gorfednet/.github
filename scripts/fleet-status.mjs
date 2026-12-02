@@ -422,6 +422,8 @@ export function redactRepo(full) {
     dependabotRedCount: full.dependabotRed,
     // A version number is not private; the fleet-wide check needs it from every row.
     kitVersion: full.kitVersion,
+    // Archived is a public fact about a repository, and the kit check skips it (plan row 1.198).
+    ...(full.archived === true ? { archived: true } : {}),
     // A ref and a version number name nothing private; the gate's version is what the fleet-wide check reads.
     ...(full.kitPin ? { kitPin: redactPin(full.kitPin) } : {}),
     // A count (or null for UNKNOWN) names no package or advisory.
@@ -596,6 +598,8 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     dependabotRed: dependabotRed(openPrs),
     kitVersion,
     kitPin,
+    // Additive: set only when GitHub says archived. The kit check ignores such a row (plan row 1.198).
+    ...(repo.archived === true ? { archived: true } : {}),
     alertsOverdue: alerts.count,
     // Public, unarchived rows only: the report lists what is missing from each repository's face.
     ...(!isPrivate && repo.archived !== true ? { face: readFace(slug, repo, now, json) } : {}),
