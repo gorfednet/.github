@@ -17,8 +17,9 @@ inputs:
     description: >-
       "true" fails the AI Use Levels version check when it finds no vendored
       spec. Set it in a repository known to carry one: a copy renamed, turned
-      into a module or moved under a fixtures directory reads as "none", which
-      passes. Default "false", since a repository with no copy has nothing to be
+      into a module or put under a fixtures directory reads as "none", which
+      passes. A copy moved to another directory but still called spec.json is
+      found without this. Default "false", since a repository with no copy has nothing to be
       stale.
     required: false
     default: "false"
@@ -189,9 +190,11 @@ runs:
     # the job; docs/verification-rules.md ("2026-10 right-sizing") records, for
     # each one, what still catches its class. What stays enforced is what the
     # change under review decides: the consumer's own build and tests, the
-    # executed-count floor that proves they ran, and the sitemap step for a
-    # caller that opts in (V77: a listed noindex or redirected URL is an
-    # unambiguous defect in build output, not a rendered-quality signal).
+    # executed-count floor that proves they ran, the sitemap step for a caller
+    # that opts in (V77: a listed noindex or redirected URL is an unambiguous
+    # defect in build output, not a rendered-quality signal), and the AI Use
+    # Levels copy check (plan row 2.18a: the copy is a file the change under
+    # review carries).
 
     # When a workflow says `uses: gorfednet/.github/.github/actions/verification-gate@<ref>`
     # the runner downloads this whole repository at <ref> and runs the action
@@ -406,8 +409,8 @@ runs:
     # own. Turning enforcement on also took the step out of SOFTENED in
     # test/orgWorkflows.test.mjs.) The gate rides @main, so the order a new pin
     # rolls in matters: see the pin's $comment. A repository known to carry a
-    # copy sets require-ai-use-spec, so a copy that was renamed or moved reads as
-    # a failure and not as "none".
+    # copy sets require-ai-use-spec, so a copy that was renamed or put under a
+    # fixtures directory reads as a failure and not as "none".
     - name: AI Use Levels copy is the published version
       if: ${{ !cancelled() }}
       shell: bash

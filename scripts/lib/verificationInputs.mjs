@@ -194,8 +194,8 @@ export const VERIFICATION_INPUTS = {
   'require-ai-use-spec': `      require-ai-use-spec:
         description: >-
           "true" fails the AI Use Levels version check when it finds no vendored
-          spec. For a repository known to carry one, so a renamed or moved copy
-          cannot read as "none". Default "false".
+          spec. For a repository known to carry one, so a copy that is renamed
+          or put under a fixtures directory cannot read as "none". Default "false".
         required: false
         type: string
         default: "false"`,

@@ -23,9 +23,13 @@
  * request at once; this is the order that never turns one red):
  *   A new minor (1.3 to 1.4): consumers first, pin last. A copy newer than the
  *     pin is `ahead`, a warning that exits 0, so every repository can move to
- *     the release while the pin still says 1.3. Move the pin only once the
- *     fleet report shows no copy left on the old minor; at that point nothing
- *     is stale, so nothing turns red.
+ *     the release while the pin still says 1.3. An `ahead` copy gets no content
+ *     check, so a mis-vendored newer copy only shows once the pin moves, and
+ *     then it reads `edited` on every open pull request. Move the pin only
+ *     after every vendored copy hashes to the new release: run this checker in
+ *     each repository with `--pin <candidate pin file>` before the move. No
+ *     scheduled report runs this checker yet (plan row 2.18e is that report),
+ *     so the check is by hand until it lands.
  *   A corrected release of the same minor (new content, same version): pin
  *     first, and keep both hashes. `sha256` is one hash or a list, and a copy
  *     matching any listed hash is `current`, so the repository that moves
@@ -55,8 +59,9 @@
  *
  * No copy at all is `none`: exit 0, because a repository that carries no spec
  * has nothing to be stale. `--require` makes it fail, for a repository that
- * must carry one. A copy moved to another file name, or turned into a module
- * or a fixture, reads `none` too, so a repository known to carry one sets the
+ * must carry one. A copy renamed, turned into a module or put under a
+ * fixtures directory reads `none` too (one moved to another directory but still
+ * called spec.json is found), so a repository known to carry one sets the
  * gate's `require-ai-use-spec` input and a lost copy fails instead of passing.
  *
  * Usage:
