@@ -1,5 +1,5 @@
 {
-  "version": "0.85.0",
+  "version": "0.84.0",
   "files": {
     "README.md": "b270fdd79e48538b6a67f599a4e74ac0f4033e50847e8b6be0cef13ee0d3575e",
     "bin/assert-checks-started.mjs": "9b32370e3b8ab4dae94c9b54abd46c6d364f81fb00b6f81ccbaf0e4d21b077f0",
