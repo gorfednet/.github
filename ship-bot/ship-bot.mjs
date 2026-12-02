@@ -722,8 +722,8 @@ async function validate(config, args, deps, print) {
 }
 
 /**
- * `--check-patch <patch.json>` (row 1.181): read-only. Every expectedChecks name a patch sets must have been carried by one
- * of the repository's last 3 merged pull requests, and the newest merge must carry it. patch-config.mjs runs it before it writes anything.
+ * `--check-patch <patch.json>` (rows 1.181, 1.184, 1.192): read-only. Every expectedChecks name a patch sets must be carried
+ * by the newest pull request merged into the default branch (the one behind its head commit, else the newest by merge date). patch-config.mjs runs it before it writes anything.
  */
 async function checkPatch(config, patchPath, deps, print) {
   let patch

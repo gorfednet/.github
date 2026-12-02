@@ -20,7 +20,7 @@
  * It backs the file up first (config.json.bak-<label>), validates the result
  * with the installed bot's own validator, and writes only when that passes.
  * A patch that sets expectedChecks is also read against GitHub first (row 1.181): `ship-bot.mjs --check-patch`
- * refuses a name no one of the repository's last 3 merged pull requests carried, since the merge gate matches
+ * refuses a name the newest merged pull request into the default branch didn't gate on, since the merge gate matches
  * names exactly and a name nobody posts blocks every pull request there. A patch may carry
  * "allowUnseen": {"owner/name": ["check name"]} for a name that cannot have run yet.
  * It prints the slugs and key names it set, never a value from the file, except that the name check prints the
