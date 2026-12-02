@@ -41,6 +41,7 @@ describe('ai-use-pin-lag', () => {
   it('STATUS.md and the digest carry the lag line', () => {
     const status = { generatedAt: '2026-12-02T12:00:00Z', renderedAt: '2026-12-02T12:00:00Z', repos: [], aiUsePin: report(pin, stub('v1.4.0')) }
     assert.match(render(status), /AI Use Levels pin lags/)
+    assert.match(render(status), /\n\nAI Use Levels pin lags[^\n]*\n\n/, 'its own paragraph, not run into the kit line')
     assert.match(digest(status), /AI Use Levels pin lags/)
     assert.doesNotMatch(render({ ...status, aiUsePin: report(pin, stub(pin.release)) }), /AI Use Levels pin/)
   })
