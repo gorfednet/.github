@@ -1,7 +1,7 @@
 {
-  "version": "0.84.0",
+  "version": "0.85.0",
   "files": {
-    "README.md": "f305446cb1e2936320982cdb3bb4752a94f3a7b5cce3942bf1767e30bf19d1b1",
+    "README.md": "b270fdd79e48538b6a67f599a4e74ac0f4033e50847e8b6be0cef13ee0d3575e",
     "bin/assert-checks-started.mjs": "9b32370e3b8ab4dae94c9b54abd46c6d364f81fb00b6f81ccbaf0e4d21b077f0",
     "bin/assert-tests-executed.mjs": "0c51a19cb8fa467bd8bf98fbbabb1e349cbe28ce125095fe302039e47f8db6fd",
     "bin/check-ai-use-version.mjs": "6cbf08e46c72d889d436d28155c3da568aa13eef3c6a69f3a4c3bec339731e38",
