@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-02T08:40:30.654Z",
-  "renderedAt": "2026-12-02T08:40:30.654Z",
+  "generatedAt": "2026-12-02T10:37:09.620Z",
+  "renderedAt": "2026-12-02T10:37:09.620Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -124,7 +124,7 @@
       "noPrCount": 7,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 2,
+      "dependabotRedCount": 1,
       "kitVersion": "0.83.0",
       "kitPin": {
         "ref": "main"
@@ -182,20 +182,8 @@
     {
       "slug": "gorfednet/.github",
       "defaultBranch": "main",
-      "mainRed": true,
+      "mainRed": false,
       "openPrs": [
-        {
-          "number": 350,
-          "title": "fleet-status: the kit check skips archived repositories (row 1.198)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": true,
-          "review": "clean",
-          "headSha": "a82e622cdc578acc3b6b04377d489f8ec92d5fe6",
-          "ci": "green",
-          "next": "Merge once the review is clean (R2: Desk reads it with Fable after the clean review)",
-          "author": "gorfednet"
-        },
         {
           "number": 348,
           "title": "build(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 in /ship-bot/mutation in the npm-security group across 1 directory",
@@ -839,7 +827,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "3394ccce130aaba2f68c13dac5d29bee5ce5e08b",
+      "mainSha": "4ce5f3cd6adb0686e60b84d497019b1da08aa3d5",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.84.0",
@@ -859,7 +847,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 9,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
@@ -996,6 +984,7 @@
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.62.0",
+      "archived": true,
       "kitPin": {
         "ref": "main"
       },
@@ -1137,7 +1126,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 29,
+      "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 23,
@@ -1204,11 +1193,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-02T08:40:30.654Z",
+    "measuredAt": "2026-12-02T10:37:09.620Z",
     "counts": {
       "pr": {
-        "total": 130,
-        "orphans": 64
+        "total": 129,
+        "orphans": 63
       },
       "session": null,
       "worktree": null,
@@ -1219,14 +1208,6 @@
       }
     },
     "orphans": [
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#350",
-        "label": "fleet-status: the kit check skips archived repositories (row 1.198)",
-        "private": false,
-        "lapsed": false
-      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1505,8 +1486,8 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-02T08:41:34.502Z",
-    "branches": 48,
+    "measuredAt": "2026-12-02T10:38:09.333Z",
+    "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
