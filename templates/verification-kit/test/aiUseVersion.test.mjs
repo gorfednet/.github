@@ -163,6 +163,45 @@ describe('check-ai-use-version', () => {
     assert.equal(classify(doc('1.3.1.2'), pin).status, 'unreadable')
   })
 
+  it('a copy whose hash the pin lists is current whatever its version says', () => {
+    const pin = { version: '1.3', sha256: [canonicalHash(spec('1.3')), canonicalHash(spec('1.3.1'))] }
+    assert.equal(classify(JSON.stringify(spec('1.3.1')), pin).status, 'current')
+    assert.equal(classify(JSON.stringify(spec('1.3')), pin).status, 'current')
+  })
+
+  it('a 1.3.1 copy whose hash the pin does not list is ahead; pin 1.3.1 against a 1.3 copy is stale', () => {
+    const pin = { version: '1.3', sha256: canonicalHash(spec('1.3')) }
+    assert.equal(classify(JSON.stringify(spec('1.3.1', { licence: 'other' })), pin).status, 'ahead')
+    const pin131 = { version: '1.3.1', sha256: canonicalHash(spec('1.3.1')) }
+    assert.equal(classify(JSON.stringify(spec('1.3')), pin131).status, 'stale')
+    assert.equal(classify(JSON.stringify(spec('1.3.1', { licence: 'other' })), pin131).status, 'edited')
+  })
+
+  it('archive rule with patch editions: ed/1.3 beside ed/1.3.1', () => {
+    const files = { 'ed/1.3/spec.json': spec('1.3'), 'ed/1.3.1/spec.json': spec('1.3.1') }
+    // Pin 1.3.1: 1.3 is an archived older edition, 1.3.1 is current.
+    const archived = run(repo(files), [], pinFile(mkdtempSync(join(tmpdir(), 'aiuse-pin-')), '1.3.1'))
+    assert.equal(archived.status, 0, archived.stdout + archived.stderr)
+    assert.match(archived.stdout, /archive\s+ed\/1\.3\/spec/)
+    assert.match(archived.stdout, /current\s+ed\/1\.3\.1/)
+    // Pin 1.3: 1.3 is current, 1.3.1 is ahead and only warns.
+    const ahead = run(repo(files))
+    assert.equal(ahead.status, 0, ahead.stdout + ahead.stderr)
+    assert.match(ahead.stdout, /current\s+ed\/1\.3\/spec/)
+    assert.match(ahead.stdout, /ahead\s+ed\/1\.3\.1/)
+  })
+
+  it('CLI: a 1.3.1 copy against pin 1.3 warns and exits 0; with a pin of 1.3.1 and a 1.3 copy it fails', () => {
+    const ahead = run(repo({ 'docs/spec.json': spec('1.3.1') }))
+    assert.equal(ahead.status, 0, ahead.stdout + ahead.stderr)
+    assert.match(ahead.stdout, /::warning title=AI Use Levels ahead of the kit pin/)
+    assert.doesNotMatch(ahead.stdout, /edited/)
+    const dir = repo({ 'docs/spec.json': spec('1.3') })
+    const stale = run(dir, [], pinFile(mkdtempSync(join(tmpdir(), 'aiuse-pin-')), '1.3.1'))
+    assert.equal(stale.status, 1)
+    assert.match(stale.stdout, /stale/)
+  })
+
   it('classify returns null for a document that is not the spec', () => {
     assert.equal(classify('{"name":"other","version":"1.0"}', { version: '1.3', sha256: 'x' }), null)
   })
