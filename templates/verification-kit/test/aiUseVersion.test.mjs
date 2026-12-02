@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, describe, it } from 'node:test'
-import { canonicalHash, classify, compareVersions, parseArgs, versionParts } from '../bin/check-ai-use-version.mjs'
+import { canonicalHash, classify, compareVersions, parseArgs, pinHashes, versionParts } from '../bin/check-ai-use-version.mjs'
 
 const CHECKER = fileURLToPath(new URL('../bin/check-ai-use-version.mjs', import.meta.url))
 const workspaces = []
@@ -42,8 +42,7 @@ function repo(files) {
   return dir
 }
 
-const run = (dir, extra = []) => {
-  const pin = pinFile(dir)
+const run = (dir, extra = [], pin = pinFile(dir)) => {
   return spawnSync('node', [CHECKER, '--root', dir, '--pin', pin, ...extra], { encoding: 'utf8' })
 }
 
@@ -161,9 +160,50 @@ describe('check-ai-use-version', () => {
     assert.throws(() => parseArgs(['--archive', 'x']), /unknown argument/)
   })
 
+  it('a pin listing two hashes reads either corrected edition as current, and a third as edited', () => {
+    const corrected = (dir) => {
+      const file = join(dir, 'pin.json')
+      writeFileSync(
+        file,
+        JSON.stringify({
+          version: '1.3',
+          release: 'v1.3.1',
+          sha256: [canonicalHash(spec('1.3')), canonicalHash(spec('1.3', { licence: 'CC-BY-4.0 corrected' }))],
+        }),
+      )
+      return file
+    }
+    for (const copy of [spec('1.3'), spec('1.3', { licence: 'CC-BY-4.0 corrected' })]) {
+      const dir = repo({ 'docs/ai-use/spec.json': copy })
+      const result = run(dir, [], corrected(dir))
+      assert.equal(result.status, 0, result.stdout + result.stderr)
+      assert.match(result.stdout, /current/)
+    }
+    const dir = repo({ 'docs/ai-use/spec.json': spec('1.3', { licence: 'something else' }) })
+    const result = run(dir, [], corrected(dir))
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /edited/)
+  })
+
+  it('pinHashes takes one hash or a list, and refuses an empty list or a bad entry', () => {
+    const h = 'a'.repeat(64)
+    assert.deepEqual(pinHashes({ sha256: h }), [h])
+    assert.deepEqual(pinHashes({ sha256: [h, 'b'.repeat(64)] }), [h, 'b'.repeat(64)])
+    assert.equal(pinHashes({ sha256: [] }), null)
+    assert.equal(pinHashes({ sha256: [h, 'nope'] }), null)
+    assert.equal(pinHashes({}), null)
+  })
+
+  it('refuses a pin whose hash list is empty', () => {
+    const dir = repo({ 'README.md': 'x\n' })
+    const file = join(dir, 'pin.json')
+    writeFileSync(file, JSON.stringify({ version: '1.3', release: 'v1.3.0', sha256: [] }))
+    assert.equal(run(dir, [], file).status, 1)
+  })
+
   it('the shipped pin is well-formed and at 1.3', async () => {
     const pin = JSON.parse((await import('node:fs')).readFileSync(new URL('../lib/ai-use-levels-pin.json', import.meta.url), 'utf8'))
-    assert.match(pin.sha256, /^[0-9a-f]{64}$/)
+    assert.ok(pinHashes(pin), 'every hash is 64 hex')
     assert.deepEqual(versionParts(pin.version), [1, 3])
   })
 })

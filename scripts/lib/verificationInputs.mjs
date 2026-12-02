@@ -191,6 +191,15 @@ export const VERIFICATION_INPUTS = {
         type: string
         default: ""`,
 
+  'require-ai-use-spec': `      require-ai-use-spec:
+        description: >-
+          "true" fails the AI Use Levels version check when it finds no vendored
+          spec. For a repository known to carry one, so a copy that is renamed
+          or put under a fixtures directory cannot read as "none". Default "false".
+        required: false
+        type: string
+        default: "false"`,
+
   'allow-machine-paths': `      allow-machine-paths:
         description: >-
           Space-separated substrings waiving a deliberate absolute path from
@@ -229,6 +238,7 @@ export const GATE_ARGUMENTS = {
   'sitemap-allow-thin': 'sitemap-allow-thin',
   'sitemap-min-words': 'sitemap-min-words',
   'privacy-date-config': 'privacy-date-config',
+  'require-ai-use-spec': 'require-ai-use-spec',
   'allow-machine-paths': 'allow-machine-paths',
 }
 
