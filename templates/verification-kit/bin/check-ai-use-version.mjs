@@ -8,7 +8,7 @@
  * Three fleet repositories were still vendoring 1.2 after 1.3 shipped, and
  * nothing said so.
  *
- * What it reads. Every tracked `spec.json` whose JSON says
+ * What it reads. Every tracked `spec.json` outside a `fixtures` directory whose JSON says
  * `"name": "AI Use Levels"`, found by content and not by path, because the
  * fleet vendors it under six different directories. A file merely called
  * spec.json, or a Playwright spec, is not one.
@@ -91,7 +91,9 @@ export function classify(text, pin) {
   try {
     parsed = JSON.parse(text)
   } catch {
-    return { status: 'unreadable', detail: 'not valid JSON' }
+    // Not strict JSON. Only a file that names the spec is ours to fail; a JSONC
+    // config, an empty file or an LFS pointer called spec.json is not.
+    return text.includes('"AI Use Levels"') ? { status: 'unreadable', detail: 'not valid JSON' } : null
   }
   if (parsed?.name !== 'AI Use Levels') return null
   const have = versionParts(parsed.version)
@@ -110,7 +112,11 @@ function trackedSpecs(root) {
     encoding: 'utf8',
     maxBuffer: 1 << 26,
   })
-  return out.split('\0').filter((f) => f === 'spec.json' || f.endsWith('/spec.json'))
+  // A directory called fixtures holds a deliberately pinned old or new copy for a
+  // test (this repository's test/fixtures/ai-use-levels-1.3.0); it is not vendored.
+  return out
+    .split('\0')
+    .filter((f) => (f === 'spec.json' || f.endsWith('/spec.json')) && !f.split('/').includes('fixtures'))
 }
 
 export function run(argv, log = console) {

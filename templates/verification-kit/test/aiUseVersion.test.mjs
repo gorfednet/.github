@@ -117,7 +117,7 @@ describe('check-ai-use-version', () => {
 
   it('fails closed on a spec with no readable version or invalid JSON', () => {
     assert.equal(run(repo({ 'x/spec.json': { name: 'AI Use Levels' } })).status, 1)
-    assert.equal(run(repo({ 'x/spec.json': '{ not json' })).status, 1)
+    assert.equal(run(repo({ 'x/spec.json': '{ "name": "AI Use Levels", ' })).status, 1)
   })
 
   it('passes a repository with no vendored spec, and fails it under --require', () => {
@@ -126,6 +126,17 @@ describe('check-ai-use-version', () => {
     assert.equal(plain.status, 0, plain.stderr)
     assert.match(plain.stdout, /none/)
     assert.equal(run(dir, ['--require']).status, 1)
+  })
+
+  it('ignores a spec.json that is not JSON and does not name the spec, and test fixtures', () => {
+    const dir = repo({
+      'a/spec.json': '// comment\n{}\n',
+      'b/spec.json': '',
+      'test/fixtures/ai-use-levels-1.3.0/spec.json': spec('1.2'),
+    })
+    const result = run(dir)
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.match(result.stdout, /none/)
   })
 
   it('refuses an argument it does not know, and an unreadable pin', () => {

@@ -274,8 +274,9 @@ jobs:
         # infra/nginx/CAPTURE.json's sourcePath, which went with the vhost record.
         run: node templates/verification-kit/bin/check-machine-paths.mjs
 
-      # No vendored spec here, so this passes as "none". Its wiring is what is
-      # held: the checker, its pin and a test that reads the pin run with the kit.
+      # This repository's only spec copy is a test fixture, which the checker
+      # skips, so this reports "none". What it holds is the wiring: the checker
+      # runs against a real index on every pull request.
       - name: No stale AI Use Levels copy in this repo
         if: ${{ !cancelled() }}
         run: node templates/verification-kit/bin/check-ai-use-version.mjs
