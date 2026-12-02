@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-02T04:40:05.600Z",
-  "renderedAt": "2026-12-02T04:40:05.600Z",
+  "generatedAt": "2026-12-02T06:50:51.495Z",
+  "renderedAt": "2026-12-02T06:50:51.495Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 0,
@@ -119,13 +119,13 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 2,
       "noPrCount": 7,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.81.0",
+      "kitVersion": "0.83.0",
       "kitPin": {
         "ref": "main"
       },
@@ -135,7 +135,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 7,
       "lapsedBacklogCount": 5,
       "noPrCount": 22,
       "idlePrCount": 2,
@@ -151,7 +151,7 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 1,
       "idlePrCount": 0,
@@ -182,7 +182,7 @@
     {
       "slug": "gorfednet/.github",
       "defaultBranch": "main",
-      "mainRed": true,
+      "mainRed": false,
       "openPrs": [
         {
           "number": 348,
@@ -827,10 +827,10 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "6f40feb4e46db167eedb2399bf90cae8834f832d",
+      "mainSha": "3394ccce130aaba2f68c13dac5d29bee5ce5e08b",
       "incidents7d": 0,
       "dependabotRed": 2,
-      "kitVersion": "0.83.0",
+      "kitVersion": "0.84.0",
       "kitPin": {
         "ref": "main"
       },
@@ -929,7 +929,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 3,
@@ -1038,7 +1038,7 @@
         },
         {
           "number": 3,
-          "idleDays": 36
+          "idleDays": 37
         }
       ],
       "duplicatePrs": [],
@@ -1192,11 +1192,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-02T04:40:05.600Z",
+    "measuredAt": "2026-12-02T06:50:51.495Z",
     "counts": {
       "pr": {
-        "total": 131,
-        "orphans": 63
+        "total": 134,
+        "orphans": 68
       },
       "session": null,
       "worktree": null,
@@ -1480,12 +1480,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 55,
+    "hiddenPrivate": 60,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-02T04:41:12.144Z",
+    "measuredAt": "2026-12-02T06:51:58.123Z",
     "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
