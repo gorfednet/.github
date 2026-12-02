@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-02T16:38:41.621Z",
-  "renderedAt": "2026-12-02T16:38:41.621Z",
+  "generatedAt": "2026-12-02T18:42:43.283Z",
+  "renderedAt": "2026-12-02T18:42:43.283Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": true,
-      "openPrCount": 19,
+      "openPrCount": 18,
       "lapsedBacklogCount": 26,
       "noPrCount": 81,
       "idlePrCount": 10,
@@ -182,7 +182,7 @@
     {
       "slug": "gorfednet/.github",
       "defaultBranch": "main",
-      "mainRed": false,
+      "mainRed": true,
       "openPrs": [
         {
           "number": 348,
@@ -998,7 +998,7 @@
         {
           "number": 23,
           "title": "Spec 1.2.1: a site footer mark, and ordering a long Tool list",
-          "ageDays": 19,
+          "ageDays": 20,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1035,7 +1035,7 @@
       "idlePrs": [
         {
           "number": 23,
-          "idleDays": 19
+          "idleDays": 20
         },
         {
           "number": 3,
@@ -1126,7 +1126,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 27,
+      "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 25,
@@ -1193,7 +1193,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-02T16:38:41.621Z",
+    "measuredAt": "2026-12-02T18:42:43.283Z",
     "counts": {
       "pr": {
         "total": 144,
@@ -1486,7 +1486,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-02T16:39:49.004Z",
+    "measuredAt": "2026-12-02T18:43:45.666Z",
     "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
