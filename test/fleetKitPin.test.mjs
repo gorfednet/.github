@@ -377,6 +377,13 @@ describe('vendored and untiered repositories', () => {
     assert.deepEqual(kitFailures([v], '0.62.0').map((r) => r.gap), ['far-behind'])
     const noManifest = await collectRepo('o/site', now, { json: mk(vendoredRun, null), log: () => {}, tier: 3 })
     assert.deepEqual(noManifest.kitPin, { error: 'vendored kit has no manifest' })
+    // Tier 0 is not a kit consumer: a copied script with no manifest reads none (MoonMan, 2 Dec 2026). Tier 1 stays an error.
+    const t0 = await collectRepo('o/site', now, { json: mk(vendoredRun, null), log: () => {}, tier: 0 })
+    assert.deepEqual(t0.kitPin, { none: true })
+    const t1 = await collectRepo('o/site', now, { json: mk(vendoredRun, null), log: () => {}, tier: 1 })
+    assert.deepEqual(t1.kitPin, { error: 'vendored kit has no manifest' })
+    const t0m = await collectRepo('o/site', now, { json: mk(vendoredRun, '0.49.0'), log: () => {}, tier: 0 })
+    assert.deepEqual(t0m.kitPin, { vendored: true, version: '0.49.0' })
     const u = await collectRepo('o/site', now, { json: mk(review, null), log: () => {} })
     assert.deepEqual(u.kitPin, { untiered: true })
     assert.deepEqual(kitFailures([u], '0.62.0'), [])
