@@ -94,14 +94,14 @@ export function parseArgs(argv) {
   return args
 }
 
-/** "1.3" or "1.3.0" to [1, 3]. Anything else is null: could not tell. */
+/** "1.3" is [1, 3, 0]; "1.3.1" is [1, 3, 1]. Anything else is null: could not tell. */
 export function versionParts(v) {
-  const m = /^(\d+)\.(\d+)(?:\.\d+)?$/.exec(String(v ?? ''))
-  return m ? [Number(m[1]), Number(m[2])] : null
+  const m = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(String(v ?? ''))
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)] : null
 }
 
 export function compareVersions(a, b) {
-  return a[0] - b[0] || a[1] - b[1]
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
 }
 
 /** The pin's accepted hashes: `sha256` is one 64-hex string or a non-empty list of them. */

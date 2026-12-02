@@ -148,7 +148,19 @@ describe('check-ai-use-version', () => {
   it('compares versions numerically, so 1.10 is newer than 1.9', () => {
     assert.ok(compareVersions(versionParts('1.10'), versionParts('1.9')) > 0)
     assert.equal(versionParts('v1.3'), null)
-    assert.deepEqual(versionParts('1.3.0'), [1, 3])
+    assert.deepEqual(versionParts('1.3.0'), [1, 3, 0])
+    assert.deepEqual(versionParts('1.3.1'), [1, 3, 1])
+  })
+
+  it('keeps the patch number: 1.3.1 against pin 1.3 is ahead, not edited', () => {
+    const pin = { version: '1.3', sha256: 'a'.repeat(64) }
+    const doc = (version) => JSON.stringify({ name: 'AI Use Levels', version })
+    assert.equal(classify(doc('1.3.1'), pin).status, 'ahead')
+    assert.equal(classify(doc('1.3.0'), pin).status, 'edited')
+    assert.equal(classify(doc('1.3'), pin).status, 'edited')
+    assert.equal(classify(doc('1.2.9'), pin).status, 'stale')
+    assert.equal(classify(doc('1.4.0'), pin).status, 'ahead')
+    assert.equal(classify(doc('1.3.1.2'), pin).status, 'unreadable')
   })
 
   it('classify returns null for a document that is not the spec', () => {
@@ -204,6 +216,6 @@ describe('check-ai-use-version', () => {
   it('the shipped pin is well-formed and at 1.3', async () => {
     const pin = JSON.parse((await import('node:fs')).readFileSync(new URL('../lib/ai-use-levels-pin.json', import.meta.url), 'utf8'))
     assert.ok(pinHashes(pin), 'every hash is 64 hex')
-    assert.deepEqual(versionParts(pin.version), [1, 3])
+    assert.deepEqual(versionParts(pin.version), [1, 3, 0])
   })
 })
