@@ -71,6 +71,15 @@ describe('fleet-kit-versions CLI', () => {
     assert.equal(run([{ slug: 'o/a', kitPin: { ref: 'main' } }, { slug: 'o/b', kitPin: { ref: 'abc1234', version: '0.49.0' } }]).status, 1)
     assert.equal(run([{ slug: 'o/a', kitPin: { ref: 'main' } }, { slug: 'o/b', kitPin: { ref: 'abc1234', version: '0.60.0' } }]).status, 0)
   })
+  it('archived rows are not counted: the tick counts checked rows only, and an all-archived run checked nothing', () => {
+    const arch = { slug: 'o/z', archived: true, kitPin: { ref: 'abc1234', version: '0.20.0' } }
+    const ok = run([{ slug: 'o/a', kitPin: { ref: 'main' } }, arch])
+    assert.equal(ok.status, 0)
+    assert.match(ok.stdout, /: 1 repositories pinned/)
+    const none = run([arch])
+    assert.equal(none.status, 1)
+    assert.match(none.stderr, /nothing was checked/)
+  })
   it('round 8: fails a far-behind vendored copy behind an @main pin, with the refresh advice; a current or absent copy passes', () => {
     const stale = run([{ slug: 'o/a', kitVersion: '0.49.0', kitPin: { ref: 'main' } }, { slug: 'o/b', kitVersion: null, kitPin: { ref: 'main' } }])
     assert.equal(stale.status, 1)
