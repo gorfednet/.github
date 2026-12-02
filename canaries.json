@@ -1144,6 +1144,14 @@
       "file": "templates/verification-kit/bin/check-privacy-date.mjs",
       "find": "      if (!ENFORCE) {\n        for (const p of result.problems)",
       "replace": "      if (false) {\n        for (const p of result.problems)"
+    },
+    {
+      "id": "ai-use-version-passes-a-stale-copy",
+      "guards": "A vendored AI Use Levels spec older than the kit's pin must fail. Disabling the older-than-pin branch would let 1.2 copies read as current and the gate would still print ticks.",
+      "command": "node --test 'templates/verification-kit/test/aiUseVersion.test.mjs'",
+      "file": "templates/verification-kit/bin/check-ai-use-version.mjs",
+      "find": "if (order < 0) return { status: 'stale'",
+      "replace": "if (false) return { status: 'stale'"
     }
   ]
 }

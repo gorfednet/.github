@@ -26,6 +26,7 @@
  * out without moving it out of here fails.
  */
 export const SELF_APPLIED = [
+  'check-ai-use-version.mjs',
   'check-backlog.mjs',
   'check-machine-paths.mjs',
   'check-rule-citations.mjs',
