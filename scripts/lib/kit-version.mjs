@@ -69,7 +69,11 @@ export const pinLabel = (row) => {
   return pin.ref === 'main' ? '@main' : `@${pin.ref.length > 12 ? pin.ref.slice(0, 7) : pin.ref} (kit ${pin.version || 'unreadable'})`
 }
 
-const measured = (r) => !r.unavailable && r.kitPin !== undefined
+// An archived repository can't be changed, so a kit gap there is not one anyone can fix (plan row 1.198).
+// Only an explicit `archived: true` skips a row. A row with no flag counts as live: the flag is written
+// only when GitHub says archived, so absence is the normal live case, and treating it as archived would
+// switch the check off for every repository a failed or older read left unflagged.
+const measured = (r) => !r.unavailable && r.archived !== true && r.kitPin !== undefined
 const FAILING = ['far-behind', 'ahead', 'unknown', 'error']
 
 /** The vendored copy's gap when the row carries one and its pin is not already that copy; null when there is none to hold. */

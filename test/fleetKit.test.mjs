@@ -46,6 +46,14 @@ describe('kitFailures', () => {
     ]
     assert.deepEqual(kitFailures(repos, '0.61.0').map((r) => r.slug), ['o/b', 'o/c', 'o/d'])
   })
+  it('skips an archived repository; a live row at the same version and a row with no flag still fail', () => {
+    const repos = [
+      { slug: 'o/arch', archived: true, kitPin: pin('0.62.0', 'v0.62.0') },
+      { slug: 'o/live', archived: false, kitPin: pin('0.62.0', 'v0.62.0') },
+      { slug: 'o/noflag', kitPin: pin('0.62.0', 'v0.62.0') },
+    ]
+    assert.deepEqual(kitFailures(repos, '0.60.0').map((r) => r.slug), ['o/live', 'o/noflag'])
+  })
   it('fails a repository whose pin could not be read, and exempts dormant', () => {
     const projects = [{ slug: 'o/t1', tier: 1, monitorClass: 'active-site' }, { slug: 'o/dorm', tier: 0, monitorClass: 'dormant' }]
     const repos = [{ slug: 'o/t1', kitPin: { error: 'no workflow pins gorfednet/.github' } }, { slug: 'o/dorm', kitPin: pin('0.20.0') }]
@@ -62,6 +70,15 @@ describe('fleet-kit-versions CLI', () => {
   it('exits 1 on a repository pinned ten minors behind, 0 when every pin is within one or at main', () => {
     assert.equal(run([{ slug: 'o/a', kitPin: { ref: 'main' } }, { slug: 'o/b', kitPin: { ref: 'abc1234', version: '0.49.0' } }]).status, 1)
     assert.equal(run([{ slug: 'o/a', kitPin: { ref: 'main' } }, { slug: 'o/b', kitPin: { ref: 'abc1234', version: '0.60.0' } }]).status, 0)
+  })
+  it('archived rows are not counted: the tick counts checked rows only, and an all-archived run checked nothing', () => {
+    const arch = { slug: 'o/z', archived: true, kitPin: { ref: 'abc1234', version: '0.20.0' } }
+    const ok = run([{ slug: 'o/a', kitPin: { ref: 'main' } }, arch])
+    assert.equal(ok.status, 0)
+    assert.match(ok.stdout, /: 1 repositories pinned/)
+    const none = run([arch])
+    assert.equal(none.status, 1)
+    assert.match(none.stderr, /nothing was checked/)
   })
   it('round 8: fails a far-behind vendored copy behind an @main pin, with the refresh advice; a current or absent copy passes', () => {
     const stale = run([{ slug: 'o/a', kitVersion: '0.49.0', kitPin: { ref: 'main' } }, { slug: 'o/b', kitVersion: null, kitPin: { ref: 'main' } }])
