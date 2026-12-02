@@ -13,6 +13,15 @@ inputs:
       it do not break.
     required: false
     default: verification-kit
+  require-ai-use-spec:
+    description: >-
+      "true" fails the AI Use Levels version check when it finds no vendored
+      spec. Set it in a repository known to carry one: a copy renamed, turned
+      into a module or moved under a fixtures directory reads as "none", which
+      passes. Default "false", since a repository with no copy has nothing to be
+      stale.
+    required: false
+    default: "false"
   backlog:
     description: Path to the project's backlog. Empty skips the backlog check.
     required: false
@@ -391,19 +400,26 @@ runs:
     # Unconditional: it needs no configuration, since it finds a vendored AI Use
     # Levels spec by what the file says and passes a repository that has none.
     # Compares to the version pinned in this kit, never the network (rule 5).
-    # A warning until the 3 repositories still vendoring 1.2 have rolled; then
-    # the only change is AI_USE_VERSION_ENFORCE=1, set here, exactly as
-    # PRIVACY_DATE_ENFORCE works below.
+    # Enforced: AI_USE_VERSION_ENFORCE=1 is set on this step, so a stale or edited
+    # copy fails the job. (The privacy step above reads PRIVACY_DATE_ENFORCE from
+    # the caller's environment, and its checker reads it too; this step sets its
+    # own. Turning enforcement on also took the step out of SOFTENED in
+    # test/orgWorkflows.test.mjs.) The gate rides @main, so the order a new pin
+    # rolls in matters: see the pin's $comment. A repository known to carry a
+    # copy sets require-ai-use-spec, so a copy that was renamed or moved reads as
+    # a failure and not as "none".
     - name: AI Use Levels copy is the published version
       if: ${{ !cancelled() }}
       shell: bash
+      env:
+        AI_USE_VERSION_ENFORCE: "1"
       run: |
-        if ! node "$VERIFICATION_GATE_KIT/bin/check-ai-use-version.mjs"; then
+        if ! node "$VERIFICATION_GATE_KIT/bin/check-ai-use-version.mjs" ${{ inputs.require-ai-use-spec == 'true' && '--require' || '' }}; then
           if [ "${AI_USE_VERSION_ENFORCE:-}" = "1" ]; then
-            echo "::error title=AI Use Levels copy is the published version::A vendored AI Use Levels spec is older than the kit's pinned version, or edited. See this step's log."
+            echo "::error title=AI Use Levels copy is the published version::A vendored AI Use Levels spec is older than the kit's pinned version, or edited, or none was found where one is required. See this step's log."
             exit 1
           fi
-          echo "::warning title=AI Use Levels copy is the published version::A vendored AI Use Levels spec is older than the kit's pinned version, or edited. See this step's log."
+          echo "::warning title=AI Use Levels copy is the published version::A vendored AI Use Levels spec is older than the kit's pinned version, or edited, or none was found where one is required. See this step's log."
         fi
 
     - name: Backlog describes reality

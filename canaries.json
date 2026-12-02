@@ -1152,6 +1152,10 @@
       "file": "templates/verification-kit/bin/check-ai-use-version.mjs",
       "find": "if (order < 0) return { status: 'stale'",
       "replace": "if (false) return { status: 'stale'"
-    }
+    },
+    {"id": "ai-use-version-pin-takes-a-hash-list", "guards": "A pin may list several hashes for one minor, so a corrected release reads current in whichever repository moves first. Reading only the first hash would turn that repository red.", "command": "node --test 'templates/verification-kit/test/aiUseVersion.test.mjs'", "file": "templates/verification-kit/bin/check-ai-use-version.mjs", "find": "if (!pinHashes(pin)?.includes(canonicalHash(parsed))) return", "replace": "if (canonicalHash(parsed) !== pinHashes(pin)?.[0]) return"},
+    {"id": "ai-use-version-step-enforces", "guards": "The gate step sets AI_USE_VERSION_ENFORCE=1 itself. Without it a stale copy prints a warning and the job passes, with no one told the enforcement went off.", "command": "node --test --test-name-pattern='AI Use Levels copy is the published version' test/orgWorkflows.test.mjs", "file": ".github/actions/verification-gate/action.yml", "find": "AI_USE_VERSION_ENFORCE: \"1\"", "replace": "AI_USE_VERSION_ENFORCE: \"0\""},
+    {"id": "ai-use-version-step-exit-1-branch", "guards": "With ENFORCE=1 a failing checker must exit 1. A step that logs the error and exits 0 turns the enforced check into a decoration.", "command": "node --test --test-name-pattern='AI Use Levels copy is the published version' test/orgWorkflows.test.mjs", "file": ".github/actions/verification-gate/action.yml", "find": "or none was found where one is required. See this step's log.\"\n            exit 1", "replace": "or none was found where one is required. See this step's log.\"\n            exit 0"},
+    {"id": "ai-use-version-require-flag-reaches-checker", "guards": "require-ai-use-spec reaches the checker as --require. If it is dropped, a repository that lost its copy passes as none.", "command": "node --test --test-name-pattern='AI Use Levels copy is the published version' test/orgWorkflows.test.mjs", "file": ".github/actions/verification-gate/action.yml", "find": "inputs.require-ai-use-spec == 'true' && '--require' || ''", "replace": "inputs.require-ai-use-spec == 'true' && '' || ''"}
   ]
 }

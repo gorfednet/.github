@@ -203,15 +203,14 @@ describe('verification-gate composite action', () => {
       ['The social card is the image it says it is', 'check-og-image.mjs'],
       ['Error pages ship with the site', 'check-error-pages.mjs'],
       ['Paths are derived, not named', 'check-machine-paths.mjs'],
-      ['AI Use Levels copy is the published version', 'check-ai-use-version.mjs'],
       ['Backlog describes reality', 'check-backlog.mjs'],
     ]
 
-    const runWith = (name, checkerBody, extra = {}) => {
+    const runWith = (name, checkerBody, extra = {}, env = {}) => {
       const kit = mkdtempSync(join(tmpdir(), 'gate-kit-'))
       try {
         mkdirSync(join(kit, 'bin'), { recursive: true })
-        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs']]) {
+        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs']]) {
           writeFileSync(join(kit, 'bin', file), checkerBody, 'utf8')
         }
         let filled = stepScript(text, name)
@@ -230,6 +229,7 @@ describe('verification-gate composite action', () => {
           'inputs.source-dirs': '',
           'inputs.allow-machine-paths': '',
           'inputs.backlog': 'docs/backlog.json',
+          'inputs.require-ai-use-spec': 'false',
           ...extra,
         })) {
           filled = filled.replaceAll(`\${{ ${key} }}`, value)
@@ -243,9 +243,13 @@ describe('verification-gate composite action', () => {
           "${{ inputs.og-content-addressed == 'true' && '--content-addressed' || '' }}",
           '',
         )
+        filled = filled.replaceAll(
+          "${{ inputs.require-ai-use-spec == 'true' && '--require' || '' }}",
+          extra['inputs.require-ai-use-spec'] === 'true' ? '--require' : '',
+        )
         const run = spawnSync('bash', ['-c', filled], {
           encoding: 'utf8',
-          env: { ...process.env, VERIFICATION_GATE_KIT: kit },
+          env: { ...process.env, VERIFICATION_GATE_KIT: kit, ...env },
         })
         return { code: run.status, output: `${run.stdout}${run.stderr}` }
       } finally {
@@ -268,6 +272,49 @@ describe('verification-gate composite action', () => {
         assert.doesNotMatch(output, /::warning/)
       })
     }
+
+    // The AI Use Levels version step is enforced (plan row 2.18a), so it is not in
+    // SOFTENED. Its guards: the step sets its own ENFORCE env, the env makes a
+    // failing checker fail the job, and --require reaches the checker only when
+    // the caller asked.
+    describe('AI Use Levels copy is the published version (enforced)', () => {
+      const STEP = 'AI Use Levels copy is the published version'
+      const failing = 'console.log("CHECKER SAID THIS"); process.exit(1)\n'
+
+      it('sets AI_USE_VERSION_ENFORCE=1 in the step itself, so no caller has to', () => {
+        const block = text.slice(text.indexOf(`- name: ${STEP}`))
+        const step = block.slice(0, block.indexOf('\n    - name:', 10))
+        assert.match(step, /\n      env:\n        AI_USE_VERSION_ENFORCE: "1"\n/)
+      })
+
+      it('with ENFORCE=1 a failing checker is an ::error and exit 1, output left visible', () => {
+        const { code, output } = runWith(STEP, failing, {}, { AI_USE_VERSION_ENFORCE: '1' })
+        assert.equal(code, 1, output)
+        assert.match(output, /CHECKER SAID THIS/)
+        assert.match(output, /::error title=AI Use Levels copy is the published version::/)
+        assert.doesNotMatch(output, /::warning/)
+      })
+
+      it('with ENFORCE unset the same failure stays a warning and exit 0 (the branch is the switch)', () => {
+        const { code, output } = runWith(STEP, failing, {}, { AI_USE_VERSION_ENFORCE: '' })
+        assert.equal(code, 0, output)
+        assert.match(output, /::warning title=AI Use Levels copy is the published version::/)
+      })
+
+      it('a clean run prints no warning and exits 0 under ENFORCE=1', () => {
+        const { code, output } = runWith(STEP, 'console.log("fine")\n', {}, { AI_USE_VERSION_ENFORCE: '1' })
+        assert.equal(code, 0, output)
+        assert.doesNotMatch(output, /::warning|::error/)
+      })
+
+      it('passes --require only when require-ai-use-spec is "true"', () => {
+        const argv = 'console.log("ARGS:" + process.argv.slice(2).join("|"))\n'
+        const off = runWith(STEP, argv)
+        assert.match(off.output, /ARGS:\n|ARGS:$/m, off.output)
+        const on = runWith(STEP, argv, { 'inputs.require-ai-use-spec': 'true' })
+        assert.match(on.output, /ARGS:--require/, on.output)
+      })
+    })
 
     it('passes each waiver through as a separate --allow argument', () => {
       const { code, output } = runWith(
