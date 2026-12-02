@@ -1,17 +1,17 @@
 {
-  "generatedAt": "2026-12-02T12:44:42.084Z",
-  "renderedAt": "2026-12-02T12:44:42.084Z",
+  "generatedAt": "2026-12-02T14:38:47.537Z",
+  "renderedAt": "2026-12-02T14:38:47.537Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": true,
-      "openPrCount": 18,
+      "openPrCount": 19,
       "lapsedBacklogCount": 26,
       "noPrCount": 81,
       "idlePrCount": 10,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 10,
+      "dependabotRedCount": 9,
       "kitVersion": "0.80.0",
       "kitPin": {
         "version": "0.80.0",
@@ -265,7 +265,7 @@
         {
           "number": 270,
           "title": ".github: A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
-          "ageDays": 11,
+          "ageDays": 12,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -842,11 +842,11 @@
         },
         {
           "number": 297,
-          "idleDays": 4
+          "idleDays": 5
         },
         {
           "number": 270,
-          "idleDays": 11
+          "idleDays": 12
         }
       ],
       "duplicatePrs": [],
@@ -871,7 +871,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 9,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
@@ -879,7 +879,7 @@
       "dependabotRedCount": 2,
       "kitVersion": null,
       "kitPin": {
-        "none": true
+        "error": "unreadable"
       },
       "alertsOverdue": 8
     },
@@ -1126,7 +1126,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 3
+        "unreleasedDays": 4
       },
       "alertsUnread": "alerts-off"
     },
@@ -1217,11 +1217,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-02T12:44:42.084Z",
+    "measuredAt": "2026-12-02T14:38:47.537Z",
     "counts": {
       "pr": {
         "total": 150,
-        "orphans": 84
+        "orphans": 85
       },
       "session": null,
       "worktree": null,
@@ -1513,12 +1513,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 75,
+    "hiddenPrivate": 76,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-02T12:46:10.142Z",
+    "measuredAt": "2026-12-02T14:40:07.247Z",
     "branches": 49,
     "merged": 3,
     "exposedFiles": 54,
