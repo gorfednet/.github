@@ -1,12 +1,12 @@
 /** The scheduled AI Use Levels pin-lag report (scripts/ai-use-pin-lag.mjs, plan row 2.18e). */
 import { strict as assert } from 'node:assert'
-import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
 import { parseVersion, pinLag, readLatest, report } from '../scripts/ai-use-pin-lag.mjs'
 import { aiUsePinLine, digest, render } from '../scripts/write-status-md.mjs'
 
-const pin = JSON.parse(readFileSync(new URL('../templates/verification-kit/lib/ai-use-levels-pin.json', import.meta.url), 'utf8'))
+// A fixed pin, not the kit's real one: moving the real pin to v1.4.0 must not turn this test red.
+const pin = { version: '1.3', release: 'v1.3.0' }
 const stub = (tag) => () => ({ tag_name: tag })
 
 describe('ai-use-pin-lag', () => {
@@ -15,7 +15,7 @@ describe('ai-use-pin-lag', () => {
     assert.deepEqual(parseVersion('1.3'), [1, 3, 0])
     assert.equal(parseVersion('latest'), null)
   })
-  it('the real pin against a stub one minor ahead is behind, and lists it; the same release is current', () => {
+  it('a pin against a stub one minor ahead is behind, and lists it; the same release is current', () => {
     const behind = report(pin, stub('v1.4.0'))
     assert.equal(behind.behind, true)
     assert.equal(behind.newMinor, true)
