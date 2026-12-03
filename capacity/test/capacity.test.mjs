@@ -167,8 +167,8 @@ test('top: too few or garbled samples are unknown, so the load rule holds a high
 test('Herdr working: Claude Code terminals with status working; unreadable is unknown', () => {
   const hc = JSON.stringify({ terminals: [
     { agent: 'zsh', state: 'live', status: 'working' },
-    { agent: 'claude-code', status: 'working' }, { agent: 'claude-code', status: 'working' },
-    { agent: 'claude-code', status: 'done' }, { agent: 'claude-code' },
+    { agent: 'claude-code', state: 'live', status: 'working' }, { agent: 'claude-code', state: 'live', status: 'working' },
+    { agent: 'claude-code', state: 'live', status: 'done' }, { agent: 'claude-code', state: 'live' },
   ] })
   assert.equal(parseHerdrWorking(hc), 2)
   assert.equal(parseHerdrWorking('{"terminals":[]}'), 0)
@@ -329,4 +329,80 @@ test('loadHelpers: the installed lib/ copy first, the repository path otherwise,
   const r = await afterRun({ helpers: installed.usage ? installed : { heartbeat: null, usage: null }, home: homeWith(95), pushOps: async () => {}, log: (l) => logs.push(l) })
   assert.deepEqual(r, { usage: null, drift: null, ping: null })
   assert.equal(logs.length, 3)
+})
+
+// Production wiring (row 1.232): the real command path, with a stub in place of hc (the HC env override) and a recording exec for top.
+import fsMod from 'node:fs'
+import osMod from 'node:os'
+import pathMod from 'node:path'
+import { productionDeps, backupInputs } from '../capacity.mjs'
+function stubHome(script) {
+  const home = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-hc-'))
+  const hc = pathMod.join(home, 'hc-stub')
+  fsMod.writeFileSync(hc, `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  return { home, hc }
+}
+const sessionsJson = JSON.stringify({ terminals: [
+  { agent: 'claude-code', state: 'live', status: 'working' }, { agent: 'claude-code', state: 'live', status: 'working' },
+  { agent: 'claude-code', state: 'live', status: 'done' }, { agent: 'claude-code', state: 'dead', status: 'working' }, { agent: 'zsh', state: 'live' },
+] })
+test('Herdr working: every entry needs a string agent, and only live terminals count', () => {
+  assert.equal(parseHerdrWorking(sessionsJson), 2) // the dead one is not counted
+  assert.equal(parseHerdrWorking('{"terminals":[{"agent":"claude-code","state":"live","status":"working"},null]}'), null)
+  assert.equal(parseHerdrWorking('{"terminals":[{"agent":"claude-code","state":"live","status":"working"},"t3"]}'), null)
+  assert.equal(parseHerdrWorking('{"terminals":[{"agent":"claude-code","state":"live","status":"working"},{"state":"live"}]}'), null) // no agent
+  assert.equal(parseHerdrWorking('{"terminals":[{"agent":7,"state":"live"}]}'), null)
+})
+test('production wiring: workingHerdr runs the HC command and parses its JSON', () => {
+  const { home, hc } = stubHome(`[ "$1" = ls ] || exit 2\ncat <<'EOF2'\n${sessionsJson}\nEOF2`)
+  try {
+    const d = productionDeps({ home, pushOps: async () => {}, env: { HC: hc } })
+    assert.equal(d.workingHerdr(), 2)
+  } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
+})
+test('production wiring: an HC stub that prints a non-JSON table, fails, or is missing reads unknown', () => {
+  for (const script of ['echo "ADDRESS AGENT STATUS"; echo "t1 claude-code working"', 'exit 3']) {
+    const { home, hc } = stubHome(script)
+    try { assert.equal(productionDeps({ home, pushOps: async () => {}, env: { HC: hc } }).workingHerdr(), null) } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
+  }
+  assert.equal(productionDeps({ home: '/nonexistent-home', pushOps: async () => {}, env: { HC: '/nonexistent/hc' } }).workingHerdr(), null)
+})
+test('production wiring: a non-JSON hc makes working unknown, so the state is at most steady', async () => {
+  const { home, hc } = stubHome('echo "t1 claude-code working"')
+  try {
+    const d = productionDeps({ home, pushOps: async () => {}, env: { HC: hc } })
+    d.workingApp = () => 1
+    assert.equal(d.workingHerdr(), null)
+    const h = harness(null, { ...base, working: 0 })
+    h.deps.workingApp = d.workingApp
+    h.deps.workingHerdr = d.workingHerdr
+    const out = await run(h.deps)
+    assert.equal(out.working, null)
+    assert.equal(out.sessionsKnown, false)
+    assert.equal(out.state, 'steady')
+    assert.equal(out.workingApp, 1)
+    assert.equal(out.workingHerdr, null)
+  } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
+})
+test('run records workingApp and workingHerdr beside working', async () => {
+  const h = harness(null, base)
+  h.deps.workingApp = () => 1
+  h.deps.workingHerdr = () => 7
+  const out = await run(h.deps)
+  assert.equal(out.working, 8)
+  assert.equal(out.workingApp, 1)
+  assert.equal(out.workingHerdr, 7)
+})
+test('production wiring: the top call is 6 samples 5 seconds apart with a timeout that covers them', () => {
+  const calls = []
+  const exec = (cmd, args, timeout) => {
+    calls.push({ cmd, args, timeout })
+    if (cmd === 'tmutil') return 'Running = 1;'
+    return cpu(50, 78, 9.4, 83, 71, 80)
+  }
+  const out = backupInputs(exec)
+  const top = calls.find((c) => c.cmd === 'top')
+  assert.deepEqual(top.args, ['-l', '6', '-n', '0', '-s', '5'])
+  assert.ok(top.timeout >= 6 * 5 * 1000, 'timeout must cover the 25 s the samples take')
+  assert.deepEqual(out, { backup: 'Time Machine', idlePct: 78 })
 })
