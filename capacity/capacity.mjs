@@ -100,7 +100,8 @@ export function parseTmutil(text) {
  */
 export function parseTopIdle(text, minSamples = 3) {
   const vals = String(text ?? '').split('\n').filter((l) => l.startsWith('CPU usage')).slice(1).map((l) => {
-    const m = /([0-9.]+)% idle/.exec(l)
+    // A digit run preceded by a comma or digit is not a whole number: `9,71% idle` is unreadable, never 71.
+    const m = /(?<![0-9.,])([0-9.]+)% idle/.exec(l)
     return m ? Number(m[1]) : NaN
   })
   if (vals.some((v) => !Number.isFinite(v)) || vals.length < minSamples) return null // a garbled sample is unknown, never dropped
