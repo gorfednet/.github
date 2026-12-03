@@ -95,7 +95,7 @@ export function findFloating(text) {
       const found = classify(tokens)
       if (!found) continue
       for (const token of found.args) {
-        const { name, version } = split(token)
+        const { name, version } = split(token.replace(/^(?:--package|-p)=/, ''))
         if (!PACKAGES.has(name)) continue
         const floating = version === null ? found.kind === 'install' : !EXACT.test(version)
         if (floating) findings.push({ line, package: name, version, text: command.trim() })

@@ -40,6 +40,8 @@ describe('findFloating', () => {
     'npx playwright-core@latest install chromium',
     'npm --prefix "$RUNNER_TEMP/pw" install playwright-core',
     'npm exec playwright-core@latest install chromium',
+    'npx --package=playwright-core@latest playwright-core install chromium',
+    'npm exec --package=playwright@latest -- playwright install chromium',
     'npm install && npm install --no-save playwright-core',
   ]
   for (const command of floating) {
