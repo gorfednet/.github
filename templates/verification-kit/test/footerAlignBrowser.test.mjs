@@ -48,6 +48,10 @@ describe('check-footer-alignment in a browser', { skip: on ? false : 'FOOTER_ALI
     c.baseUrl = 'https://example.com'
     await assert.rejects(run(c), /loopback/)
   })
+  it('is could-not-run when the page does not load, so warn mode cannot pass a run that measured nothing', async () => {
+    const c = config('no-such-page.html')
+    await assert.rejects(run(c), (error) => error.cannotRun === true)
+  })
   it('fails an item hidden with visibility or opacity, not only display', async () => {
     assert.ok(checks(await run(config('hidden-visibility.html'))).includes('visible'))
     assert.ok(checks(await run(config('hidden-opacity.html'))).includes('visible'))

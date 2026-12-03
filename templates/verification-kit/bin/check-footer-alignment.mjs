@@ -150,8 +150,9 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
         try {
           const response = await tab.goto(origin + page.path, { waitUntil: 'load' })
           if (!response || response.status() >= 400) {
-            problems.push({ page: page.path, width, item: page.path, check: 'load', message: `${page.path} @${width}: the page answered ${response?.status() ?? 'nothing'}` })
-            continue
+            // Nothing was measured, so this is could-not-run (exit 2 in either mode), not a finding a warn-mode
+            // site can live with: a root that was never built, or a wrong path, must not read as a warning.
+            throw Object.assign(new Error(`${page.path} @${width}: the page answered ${response?.status() ?? 'nothing'}, so nothing was measured`), { cannotRun: true })
           }
           // A client-rendered footer is not there at `load`. Wait for each item, then measure; an item that never
           // appears is still a failure (the selector check), only a later one.
@@ -176,6 +177,7 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
       }
     }
     const expected = expectedMeasurements(config)
+    if (measured === 0) throw Object.assign(new Error('0 item measurements were taken, so nothing was checked'), { cannotRun: true })
     if (measured < expected && problems.length === 0) {
       problems.push({ page: '*', width: 0, item: '*', check: 'floor', message: `measured ${measured} of ${expected} item measurements the config implies` })
     }
