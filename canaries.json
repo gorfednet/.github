@@ -68,7 +68,7 @@
     {
       "id": "reusable-workflow-skips-the-gate",
       "guards": "A reusable pr-check workflow that does not run the verification gate fails. Otherwise the project that adopts it gets a green check over nothing checked.",
-      "command": "node --test 'test/*.test.mjs'",
+      "command": "node --test 'test/orgWorkflows.test.mjs'",
       "file": ".github/workflows/pr-check-static.yml",
       "find": "        uses: gorfednet/.github/.github/actions/verification-gate@main",
       "replace": "        run: echo skipping the gate"
@@ -76,7 +76,7 @@
     {
       "id": "gate-step-loses-its-cancelled-guard",
       "guards": "A step in the verification gate without `if: !cancelled()` fails. GitHub defaults a step to success(), so an unrelated earlier failure switches the assertion off at exactly the moment it matters.",
-      "command": "node --test 'test/*.test.mjs'",
+      "command": "node --test 'test/orgWorkflows.test.mjs'",
       "file": ".github/actions/verification-gate/action.yml",
       "find": "    - name: No generated files tracked in git\n      if: ${{ !cancelled() }}",
       "replace": "    - name: No generated files tracked in git"
@@ -92,7 +92,7 @@
     {
       "id": "fleet-lookup-failure-reads-as-adopted",
       "guards": "A repository lookup that failed for a reason other than 404 is reported, not treated as evidence either way. Collapsing it to 'absent' cries wolf during an outage; collapsing it to 'present' certifies a tier nobody checked.",
-      "command": "node --test 'test/*.test.mjs'",
+      "command": "node --test 'test/fleetRegistry.test.mjs'",
       "file": "scripts/check-fleet.mjs",
       "find": "    return 'unknown'",
       "replace": "    return 'present'"
