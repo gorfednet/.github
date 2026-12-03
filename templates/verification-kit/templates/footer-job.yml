@@ -1,0 +1,34 @@
+# Starter: the footer-alignment job of a site's own ci.yml (rule V79, plan rows 1.215 and 1.250).
+# Copy the job into .github/workflows/ci.yml and replace the build step with your own.
+# Pin the browser: never a floating `npm install playwright-core` (rule 5), and wire
+# check-playwright-pinned beside the footer check.
+#
+# This form needs @playwright/test (or playwright) in your lockfile: setup-playwright reads it
+# after npm ci. A site with no lockfile drops setup-node and setup-playwright and installs an
+# exact version instead:
+#   npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright-core@1.64.0
+#   "$RUNNER_TEMP/pw/node_modules/.bin/playwright-core" install chromium
+# and sets PLAYWRIGHT_CORE: ${{ runner.temp }}/pw on the footer check step.
+  footer:
+    # A public repository runs hosted and never sets HEAVY_RUNS_ON; a private one uses the pool label.
+    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || vars.HEAVY_RUNS_ON) }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: gorfednet/.github/.github/actions/setup-node@main
+      - uses: gorfednet/.github/.github/actions/setup-playwright@main
+        with:
+          browsers: chromium
+      - name: Playwright installs are pinned
+        if: ${{ !cancelled() }}
+        run: node verification-kit/bin/check-playwright-pinned.mjs
+      - name: Build the site the footer check measures
+        if: ${{ !cancelled() }}
+        run: npm run build
+      - name: Footer items align
+        if: ${{ !cancelled() }}
+        env:
+          PLAYWRIGHT_CORE: ${{ github.workspace }}
+        run: node verification-kit/bin/check-footer-alignment.mjs --config verification-kit/footer-align.json

@@ -31,7 +31,7 @@ the item can't sit lower, larger or off the row's baseline on any site. The foot
 |---|---|
 | `--ai-use-color` | Text and mark colour. Defaults to the row's colour. |
 | `--ai-use-color-hover` | Hover colour. Defaults to `--ai-use-color`. |
-| `--ai-use-focus` | Focus ring colour. Defaults to the text colour. |
+| `--ai-use-focus` | Focus ring colour. Defaults to the text colour, so set it with the other two: a ring nobody chose may not stand out from the footer behind it. |
 
 Font family, size, weight, case and tracking come from the footer row, so the item can't differ from
 its neighbours. The item's place in the footer, the panel and the level shown stay with the site.
@@ -57,5 +57,9 @@ its neighbours. The item's place in the footer, the panel and the level shown st
 - The shared gate doesn't run `check-kit-drift`, so the site wires `node verification-kit/bin/check-kit-drift.mjs --offline`
   in its own workflow. Never the online form per pull request (rule 5: the network is a scheduled
   report). The site rows (plan rows 1.216b onward) wire it.
+- Pin the footer job's browser. Install `playwright-core@<x.y.z>` or use the repository's locked
+  `@playwright/test` through the shared `setup-playwright` action. A floating `npm install playwright-core`
+  takes the newest release that day (rule 5). `check-playwright-pinned.mjs` fails one; the starter
+  job is `templates/footer-job.yml`.
 - Prove the layout with the footer-align check, not by eye: set the item's selector to `[data-ai-use-item]`.
   The check measures Chromium. Each site row confirms on a real phone.
