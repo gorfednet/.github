@@ -1,0 +1,45 @@
+name: tool-tests
+
+# Plan row 1.217. ship-bot's and capacity's own suites ran only at install on the Mac, after the merge
+# (ship-bot/check.sh), and capacity's gated nothing, though capacity/pool.mjs is the catch for a dead pool.
+# Neither had ever been named by a workflow. This runs both on every pull request and push to main, with
+# no `paths:` filter (verification-kit.yml says why: a filter is a selection that fails open).
+#
+# Hosted, like verification-kit.yml: this repository is public, and the pool refuses public repositories.
+#
+# Floors come from the runner's own TAP summary (scripts/ci-tool-tests.sh), set about 5% under the
+# count the Linux runner reported. The macOS-only tests skip by name inside their test files; the exact
+# skip count is asserted, so a test that starts or stops skipping fails here.
+#
+# ship-bot/check.sh and capacity/check.sh stay as the install gates on the Mac. Their MIN_TESTS floors
+# and the numbers below are separate and move together when the suites grow.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tool-tests:
+    # Hosted: this repository is public, and the pool refuses public repositories by design (a fork's
+    # pull request would run its code on that host). Hosted minutes are not billed for a public repository.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22'
+
+      # Linux runner, 3 December 2026: ship-bot 869 passed, 0 skipped (floor 825, 5% under);
+      # capacity 81 passed, 2 skipped (floor 77), the 2 being install.sh tests that need macOS.
+      - name: ship-bot suite
+        if: ${{ !cancelled() }}
+        run: scripts/ci-tool-tests.sh ship-bot 825 0
+
+      - name: capacity suite
+        if: ${{ !cancelled() }}
+        run: scripts/ci-tool-tests.sh capacity 77 2
