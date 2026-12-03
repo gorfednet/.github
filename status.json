@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T18:41:24.881Z",
-  "renderedAt": "2026-12-03T18:41:24.881Z",
+  "generatedAt": "2026-12-03T20:36:20.046Z",
+  "renderedAt": "2026-12-03T20:36:20.046Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 11,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
       "idlePrCount": 7,
@@ -39,13 +39,13 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.87.0",
       "kitPin": {
         "ref": "main"
       },
@@ -90,7 +90,7 @@
       "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 7,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.87.0",
@@ -138,7 +138,7 @@
       "openPrCount": 6,
       "lapsedBacklogCount": 5,
       "noPrCount": 22,
-      "idlePrCount": 2,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.87.0",
@@ -154,7 +154,7 @@
       "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 1,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.85.0",
@@ -170,7 +170,7 @@
       "openPrCount": 3,
       "lapsedBacklogCount": 1,
       "noPrCount": 6,
-      "idlePrCount": 1,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.87.0",
@@ -202,7 +202,7 @@
         {
           "number": 338,
           "title": "build(deps): bump anthropics/claude-code-action from 1.0.276 to 1.0.290 in the actions group across 1 directory",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [
             "dependencies",
             "github_actions"
@@ -229,7 +229,7 @@
         {
           "number": 297,
           "title": "Register gorfednet/gorfednet (profile) with the fleet and ship-bot (plan row 1.81)",
-          "ageDays": 11,
+          "ageDays": 12,
           "labels": [],
           "draft": false,
           "review": "findings",
@@ -964,7 +964,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 5,
       "noPrCount": 7,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.85.0",
@@ -1084,7 +1084,7 @@
       "idlePrs": [
         {
           "number": 4,
-          "idleDays": 11
+          "idleDays": 12
         }
       ],
       "duplicatePrs": [],
@@ -1113,7 +1113,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 28,
       "noPrCount": 8,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.85.0",
@@ -1193,11 +1193,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-03T18:41:24.881Z",
+    "measuredAt": "2026-12-03T20:36:20.046Z",
     "counts": {
       "pr": {
-        "total": 126,
-        "orphans": 61
+        "total": 124,
+        "orphans": 60
       },
       "session": null,
       "worktree": null,
@@ -1481,12 +1481,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 53,
+    "hiddenPrivate": 52,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-03T18:42:35.896Z",
+    "measuredAt": "2026-12-03T20:37:16.552Z",
     "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
