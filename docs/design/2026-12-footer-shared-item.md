@@ -32,8 +32,8 @@ The overlay hook is the Popover API: `popovertarget="ai-use-panel"` on the butto
 
 ### How it moves
 
-- Kit release 0.86.0 adds the files. `refresh-kit.mjs` brings them down. `check-kit-drift` fails a hand edit. So the fix stays in one place.
-- Vite sites import the CSS from `verification-kit/assets/ai-use-item/`. Static sites can't serve that path. For them a `kit-copies.json` beside the kit names a served path. Refresh writes the copy there and the drift check compares it.
+- Kit release 0.87.0 adds the files. `refresh-kit.mjs` brings them down. `check-kit-drift --offline`, wired in each site's own workflow (the shared gate doesn't run it), fails a hand edit and a missing `kit-copies.json`. So the fix stays in one place.
+- A site that uses the item lists a served copy in `kit-copies.json` (a refresh writes an explicit opt-out for the rest) (a Vite site lists the path its bundler imports). A static site can't serve the kit path, so the file beside the kit names a served path. Refresh writes the copy there and the drift check compares it.
 - A kit refresh that changes `ai-use-item.css` changes 9 live footers. Each site's refresh PR runs footer-align in enforce mode. A red one waits on that site.
 
 ## Migration order and risk
@@ -58,8 +58,8 @@ Right edges and one baseline become rule V79 in `docs/verification-rules.md`, wi
 
 ## Proposed rows (Desk files them and assigns ids)
 
-- **1.216a** (.github, Sonnet builder, R2 Fable read): kit `assets/ai-use-item/` with CSS, markup and README. Also `kit-copies.json` in refresh and drift, and kit 0.86.0. Done when a fixture page passes footer-align at all 6 widths. Each of the 3 faults is a near-miss fixture watched failing. Depends on 1.215.
-- **1.216b** to **1.216j**: one row per site, in the order above. Each is a Sonnet session in that repository with the R1 reviewer. It refreshes to 0.86.0 and uses the shared class and markup. It deletes the site's own button layout rules and sets footer-align to enforce. Done when merged and the live footer passes at 6 widths.
+- **1.216a** (.github, Sonnet builder, R2 Fable read): kit `assets/ai-use-item/` with CSS, markup and README. Also `kit-copies.json` in refresh and drift, and kit 0.87.0. Done when a fixture page passes footer-align at all 6 widths. Each of the 3 faults is a near-miss fixture watched failing. Depends on 1.215.
+- **1.216b** to **1.216j**: one row per site, in the order above. Each is a Sonnet session in that repository with the R1 reviewer. It refreshes to 0.87.0, wires `check-kit-drift --offline` in its workflow, and uses the shared class and markup. It deletes the site's own button layout rules and sets footer-align to enforce. Done when merged and the live footer passes at 6 widths.
 - **1.216k** (bindercurve.com, Sonnet session): take the shared item when the AI Use item first ships. Waits on that work.
 
 ## Owner decisions

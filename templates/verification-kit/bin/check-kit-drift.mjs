@@ -212,13 +212,52 @@ if (modified.length > 0 || missing.length > 0 || extra.length > 0) {
   )
 }
 
+/*
+ * Served copies (plan row 1.216a). A project that lists kit files in kit-copies.json serves them
+ * from another path, so a hand edit there would change what visitors get while the kit directory
+ * still hashes clean. Local, so it runs offline too, and it fails closed: an unreadable list, a
+ * missing copy and a differing copy are all errors.
+ */
+let servedCopies
+try {
+  const listed = existsSync(join(kit, '..', 'kit-copies.json'))
+  // Fail closed: a project that vendors the AI Use item and has no list would otherwise switch this check
+  // off by never writing the file, or by deleting it (verification-floor rule 2).
+  if (!listed && (existsSync(join(kit, 'assets/ai-use-item')) || Object.keys(expected).some((f) => f.startsWith('assets/ai-use-item/')))) {
+    throw new Error(
+      'kit-copies.json is missing, and this kit ships assets/ai-use-item. A refresh writes an explicit opt-out; a site that uses the\n' +
+        '  item lists the served copy of ai-use-item.css in it instead (see assets/ai-use-item/README.md). Without the file, nothing\n' +
+        '  holds the copy visitors receive.',
+    )
+  }
+  // Loaded only when a list exists: a list with no module is an error.
+  servedCopies = listed
+    ? (await import(new URL('../lib/kitCopies.mjs', import.meta.url).href)).checkKitCopies(kit, expected)
+    : { listed: 0, problems: [] }
+} catch (cause) {
+  die(`check-kit-drift: ${cause.message}\n\n  Fix the list, or refresh with:\n    ${REFRESH}`)
+}
+if (servedCopies.problems.length > 0) {
+  die(
+    `check-kit-drift: a served copy of a kit file does not match the kit.\n\n${servedCopies.problems.join('\n')}\n\n` +
+      '  A served copy is what visitors receive, so a hand edit there is the divergence this\n' +
+      '  check exists to stop. Upstream the change to gorfednet/.github, then refresh:\n' +
+      `    ${REFRESH}`,
+  )
+}
+
+const copiesNote = servedCopies.listed > 0
+  ? `\n  ${servedCopies.listed} served copy(ies) match their kit file.`
+  : servedCopies.optOut ? '\n  kit-copies.json: this site opts out of the AI Use item.' : ''
+
 if (offline) {
   // Loud and named, never a silent default: a run that skipped the staleness
   // half must not print the same tick as one that did it.
   console.log(
     `✓ kit v${vendored.version}: ${present.length} file(s) match the vendored manifest.\n` +
       '  --offline: did NOT check whether upstream has moved, and did NOT compare the\n' +
-      '  shared documents the kit distributes from outside its directory.',
+      '  shared documents the kit distributes from outside its directory.' +
+      copiesNote,
   )
   process.exit(0)
 }
@@ -317,7 +356,8 @@ if (filesAgree && vendored.version === canonical.version) {
     `✓ kit v${vendored.version}: ${present.length} file(s)` +
       (companionProblems.length === 0 && Object.keys(companions).length > 0
         ? `${companionNote}, matching canonical v${canonical.version}`
-        : `, matching canonical v${canonical.version}${companionNote}`),
+        : `, matching canonical v${canonical.version}${companionNote}`) +
+      copiesNote,
   )
   process.exit(0)
 }
