@@ -1,0 +1,41 @@
+name: tool-tests
+
+# Plan row 1.217. ship-bot's and capacity's own suites ran only at install on the Mac, after the merge
+# (ship-bot/check.sh), and capacity's gated nothing, though capacity/pool.mjs is the catch for a dead pool.
+# Neither had ever been named by a workflow. This runs both on every pull request and push to main, with
+# no `paths:` filter (verification-kit.yml says why: a filter is a selection that fails open).
+#
+# Hosted, like verification-kit.yml: this repository is public, and the pool refuses public repositories.
+#
+# Floors come from the runner's own TAP summary (scripts/ci-tool-tests.sh), set about 5% under the
+# count the Linux runner reported. The macOS-only tests skip by name inside their test files; the exact
+# skip count is asserted, so a test that starts or stops skipping fails here.
+#
+# ship-bot/check.sh and capacity/check.sh stay as the install gates on the Mac. Their MIN_TESTS floors
+# and the numbers below are separate and move together when the suites grow.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tool-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: ship-bot suite
+        if: ${{ !cancelled() }}
+        run: scripts/ci-tool-tests.sh ship-bot 0 0
+
+      - name: capacity suite
+        if: ${{ !cancelled() }}
+        run: scripts/ci-tool-tests.sh capacity 0 0
