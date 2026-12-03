@@ -210,7 +210,7 @@ describe('verification-gate composite action', () => {
       const kit = mkdtempSync(join(tmpdir(), 'gate-kit-'))
       try {
         mkdirSync(join(kit, 'bin'), { recursive: true })
-        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs']]) {
+        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs']]) {
           writeFileSync(join(kit, 'bin', file), checkerBody, 'utf8')
         }
         let filled = stepScript(text, name)
@@ -313,6 +313,38 @@ describe('verification-gate composite action', () => {
         assert.match(off.output, /ARGS:\n|ARGS:$/m, off.output)
         const on = runWith(STEP, argv, { 'inputs.require-ai-use-spec': 'true' })
         assert.match(on.output, /ARGS:--require/, on.output)
+      })
+    })
+
+    // Plan row 1.215. The footer alignment step carries no softening of its own: the config's
+    // mode decides, so the step has to exit with the checker's code. A deleted step, an `|| true`
+    // or a continue-on-error turns every enforcing site's check into decoration.
+    describe('Footer items align', () => {
+      const STEP = 'Footer items align'
+      const block = text.slice(text.indexOf(`- name: ${STEP}`))
+      const step = block.slice(0, block.indexOf('\n    - name:', 10))
+
+      it('is gated on the config input and keeps !cancelled()', () => {
+        assert.match(step, /if: \$\{\{ !cancelled\(\) && inputs\.footer-align-config != '' \}\}/)
+      })
+
+      it('runs the checker with --config and cannot swallow its exit code', () => {
+        assert.match(step, /check-footer-alignment\.mjs" --config "\$\{\{ inputs\.footer-align-config \}\}"/)
+        assert.doesNotMatch(step, /\|\|\s*(true|:|exit 0)|continue-on-error|set \+e/)
+      })
+
+      it('fails the step when the checker exits 2 (could not run) or 1 (findings)', () => {
+        for (const code of [1, 2]) {
+          const { code: got, output } = runWith(STEP, `console.log("CHECKER SAID THIS"); process.exit(${code})\n`, { 'inputs.footer-align-config': 'verification-kit/footer-align.json' })
+          assert.equal(got, code, output)
+          assert.match(output, /CHECKER SAID THIS/)
+        }
+      })
+
+      it('passes the config path as --config', () => {
+        const { code, output } = runWith(STEP, 'console.log("ARGS:" + process.argv.slice(2).join("|"))\n', { 'inputs.footer-align-config': 'verification-kit/footer-align.json' })
+        assert.equal(code, 0, output)
+        assert.match(output, /ARGS:--config\|verification-kit\/footer-align\.json/)
       })
     })
 

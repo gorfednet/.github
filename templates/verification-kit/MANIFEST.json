@@ -1,13 +1,14 @@
 {
-  "version": "0.85.0",
+  "version": "0.86.0",
   "files": {
-    "README.md": "cb2c737d1b3b795ddcb102a1e675572c6e2c3f10b71d409fb78db43bfe399bcc",
+    "README.md": "cd31e85a28da03d7982f924ff3454b406bd0fef0ebb70dccf67ce70e8ba41e78",
     "bin/assert-checks-started.mjs": "9b32370e3b8ab4dae94c9b54abd46c6d364f81fb00b6f81ccbaf0e4d21b077f0",
     "bin/assert-tests-executed.mjs": "0c51a19cb8fa467bd8bf98fbbabb1e349cbe28ce125095fe302039e47f8db6fd",
     "bin/check-ai-use-version.mjs": "d17f9e1f948fb36e0335848956c8b7545f1ddfbf82e63e314bc21938ec4ac6c8",
     "bin/check-backlog.mjs": "573acfa446504f8b086451dec165b71f1a53fe5df0c936f5dc820f4eba436fab",
     "bin/check-ci-headroom.mjs": "3897b4e27aad99ba537aeafaaef3dec2021eda0fb80b367c49612c39df7a5833",
     "bin/check-error-pages.mjs": "0d0a169f775b4c9cdec1895e115134fb4fce388ca4dcb01a7ebd86ab3e41b6d5",
+    "bin/check-footer-alignment.mjs": "5532d2de035cc201172d0efc563363cfb6288901caf6612101dcae4519e1b430",
     "bin/check-html.mjs": "fae4d89de186f9171a699e476cad89cd58c2737ac410d268b56d820242a3ba0d",
     "bin/check-kit-drift.mjs": "1eca9c329d796bea247b37c5577e69ea2e3c089451700e2ce5ba3345b0f96c3e",
     "bin/check-links.mjs": "1ee7dd82bcc13724743ccf0aebfeabf04470e146af8590464e548908ac556e45",
@@ -28,6 +29,7 @@
     "lib/ai-use-levels-pin.json": "4fb24e7a416773ee2e5531662fefc470b9a7cf60641ef7a518361fe361b5f572",
     "lib/backlogSchema.mjs": "425e58c9d3f78852f86e8f110135b4db6d8bd93deeb1fb18cfb2567f31b626ec",
     "lib/cliArgs.mjs": "e0cac2ec05d80a3a914d6014a20bf8f9afc2cd8811dc317b86d809d160b81ecc",
+    "lib/footerAlign.mjs": "89d56d6265157d35a0eba7e9234ea722240f3559b717574def40c08ab73da99d",
     "lib/githubSlug.mjs": "5d4edfcae40b84e904601e099c246c2afd02a22c672891f08e53e0bc7fcfa5f6",
     "lib/htmlHead.mjs": "f4599c9209fc957f750e075c5742472a605516368272cb892ce5578139a115c6",
     "lib/imageMeta.mjs": "47c3e89005da729ed20a5d4e7013d2024489f9fd4c387ed2095640b16109d7e8",
@@ -38,6 +40,16 @@
     "test/ciHeadroom.test.mjs": "0de9f0e90cdc1fa1a79dcae28f68689502e52acd0aed7bd5cef1d064b6aca96b",
     "test/cli.test.mjs": "0dfeba37b8e86bc8e59aa77353352d9ce10b5be806958deaee8eb55cad9a961b",
     "test/errorPages.test.mjs": "b5e4c8771e43a0c6c2af7340ee2d2b2b0814f5c6f082a4b1bfb5ec7148be2a92",
+    "test/fixtures/footer-align/bigger.html": "9406194146315e57a64c67f976718abdf39241e5a16cd426aeb65b317fb672ce",
+    "test/fixtures/footer-align/drop-10px.html": "d0df8bfd97b6bc53b854d77e1d5fda826c2758b188705585ec9f666a94ca5441",
+    "test/fixtures/footer-align/flex-icon.html": "1ca032979a14a45daf5ba365e120a66b7368995b3c8f22df83321a41eca88dde",
+    "test/fixtures/footer-align/good.html": "791da9d82b98dc5909cb7e660f0fc9f152343ada675acda342765de313cca5d0",
+    "test/fixtures/footer-align/hidden-opacity.html": "986ad10924407569536b4cb248e7fc138efb932e3aa97df940d2909044427394",
+    "test/fixtures/footer-align/hidden-visibility.html": "6a389d7833b81e98ac84c4db946f57948e41605ea2811c3e1da8b229bd57eeb0",
+    "test/fixtures/footer-align/one-px-off.html": "03cb9c8ba09b3f04492f993acf21fa4eb8e01615744b3881f077c23b5162f59c",
+    "test/fixtures/footer-align/two-px-off.html": "209b17071f015660574a458e444e99f06f5604a1677966875b00d02a299c4d4e",
+    "test/footerAlign.test.mjs": "0e47250acc9a35213d0819d1a5adba2a39e16da7543ffd0c61f60ccbf1590ee9",
+    "test/footerAlignBrowser.test.mjs": "125ada28780e8cc6fdeb6c08f6a7c20e40209548e418a6d51ac1608e35f35b1a",
     "test/githubSlug.test.mjs": "f4671d2e04c13d67d513bc062cd82dec6f8ea87da38871846703356d3034e77b",
     "test/html.test.mjs": "3224411ed14581c9c5a8d3bfc69086393f48d5ba847046cdad26d9a6a0e55375",
     "test/imageMeta.test.mjs": "0969d4b5aff5efa6e7ea5ab918d5a58328d0ed13166fb1d488144b87939de40c",
@@ -58,7 +70,7 @@
     "test/voice.test.mjs": "b67856f86125ef78e393bb30fc70d4829c12c01d7e672946c301eecce4db855b"
   },
   "companions": {
-    "docs/verification-rules.md": "a3a3146681d3cf1ceb74e63cb6570503ccbb9c905d8997683a7cdc7327f30b6f",
+    "docs/verification-rules.md": "38c843be1f86fdca692f4015053efa38a860f02e0502e8cf4e565ab4cafef2e7",
     "docs/content-guidelines.md": "58982c45763fb9cdb2b464198f5dacef16299abc4c997bb93f9c2332693cfeea"
   }
 }

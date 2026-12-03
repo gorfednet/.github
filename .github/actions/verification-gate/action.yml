@@ -165,6 +165,17 @@ inputs:
       set, in which case it fails the job. Empty skips the check.
     required: false
     default: ""
+  footer-align-config:
+    description: >-
+      Path to the site's footer-align config (JSON). Opts the site in to
+      check-footer-alignment (plan row 1.215): the footer's items share a
+      baseline, size and right edge at 1440, 1024, 768, 414, 375 and 320 px,
+      measured in Chromium. Needs the built site (or a preview) and
+      playwright-core with a Chromium in the calling repository. The config's
+      mode decides: "enforce" fails the job, "warn" (with a planRow) warns.
+      Empty skips the check.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -371,6 +382,17 @@ runs:
         node "$VERIFICATION_GATE_KIT/bin/check-privacy-date.mjs" \
           --config "${{ inputs.privacy-date-config }}" \
           --base "origin/${base}" || soft "the privacy-date check did not run to a verdict. See this step's log."
+
+    # Opt-in: the footer's AI Use item sat off its neighbours on four sites in four
+    # days (plan row 1.215). The check measures it in a browser. Its own config
+    # says whether a finding fails the job ("enforce") or warns ("warn", with the
+    # plan row that fixes the site). Everything about the page is what this pull
+    # request changes, so rule 5 allows it. Could-not-run is a failure when enforced.
+    - name: Footer items align
+      if: ${{ !cancelled() && inputs.footer-align-config != '' }}
+      shell: bash
+      run: |
+        node "$VERIFICATION_GATE_KIT/bin/check-footer-alignment.mjs" --config "${{ inputs.footer-align-config }}"
 
     - name: Error pages ship with the site
       if: ${{ !cancelled() && inputs.error-page-root != '' }}

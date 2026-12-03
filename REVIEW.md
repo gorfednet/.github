@@ -14,6 +14,7 @@ The fleet's shared CI: the reusable `pr-check-*`, `browser-compat`, `claude-revi
 - A change under `templates/verification-kit/` updates `MANIFEST.json` (`node templates/verification-kit/bin/write-manifest.mjs`), and keeps the kit's executed-test floor in `verification-kit.yml` honest. Projects pick it up with `refresh-kit.mjs`.
 - `FLEET.md` is generated from `fleet.json` (`scripts/write-fleet-md.mjs --check` in CI). Edit `fleet.json`, regenerate, never hand-edit `FLEET.md`.
 - A check taken out on purpose gets an entry in `docs/retired-checks.md`: what it caught, why it went, what catches that class now.
+- A change to `check-footer-alignment.mjs` or `footerAlign.mjs` keeps its seven `footer-align-*` canaries in `canaries.json` catching their break (five on the checker: baseline, selector, flush right, text measure, network closed; two on the gate step: swallowed exit, dropped `!cancelled()`). A site repository's `REVIEW.md` carries `templates/REVIEW.site-footer.md`: a CSS change to a footer needs the alignment check green and a render at 1440 and 375 in the PR.
 - A new guard comes with a deliberate break that shows it failing (`canaries.json` for the kit's own gates). No raised floor, widened tolerance or deleted assertion to go green.
 - A pull request check fails only on something the pull request can change: dates, the network and other repositories belong in scheduled reports (`fleet-audit.yml`), never in a per-PR gate.
 - Third-party actions are pinned to a full commit sha with the version in a comment.
