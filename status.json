@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-02T22:35:01.447Z",
-  "renderedAt": "2026-12-02T22:35:01.447Z",
+  "generatedAt": "2026-12-03T01:02:41.555Z",
+  "renderedAt": "2026-12-03T01:02:41.555Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 12,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
       "idlePrCount": 8,
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 0,
@@ -71,7 +71,7 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 2,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -135,7 +135,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 8,
       "lapsedBacklogCount": 5,
       "noPrCount": 22,
       "idlePrCount": 2,
@@ -151,7 +151,7 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 0,
       "noPrCount": 1,
       "idlePrCount": 0,
@@ -184,6 +184,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 355,
+          "title": "STATUS.md pin-lag hint reads the new spec's own version string (row 2.18g)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "findings",
+          "headSha": "24b9bdef88a1ac2c42b97e5ccc14225c36bdb49b",
+          "ci": "pending",
+          "next": "merge (checks and review clean)",
+          "author": "gorfednet"
+        },
         {
           "number": 348,
           "title": "build(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 in /ship-bot/mutation in the npm-security group across 1 directory",
@@ -827,10 +839,10 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "7814d4a484d93aad3117789b4348572070421448",
+      "mainSha": "09d597430b0c3ea28991a10e1186183b2b6a5cd7",
       "incidents7d": 0,
       "dependabotRed": 2,
-      "kitVersion": "0.84.0",
+      "kitVersion": "0.85.0",
       "kitPin": {
         "ref": "main"
       },
@@ -855,7 +867,7 @@
       "dependabotRedCount": 2,
       "kitVersion": null,
       "kitPin": {
-        "error": "unreadable"
+        "none": true
       },
       "alertsOverdue": 8
     },
@@ -867,7 +879,7 @@
         {
           "number": 9,
           "title": "README: replace the last em dash",
-          "ageDays": 11,
+          "ageDays": 12,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -900,7 +912,7 @@
       "idlePrs": [
         {
           "number": 9,
-          "idleDays": 11
+          "idleDays": 12
         },
         {
           "number": 8,
@@ -909,7 +921,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "fb4488c98887650cc16b296b321501ffa2d4571c",
+      "mainSha": "d0df188b43c36cad751a5466176cefb709815c70",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -929,7 +941,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 6,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 3,
@@ -1044,7 +1056,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "52c8c929225a3f85c3c396eed170e2f51852e2c4",
+      "mainSha": "62e207e803dcb5349deb5f2efb5031c8d207ac46",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -1057,7 +1069,7 @@
         "homepage": false,
         "topics": 11,
         "release": "v1.3.0",
-        "unreleasedDays": 11
+        "unreleasedDays": 12
       }
     },
     {
@@ -1089,7 +1101,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "4732d4f70ccdfa490c577fcfdadd3744b00f990c",
+      "mainSha": "c20db29a456e01137f1f177954ee16a59678d80b",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -1126,7 +1138,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 27,
+      "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 25,
@@ -1193,11 +1205,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-02T22:35:01.447Z",
+    "measuredAt": "2026-12-03T01:02:41.555Z",
     "counts": {
       "pr": {
-        "total": 142,
-        "orphans": 81
+        "total": 150,
+        "orphans": 88
       },
       "session": null,
       "worktree": null,
@@ -1481,13 +1493,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 73,
+    "hiddenPrivate": 80,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-02T22:36:12.324Z",
-    "branches": 47,
+    "measuredAt": "2026-12-03T01:04:03.253Z",
+    "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
