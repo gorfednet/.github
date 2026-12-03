@@ -39,6 +39,15 @@ describe('check-footer-alignment in a browser', { skip: on ? false : 'FOOTER_ALI
   it('fails a larger font size', async () => {
     assert.ok(checks(await run(config('bigger.html'))).includes('font-size'))
   })
+  it('compares an item dropped 10px, as a min-height box drops it', async () => {
+    assert.ok(checks(await run(config('drop-10px.html'))).includes('baseline'))
+  })
+  it('aborts requests outside the page origin, and refuses a non-loopback baseUrl in a gate', async () => {
+    const c = config('good.html')
+    delete c.root
+    c.baseUrl = 'https://example.com'
+    await assert.rejects(run(c), /loopback/)
+  })
   it('fails an item hidden with visibility or opacity, not only display', async () => {
     assert.ok(checks(await run(config('hidden-visibility.html'))).includes('visible'))
     assert.ok(checks(await run(config('hidden-opacity.html'))).includes('visible'))

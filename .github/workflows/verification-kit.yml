@@ -57,8 +57,17 @@ jobs:
           rg --version | head -1
 
       # The footer-alignment checker is measured in a real browser, and its browser
-      # suite skips itself without one: a skip prints `ok ... # SKIP` and counts as an
-      # executed test. So install Chromium here, and assert below that the suite ran.
+      # suite skips itself without one. ci-tool-tests.sh below fails on any skip (its
+      # third argument is 0), so a missing Chromium is red, not green. No --with-deps:
+      # apt could not resolve on this image on 11 November 2026 (see Install ripgrep),
+      # and the ubuntu runner image carries Chromium's libraries. The browser is cached
+      # by Playwright version.
+      - name: Cache Chromium for the footer-alignment browser tests
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-v1-1.64.1-chromium
+
       - name: Chromium for the footer-alignment browser tests
         run: |
           set -euo pipefail
@@ -66,18 +75,18 @@ jobs:
           cd "$RUNNER_TEMP/pw"
           npm init -y >/dev/null
           npm install --no-audit --no-fund playwright-core@1.64.1
-          npx playwright-core install --with-deps chromium
+          npx playwright-core install chromium
           echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
           echo "FOOTER_ALIGN_BROWSER=1" >> "$GITHUB_ENV"
 
       # One TAP run gives the kit suite's result and its executed count
       # (plan row 1.219). The counts come from node:test's own summary, never a
       # grep of `ok` lines, and the same script runs the other suites in
-      # tool-tests.yml. Floor: 5% under the 526 tests a real run reports
+      # tool-tests.yml. Floor: 5% under the 531 tests a real run reports
       # (26 files). An empty glob, a failure, a cancel or a todo fails it.
       - name: Unit and behavioural tests
         if: ${{ !cancelled() }}
-        run: bash scripts/ci-tool-tests.sh templates/verification-kit 499 0
+        run: bash scripts/ci-tool-tests.sh templates/verification-kit 504 0
 
       # Guards on this repository's own workflows. Every project inherits its
       # CI from one of them, so a gap here is a gap in fifteen places.
@@ -207,19 +216,6 @@ jobs:
           echo "parsed $count file(s)"
           if [ "$count" -lt 8 ]; then
             echo "::error::Only $count workflow file(s) parsed; the glob has stopped matching."
-            exit 1
-          fi
-
-      - name: Footer-alignment browser suite ran, none skipped
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          out=$(node --test --test-reporter=tap templates/verification-kit/test/footerAlignBrowser.test.mjs)
-          ok=$(printf '%s\n' "$out" | grep -c '^ *ok ' || true)
-          skipped=$(printf '%s\n' "$out" | grep -c '# SKIP' || true)
-          echo "browser suite: $ok ok, $skipped skipped"
-          if [ "$ok" -lt 5 ] || [ "$skipped" -ne 0 ]; then
-            echo "::error::The footer-alignment browser suite did not run in full (expected 5 or more passing, 0 skipped)."
             exit 1
           fi
 

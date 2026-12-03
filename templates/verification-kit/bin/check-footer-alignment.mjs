@@ -28,7 +28,9 @@
  * "mode": "warn" needs "planRow" and turns failures into warnings; "enforce"
  * (the default) fails the job. Needs playwright-core and a Chromium in the
  * calling repository (PLAYWRIGHT_CORE=<dir containing node_modules> to point
- * at one). Exit 0 pass, 1 findings, 2 could not run (also a failure when enforced).
+ * at one). Exit 0 pass (or findings in warn mode), 1 findings, 2 could not run or an
+ * invalid config, in either mode. A baseUrl must be loopback unless --report; every
+ * request outside the page's own origin is aborted.
  */
 import http from 'node:http'
 import { createRequire } from 'node:module'
@@ -80,7 +82,7 @@ function measureInPage({ items, footer }) {
     let invalid = invalidFooter
     try { els = document.querySelectorAll(selector) } catch (error) { invalid = `${selector}: ${error.message}` }
     const el = els[0]
-    const m = { matches: els.length, visible: false, text: null, fontSize: 0, lineHeight: '', invalid, container: container ? box(container.getBoundingClientRect()) : (footer ? 'missing' : null) }
+    const m = { matches: els.length, inFooter: container ? container.contains(els[0] ?? null) : true, visible: false, text: null, fontSize: 0, lineHeight: '', invalid, container: container ? box(container.getBoundingClientRect()) : (footer ? 'missing' : null) }
     if (el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       const rects = []
@@ -108,6 +110,11 @@ function measureInPage({ items, footer }) {
   return out
 }
 
+export function isLoopback(url) {
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
+  return host === 'localhost' || host === '::1' || /^127\./.test(host)
+}
+
 export async function run(rawConfig, { report = false, requireFrom = process.env.PLAYWRIGHT_CORE ?? process.cwd() } = {}) {
   const config = validateConfig(rawConfig)
   const req = createRequire(`${requireFrom}/`)
@@ -117,6 +124,9 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
   }
   if (!playwright) throw Object.assign(new Error('playwright-core is not installed here. Set PLAYWRIGHT_CORE to a directory whose node_modules has it.'), { cannotRun: true })
 
+  if (config.baseUrl && !report && !isLoopback(config.baseUrl)) {
+    throw new Error(`footer-align config: baseUrl ${config.baseUrl} is not a loopback address. A gate measures the page its own pull request builds; use --report for a live page`)
+  }
   const served = config.root ? await serve(config.root) : null
   const origin = served ? served.url : config.baseUrl.replace(/\/$/, '')
   let browser
@@ -130,6 +140,13 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
     for (const page of config.pages) {
       for (const width of config.widths) {
         const tab = await browser.newPage({ viewport: { width, height: 900 } })
+        // The check reads one page, so nothing outside its origin is fetched: no analytics, fonts or
+        // third-party scripts, and nothing a gate measures can reach the network.
+        const pageOrigin = new URL(origin).origin
+        await tab.route('**/*', (route) => {
+          const url = route.request().url()
+          return url.startsWith('data:') || url.startsWith('blob:') || new URL(url).origin === pageOrigin ? route.continue() : route.abort()
+        })
         try {
           const response = await tab.goto(origin + page.path, { waitUntil: 'load' })
           if (!response || response.status() >= 400) {
@@ -214,8 +231,9 @@ if (isMain(import.meta.url)) {
   } catch (error) {
     console.log(`${level}${error.message}`)
     // A config that fails validation measured nothing, so it fails whatever the mode: warn mode only
-    // softens findings and could-not-run, never a config the gate cannot trust.
+    // softens findings, never a config or a run the gate cannot trust.
     if (/^footer-align config/.test(error.message)) process.exit(2)
-    process.exit(error.cannotRun ? (soft ? 0 : 2) : (soft ? 0 : 1))
+    // Could-not-run measured nothing, so it fails in warn mode too: warn softens findings only.
+    process.exit(error.cannotRun ? 2 : 1)
   }
 }

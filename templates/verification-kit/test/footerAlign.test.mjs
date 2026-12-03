@@ -14,9 +14,10 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { evaluate, expectedMeasurements, validateConfig } from '../lib/footerAlign.mjs'
 
-const pages = [{ path: '/', rows: [{ items: [{ name: 'a', selector: '.a' }, { name: 'b', selector: '.b' }] }] }]
+const pages = [{ path: '/', footer: 'footer', rows: [{ items: [{ name: 'a', selector: '.a' }, { name: 'b', selector: '.b' }] }] }]
 const page = {
   path: '/',
+  footer: 'footer',
   rows: [{ name: 'bottom', items: [{ name: 'copy', selector: '.copy' }, { name: 'terms', selector: '.terms' }, { name: 'ai', selector: '.ai' }] }],
 }
 const m = (over = {}) => ({ matches: 1, visible: true, fontSize: 12, lineHeight: '18px', container: { left: 0, right: 1440 }, text: { top: 100, bottom: 118, left: 10, right: 80 }, ...over })
@@ -65,6 +66,16 @@ describe('evaluate', () => {
     assert.ok(checks(r).includes('overflow'))
   })
 
+  it('fails a selector that matches more than one element, and one outside the footer', () => {
+    assert.ok(checks(evaluate(page, 1440, { ...sheet(), 'bottom/ai': m({ matches: 2 }) })).includes('selector'))
+    assert.ok(checks(evaluate(page, 1440, { ...sheet(), 'bottom/ai': m({ inFooter: false }) })).includes('selector'))
+  })
+
+  it('compares an item dropped by a tall box: the text boxes share only part of their height', () => {
+    const r = evaluate(page, 1440, sheet({ text: { top: 110, bottom: 128, left: 300, right: 340 } }))
+    assert.ok(checks(r).includes('baseline'))
+  })
+
   it('fails closed: a selector that matched nothing, and an item that is hidden', () => {
     assert.ok(checks(evaluate(page, 1440, { ...sheet(), 'bottom/ai': m({ matches: 0, visible: false, text: null }) })).includes('selector'))
     assert.ok(checks(evaluate(page, 1440, { ...sheet(), 'bottom/ai': m({ visible: false, text: null }) })).includes('visible'))
@@ -106,23 +117,28 @@ describe('validateConfig and the executed floor', () => {
     assert.throws(() => validateConfig({ ...ok, mode: 'warn' }), /planRow/)
     assert.throws(() => validateConfig({ ...ok, pages: [{ ...page, flushRight: [{ items: ['bottom/copy', 'bottom/nope'] }] }] }), /not a "row\/item"/)
   })
+  it('rejects a config that would measure nothing', () => {
+    assert.throws(() => validateConfig({ root: 'dist', pages: [{ path: '/', footer: 'footer', rows: [{ name: 'r', items: [{ name: 'a', selector: '.a', minWidth: 5000 }, { name: 'b', selector: '.b', minWidth: 5000 }] }] }] }), /never has 2 items|0 measurements/)
+    assert.throws(() => validateConfig({ root: 'dist', pages: [{ path: '/', rows: page.rows }] }), /footer is required/)
+  })
   it('accepts warning mode with a plan row', () => {
     assert.equal(validateConfig({ ...ok, mode: 'warn', planRow: '2.34' }).planRow, '2.34')
   })
 })
 
 describe('the CLI on a bad config', () => {
-  const run = (config) => {
+  const run = (config, env = {}) => {
     const dir = mkdtempSync(join(tmpdir(), 'footeralign-'))
     const file = join(dir, 'c.json')
     writeFileSync(file, JSON.stringify(config))
-    const r = spawnSync('node', [fileURLToPath(new URL('../bin/check-footer-alignment.mjs', import.meta.url)), '--config', file], { encoding: 'utf8' })
+    const r = spawnSync('node', [fileURLToPath(new URL('../bin/check-footer-alignment.mjs', import.meta.url)), '--config', file], { encoding: 'utf8', env: { ...process.env, ...env } })
     rmSync(dir, { recursive: true, force: true })
     return r.status
   }
   it('exits 2 in warn mode too: warn softens findings, never an invalid config', () => {
     assert.equal(run({ mode: 'warn', root: 'dist', pages: [] }), 2)
     assert.equal(run({ mode: 'warn', root: 'dist', pages }), 2) // warn without a planRow
+    assert.equal(run({ mode: 'warn', planRow: '2.34', root: 'dist', pages }, { PLAYWRIGHT_CORE: tmpdir() }), 2) // could not run (no playwright): warn does not soften it
     assert.equal(run({ mode: 'enforce', root: 'dist', pages: [] }), 2)
     for (const bad of [{ rows: [{ items: [{ name: 'a', selector: '' }, { name: 'b', selector: '.b' }] }] }, { footer: '', rows: pages[0].rows }, { rows: {} }, { rows: pages[0].rows, flushRight: {} }, { rows: pages[0].rows, flushRight: [null] }]) {
       assert.equal(run({ mode: 'enforce', root: 'dist', pages: [{ path: '/', ...bad }] }), 2, JSON.stringify(bad))

@@ -47,7 +47,7 @@ export function validateConfig(config) {
         errors.push(`${at}.path must be a string starting with /`)
         return
       }
-      if (page.footer !== undefined && (typeof page.footer !== 'string' || page.footer.trim() === '')) errors.push(`${at}.footer must be a non-empty selector`)
+      if (typeof page.footer !== 'string' || page.footer.trim() === '') errors.push(`${at}.footer is required: the selector of the footer that must contain every item`)
       if (!Array.isArray(page.rows) || page.rows.length === 0) errors.push(`${at}.rows must be a non-empty list`)
       const rows = Array.isArray(page.rows) ? page.rows : []
       const names = new Set()
@@ -73,6 +73,17 @@ export function validateConfig(config) {
         else for (const ref of group.items) if (!names.has(ref)) errors.push(`${at}.flushRight names ${ref}, which is not a "row/item" in this page`)
       }
     })
+  }
+  if (errors.length === 0) {
+    const widths = config.widths ?? DEFAULT_WIDTHS
+    for (const page of config.pages) {
+      page.rows.forEach((row, ri) => {
+        if (!widths.some((w) => row.items.filter((item) => itemApplies(item, w)).length >= 2)) {
+          errors.push(`${page.path} row ${row.name ?? ri} never has 2 items on screen at any width, so it compares nothing`)
+        }
+      })
+    }
+    if (errors.length === 0 && expectedMeasurements({ pages: config.pages, widths }) === 0) errors.push('the config implies 0 measurements')
   }
   if (errors.length > 0) throw new Error(`footer-align config: ${errors.join('; ')}`)
   return {
@@ -124,8 +135,12 @@ export function evaluate(page, width, measurements) {
       if (!itemApplies(item, width)) continue
       const key = itemKey(row, ri, item)
       const m = measurements[key]
-      if (!m || m.matches === 0) {
-        flag(key, 'selector', `${key}: selector ${item.selector} matched nothing`)
+      if (!m || m.matches !== 1) {
+        flag(key, 'selector', `${key}: selector ${item.selector} matched ${m ? m.matches : 0} elements; it must match exactly 1`)
+        continue
+      }
+      if (m.inFooter === false) {
+        flag(key, 'selector', `${key}: ${item.selector} is not inside the footer ${page.footer}`)
         continue
       }
       if (!rect(m)) {
@@ -152,9 +167,9 @@ export function evaluate(page, width, measurements) {
         const overlapY = Math.min(a.m.text.bottom, b.m.text.bottom) - Math.max(a.m.text.top, b.m.text.top)
         const overlapX = Math.min(a.m.text.right, b.m.text.right) - Math.max(a.m.text.left, b.m.text.left)
         if (overlapY > OVERLAP && overlapX > OVERLAP) flag(`${a.key}+${b.key}`, 'overlap', `${a.key} and ${b.key} overlap by ${overlapX.toFixed(1)}px`)
-        // Same line: the boxes share more than half of the shorter one's height.
-        const shorter = Math.min(a.m.text.bottom - a.m.text.top, b.m.text.bottom - b.m.text.top)
-        if (overlapY > shorter / 2) {
+        // Same line: the text boxes share any height. A box dropped by a min-height shares only
+        // part of it, and is still on the line.
+        if (overlapY > OVERLAP) {
           const drop = Math.abs(a.m.text.bottom - b.m.text.bottom)
           if (drop > TOLERANCE) flag(`${a.key}+${b.key}`, 'baseline', `${a.key} and ${b.key} text bottoms differ by ${drop.toFixed(1)}px`)
         }
