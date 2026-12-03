@@ -105,6 +105,26 @@ export function kitFailures(repos, canonical, projects = []) {
     .filter((r) => FAILING.includes(r.gap))
 }
 
+/** Gaps that are lag, a pin or copy that is readable but not current: reported, never a red run (plan row 1.218). */
+const LAGGING = ['far-behind', 'ahead']
+
+/**
+ * Splits kitFailures into `lag` (a readable pin or vendored copy far behind or ahead: shown in STATUS.md and the
+ * digest, never failing the run) and `broken` (a pin or version that could not be read: nothing is assumed current,
+ * so the run stays red).
+ */
+export function splitKitFailures(repos, canonical, projects = []) {
+  const rows = kitFailures(repos, canonical, projects)
+  const lag = rows.filter((r) => r.kind !== 'error' && LAGGING.includes(r.gap))
+  return { lag, broken: rows.filter((r) => !lag.includes(r)) }
+}
+
+/** One digest line naming the lagging repositories; empty when none lag. */
+export function kitLagLine(repos, canonical, projects = []) {
+  const { lag } = splitKitFailures(repos, canonical, projects)
+  return lag.length === 0 ? '' : `Kit lag: ${lag.map((r) => `${r.slug.replace(/^gorfednet\//, '')} ${r.pin} (${r.gap})`).join(', ')}`
+}
+
 /** One line for STATUS.md: the gate's pin, not the vendored copy. */
 export function kitSummary(repos, canonical) {
   const ok = repos.filter(measured)

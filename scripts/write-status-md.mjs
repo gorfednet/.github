@@ -13,7 +13,7 @@ import { isMain } from '../templates/verification-kit/lib/isMain.mjs'
 import { showInstalled } from './lib/installed-tools.mjs'
 import { renderInventory } from './lib/inventory.mjs'
 import { digestLine, isWeeklyDay, renderDotgithub } from './dotgithub-hygiene.mjs'
-import { kitSummary } from './lib/kit-version.mjs'
+import { kitLagLine, kitSummary } from './lib/kit-version.mjs'
 
 /** The roll-order clause for a patch tag, from the new spec's own version string (plan row 2.18g); neutral when it can't be read. */
 function patchHint(p) {
@@ -28,6 +28,9 @@ export function aiUsePinLine(p) {
   if (p.error) return `AI Use Levels pin: not compared (${p.error}).`
   return p.behind ? `AI Use Levels pin lags: kit pins ${p.pin}, latest release is ${p.latest}${p.newMinor ? ' (a new minor: consumers first, pin last)' : ` (${patchHint(p)})`}.` : ''
 }
+
+/** fleet.json's projects, so a dormant repository's lag stays out of the digest as it stays out of the check. */
+const kitProjects = () => JSON.parse(readFileSync(new URL('../fleet.json', import.meta.url), 'utf8')).projects ?? []
 
 /** The canonical kit version: this repository's own manifest, which is what a refresh pulls. */
 export const canonicalKitVersion = () =>
@@ -329,6 +332,8 @@ export function digest(status) {
   if (counts.length > 0 || unmeasured > 0) lines.push(`Hygiene:${unmeasured > 0 ? ` ${unmeasured} rows not measured;` : ''} ${counts.join('; ') || 'nothing found'}`)
   for (const slug of s.redMains) lines.push(`Red main: ${short(slug)}`)
   for (const slug of s.unavailable) lines.push(`Unreadable: ${short(slug)}`)
+  const kitLag = kitLagLine(status.repos, canonicalKitVersion(), kitProjects())
+  if (kitLag) lines.push(kitLag)
   if (aiUsePinLine(status.aiUsePin)) lines.push(aiUsePinLine(status.aiUsePin))
   for (const p of s.prs.filter(waitingOnOwner).slice(0, 4)) lines.push(`Owner: ${short(p.slug)} #${p.number} ${p.title}`.slice(0, 120))
   // Weekly (plan row 1.30 d): the Monday digest carries the public repository's upkeep line.
