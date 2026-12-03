@@ -49,7 +49,7 @@
     "test/fixtures/footer-align/one-px-off.html": "03cb9c8ba09b3f04492f993acf21fa4eb8e01615744b3881f077c23b5162f59c",
     "test/fixtures/footer-align/two-px-off.html": "209b17071f015660574a458e444e99f06f5604a1677966875b00d02a299c4d4e",
     "test/footerAlign.test.mjs": "0e47250acc9a35213d0819d1a5adba2a39e16da7543ffd0c61f60ccbf1590ee9",
-    "test/footerAlignBrowser.test.mjs": "2f38b9d65d03a4e1c7560b5993162aa2b4e31e30edc2423917335de4ef8e8a5f",
+    "test/footerAlignBrowser.test.mjs": "125ada28780e8cc6fdeb6c08f6a7c20e40209548e418a6d51ac1608e35f35b1a",
     "test/githubSlug.test.mjs": "f4671d2e04c13d67d513bc062cd82dec6f8ea87da38871846703356d3034e77b",
     "test/html.test.mjs": "3224411ed14581c9c5a8d3bfc69086393f48d5ba847046cdad26d9a6a0e55375",
     "test/imageMeta.test.mjs": "0969d4b5aff5efa6e7ea5ab918d5a58328d0ed13166fb1d488144b87939de40c",

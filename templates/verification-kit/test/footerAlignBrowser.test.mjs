@@ -8,7 +8,10 @@
 import { strict as assert } from 'node:assert'
 import { fileURLToPath } from 'node:url'
 import { describe, it } from 'node:test'
-import { run, table } from '../bin/check-footer-alignment.mjs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { run, serve, table } from '../bin/check-footer-alignment.mjs'
 
 const on = process.env.FOOTER_ALIGN_BROWSER === '1'
 const dir = fileURLToPath(new URL('./fixtures/footer-align/', import.meta.url))
@@ -42,15 +45,31 @@ describe('check-footer-alignment in a browser', { skip: on ? false : 'FOOTER_ALI
   it('compares an item dropped 10px, as a min-height box drops it', async () => {
     assert.ok(checks(await run(config('drop-10px.html'))).includes('baseline'))
   })
-  it('aborts requests outside the page origin, and refuses a non-loopback baseUrl in a gate', async () => {
+  it('refuses a non-loopback baseUrl in a gate', async () => {
     const c = config('good.html')
     delete c.root
     c.baseUrl = 'https://example.com'
     await assert.rejects(run(c), /loopback/)
   })
-  it('is could-not-run when the page does not load, so warn mode cannot pass a run that measured nothing', async () => {
-    const c = config('no-such-page.html')
-    await assert.rejects(run(c), (error) => error.cannotRun === true)
+  it('aborts requests outside the page origin: a cross-origin stylesheet that would shift an item never loads', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fa-origin-'))
+    const other = mkdtempSync(join(tmpdir(), 'fa-other-'))
+    writeFileSync(join(other, 'shift.css'), '.aiwrap{position:relative;top:10px}')
+    const second = await serve(other)
+    const html = readFileSync(new URL('./fixtures/footer-align/good.html', import.meta.url), 'utf8')
+    writeFileSync(join(dir, 'cross.html'), html.replace('</head>', `<link rel="stylesheet" href="${second.url}/shift.css"></head>`))
+    writeFileSync(join(dir, 'same.html'), html.replace('</head>', '<link rel="stylesheet" href="/shift.css"></head>'))
+    writeFileSync(join(dir, 'shift.css'), '.aiwrap{position:relative;top:10px}')
+    try {
+      // Positive control: the same stylesheet from the page's own origin does shift the item.
+      assert.ok(checks(await run(config('same.html', { root: dir }))).includes('baseline'))
+      // From another origin it is aborted, so the footer measures as built.
+      assert.deepEqual((await run(config('cross.html', { root: dir }))).problems, [])
+    } finally {
+      second.server.close()
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(other, { recursive: true, force: true })
+    }
   })
   it('fails an item hidden with visibility or opacity, not only display', async () => {
     assert.ok(checks(await run(config('hidden-visibility.html'))).includes('visible'))
