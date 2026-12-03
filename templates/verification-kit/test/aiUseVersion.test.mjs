@@ -206,6 +206,15 @@ describe('check-ai-use-version', () => {
     assert.equal(run(repo({ 'ed/1.3/spec.json': spec('1.3'), 'site/spec.json': spec('1.2') }), [], pin).status, 1)
   })
 
+  it('a current edition elsewhere does not archive a stale one: only a sibling folder counts', () => {
+    const apart = run(repo({ 'a/1.2/spec.json': spec('1.2'), 'b/1.3/spec.json': spec('1.3') }))
+    assert.equal(apart.status, 1, apart.stdout)
+    assert.match(apart.stdout, /stale\s+a\/1\.2\/spec/)
+    const deeper = run(repo({ 'ed/1.2/spec.json': spec('1.2'), 'ed/x/1.3/spec.json': spec('1.3') }))
+    assert.equal(deeper.status, 1, deeper.stdout)
+    assert.match(deeper.stdout, /stale\s+ed\/1\.2\/spec/)
+  })
+
   it('CLI: a 1.3.1 copy against pin 1.3 warns and exits 0; with a pin of 1.3.1 and a 1.3 copy it fails', () => {
     const ahead = run(repo({ 'docs/spec.json': spec('1.3.1') }))
     assert.equal(ahead.status, 0, ahead.stdout + ahead.stderr)

@@ -32,7 +32,7 @@
     "lib/htmlHead.mjs": "f4599c9209fc957f750e075c5742472a605516368272cb892ce5578139a115c6",
     "lib/imageMeta.mjs": "47c3e89005da729ed20a5d4e7013d2024489f9fd4c387ed2095640b16109d7e8",
     "lib/isMain.mjs": "bd3c354d760cb4bbceb2a022d36ae86a903db69865180c58c42d807c74a5fdb4",
-    "test/aiUseVersion.test.mjs": "46582e540ced74898f8fdf1188e97757c32d014fb7ab6cc31e9e79840b598bed",
+    "test/aiUseVersion.test.mjs": "1c99b9abfc6cdb310b39bb6a960fb3454f8551aa34d49fafc4353ccd94173dba",
     "test/backlogSchema.test.mjs": "20a7876ec33bc6478c318fafd15dfe6ed13fd574f68d55bd5f795409fe879477",
     "test/checksStarted.test.mjs": "2119717207e22438afe7107b74f0f9d5b60641fa66ef54856b473bb9f0a7828e",
     "test/ciHeadroom.test.mjs": "0de9f0e90cdc1fa1a79dcae28f68689502e52acd0aed7bd5cef1d064b6aca96b",
