@@ -8,7 +8,7 @@
 import { strict as assert } from 'node:assert'
 import { fileURLToPath } from 'node:url'
 import { describe, it } from 'node:test'
-import { run } from '../bin/check-footer-alignment.mjs'
+import { run, table } from '../bin/check-footer-alignment.mjs'
 
 const on = process.env.FOOTER_ALIGN_BROWSER === '1'
 const dir = fileURLToPath(new URL('./fixtures/footer-align/', import.meta.url))
@@ -38,6 +38,17 @@ describe('check-footer-alignment in a browser', { skip: on ? false : 'FOOTER_ALI
   })
   it('fails a larger font size', async () => {
     assert.ok(checks(await run(config('bigger.html'))).includes('font-size'))
+  })
+  it('fails an item hidden with visibility or opacity, not only display', async () => {
+    assert.ok(checks(await run(config('hidden-visibility.html'))).includes('visible'))
+    assert.ok(checks(await run(config('hidden-opacity.html'))).includes('visible'))
+  })
+  it('marks the items of a flush-right finding FAIL in the table', async () => {
+    const c = config('good.html')
+    c.pages[0].flushRight = [{ items: ['bottom/terms', 'bottom/copy'] }]
+    const r = await run(c)
+    assert.ok(checks(r).includes('flush-right'))
+    assert.ok(table(r).includes('FAIL'))
   })
   it('fails closed on a selector that matches nothing', async () => {
     const c = config('good.html')

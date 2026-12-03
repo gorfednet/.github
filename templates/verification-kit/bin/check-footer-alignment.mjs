@@ -73,7 +73,7 @@ function measureInPage({ items, footer }) {
     const els = document.querySelectorAll(selector)
     const el = els[0]
     const m = { matches: els.length, visible: false, text: null, fontSize: 0, lineHeight: '', container: container ? box(container.getBoundingClientRect()) : null }
-    if (el && el.checkVisibility()) {
+    if (el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       const rects = []
       let first = null
@@ -143,7 +143,7 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
           problems.push(...result.problems)
           for (const { key, item } of items) {
             if (!itemApplies(item, width)) continue
-            rows.push({ page: page.path, width, item: key, ok: !result.problems.some((p) => p.item === key || p.item.split('+').includes(key) || p.item === key.split('/')[0]) })
+            rows.push({ page: page.path, width, item: key, ok: !result.problems.some((p) => p.item === key || p.item.split(/[+,]/).includes(key) || p.item === key.split('/')[0]) })
           }
         } finally { await tab.close() }
       }
