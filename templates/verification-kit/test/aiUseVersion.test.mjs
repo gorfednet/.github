@@ -191,6 +191,21 @@ describe('check-ai-use-version', () => {
     assert.match(ahead.stdout, /ahead\s+ed\/1\.3\.1/)
   })
 
+  it('pin-first patch roll: pin 1.3.1 listing both hashes keeps 1.2 + 1.3 editions green', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aiuse-pin-'))
+    workspaces.push(dir)
+    const pin = join(dir, 'pin.json')
+    writeFileSync(pin, JSON.stringify({ version: '1.3.1', release: 'v1.3.1', sha256: [canonicalHash(spec('1.3')), canonicalHash(spec('1.3.1'))] }))
+    const files = { 'content/papers/ai-use-levels/1.2/spec.json': spec('1.2'), 'content/papers/ai-use-levels/1.3/spec.json': spec('1.3') }
+    const result = run(repo(files), [], pin)
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.match(result.stdout, /archive\s+content\/papers\/ai-use-levels\/1\.2\/spec/)
+    // The old rule still bites: a stale copy with no current edition beside it, and a folder that lies.
+    assert.equal(run(repo({ 'content/papers/ai-use-levels/1.2/spec.json': spec('1.2') }), [], pin).status, 1)
+    assert.equal(run(repo({ 'ed/1.3/spec.json': spec('1.3'), 'ed/1.1/spec.json': spec('1.2') }), [], pin).status, 1)
+    assert.equal(run(repo({ 'ed/1.3/spec.json': spec('1.3'), 'site/spec.json': spec('1.2') }), [], pin).status, 1)
+  })
+
   it('CLI: a 1.3.1 copy against pin 1.3 warns and exits 0; with a pin of 1.3.1 and a 1.3 copy it fails', () => {
     const ahead = run(repo({ 'docs/spec.json': spec('1.3.1') }))
     assert.equal(ahead.status, 0, ahead.stdout + ahead.stderr)

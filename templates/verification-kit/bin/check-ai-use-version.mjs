@@ -59,7 +59,7 @@
  * Older editions kept on purpose, as papers.4thcltr.com publishes each version,
  * are recognised by their layout and need no setting: a stale copy at
  * `<dir>/<its own version>/spec.json` is an archived edition when `<dir>` also
- * holds `<pinned version>/spec.json`. The pinned edition has to be there, so an
+ * holds `<pinned version>/spec.json`. A current edition has to be there (the pinned version's folder, or any folder beside it whose copy reads current), so an
  * archive cannot hide the lack of a current copy, and a stale copy outside
  * such a directory still fails.
  *
@@ -175,11 +175,19 @@ export function run(argv, log = console) {
     if (result) rows.push({ file, ...result })
   }
   const present = new Set(rows.map((r) => r.file))
+  const currentFiles = new Set(rows.filter((r) => r.status === 'current').map((r) => r.file))
   for (const r of rows) {
-    // <dir>/<its own version>/spec.json, with <dir>/<pinned version>/spec.json beside it.
+    // <dir>/<its own version>/spec.json, with a current edition beside it: the pinned
+    // version's own folder, or any other folder in <dir> whose copy is current (a pin
+    // at 1.3.1 listing the 1.3 hash too, before a 1.3.1 folder exists).
     const m = /^(.*\/)?([^/]+)\/spec\.json$/.exec(r.file)
+    const dir = m?.[1] ?? ''
+    const beside = (f) => f.startsWith(dir) && /^[^/]+\/spec\.json$/.test(f.slice(dir.length))
     r.archived =
-      r.status === 'stale' && !!m && m[2] === r.version && present.has(`${m[1] ?? ''}${pin.version}/spec.json`)
+      r.status === 'stale' &&
+      !!m &&
+      m[2] === r.version &&
+      (present.has(`${dir}${pin.version}/spec.json`) || [...currentFiles].some(beside))
   }
   let failed = false
   for (const r of rows) {
