@@ -805,7 +805,9 @@ export function run(argv, env = process.env, out = console) {
       'privacy-guard: PRIVATE_REPOS is unset or empty, so the private-repo rule cannot run and nothing was checked. ' +
         'A repository admin sets it as an Actions secret (Settings, Secrets and variables, Actions, Secrets), holding the private repository names ONE PER LINE, ' +
         'so the log masks each name on its own (a comma-separated value is read too, but the log masks only the whole string). ' +
-        'A pull request from a fork gets no secrets, so it fails here too.',
+        'A pull request from a fork gets no secrets, so it fails here too. ' +
+        'A Dependabot pull request reads Dependabot secrets, never Actions secrets, so the same names must also be set as the Dependabot secret PRIVATE_REPOS ' +
+        '(Settings, Secrets and variables, Dependabot).',
     )
     return 2
   }
