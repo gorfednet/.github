@@ -191,6 +191,18 @@ export const VERIFICATION_INPUTS = {
         type: string
         default: ""`,
 
+  'footer-align-config': `      footer-align-config:
+        description: >-
+          Path to the site's footer-align config (JSON). Opts the site in to
+          check-footer-alignment (plan row 1.215): the footer's items share a
+          baseline, size and right edge at 1440, 1024, 768, 414, 375 and 320 px.
+          Needs a built publish root (or a preview) and playwright-core with a
+          Chromium in the calling repository. The config's mode is "enforce"
+          or "warn" (warn needs a planRow). Empty skips it.
+        required: false
+        type: string
+        default: ""`,
+
   'require-ai-use-spec': `      require-ai-use-spec:
         description: >-
           "true" fails the AI Use Levels version check when it finds no vendored
@@ -238,6 +250,7 @@ export const GATE_ARGUMENTS = {
   'sitemap-allow-thin': 'sitemap-allow-thin',
   'sitemap-min-words': 'sitemap-min-words',
   'privacy-date-config': 'privacy-date-config',
+  'footer-align-config': 'footer-align-config',
   'require-ai-use-spec': 'require-ai-use-spec',
   'allow-machine-paths': 'allow-machine-paths',
 }
