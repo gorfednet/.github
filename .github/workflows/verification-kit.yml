@@ -82,11 +82,11 @@ jobs:
       # One TAP run gives the kit suite's result and its executed count
       # (plan row 1.219). The counts come from node:test's own summary, never a
       # grep of `ok` lines, and the same script runs the other suites in
-      # tool-tests.yml. Floor: 5% under the 559 tests a real run reports
+      # tool-tests.yml. Floor: 5% under the 560 tests a real run reports
       # (28 files). An empty glob, a failure, a cancel or a todo fails it.
       - name: Unit and behavioural tests
         if: ${{ !cancelled() }}
-        run: bash scripts/ci-tool-tests.sh templates/verification-kit 531 0
+        run: bash scripts/ci-tool-tests.sh templates/verification-kit 532 0
 
       # Guards on this repository's own workflows. Every project inherits its
       # CI from one of them, so a gap here is a gap in fifteen places.

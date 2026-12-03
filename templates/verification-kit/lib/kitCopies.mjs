@@ -49,7 +49,7 @@ export function readKitCopies(kit, manifestFiles) {
     if (manifestFiles && !(from in manifestFiles)) throw new Error(`${KIT_COPIES_FILE}: copies[${index}].from "${from}" is not a file the kit ships`)
     const target = resolve(kit, '..', to)
     const rel = relative(kitDir, target)
-    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) throw new Error(`${KIT_COPIES_FILE}: copies[${index}].to "${to}" is inside the kit, which a refresh overwrites`)
+    if (rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))) throw new Error(`${KIT_COPIES_FILE}: copies[${index}].to "${to}" is inside the kit, which a refresh overwrites`)
     if (seen.has(to)) throw new Error(`${KIT_COPIES_FILE}: "${to}" is listed twice`)
     seen.add(to)
     return { from, to, source: join(kit, from), target }

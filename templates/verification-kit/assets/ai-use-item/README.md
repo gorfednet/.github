@@ -14,7 +14,7 @@ the item can't sit lower, larger or off the row's baseline on any site. The foot
 
 ## The contract
 
-- A `<button type="button" class="ai-use-item" data-ai-use-item popovertarget="ai-use-panel" aria-label="…">`.
+- A `<button type="button" class="ai-use-item" data-ai-use-item popovertarget="ai-use-panel" aria-label="AI Use: …">`. The label starts with the visible text (WCAG 2.5.3).
 - Inside it, in this order: the mark `<svg class="ai-use-item__mark" aria-hidden="true">`, then
   `<span class="ai-use-item__label">AI Use</span>`.
 - `[data-ai-use-item]` is the footer-align selector. `popovertarget="ai-use-panel"` opens the site's

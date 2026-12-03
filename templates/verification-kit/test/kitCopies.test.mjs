@@ -76,7 +76,7 @@ describe('check-kit-drift: served copies', () => {
     assert.equal(r.status, 1)
     assert.match(r.stderr, /not a file the kit ships/)
   })
-  for (const [name, to] of [['escapes the project', '../out.css'], ['is absolute', '/etc/x.css'], ['lands inside the kit', 'verification-kit/assets/ai-use-item/ai-use-item.css'], ['is a directory path', 'public/']]) {
+  for (const [name, to] of [['escapes the project', '../out.css'], ['is absolute', '/etc/x.css'], ['lands inside the kit', 'verification-kit/assets/ai-use-item/ai-use-item.css'], ['lands inside the kit under a dotted name', 'verification-kit/..ai-use-item.css'], ['is a directory path', 'public/']]) {
     it(`fails a to that ${name}`, () => {
       const r = drift(project({ list: { copies: [{ from: 'assets/ai-use-item/ai-use-item.css', to }] } }))
       assert.equal(r.status, 1, r.stdout)
