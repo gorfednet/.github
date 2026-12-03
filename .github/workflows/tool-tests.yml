@@ -23,6 +23,8 @@ permissions:
 
 jobs:
   tool-tests:
+    # Hosted: this repository is public, and the pool refuses public repositories by design (a fork's
+    # pull request would run its code on that host). Hosted minutes are not billed for a public repository.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -32,10 +34,12 @@ jobs:
         with:
           node-version: '22'
 
+      # Linux runner, 3 December 2026: ship-bot 869 passed, 0 skipped (floor 825, 5% under);
+      # capacity 81 passed, 2 skipped (floor 77), the 2 being install.sh tests that need macOS.
       - name: ship-bot suite
         if: ${{ !cancelled() }}
-        run: scripts/ci-tool-tests.sh ship-bot 0 0
+        run: scripts/ci-tool-tests.sh ship-bot 825 0
 
       - name: capacity suite
         if: ${{ !cancelled() }}
-        run: scripts/ci-tool-tests.sh capacity 0 0
+        run: scripts/ci-tool-tests.sh capacity 77 2

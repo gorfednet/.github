@@ -1,0 +1,18 @@
+{
+  "label": "2026-12-03-tool-tests-expected-check",
+  "note": "Plan row 1.217: tool-tests.yml runs ship-bot's and capacity's suites on every pull request in gorfednet/.github. Adds its job name beside kit and guard, as config.example.json now does. Apply after that pull request merges: until the workflow is on main the name cannot have run, hence allowUnseen.",
+  "repos": {
+    "gorfednet/.github": {
+      "expectedChecks": [
+        "kit",
+        "guard",
+        "tool-tests"
+      ]
+    }
+  },
+  "allowUnseen": {
+    "gorfednet/.github": [
+      "tool-tests"
+    ]
+  }
+}
