@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { kitPathFor } from '../scripts/fleet-status.mjs'
-import { kitFailures, kitGap, kitSummary } from '../scripts/lib/kit-version.mjs'
+import { kitFailures, kitGap, kitLagLine, kitSummary, splitKitFailures } from '../scripts/lib/kit-version.mjs'
 
 const run = (repos, canonical = '0.61.0') => {
   const dir = mkdtempSync(join(tmpdir(), 'fleetkit-'))
@@ -78,22 +78,59 @@ describe('kitFailures', () => {
 })
 
 describe('fleet-kit-versions CLI', () => {
-  it('exits 1 on a repository pinned ten minors behind, 0 when every pin is within one or at main', () => {
-    assert.equal(run([{ slug: 'o/a', kitPin: { ref: 'main' } }, { slug: 'o/b', kitPin: { ref: 'abc1234', version: '0.49.0' } }]).status, 1)
+  it('plan row 1.218: a pin ten minors behind is a warning naming it with exit 0; the run is not red', () => {
+    const r = run([{ slug: 'o/a', kitPin: { ref: 'main' } }, { slug: 'o/b', kitPin: { ref: 'abc1234', version: '0.49.0' } }])
+    assert.equal(r.status, 0)
+    assert.match(r.stderr, /::warning title=Kit lag::o\/b .*Move its workflows/)
+    assert.match(r.stdout, /1 lagging/)
+  })
+  it('plan row 1.218: a lagging row never hides an unreadable one, which still exits 1', () => {
+    const r = run([{ slug: 'o/a', kitPin: { ref: 'abc1234', version: '0.49.0' } }, { slug: 'o/b', kitPin: { error: 'workflow list empty' } }])
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /::warning title=Kit lag::o\/a/)
+    assert.match(r.stderr, /::error title=Kit check failed::o\/b .*workflow list empty/)
+  })
+  it('plan row 1.218 review Low: a lagging pin does not hide an unreadable vendored version on the same row', () => {
+    const r = run([{ slug: 'o/a', kitVersion: 'garbage', kitPin: { ref: 'abc1234', version: '0.49.0' } }])
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /::error title=Kit check failed::o\/a .*vendored kit garbage/)
+    assert.doesNotMatch(r.stderr, /Kit lag/)
+    assert.equal(run([{ slug: 'o/a', kitVersion: '0.61.0', kitPin: { ref: 'abc1234', version: '0.49.0' } }]).status, 0)
+  })
+  it('plan row 1.218: a pin or vendored copy ahead of canonical is not lag and still exits 1', () => {
+    const pin = run([{ slug: 'o/a', kitPin: { ref: 'abc1234', version: '0.99.0' } }])
+    assert.equal(pin.status, 1)
+    assert.match(pin.stderr, /::error title=Kit check failed::o\/a/)
+    assert.doesNotMatch(pin.stderr, /Kit lag/)
+    assert.equal(run([{ slug: 'o/a', kitVersion: '0.99.0', kitPin: { ref: 'main' } }]).status, 1)
+    assert.equal(kitLagLine([{ slug: 'gorfednet/a', kitPin: { ref: 'abc1234', version: '0.99.0' } }], '0.61.0'), '')
+  })
+  it('plan row 1.218 review round 3: a far-behind pin does not hide a vendored copy ahead of canonical', () => {
+    const r = run([{ slug: 'o/a', kitVersion: '0.99.0', kitPin: { ref: 'abc1234', version: '0.49.0' } }])
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /::error title=Kit check failed::o\/a .*vendored kit 0\.99\.0/)
+    assert.doesNotMatch(r.stderr, /Kit lag/)
+    assert.equal(run([{ slug: 'o/a', kitVersion: '0.50.0', kitPin: { ref: 'abc1234', version: '0.49.0' } }]).status, 0, 'both far behind: lag only')
+  })
+  it('plan row 1.218 near miss: an unreadable version on a ref or vendored pin is not lag and stays red', () => {
+    assert.equal(run([{ slug: 'o/a', kitPin: { ref: 'abc1234', version: 'garbage' } }]).status, 1)
+    assert.equal(run([{ slug: 'o/a', kitPin: { vendored: true, version: '' } }]).status, 1)
+  })
+  it('exits 0 when every pin is within one or at main', () => {
     assert.equal(run([{ slug: 'o/a', kitPin: { ref: 'main' } }, { slug: 'o/b', kitPin: { ref: 'abc1234', version: '0.60.0' } }]).status, 0)
   })
   it('archived rows are not counted: the tick counts checked rows only, and an all-archived run checked nothing', () => {
     const arch = { slug: 'o/z', archived: true, kitPin: { ref: 'abc1234', version: '0.20.0' } }
     const ok = run([{ slug: 'o/a', kitPin: { ref: 'main' } }, arch])
     assert.equal(ok.status, 0)
-    assert.match(ok.stdout, /: 1 repositories pinned/)
+    assert.match(ok.stdout, /: 1 repositories checked/)
     const none = run([arch])
     assert.equal(none.status, 1)
     assert.match(none.stderr, /nothing was checked/)
   })
-  it('round 8: fails a far-behind vendored copy behind an @main pin, with the refresh advice; a current or absent copy passes', () => {
+  it('round 8: reports a far-behind vendored copy behind an @main pin, with the refresh advice; a current or absent copy passes', () => {
     const stale = run([{ slug: 'o/a', kitVersion: '0.49.0', kitPin: { ref: 'main' } }, { slug: 'o/b', kitVersion: null, kitPin: { ref: 'main' } }])
-    assert.equal(stale.status, 1)
+    assert.equal(stale.status, 0)
     assert.match(stale.stderr, /o\/a .*vendored kit 0\.49\.0.*refresh-kit\.mjs/)
     assert.doesNotMatch(stale.stderr, /o\/b/)
     assert.doesNotMatch(stale.stderr, /refs to main/)
@@ -108,6 +145,15 @@ describe('fleet-kit-versions CLI', () => {
     const err = say([{ slug: 'o/e', kitPin: { error: 'workflow list empty' } }, { slug: 'o/m', kitPin: { ref: 'main' } }])
     assert.match(err, /workflow list empty/)
     assert.doesNotMatch(err, /refs to main|refresh-kit/)
+  })
+  it('splitKitFailures and kitLagLine: lag and broken apart; no lag, no line; dormant stays out', () => {
+    const repos = [{ slug: 'gorfednet/a', kitPin: { ref: 'abc1234', version: '0.49.0' } }, { slug: 'gorfednet/b', kitPin: { error: 'x' } }, { slug: 'gorfednet/c', kitPin: { ref: 'main' } }]
+    const s = splitKitFailures(repos, '0.61.0')
+    assert.deepEqual(s.lag.map((r) => r.slug), ['gorfednet/a'])
+    assert.deepEqual(s.broken.map((r) => r.slug), ['gorfednet/b'])
+    assert.match(kitLagLine(repos, '0.61.0'), /^Kit lag: a @abc1234 \(kit 0\.49\.0\) \(far-behind\)$/)
+    assert.equal(kitLagLine([repos[2]], '0.61.0'), '')
+    assert.equal(kitLagLine(repos, '0.61.0', [{ slug: 'gorfednet/a', monitorClass: 'dormant' }]), '')
   })
   it('exits 1 for an unreadable pin', () => {
     assert.equal(run([{ slug: 'o/a', kitPin: { error: 'no workflow pins gorfednet/.github' } }, { slug: 'o/b', kitPin: { ref: 'main' } }]).status, 1)
@@ -185,5 +231,15 @@ describe('kit drift is read from the pin, not the vendored copy (plan row 2.9)',
   })
   it('a dormant repository is reported but never fails', () => {
     assert.deepEqual(kitFailures([{ slug: 'o/d', kitPin: { error: 'x' } }], '0.61.0', [{ slug: 'o/d', monitorClass: 'dormant' }]), [])
+  })
+})
+
+describe('plan row 1.218: the digest carries kit lag', () => {
+  it('a lagging repository is a digest line; a fleet with none has no kit line', async () => {
+    const { digest } = await import('../scripts/write-status-md.mjs')
+    const base = { generatedAt: '2026-12-02T12:00:00Z', repos: [] }
+    const lagging = { ...base, repos: [{ slug: 'gorfednet/zz-lag', kitPin: { ref: 'abc1234', version: '0.1.0' }, openPrs: [], lapsedBacklog: [], dependabotRed: 0 }] }
+    assert.match(digest(lagging), /^Kit lag: zz-lag @abc1234 \(kit 0\.1\.0\) \(far-behind\)$/m)
+    assert.doesNotMatch(digest(base), /Kit lag/)
   })
 })
