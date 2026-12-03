@@ -105,6 +105,13 @@ describe('fleet-kit-versions CLI', () => {
     assert.equal(run([{ slug: 'o/a', kitVersion: '0.99.0', kitPin: { ref: 'main' } }]).status, 1)
     assert.equal(kitLagLine([{ slug: 'gorfednet/a', kitPin: { ref: 'abc1234', version: '0.99.0' } }], '0.61.0'), '')
   })
+  it('plan row 1.218 review round 3: a far-behind pin does not hide a vendored copy ahead of canonical', () => {
+    const r = run([{ slug: 'o/a', kitVersion: '0.99.0', kitPin: { ref: 'abc1234', version: '0.49.0' } }])
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /::error title=Kit check failed::o\/a .*vendored kit 0\.99\.0/)
+    assert.doesNotMatch(r.stderr, /Kit lag/)
+    assert.equal(run([{ slug: 'o/a', kitVersion: '0.50.0', kitPin: { ref: 'abc1234', version: '0.49.0' } }]).status, 0, 'both far behind: lag only')
+  })
   it('plan row 1.218 near miss: an unreadable version on a ref or vendored pin is not lag and stays red', () => {
     assert.equal(run([{ slug: 'o/a', kitPin: { ref: 'abc1234', version: 'garbage' } }]).status, 1)
     assert.equal(run([{ slug: 'o/a', kitPin: { vendored: true, version: '' } }]).status, 1)
