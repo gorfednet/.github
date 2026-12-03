@@ -41,11 +41,15 @@ function without(from, to) {
   return CSS.replace(from, to)
 }
 
-describe('the shared AI Use item in a browser', { skip: on ? false : 'FOOTER_ALIGN_BROWSER=1 not set: browser cases not run' }, () => {
+// Needs no browser, so it runs everywhere, including where the browser suite is skipped.
+describe('the shared AI Use item markup', () => {
   it('the fixture carries the markup contract, byte for byte', () => {
     const block = CONTRACT.slice(CONTRACT.indexOf('<button')).trim()
     assert.ok(PAGE.includes(block), 'the fixture page drifted from ai-use-item.html')
   })
+})
+
+describe('the shared AI Use item in a browser', { skip: on ? false : 'FOOTER_ALIGN_BROWSER=1 not set: browser cases not run' }, () => {
   for (const align of ['baseline', 'center', 'flex-start']) {
     it(`passes at all six widths in a row aligned to ${align}, and counts 18 measurements`, async () => {
       const r = await run(config({ align }))

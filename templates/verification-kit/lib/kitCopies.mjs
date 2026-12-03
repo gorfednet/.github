@@ -12,7 +12,7 @@
  * errors. A list that certifies nothing is an error too.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 
 export const KIT_COPIES_FILE = 'kit-copies.json'
@@ -23,8 +23,20 @@ function cleanRelative(value, what) {
   if (typeof value !== 'string' || value.trim() === '') throw new Error(`${KIT_COPIES_FILE}: ${what} must be a non-empty string`)
   if (isAbsolute(value) || /^[a-zA-Z]:/.test(value) || value.includes('\\')) throw new Error(`${KIT_COPIES_FILE}: ${what} "${value}" must be a relative path with forward slashes`)
   const clean = normalize(value).split(sep).join('/')
+  if (clean.split('/').includes('.git')) throw new Error(`${KIT_COPIES_FILE}: ${what} "${value}" names a .git path`)
   if (clean === '..' || clean.startsWith('../') || clean === '.' || clean.endsWith('/')) throw new Error(`${KIT_COPIES_FILE}: ${what} "${value}" must name a file inside the project`)
   return clean
+}
+
+/** A write follows a symlink, so a `to` that is one, or sits under one, could land outside the project. */
+function refuseSymlinks(root, to, index) {
+  let path = root
+  for (const part of to.split('/')) {
+    path = join(path, part)
+    let stat
+    try { stat = lstatSync(path) } catch { return }
+    if (stat.isSymbolicLink()) throw new Error(`${KIT_COPIES_FILE}: copies[${index}].to "${to}" goes through a symlink (${part})`)
+  }
 }
 
 /**
@@ -52,6 +64,7 @@ export function readKitCopies(kit, manifestFiles) {
     if (rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))) throw new Error(`${KIT_COPIES_FILE}: copies[${index}].to "${to}" is inside the kit, which a refresh overwrites`)
     if (seen.has(to)) throw new Error(`${KIT_COPIES_FILE}: "${to}" is listed twice`)
     seen.add(to)
+    refuseSymlinks(resolve(kit, '..'), to, index)
     return { from, to, source: join(kit, from), target }
   })
 }

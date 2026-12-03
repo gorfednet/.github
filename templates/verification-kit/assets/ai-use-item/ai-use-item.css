@@ -1,6 +1,8 @@
 /*
- * The shared AI Use footer item (plan row 1.216a). Plain CSS, outside any @layer,
- * so it beats utility classes. Markup: ai-use-item.html. Contract: README.md.
+ * The shared AI Use footer item (plan row 1.216a). Plain CSS, outside any @layer, so it wins over
+ * utilities that sit in a native cascade layer (Tailwind v4's). Against unlayered utilities,
+ * specificity and order still decide, so a site removes the button's layout utilities.
+ * Markup: ai-use-item.html. Contract: README.md.
  *
  * Three lines do the work, one per fault that kept recurring (row 1.215):
  *   1. display: inline-block on the baseline. A flex button takes its baseline
@@ -9,7 +11,7 @@
  *      box differed from its neighbours'.
  *   3. The touch target is a ::before hit area, absolutely positioned. A
  *      min-height on the button changes the line box; this never does.
- * Do not edit a copy. The drift check fails a hand edit.
+ * Do not edit a copy. A site that wires check-kit-drift fails a hand edit.
  */
 .ai-use-item {
   position: relative;

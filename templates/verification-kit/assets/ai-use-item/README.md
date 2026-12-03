@@ -8,7 +8,7 @@ the item can't sit lower, larger or off the row's baseline on any site. The foot
 
 | File | What it is |
 |---|---|
-| `ai-use-item.css` | The button rule. Plain CSS outside any `@layer`, so it beats utility classes. |
+| `ai-use-item.css` | The button rule. Plain CSS outside any `@layer`. It wins over utilities in a native cascade layer; against unlayered utilities specificity and order decide. |
 | `ai-use-item.html` | The markup contract. Copy the block into the footer. |
 | `README.md` | This file. |
 
@@ -38,9 +38,9 @@ its neighbours. The item's place in the footer, the panel and the level shown st
 
 ## How a site gets it
 
-- A Vite site imports the CSS from `verification-kit/assets/ai-use-item/ai-use-item.css`.
-- A static site can't serve that path. It lists a served copy in `kit-copies.json`, at the project
-  root beside the `verification-kit/` directory:
+- Every site lists the served copy of the CSS in `kit-copies.json`, at the project root beside the
+  `verification-kit/` directory. A static site lists the path it serves. A Vite site lists the path its
+  bundler imports (for example under `src/`):
 
   ```json
   { "copies": [
@@ -49,5 +49,11 @@ its neighbours. The item's place in the footer, the panel and the level shown st
   ```
 
   `refresh-kit` writes each `to` from its `from`. `check-kit-drift` fails when a `to` is missing or
-  differs from its `from`, offline included.
-- Prove it with the footer-align check, not by eye: set the item's selector to `[data-ai-use-item]`.
+  differs from its `from`, offline included. It also fails when the project vendors this directory and
+  has no non-empty `kit-copies.json`, and refuses a `to` that is a symlink, sits under one, or names a
+  `.git` path.
+- The shared gate doesn't run `check-kit-drift`, so the site wires `node verification-kit/bin/check-kit-drift.mjs --offline`
+  in its own workflow. Never the online form per pull request (rule 5: the network is a scheduled
+  report). The site rows (plan rows 1.216b onward) wire it.
+- Prove the layout with the footer-align check, not by eye: set the item's selector to `[data-ai-use-item]`.
+  The check measures Chromium. Each site row confirms on a real phone.

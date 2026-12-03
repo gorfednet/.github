@@ -3,10 +3,10 @@
   Copy this block into the footer. A React site writes the same markup in one small component.
   Change only: the aria-label text (it must start with the visible label, WCAG 2.5.3), the SVG paths (the mark from your AI Use Levels pin) and the
   label text where your site speaks another language. Keep the element, the classes, the two data
-  and popover attributes, and the order mark then label.
+  and popover attributes, and the order mark then label with no whitespace between them (a React site
+  can't write one, so the static markup doesn't either).
   The panel with id="ai-use-panel" is yours: its statement, layout and close button.
 -->
 <button type="button" class="ai-use-item" data-ai-use-item popovertarget="ai-use-panel" aria-label="AI Use: how AI was used on this site">
-  <svg class="ai-use-item__mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6"/></svg>
-  <span class="ai-use-item__label">AI Use</span>
+  <svg class="ai-use-item__mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6"/></svg><span class="ai-use-item__label">AI Use</span>
 </button>

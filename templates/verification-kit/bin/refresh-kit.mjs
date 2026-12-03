@@ -186,19 +186,6 @@ for (const rel of kitFiles(kit)) {
 }
 
 /*
- * Served copies (plan row 1.216a): a project that lists kit files in kit-copies.json gets each one
- * written to its served path. `check-kit-drift` compares them, so a refresh that skipped this would
- * leave the printed remedy unable to reach green. An invalid list is an error, never a skip.
- */
-let copied = []
-try {
-  copied = (await loadKitCopies())?.writeKitCopies(kit, manifest.files) ?? []
-} catch (cause) {
-  console.error(`\n✗ refresh-kit: ${cause.message}\n`)
-  process.exit(1)
-}
-
-/*
  * See SUPERSEDED above. Compare this script's source as it was when the process
  * started against what now sits at the same path: if the refresh rewrote it,
  * the run that just finished used superseded logic and has to defer.
@@ -213,6 +200,20 @@ if (!process.env[SUPERSEDED] && readFileSync(SELF_PATH, 'utf8') !== SELF_AT_STAR
     env: { ...process.env, [SUPERSEDED]: '1' },
   })
   process.exit(again.status ?? 1)
+}
+
+/*
+ * Served copies (plan row 1.216a): a project that lists kit files in kit-copies.json gets each one
+ * written to its served path. `check-kit-drift` compares them, so a refresh that skipped this would
+ * leave the printed remedy unable to reach green. An invalid list is an error, never a skip.
+ * It runs after the self-supersede handoff, so the logic that writes copies is the new script's.
+ */
+let copied = []
+try {
+  copied = (await loadKitCopies())?.writeKitCopies(kit, manifest.files) ?? []
+} catch (cause) {
+  console.error(`\n✗ refresh-kit: ${cause.message}\n`)
+  process.exit(1)
 }
 
 console.log(

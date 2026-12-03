@@ -220,8 +220,17 @@ if (modified.length > 0 || missing.length > 0 || extra.length > 0) {
  */
 let servedCopies
 try {
-  // Loaded only when a list exists: a project with none needs nothing, and a list with no module is an error.
-  servedCopies = existsSync(join(kit, '..', 'kit-copies.json'))
+  const listed = existsSync(join(kit, '..', 'kit-copies.json'))
+  // Fail closed: a project that vendors the AI Use item and has no list would otherwise switch this check
+  // off by never writing the file, or by deleting it (verification-floor rule 2).
+  if (!listed && (existsSync(join(kit, 'assets/ai-use-item')) || Object.keys(expected).some((f) => f.startsWith('assets/ai-use-item/')))) {
+    throw new Error(
+      'kit-copies.json is missing, and this project vendors assets/ai-use-item. List the served copy of ai-use-item.css in\n' +
+        '  kit-copies.json at the project root (see assets/ai-use-item/README.md). Without it, nothing holds the copy visitors receive.',
+    )
+  }
+  // Loaded only when a list exists: a list with no module is an error.
+  servedCopies = listed
     ? (await import(new URL('../lib/kitCopies.mjs', import.meta.url).href)).checkKitCopies(kit, expected)
     : { listed: 0, problems: [] }
 } catch (cause) {
@@ -236,13 +245,16 @@ if (servedCopies.problems.length > 0) {
   )
 }
 
+const copiesNote = servedCopies.listed > 0 ? `\n  ${servedCopies.listed} served copy(ies) match their kit file.` : ''
+
 if (offline) {
   // Loud and named, never a silent default: a run that skipped the staleness
   // half must not print the same tick as one that did it.
   console.log(
     `✓ kit v${vendored.version}: ${present.length} file(s) match the vendored manifest.\n` +
       '  --offline: did NOT check whether upstream has moved, and did NOT compare the\n' +
-      '  shared documents the kit distributes from outside its directory.',
+      '  shared documents the kit distributes from outside its directory.' +
+      copiesNote,
   )
   process.exit(0)
 }
@@ -341,7 +353,8 @@ if (filesAgree && vendored.version === canonical.version) {
     `✓ kit v${vendored.version}: ${present.length} file(s)` +
       (companionProblems.length === 0 && Object.keys(companions).length > 0
         ? `${companionNote}, matching canonical v${canonical.version}`
-        : `, matching canonical v${canonical.version}${companionNote}`),
+        : `, matching canonical v${canonical.version}${companionNote}`) +
+      copiesNote,
   )
   process.exit(0)
 }

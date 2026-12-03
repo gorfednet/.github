@@ -7,7 +7,7 @@
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,13 +23,19 @@ const sha = (text) => createHash('sha256').update(Buffer.from(text)).digest('hex
 const LIST = { copies: [{ from: 'assets/ai-use-item/ai-use-item.css', to: 'public/ai-use-item.css' }] }
 
 /** A project with a vendored kit shipping one asset, an optional list, and an optional served copy. */
-function project({ list = LIST, rawList, copy = CSS } = {}) {
+function project({ list = LIST, rawList, copy = CSS, asset = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'kit-copies-'))
   workspaces.push(dir)
   const kit = join(dir, 'verification-kit')
-  mkdirSync(join(kit, 'assets/ai-use-item'), { recursive: true })
-  writeFileSync(join(kit, 'assets/ai-use-item/ai-use-item.css'), CSS)
-  writeFileSync(join(kit, 'MANIFEST.json'), JSON.stringify({ version: '1.0.0', files: { 'assets/ai-use-item/ai-use-item.css': sha(CSS) } }))
+  mkdirSync(join(kit, 'bin'), { recursive: true })
+  writeFileSync(join(kit, 'bin/a.mjs'), 'a\n')
+  const files = { 'bin/a.mjs': sha('a\n') }
+  if (asset) {
+    mkdirSync(join(kit, 'assets/ai-use-item'), { recursive: true })
+    writeFileSync(join(kit, 'assets/ai-use-item/ai-use-item.css'), CSS)
+    files['assets/ai-use-item/ai-use-item.css'] = sha(CSS)
+  }
+  writeFileSync(join(kit, 'MANIFEST.json'), JSON.stringify({ version: '1.0.0', files }))
   if (rawList !== undefined) writeFileSync(join(dir, 'kit-copies.json'), rawList)
   else if (list) writeFileSync(join(dir, 'kit-copies.json'), JSON.stringify(list))
   if (copy !== null) {
@@ -46,9 +52,36 @@ describe('check-kit-drift: served copies', () => {
     const r = drift(project())
     assert.equal(r.status, 0, r.stderr)
   })
-  it('passes a project with no list at all', () => {
-    const r = drift(project({ list: null, copy: null }))
+  it('passes a project that does not vendor the AI Use item and has no list', () => {
+    const r = drift(project({ list: null, copy: null, asset: false }))
     assert.equal(r.status, 0, r.stderr)
+  })
+  it('fails closed: a project that vendors the AI Use item and has no list (deleted or never written)', () => {
+    const r = drift(project({ list: null, copy: null }))
+    assert.equal(r.status, 1, r.stdout)
+    assert.match(r.stderr, /kit-copies\.json is missing/)
+  })
+  it('prints how many served copies it checked', () => {
+    assert.match(drift(project()).stdout, /1 served copy\(ies\) match/)
+  })
+  it('refuses a to that is a symlink, or sits under one', () => {
+    for (const make of [
+      (dir) => { symlinkSync(join(dir, 'elsewhere.css'), join(dir, 'public/ai-use-item.css')) },
+      (dir) => { mkdirSync(join(dir, 'real'), { recursive: true }); symlinkSync(join(dir, 'real'), join(dir, 'linked')) },
+    ]) {
+      const under = make.toString().includes('linked')
+      const dir = project({ copy: under ? null : CSS, list: { copies: [{ from: 'assets/ai-use-item/ai-use-item.css', to: under ? 'linked/ai-use-item.css' : 'public/ai-use-item.css' }] } })
+      if (!under) rmSync(join(dir, 'public/ai-use-item.css'))
+      make(dir)
+      const r = drift(dir)
+      assert.equal(r.status, 1, r.stdout)
+      assert.match(r.stderr, /symlink/)
+    }
+  })
+  it('refuses a to that names a .git path', () => {
+    const r = drift(project({ list: { copies: [{ from: 'assets/ai-use-item/ai-use-item.css', to: '.git/hooks/pre-push' }] } }))
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /names a \.git path/)
   })
   it('fails a copy that was edited by hand, and names it and the remedy', () => {
     const r = drift(project({ copy: `${CSS}.x{color:red}\n` }))
