@@ -7,6 +7,7 @@
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 import { spawnSync } from 'node:child_process'
+import { get } from 'node:http'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -126,5 +127,16 @@ describe('the CLI on a bad config', () => {
     for (const bad of [{ rows: [{ items: [{ name: 'a', selector: '' }, { name: 'b', selector: '.b' }] }] }, { footer: '', rows: pages[0].rows }, { rows: {} }, { rows: pages[0].rows, flushRight: {} }, { rows: pages[0].rows, flushRight: [null] }]) {
       assert.equal(run({ mode: 'enforce', root: 'dist', pages: [{ path: '/', ...bad }] }), 2, JSON.stringify(bad))
     }
+  })
+})
+
+describe('the static server', () => {
+  it('answers 400 to a bad percent sequence instead of crashing the checker', async () => {
+    const { serve } = await import('../bin/check-footer-alignment.mjs')
+    const { server, url } = await serve(tmpdir())
+    try {
+      const status = await new Promise((done, fail) => get(`${url}/x%zz.css`, (res) => { res.resume(); done(res.statusCode) }).on('error', fail))
+      assert.equal(status, 400)
+    } finally { server.close() }
   })
 })

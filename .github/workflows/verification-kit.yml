@@ -73,7 +73,7 @@ jobs:
       # One TAP run gives the kit suite's result and its executed count
       # (plan row 1.219). The counts come from node:test's own summary, never a
       # grep of `ok` lines, and the same script runs the other suites in
-      # tool-tests.yml. Floor: 5% under the 525 tests a real run reports
+      # tool-tests.yml. Floor: 5% under the 526 tests a real run reports
       # (26 files). An empty glob, a failure, a cancel or a todo fails it.
       - name: Unit and behavioural tests
         if: ${{ !cancelled() }}
