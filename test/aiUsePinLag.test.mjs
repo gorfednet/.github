@@ -64,6 +64,13 @@ describe('ai-use-pin-lag', () => {
     // Strictly above stays consumers first.
     assert.match(aiUsePinLine(report({ version: '1.3.1', release: 'v1.3.1' }, stub('v1.3.2', { version: '1.3.2' }))), /consumers first, pin last/)
   })
+  it('a padded spec version is read as the kit gate reads it: malformed, so neutral, never consumers first', () => {
+    for (const version of [' 1.3.1', '1.3.1\n', '1.3.1 ']) {
+      const line = aiUsePinLine(report(pin, stub('v1.3.1', { version })))
+      assert.match(line, /\(a patch: read the new spec's version string and hash before choosing the roll order\)/, JSON.stringify(version))
+      assert.doesNotMatch(line, /consumers first|move it first/, JSON.stringify(version))
+    }
+  })
   it('a malformed, unreadable or other-minor spec version gets a neutral hint, never an order', () => {
     for (const spec of [{ version: 'one.three' }, { version: '' }, {}, { version: '1.4' }, undefined]) {
       const line = aiUsePinLine(report(pin, stub('v1.3.1', spec)))

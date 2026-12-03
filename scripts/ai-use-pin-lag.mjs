@@ -37,10 +37,10 @@ export function parseVersion(tag) {
  */
 function specKind(pin, spec) {
   if (!spec || spec.error) return null
-  const raw = String(spec.version ?? '').trim()
+  const raw = String(spec.version ?? '')
   const m = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(raw)
   if (!m) return 'malformed'
-  const have = versionParts(String(pin.version ?? '').trim())
+  const have = versionParts(String(pin.version ?? ''))
   if (!have) return 'other'
   const order = compareVersions(versionParts(raw), have)
   if (order === 0) return 'same'
