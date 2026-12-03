@@ -19,7 +19,7 @@ import { kitSummary } from './lib/kit-version.mjs'
 export function aiUsePinLine(p) {
   if (!p) return ''
   if (p.error) return `AI Use Levels pin: not compared (${p.error}).`
-  return p.behind ? `AI Use Levels pin lags: kit pins ${p.pin}, latest release is ${p.latest}${p.newMinor ? ' (a new minor: consumers first, pin last)' : ' (a patch: pin first with both hashes listed, or consumers first, pin last)'}.` : ''
+  return p.behind ? `AI Use Levels pin lags: kit pins ${p.pin}, latest release is ${p.latest}${p.newMinor ? ' (a new minor: consumers first, pin last)' : ' (a patch: list both hashes in the pin and move it first)'}.` : ''
 }
 
 /** The canonical kit version: this repository's own manifest, which is what a refresh pulls. */

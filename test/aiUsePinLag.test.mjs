@@ -27,8 +27,9 @@ describe('ai-use-pin-lag', () => {
   })
   it('a patch release gets the patch hint, not the new-minor one', () => {
     const line = aiUsePinLine(report(pin, stub('v1.3.1')))
-    assert.match(line, /latest release is v1\.3\.1 \(a patch: pin first with both hashes listed, or consumers first, pin last\)/)
+    assert.match(line, /latest release is v1\.3\.1 \(a patch: list both hashes in the pin and move it first\)/)
     assert.doesNotMatch(line, /a new minor/)
+    assert.doesNotMatch(line, /consumers first/, 'a patch tag can carry a spec that still says 1.3, so no order that depends on the version string')
   })
   it('a corrected release of the same minor is behind but not a new minor; a pin ahead of upstream is not behind', () => {
     assert.deepEqual(pinLag({ release: 'v1.3.0' }, 'v1.3.1'), { pin: 'v1.3.0', latest: 'v1.3.1', behind: true, newMinor: false })
