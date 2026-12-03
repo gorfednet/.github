@@ -1,7 +1,7 @@
 {
   "version": "0.86.0",
   "files": {
-    "README.md": "cb2c737d1b3b795ddcb102a1e675572c6e2c3f10b71d409fb78db43bfe399bcc",
+    "README.md": "cd31e85a28da03d7982f924ff3454b406bd0fef0ebb70dccf67ce70e8ba41e78",
     "bin/assert-checks-started.mjs": "9b32370e3b8ab4dae94c9b54abd46c6d364f81fb00b6f81ccbaf0e4d21b077f0",
     "bin/assert-tests-executed.mjs": "0c51a19cb8fa467bd8bf98fbbabb1e349cbe28ce125095fe302039e47f8db6fd",
     "bin/check-ai-use-version.mjs": "d17f9e1f948fb36e0335848956c8b7545f1ddfbf82e63e314bc21938ec4ac6c8",
@@ -67,7 +67,7 @@
     "test/voice.test.mjs": "b67856f86125ef78e393bb30fc70d4829c12c01d7e672946c301eecce4db855b"
   },
   "companions": {
-    "docs/verification-rules.md": "a3a3146681d3cf1ceb74e63cb6570503ccbb9c905d8997683a7cdc7327f30b6f",
+    "docs/verification-rules.md": "38c843be1f86fdca692f4015053efa38a860f02e0502e8cf4e565ab4cafef2e7",
     "docs/content-guidelines.md": "58982c45763fb9cdb2b464198f5dacef16299abc4c997bb93f9c2332693cfeea"
   }
 }

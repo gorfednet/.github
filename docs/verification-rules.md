@@ -1134,6 +1134,36 @@ the base branch itself. Limits: it compares visible text, so a changed link targ
 or attribute with identical words is not seen, and a policy that lives in several
 files needs one entry per file.
 
+**V79. A footer's items are measured, not eyeballed.**
+
+The AI Use item sat lower or larger than its neighbours on 4thcltr.com, gorfed.net,
+MoonMan and anal0g.org within four days (plan rows 2.29, 2.34, 2.35, 2.42), each
+found by eye. The footer is hand-copied into nine sites, and a flex button takes
+its baseline from its icon, so a copy that looks right at one width is not right at
+another. Nothing measured it, so each fix was a screenshot and a guess.
+
+1. A footer is measured in a real browser at 1440, 1024, 768, 414, 375 and 320 px.
+   Items that share a line share a text bottom edge, within 1px. Items in a row
+   have one computed font-size and line-height. No item overlaps another or runs
+   outside its footer or the viewport. Items a site lists as flush right share a
+   right edge, within 1px.
+2. It fails closed. A configured selector that matches nothing is an error, a
+   hidden item is an error unless the config says where it hides, and a run that
+   measured fewer items than the config implies is an error (rule 1).
+3. An item the row wrapped onto its own line has no baseline to share, so it is
+   not compared. The size and line-height rules still apply.
+4. The site owns `verification-kit/footer-align.json`. A site that passes runs it
+   in `"enforce"` mode. A site that fails runs it in `"warn"` mode with the plan
+   row that fixes it, so a finding is visible and never silent.
+5. It reads the page this pull request builds. It needs no network beyond a
+   preview the pull request starts, so rule 5 allows the fail level.
+
+Checked by `check-footer-alignment.mjs`, run from the kit at the ref the caller
+pinned when the caller sets `footer-align-config`. Needs `playwright-core` and a
+Chromium in the calling repository; without them an enforced site fails and says so.
+Limits: it measures text boxes, so a button's hit area or a background is not seen,
+and a font that has not loaded when the page settles can read as a drift.
+
 ## Provenance
 
 Every rule above was first written in
