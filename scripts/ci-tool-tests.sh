@@ -44,6 +44,8 @@ problems=()
 
 if [[ "${#problems[@]}" -gt 0 ]]; then
   grep -E '^not ok|^    not ok|^# (tests|pass|fail|skipped)' <<<"${report}" >&2 || true
+  # The failing tests' own detail (error, expected, actual), so a red run is readable from its log.
+  grep -E -A 18 '^ *not ok' <<<"${report}" | head -150 >&2 || true
   for p in "${problems[@]}"; do echo "::error::${dir}: ${p}" >&2; done
   exit 1
 fi
