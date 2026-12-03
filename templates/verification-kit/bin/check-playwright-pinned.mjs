@@ -38,8 +38,21 @@ function files(root) {
 }
 
 export function main(argv) {
-  const at = argv.indexOf('--root')
-  const root = resolve(at >= 0 ? argv[at + 1] ?? '' : '.')
+  let rootArg = '.'
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--root') rootArg = argv[++i] ?? ''
+    else if (arg.startsWith('--root=')) rootArg = arg.slice('--root='.length)
+    else {
+      console.error(`check-playwright-pinned: unknown argument ${JSON.stringify(arg)}. Usage: check-playwright-pinned.mjs [--root <dir>]`)
+      return 2
+    }
+  }
+  if (rootArg === '') {
+    console.error('check-playwright-pinned: --root needs a directory.')
+    return 2
+  }
+  const root = resolve(rootArg)
   const list = files(root)
   if (list.length === 0) {
     console.error(`check-playwright-pinned: no workflow files under ${root}/.github. A run that read nothing proves nothing.`)

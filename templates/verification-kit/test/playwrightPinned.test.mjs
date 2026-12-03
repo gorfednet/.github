@@ -39,6 +39,9 @@ describe('findFloating', () => {
     'pnpm add playwright',
     'npx playwright-core@latest install chromium',
     'npm --prefix "$RUNNER_TEMP/pw" install playwright-core',
+    '(cd "$RUNNER_TEMP/pw" && npm install --no-save playwright-core)',
+    'npm install --no-save playwright-core@$PW_VERSION',
+    'npm install --no-save playwright-core@1.50.0-alpha-1',
     'npm exec playwright-core@latest install chromium',
     'npx --package=playwright-core@latest playwright-core install chromium',
     'npm exec --package=playwright@latest -- playwright install chromium',
@@ -58,7 +61,7 @@ describe('findFloating', () => {
     'npm install # playwright-core',
     'npm install && npx playwright install --with-deps chromium',
     'yarn install && yarn playwright install',
-    'npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.64.0 && npx playwright-core install chromium',
+    '(cd "$RUNNER_TEMP/pw" && npm install --no-save playwright-core@1.64.0)',
   ]
   for (const command of pinned) {
     it(`passes: ${command}`, () => assert.equal(findFloating(step(command)).length, 0))
@@ -89,6 +92,31 @@ describe('check-playwright-pinned', () => {
   it('passes the pinned install', () => {
     const result = run(repo(step('npm install --no-save playwright-core@1.64.0')))
     assert.equal(result.status, 0, result.stderr)
+  })
+
+  it('reads an action.yml under .github/actions', () => {
+    const dir = repo(null)
+    mkdirSync(join(dir, '.github', 'workflows'), { recursive: true })
+    writeFileSync(join(dir, '.github', 'workflows', 'ci.yml'), step('npm ci'))
+    mkdirSync(join(dir, '.github', 'actions', 'setup'), { recursive: true })
+    writeFileSync(join(dir, '.github', 'actions', 'setup', 'action.yml'), 'runs:\n  using: composite\n  steps:\n    - run: npm install playwright-core\n      shell: bash\n')
+    assert.equal(run(dir).status, 1)
+  })
+
+  it('reads a .yaml workflow', () => {
+    const dir = repo(null)
+    mkdirSync(join(dir, '.github', 'workflows'), { recursive: true })
+    writeFileSync(join(dir, '.github', 'workflows', 'ci.yaml'), step('npm install playwright-core'))
+    assert.equal(run(dir).status, 1)
+  })
+
+  it('refuses an unknown argument and an empty --root', () => {
+    const dir = repo(step('npm ci'))
+    const call = (...args) => spawnSync(process.execPath, [CHECKER, ...args], { encoding: 'utf8' })
+    assert.equal(call('--rot', dir).status, 2)
+    assert.equal(call('--root').status, 2)
+    assert.equal(call('--root=').status, 2)
+    assert.equal(call(`--root=${dir}`).status, 0)
   })
 
   it('fails closed when there are no workflow files', () => {

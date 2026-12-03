@@ -13,6 +13,9 @@
  * `npx playwright install chromium` is not flagged: it runs whatever is already
  * installed, and without a lockfile entry it would fetch the newest, which this
  * check can't see (a known limit; the pinned install above it is what it checks).
+ * A version that is not a literal `x.y.z` or `x.y.z-pre.1` (a variable such as
+ * `$PW_VERSION`, or a prerelease with a hyphen inside it) reads as floating: it
+ * fails closed, and the fix is to write the version out.
  */
 
 const PACKAGES = new Set(['playwright', 'playwright-core', '@playwright/test'])
@@ -91,7 +94,7 @@ export function findFloating(text) {
   const findings = []
   for (const { line, text: lineText } of logicalLines(text)) {
     for (const command of lineText.split(/&&|\|\||;|\|/)) {
-      const tokens = command.trim().split(/\s+/).map((t) => t.replace(/^["']|["']$/g, '')).filter(Boolean)
+      const tokens = command.trim().split(/\s+/).map((t) => t.replace(/^["'`({]+|["'`)}]+$/g, '')).filter(Boolean)
       const found = classify(tokens)
       if (!found) continue
       for (const token of found.args) {
