@@ -118,5 +118,8 @@ describe('the CLI on a bad config', () => {
     assert.equal(run({ mode: 'warn', root: 'dist', pages: [] }), 2)
     assert.equal(run({ mode: 'warn', root: 'dist', pages }), 2) // warn without a planRow
     assert.equal(run({ mode: 'enforce', root: 'dist', pages: [] }), 2)
+    for (const bad of [{ rows: {} }, { rows: pages[0].rows, flushRight: {} }, { rows: pages[0].rows, flushRight: [null] }]) {
+      assert.equal(run({ mode: 'enforce', root: 'dist', pages: [{ path: '/', ...bad }] }), 2, JSON.stringify(bad))
+    }
   })
 })

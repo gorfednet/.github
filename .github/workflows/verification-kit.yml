@@ -56,6 +56,20 @@ jobs:
           fi
           rg --version | head -1
 
+      # The footer-alignment checker is measured in a real browser, and its browser
+      # suite skips itself without one: a skip prints `ok ... # SKIP` and counts as an
+      # executed test. So install Chromium here, and assert below that the suite ran.
+      - name: Chromium for the footer-alignment browser tests
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pw"
+          cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright-core@1.64.1
+          npx playwright-core install --with-deps chromium
+          echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
+          echo "FOOTER_ALIGN_BROWSER=1" >> "$GITHUB_ENV"
+
       - name: Unit and behavioural tests
         run: |
           node --test --test-reporter=spec \
@@ -210,6 +224,19 @@ jobs:
           if [ "$count" -lt 250 ]; then
             echo "::error::The kit's own suite executed $count tests, expected at least 250." \
                  "A glob that matches nothing exits 0 having proven nothing."
+            exit 1
+          fi
+
+      - name: Footer-alignment browser suite ran, none skipped
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          out=$(node --test --test-reporter=tap templates/verification-kit/test/footerAlignBrowser.test.mjs)
+          ok=$(printf '%s\n' "$out" | grep -c '^ *ok ' || true)
+          skipped=$(printf '%s\n' "$out" | grep -c '# SKIP' || true)
+          echo "browser suite: $ok ok, $skipped skipped"
+          if [ "$ok" -lt 5 ] || [ "$skipped" -ne 0 ]; then
+            echo "::error::The footer-alignment browser suite did not run in full (expected 5 or more passing, 0 skipped)."
             exit 1
           fi
 

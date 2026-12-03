@@ -48,8 +48,9 @@ export function validateConfig(config) {
         return
       }
       if (!Array.isArray(page.rows) || page.rows.length === 0) errors.push(`${at}.rows must be a non-empty list`)
+      const rows = Array.isArray(page.rows) ? page.rows : []
       const names = new Set()
-      for (const [ri, row] of (page.rows ?? []).entries()) {
+      for (const [ri, row] of rows.entries()) {
         if (!isObject(row) || !Array.isArray(row.items) || row.items.length < 2) {
           errors.push(`${at}.rows[${ri}] needs at least 2 items: alignment compares them`)
           continue
@@ -64,7 +65,9 @@ export function validateConfig(config) {
           }
         }
       }
-      for (const group of page.flushRight ?? []) {
+      if (page.flushRight !== undefined && !Array.isArray(page.flushRight)) errors.push(`${at}.flushRight must be a list`)
+      for (const group of Array.isArray(page.flushRight) ? page.flushRight : []) {
+        if (!isObject(group)) { errors.push(`${at}.flushRight has an entry that is not an object`); continue }
         if (!Array.isArray(group.items) || group.items.length < 2) errors.push(`${at}.flushRight group needs 2 or more items`)
         else for (const ref of group.items) if (!names.has(ref)) errors.push(`${at}.flushRight names ${ref}, which is not a "row/item" in this page`)
       }
