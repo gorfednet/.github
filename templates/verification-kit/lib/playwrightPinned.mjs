@@ -31,7 +31,27 @@ function split(token) {
 export function logicalLines(text) {
   const out = []
   let carry = null
-  text.split(/\r?\n/).forEach((raw, index) => {
+  const source = text.split(/\r?\n/)
+  // A YAML folded scalar (`run: >` or `>-`) is one command: join its indented lines.
+  const folded = []
+  for (let i = 0; i < source.length; i++) {
+    const head = /^(\s*(?:-\s+)?run:\s*)>[-+]?\s*$/.exec(source[i])
+    if (!head) {
+      folded.push({ line: i + 1, raw: source[i] })
+      continue
+    }
+    const indent = source[i].match(/^\s*/)[0].length
+    const parts = []
+    let j = i + 1
+    while (j < source.length && (source[j].trim() === '' || source[j].match(/^\s*/)[0].length > indent)) {
+      if (source[j].trim() !== '') parts.push(source[j].trim())
+      j++
+    }
+    folded.push({ line: i + 2, raw: parts.join(' ') })
+    i = j - 1
+  }
+  folded.forEach(({ line: index1, raw }) => {
+    const index = index1 - 1
     const start = carry?.line ?? index + 1
     const joined = (carry?.text ?? '') + raw
     if (/\\\s*$/.test(raw)) {

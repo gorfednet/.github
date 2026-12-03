@@ -62,6 +62,13 @@ describe('findFloating', () => {
     it(`passes: ${command}`, () => assert.equal(findFloating(step(command)).length, 0))
   }
 
+  it('reads a folded scalar as one command', () => {
+    const text = 'jobs:\n  footer:\n    steps:\n      - run: >\n          npm install --no-save\n          playwright-core\n'
+    assert.equal(findFloating(text).length, 1)
+    const pinned = 'jobs:\n  footer:\n    steps:\n      - run: >-\n          npm install --no-save\n          playwright-core@1.64.0\n'
+    assert.equal(findFloating(pinned).length, 0)
+  })
+
   it('reads a continued line as one command', () => {
     const text = 'jobs:\n  footer:\n    steps:\n      - run: |\n          npm install --no-save \\\n            playwright-core\n'
     const found = findFloating(text)
