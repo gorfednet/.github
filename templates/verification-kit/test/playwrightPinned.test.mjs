@@ -38,6 +38,9 @@ describe('findFloating', () => {
     'npm install -D @playwright/test',
     'pnpm add playwright',
     'npx playwright-core@latest install chromium',
+    'npm --prefix "$RUNNER_TEMP/pw" install playwright-core',
+    'npm exec playwright-core@latest install chromium',
+    'npm install && npm install --no-save playwright-core',
   ]
   for (const command of floating) {
     it(`flags: ${command}`, () => assert.equal(findFloating(step(command)).length, 1))
@@ -51,6 +54,9 @@ describe('findFloating', () => {
     'npm ci',
     'npm install some-playwright-core-helper',
     'npm install # playwright-core',
+    'npm install && npx playwright install --with-deps chromium',
+    'yarn install && yarn playwright install',
+    'npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.64.0 && npx playwright-core install chromium',
   ]
   for (const command of pinned) {
     it(`passes: ${command}`, () => assert.equal(findFloating(step(command)).length, 0))

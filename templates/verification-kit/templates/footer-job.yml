@@ -1,9 +1,14 @@
 # Starter: the footer-alignment job of a site's own ci.yml (rule V79, plan rows 1.215 and 1.250).
-# Copy the job into .github/workflows/ci.yml. Pin the browser: never a floating
-# `npm install playwright-core` (rule 5). Wire check-playwright-pinned beside it.
+# Copy the job into .github/workflows/ci.yml and replace the build step with your own.
+# Pin the browser: never a floating `npm install playwright-core` (rule 5), and wire
+# check-playwright-pinned beside the footer check.
 #
-# A site that locks @playwright/test uses setup-playwright (this starter). A site with no
-# lockfile installs an exact playwright-core, as in the commented step.
+# This form needs @playwright/test (or playwright) in your lockfile: setup-playwright reads it
+# after npm ci. A site with no lockfile drops setup-node and setup-playwright and installs an
+# exact version instead:
+#   npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright-core@1.64.0
+#   "$RUNNER_TEMP/pw/node_modules/.bin/playwright-core" install chromium
+# and sets PLAYWRIGHT_CORE: ${{ runner.temp }}/pw on the footer check step.
   footer:
     runs-on: ${{ fromJSON(vars.HEAVY_RUNS_ON) }}
     timeout-minutes: 15
@@ -11,14 +16,18 @@
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: gorfednet/.github/.github/actions/setup-node@main
       - uses: gorfednet/.github/.github/actions/setup-playwright@main
-      # No lockfile? Replace the line above with an exact version:
-      #   npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright-core@1.64.0
-      #   "$RUNNER_TEMP/pw/node_modules/.bin/playwright-core" install chromium
-      #   (and set PLAYWRIGHT_CORE="$RUNNER_TEMP/pw" for the check)
+        with:
+          browsers: chromium
       - name: Playwright installs are pinned
         if: ${{ !cancelled() }}
         run: node verification-kit/bin/check-playwright-pinned.mjs
-      - name: Footer items are aligned
+      - name: Build the site the footer check measures
         if: ${{ !cancelled() }}
-        run: node verification-kit/bin/check-footer-alignment.mjs --config footer-align.json
+        run: npm run build
+      - name: Footer items align
+        if: ${{ !cancelled() }}
+        env:
+          PLAYWRIGHT_CORE: ${{ github.workspace }}
+        run: node verification-kit/bin/check-footer-alignment.mjs --config verification-kit/footer-align.json

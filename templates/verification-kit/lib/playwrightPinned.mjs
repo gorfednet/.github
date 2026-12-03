@@ -5,16 +5,19 @@
  * day, so the check changes under a pull request that touched nothing
  * (rule 5). An exact `name@1.2.3` is the pin.
  *
- * Scope is narrow on purpose. It reads `run:` text for an install command
- * (npm/pnpm/yarn/bun install, i, add) naming playwright, playwright-core or
- * @playwright/test, and for npx/dlx/bunx naming one of them with an `@` that is
- * not an exact version (`@latest`, `@^1`). A bare `npx playwright install
- * chromium` uses the locked copy and is not flagged.
+ * Scope is narrow on purpose. Each command in a line (split on `&&`, `||`, `;`
+ * and `|`) is read on its own. An install command (npm/pnpm/yarn/bun install, i,
+ * add) is held to an exact version for every Playwright package after the verb.
+ * A runner (npx, npm exec or x, dlx, bunx) is flagged only for a Playwright
+ * package written with a non-exact `@` (`@latest`, `@^1`). A bare
+ * `npx playwright install chromium` is not flagged: it runs whatever is already
+ * installed, and without a lockfile entry it would fetch the newest, which this
+ * check can't see (a known limit; the pinned install above it is what it checks).
  */
 
 const PACKAGES = new Set(['playwright', 'playwright-core', '@playwright/test'])
-const INSTALL = /\b(?:npm|pnpm|yarn|bun)\s+(?:(?:--?[\w-]+(?:=\S+)?|\S+=\S+)\s+)*(?:install|i|add)\b/
-const RUNNER = /\b(?:npx|bunx|pnpm\s+dlx|yarn\s+dlx)\b/
+const MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun'])
+const VERBS = new Set(['install', 'i', 'add'])
 const EXACT = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/
 
 /** Splits `name@version` (scoped names keep their first @). */
@@ -42,21 +45,40 @@ export function logicalLines(text) {
   return out
 }
 
+/**
+ * One command's tokens, or null when it is neither an install nor a runner.
+ * An install is a package manager, then up to 4 option or value tokens (so
+ * `npm --prefix "$DIR" install` reads), then a verb; its arguments follow the verb.
+ */
+function classify(tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    const word = tokens[i]
+    if (MANAGERS.has(word)) {
+      for (let j = i + 1; j < tokens.length && j <= i + 5; j++) {
+        if (VERBS.has(tokens[j])) return { kind: 'install', args: tokens.slice(j + 1) }
+        if ((tokens[j] === 'exec' || tokens[j] === 'x' || tokens[j] === 'dlx') && j === i + 1) {
+          return { kind: 'runner', args: tokens.slice(j + 1) }
+        }
+      }
+    }
+    if (word === 'npx' || word === 'bunx') return { kind: 'runner', args: tokens.slice(i + 1) }
+  }
+  return null
+}
+
 /** @returns {{line:number, package:string, version:string|null, text:string}[]} */
 export function findFloating(text) {
   const findings = []
   for (const { line, text: lineText } of logicalLines(text)) {
-    const install = INSTALL.test(lineText)
-    const runner = RUNNER.test(lineText)
-    if (!install && !runner) continue
-    for (const token of lineText.split(/\s+/)) {
-      const bare = token.replace(/^["']|["']$/g, '')
-      const { name, version } = split(bare)
-      if (!PACKAGES.has(name)) continue
-      if (install && (version === null || !EXACT.test(version))) {
-        findings.push({ line, package: name, version, text: lineText.trim() })
-      } else if (!install && runner && version !== null && !EXACT.test(version)) {
-        findings.push({ line, package: name, version, text: lineText.trim() })
+    for (const command of lineText.split(/&&|\|\||;|\|/)) {
+      const tokens = command.trim().split(/\s+/).map((t) => t.replace(/^["']|["']$/g, '')).filter(Boolean)
+      const found = classify(tokens)
+      if (!found) continue
+      for (const token of found.args) {
+        const { name, version } = split(token)
+        if (!PACKAGES.has(name)) continue
+        const floating = version === null ? found.kind === 'install' : !EXACT.test(version)
+        if (floating) findings.push({ line, package: name, version, text: command.trim() })
       }
     }
   }
