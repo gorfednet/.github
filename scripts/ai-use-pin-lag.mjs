@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
+import { compareVersions, versionParts } from '../templates/verification-kit/bin/check-ai-use-version.mjs'
 import { isMain } from '../templates/verification-kit/lib/isMain.mjs'
 
 const PIN_FILE = new URL('../templates/verification-kit/lib/ai-use-levels-pin.json', import.meta.url)
@@ -29,17 +30,21 @@ export function parseVersion(tag) {
 /**
  * What the pin's roll order turns on is the new spec's own version string and hash, not the release tag
  * (upstream v1.3.0 shipped a spec that says 1.3). `spec` is `{ version, sha256 }` from readSpec, or absent.
- * `specKind`: 'patch' (the string carries a patch, so a copy newer than the pin only warns: consumers first),
- * 'same' (the pin's own version string: pin first when the hash differs, nothing to roll when it does not),
- * 'other' (a different minor string), 'malformed' or null (not read): the hint stays neutral.
+ * `specKind`: 'patch' (the string carries a patch and is strictly above the pin by the kit gate's own comparison,
+ * so a copy newer than the pin only warns: consumers first), 'same' (equals the pin's version by that comparison:
+ * pin first when the hash differs, nothing to roll when it does not), 'other' (below the pin, a different minor
+ * string or an unreadable pin), 'malformed' or null (not read): the hint stays neutral.
  */
 function specKind(pin, spec) {
   if (!spec || spec.error) return null
   const raw = String(spec.version ?? '').trim()
   const m = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(raw)
   if (!m) return 'malformed'
-  if (m[3] !== undefined) return 'patch'
-  return raw === String(pin.version ?? '').trim() ? 'same' : 'other'
+  const have = versionParts(String(pin.version ?? '').trim())
+  if (!have) return 'other'
+  const order = compareVersions(versionParts(raw), have)
+  if (order === 0) return 'same'
+  return order > 0 && m[3] !== undefined ? 'patch' : 'other'
 }
 
 const hashes = (pin) => [pin.sha256].flat().filter((h) => typeof h === 'string')

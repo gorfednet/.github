@@ -50,6 +50,20 @@ describe('ai-use-pin-lag', () => {
     const line = aiUsePinLine(report(pin, stub('v1.3.1', { version: '1.3.1' })))
     assert.match(line, /\(a patch: the spec carries the patch, so consumers first, pin last\)/)
   })
+  it('a patch string equal to or below the pin gets no consumers-first advice (the kit gate would read those copies as edited or stale)', () => {
+    const neutral = /\(a patch: read the new spec's version string and hash before choosing the roll order\)/
+    for (const [p, version, tag] of [[{ version: '1.3.1', release: 'v1.3.1' }, '1.3.0', 'v1.3.2'], [{ version: '1.3.1', release: 'v1.3.1' }, '1.2.9', 'v1.3.2'], [{ version: '1.4', release: 'v1.4.0' }, '1.3.5', 'v1.4.1']]) {
+      const line = aiUsePinLine(report(p, stub(tag, { version })))
+      assert.match(line, neutral, version)
+      assert.doesNotMatch(line, /consumers first|move it first/, version)
+    }
+    // Equal by the gate's comparison ("1.3.0" is "1.3"): the hash decides, never consumers first.
+    const equal = aiUsePinLine(report(pin, stub('v1.3.1', { version: '1.3.0' })))
+    assert.match(equal, /hash differs: list both hashes/)
+    assert.doesNotMatch(equal, /consumers first/)
+    // Strictly above stays consumers first.
+    assert.match(aiUsePinLine(report({ version: '1.3.1', release: 'v1.3.1' }, stub('v1.3.2', { version: '1.3.2' }))), /consumers first, pin last/)
+  })
   it('a malformed, unreadable or other-minor spec version gets a neutral hint, never an order', () => {
     for (const spec of [{ version: 'one.three' }, { version: '' }, {}, { version: '1.4' }, undefined]) {
       const line = aiUsePinLine(report(pin, stub('v1.3.1', spec)))
