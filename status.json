@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T06:52:04.892Z",
-  "renderedAt": "2026-12-03T06:52:04.892Z",
+  "generatedAt": "2026-12-03T08:41:16.991Z",
+  "renderedAt": "2026-12-03T08:41:16.991Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 12,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
       "idlePrCount": 8,
@@ -87,7 +87,7 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 7,
       "idlePrCount": 0,
@@ -119,7 +119,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 2,
       "noPrCount": 7,
       "idlePrCount": 1,
@@ -151,7 +151,7 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 1,
       "idlePrCount": 0,
@@ -827,7 +827,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "db0a98741f405bbb7cb6f6e15633c792f059f99d",
+      "mainSha": "cf19272ff69e43d95fd97753224deefa3ffd5713",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.86.0",
@@ -864,18 +864,6 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 14,
-          "title": "ci: timeouts on every job",
-          "ageDays": 0,
-          "labels": [],
-          "draft": true,
-          "review": "clean",
-          "headSha": "2c4db66049b0c4d668a9c40419ebea63d7117318",
-          "ci": "green",
-          "next": "Desk: Fable read, then label",
-          "author": "gorfednet"
-        },
         {
           "number": 9,
           "title": "README: replace the last em dash",
@@ -921,7 +909,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "d0df188b43c36cad751a5466176cefb709815c70",
+      "mainSha": "ff55e5b9992689892f79ca5ff556d298a60dd9f4",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -957,7 +945,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 9,
       "lapsedBacklogCount": 45,
       "noPrCount": 10,
       "idlePrCount": 5,
@@ -973,7 +961,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 5,
       "noPrCount": 7,
       "idlePrCount": 0,
@@ -1007,18 +995,6 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 35,
-          "title": "ci: executed-test floor and job timeouts",
-          "ageDays": 0,
-          "labels": [],
-          "draft": true,
-          "review": "clean",
-          "headSha": "b3019f115459843ebf345808952443a56d07986f",
-          "ci": "green",
-          "next": "Desk: Fable read, then label",
-          "author": "gorfednet"
-        },
         {
           "number": 23,
           "title": "Spec 1.2.1: a site footer mark, and ordering a long Tool list",
@@ -1068,7 +1044,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "62e207e803dcb5349deb5f2efb5031c8d207ac46",
+      "mainSha": "9cff4015aedaedcb3be9cdd7bb8fdafe1cd96d3a",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -1150,7 +1126,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 28,
+      "openPrCount": 30,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 25,
@@ -1217,11 +1193,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-03T06:52:04.892Z",
+    "measuredAt": "2026-12-03T08:41:16.991Z",
     "counts": {
       "pr": {
-        "total": 151,
-        "orphans": 89
+        "total": 153,
+        "orphans": 91
       },
       "session": null,
       "worktree": null,
@@ -1232,22 +1208,6 @@
       }
     },
     "orphans": [
-      {
-        "kind": "pr",
-        "repo": "gorfednet/ACID2REAPER",
-        "ref": "#14",
-        "label": "ci: timeouts on every job",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
-        "repo": "gorfednet/ai-use-levels",
-        "ref": "#35",
-        "label": "ci: executed-test floor and job timeouts",
-        "private": false,
-        "lapsed": false
-      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1521,12 +1481,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 79,
+    "hiddenPrivate": 83,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-03T06:53:24.563Z",
+    "measuredAt": "2026-12-03T08:42:20.778Z",
     "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
