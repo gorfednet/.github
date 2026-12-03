@@ -203,6 +203,9 @@ if (isMain(import.meta.url)) {
     process.exit(result.problems.length > 0 && !soft ? 1 : 0)
   } catch (error) {
     console.log(`${level}${error.message}`)
-    process.exit(error.cannotRun || /footer-align config/.test(error.message) ? (soft ? 0 : 2) : (soft ? 0 : 1))
+    // A config that fails validation measured nothing, so it fails whatever the mode: warn mode only
+    // softens findings and could-not-run, never a config the gate cannot trust.
+    if (/^footer-align config/.test(error.message)) process.exit(2)
+    process.exit(error.cannotRun ? (soft ? 0 : 2) : (soft ? 0 : 1))
   }
 }

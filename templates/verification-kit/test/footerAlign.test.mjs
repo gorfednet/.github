@@ -6,8 +6,14 @@
  */
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { evaluate, expectedMeasurements, validateConfig } from '../lib/footerAlign.mjs'
 
+const pages = [{ path: '/', rows: [{ items: [{ name: 'a', selector: '.a' }, { name: 'b', selector: '.b' }] }] }]
 const page = {
   path: '/',
   rows: [{ name: 'bottom', items: [{ name: 'copy', selector: '.copy' }, { name: 'terms', selector: '.terms' }, { name: 'ai', selector: '.ai' }] }],
@@ -96,5 +102,21 @@ describe('validateConfig and the executed floor', () => {
   })
   it('accepts warning mode with a plan row', () => {
     assert.equal(validateConfig({ ...ok, mode: 'warn', planRow: '2.34' }).planRow, '2.34')
+  })
+})
+
+describe('the CLI on a bad config', () => {
+  const run = (config) => {
+    const dir = mkdtempSync(join(tmpdir(), 'footeralign-'))
+    const file = join(dir, 'c.json')
+    writeFileSync(file, JSON.stringify(config))
+    const r = spawnSync('node', [fileURLToPath(new URL('../bin/check-footer-alignment.mjs', import.meta.url)), '--config', file], { encoding: 'utf8' })
+    rmSync(dir, { recursive: true, force: true })
+    return r.status
+  }
+  it('exits 2 in warn mode too: warn softens findings, never an invalid config', () => {
+    assert.equal(run({ mode: 'warn', root: 'dist', pages: [] }), 2)
+    assert.equal(run({ mode: 'warn', root: 'dist', pages }), 2) // warn without a planRow
+    assert.equal(run({ mode: 'enforce', root: 'dist', pages: [] }), 2)
   })
 })
