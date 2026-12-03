@@ -1157,8 +1157,16 @@ another. Nothing measured it, so each fix was a screenshot and a guess.
    row that fixes it, so a finding is visible and never silent.
 5. It reads the page this pull request builds. It needs no network beyond a
    preview the pull request starts, so rule 5 allows the fail level.
+6. The job's browser is pinned. It installs `playwright-core@<x.y.z>` or uses the
+   repository's locked `@playwright/test` through the shared `setup-playwright`
+   action, and never a floating `npm install playwright-core`, which takes the
+   newest release that day and turns the check red under a pull request that
+   touched nothing (rule 5). `check-playwright-pinned.mjs` fails a workflow that
+   does. Next to it, a site sets `--ai-use-color`, `--ai-use-color-hover` and
+   `--ai-use-focus` together: a ring left at the text colour is not a chosen one.
 
-Checked by `check-footer-alignment.mjs`, run from the kit at the ref the caller
+Checked by `check-footer-alignment.mjs` (and, for item 6,
+`check-playwright-pinned.mjs`, wired in the site's own workflow), run from the kit at the ref the caller
 pinned when the caller sets `footer-align-config`. Needs `playwright-core` and a
 Chromium in the calling repository; without them an enforced site fails and says so.
 Limits: it measures text boxes, so a button's hit area or a background is not seen,
