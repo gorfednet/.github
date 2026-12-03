@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { errorRecord, classify, parseTmutil, parseTopIdle, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
+import { errorRecord, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
 
 const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
 
@@ -141,11 +141,47 @@ test('tmutil status: Running = 1 only', () => {
   assert.equal(parseTmutil(''), false)
   assert.equal(parseTmutil(undefined), false)
 })
-test('top: idle from the second CPU usage line', () => {
-  const t = 'Processes: 1\nCPU usage: 10.0% user, 5.0% sys, 85.0% idle\nPhysMem: 1G\nProcesses: 1\nCPU usage: 30.2% user, 13.8% sys, 56.0% idle\n'
-  assert.equal(parseTopIdle(t), 56)
+const cpu = (...idle) => idle.map((i) => `Processes: 1\nCPU usage: ${100 - i}% user, 0.0% sys, ${i}% idle\nPhysMem: 1G\n`).join('')
+test('top: median of the samples after the first (the since-boot one)', () => {
+  assert.equal(parseTopIdle(cpu(10, 70, 80, 75)), 75)
+  assert.equal(parseTopIdle(cpu(10, 70, 80, 75, 90)), 77.5)
   assert.equal(parseTopIdle('nothing here'), null)
   assert.equal(parseTopIdle(''), null)
+})
+test('top: one spike among calm samples reads calm (2 December 2026: 9.4 then 71 to 83)', () => {
+  assert.equal(parseTopIdle(cpu(50, 78, 9.4, 83, 71, 80)), 78)
+  assert.equal(parseTopIdle(cpu(50, 9.4, 78, 83, 71, 80)), 78) // wherever the spike falls
+  assert.equal(classify({ ...backingUp, idlePct: parseTopIdle(cpu(50, 78, 83, 71, 80, 9.4)) }).state, 'headroom')
+})
+test('top: a sustained load still holds', () => {
+  assert.equal(parseTopIdle(cpu(50, 20, 15, 9, 30, 25)), 20)
+  assert.equal(classify({ ...backingUp, idlePct: parseTopIdle(cpu(50, 20, 15, 9, 30, 25)) }).state, 'hold')
+  assert.equal(classify({ ...backingUp, idlePct: parseTopIdle(cpu(50, 78, 20, 15, 30, 25)) }).state, 'hold') // 3 of 5 low: median low
+})
+test('top: too few or garbled samples are unknown, so the load rule holds a high load', () => {
+  assert.equal(parseTopIdle(cpu(50, 80, 80)), null) // 2 usable
+  assert.equal(parseTopIdle(cpu(50)), null)
+  assert.equal(parseTopIdle(cpu(50, 80, 80, 80) + 'CPU usage: garbled\n'), null)
+  assert.equal(classify({ ...backingUp, load1: 41, idlePct: parseTopIdle(cpu(50, 80)) }).state, 'hold')
+})
+test('Herdr working: Claude Code terminals with status working; unreadable is unknown', () => {
+  const hc = JSON.stringify({ terminals: [
+    { agent: 'zsh', state: 'live', status: 'working' },
+    { agent: 'claude-code', status: 'working' }, { agent: 'claude-code', status: 'working' },
+    { agent: 'claude-code', status: 'done' }, { agent: 'claude-code' },
+  ] })
+  assert.equal(parseHerdrWorking(hc), 2)
+  assert.equal(parseHerdrWorking('{"terminals":[]}'), 0)
+  assert.equal(parseHerdrWorking(''), null)
+  assert.equal(parseHerdrWorking('{"nope":1}'), null)
+  assert.equal(parseHerdrWorking('not json'), null)
+})
+test('working total adds Herdr to the app count; either unknown is unknown', () => {
+  assert.equal(addWorking(1, 7), 8)
+  assert.equal(addWorking(0, 0), 0)
+  assert.equal(addWorking(null, 3), null)
+  assert.equal(addWorking(3, null), null)
+  assert.equal(classify({ ...base, working: addWorking(1, 7) }).state, 'steady') // 8 working: no slots
 })
 test('detectBackup: Time Machine, then Backblaze; any failed probe is not a backup', () => {
   const run = (tm, bz) => detectBackup((cmd) => {

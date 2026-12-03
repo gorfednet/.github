@@ -93,12 +93,34 @@ export function parseTmutil(text) {
   return /Running\s*=\s*1\b/.test(String(text ?? ''))
 }
 
-/** CPU idle percent from the last `CPU usage` line of `top -l 2` output (the first sample is since boot), or null. */
-export function parseTopIdle(text) {
-  const lines = String(text ?? '').split('\n').filter((l) => l.startsWith('CPU usage'))
-  const m = /([0-9.]+)% idle/.exec(lines.at(-1) ?? '')
-  const v = m ? Number(m[1]) : NaN
-  return Number.isFinite(v) ? v : null
+/**
+ * CPU idle percent from `top -l N` output: the median of the samples after the first (the first is since boot), or null.
+ * One 2-second sample read 9.4% idle in a spike (2 December 2026, load 41.8) while the next five read 71 to 83%, and held Desk for 15 minutes.
+ * Fewer than `minSamples` usable samples after the first is unknown (null): the load rule applies, which fails closed.
+ */
+export function parseTopIdle(text, minSamples = 3) {
+  const vals = String(text ?? '').split('\n').filter((l) => l.startsWith('CPU usage')).slice(1).map((l) => {
+    const m = /([0-9.]+)% idle/.exec(l)
+    return m ? Number(m[1]) : NaN
+  })
+  if (vals.some((v) => !Number.isFinite(v)) || vals.length < minSamples) return null // a garbled sample is unknown, never dropped
+  const sorted = [...vals].sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+/** Herdr sessions in `working`, from `hc ls` JSON: Claude Code terminals whose status is working. Unreadable output is null (unknown). */
+export function parseHerdrWorking(text) {
+  try {
+    const terminals = JSON.parse(String(text ?? '')).terminals
+    if (!Array.isArray(terminals)) return null
+    return terminals.filter((t) => t?.agent === 'claude-code' && t.status === 'working').length
+  } catch { return null }
+}
+
+/** Claude-app plus Herdr working sessions; either one unknown makes the total unknown. */
+export function addWorking(app, herdr) {
+  return Number.isInteger(app) && Number.isInteger(herdr) ? app + herdr : null
 }
 
 /**
@@ -271,13 +293,13 @@ export async function afterRun({ helpers, home, pushOps, log = console.log, root
   return done
 }
 
-/** Backup state and, only while one runs, CPU idle (a second `top` sample takes about 2 seconds). Any failure leaves the load rule in force. */
+/** Backup state and, only while one runs, CPU idle (6 samples 5 seconds apart, about 25 seconds; the first is dropped). Any failure leaves the load rule in force. */
 function backupInputs() {
-  const exec = (cmd, args) => execFileSync(cmd, args, { timeout: 10000 }).toString()
+  const exec = (cmd, args, timeout = 10000) => execFileSync(cmd, args, { timeout }).toString()
   const backup = detectBackup(exec)
   if (!backup) return { backup: null, idlePct: null }
   let idlePct = null
-  try { idlePct = parseTopIdle(exec('top', ['-l', '2', '-n', '0', '-s', '2'])) } catch { /* unreadable: load rule */ }
+  try { idlePct = parseTopIdle(exec('top', ['-l', '6', '-n', '0', '-s', '5'], 45000)) } catch { /* unreadable: load rule */ }
   return { backup, idlePct }
 }
 
@@ -297,7 +319,13 @@ export function productionDeps({ home, pushOps, helpers = null, now = Date.now()
       ...backupInputs(),
     }),
     usage: () => readWeeklyUsage(path.join(home, '.herdr-jobs', 'state.json'), undefined, { now }),
-    working: () => (fs.existsSync(sessions) ? countWorking(sessions, now) : null),
+    working: () => {
+      const app = fs.existsSync(sessions) ? countWorking(sessions, now) : null
+      // launchd's PATH has no hc: absolute path. A failed read is unknown, never zero.
+      let herdr = null
+      try { herdr = parseHerdrWorking(execFileSync(path.join(home, '.local/bin/hc'), ['ls'], { timeout: 10000 }).toString()) } catch { /* unknown */ }
+      return addWorking(app, herdr)
+    },
     // One optional command printing a number; null when none is configured (README).
     queue: () => {
       const cmd = process.env.CAPACITY_QUEUE_CMD
