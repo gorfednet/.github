@@ -38,7 +38,7 @@ its neighbours. The item's place in the footer, the panel and the level shown st
 
 ## How a site gets it
 
-- Every site lists the served copy of the CSS in `kit-copies.json`, at the project root beside the
+- A site that uses the item lists the served copy of the CSS in `kit-copies.json`, at the project root beside the
   `verification-kit/` directory. A static site lists the path it serves. A Vite site lists the path its
   bundler imports (for example under `src/`):
 
@@ -49,8 +49,10 @@ its neighbours. The item's place in the footer, the panel and the level shown st
   ```
 
   `refresh-kit` writes each `to` from its `from`. `check-kit-drift` fails when a `to` is missing or
-  differs from its `from`, offline included. It also fails when the project vendors this directory and
-  has no non-empty `kit-copies.json`, and refuses a `to` that is a symlink, sits under one, or names a
+  differs from its `from`, offline included. It also fails when the file is missing or lists no copies.
+  A refresh writes `{ "optOut": "…" }` when it is absent, so a site with no AI Use item stays green; a site that
+  adopts the item replaces that with its copies, and an opt-out fails while its `footer-align.json` measures
+  `[data-ai-use-item]`. The check refuses a `to` that is a symlink, sits under one, or names a
   `.git` path.
 - The shared gate doesn't run `check-kit-drift`, so the site wires `node verification-kit/bin/check-kit-drift.mjs --offline`
   in its own workflow. Never the online form per pull request (rule 5: the network is a scheduled

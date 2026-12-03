@@ -225,8 +225,9 @@ try {
   // off by never writing the file, or by deleting it (verification-floor rule 2).
   if (!listed && (existsSync(join(kit, 'assets/ai-use-item')) || Object.keys(expected).some((f) => f.startsWith('assets/ai-use-item/')))) {
     throw new Error(
-      'kit-copies.json is missing, and this project vendors assets/ai-use-item. List the served copy of ai-use-item.css in\n' +
-        '  kit-copies.json at the project root (see assets/ai-use-item/README.md). Without it, nothing holds the copy visitors receive.',
+      'kit-copies.json is missing, and this kit ships assets/ai-use-item. A refresh writes an explicit opt-out; a site that uses the\n' +
+        '  item lists the served copy of ai-use-item.css in it instead (see assets/ai-use-item/README.md). Without the file, nothing\n' +
+        '  holds the copy visitors receive.',
     )
   }
   // Loaded only when a list exists: a list with no module is an error.
@@ -245,7 +246,9 @@ if (servedCopies.problems.length > 0) {
   )
 }
 
-const copiesNote = servedCopies.listed > 0 ? `\n  ${servedCopies.listed} served copy(ies) match their kit file.` : ''
+const copiesNote = servedCopies.listed > 0
+  ? `\n  ${servedCopies.listed} served copy(ies) match their kit file.`
+  : servedCopies.optOut ? '\n  kit-copies.json: this site opts out of the AI Use item.' : ''
 
 if (offline) {
   // Loud and named, never a silent default: a run that skipped the staleness

@@ -40,8 +40,13 @@ function refuseSymlinks(root, to, index) {
 }
 
 /**
- * Read the list that sits beside the kit. Returns null when the project has none (an opt-in file),
- * the validated copies otherwise, and throws on anything it can't trust.
+ * Read the list that sits beside the kit. Returns null when the project has none, the validated copies
+ * otherwise (an empty array with an `optOut` reason when the site declares it has no AI Use item), and
+ * throws on anything it can't trust.
+ *
+ * An opt-out is `{ "optOut": "why" }` and nothing else. `refresh-kit` writes it the first time a kit that
+ * ships the item lands in a project with no list, so a refresh never leaves a consumer red. A site that
+ * adopts the item replaces it with its copies in the same pull request.
  */
 export function readKitCopies(kit, manifestFiles) {
   const file = join(kit, '..', KIT_COPIES_FILE)
@@ -49,6 +54,11 @@ export function readKitCopies(kit, manifestFiles) {
   let spec
   try { spec = JSON.parse(readFileSync(file, 'utf8')) } catch (error) {
     throw new Error(`${KIT_COPIES_FILE} is not valid JSON (${error.message})`)
+  }
+  if (spec && typeof spec === 'object' && 'optOut' in spec) {
+    if (typeof spec.optOut !== 'string' || spec.optOut.trim() === '') throw new Error(`${KIT_COPIES_FILE}: "optOut" must be a non-empty reason`)
+    if ('copies' in spec) throw new Error(`${KIT_COPIES_FILE}: lists copies and opts out. Keep one`)
+    return Object.assign([], { optOut: spec.optOut })
   }
   if (!spec || typeof spec !== 'object' || !Array.isArray(spec.copies)) throw new Error(`${KIT_COPIES_FILE} needs a "copies" array`)
   if (spec.copies.length === 0) throw new Error(`${KIT_COPIES_FILE} lists no copies, so it certifies nothing. Delete the file or list one`)
@@ -74,12 +84,28 @@ export function checkKitCopies(kit, manifestFiles) {
   const copies = readKitCopies(kit, manifestFiles)
   if (copies === null) return { listed: 0, problems: [] }
   const problems = []
+  if (copies.optOut !== undefined) {
+    // An opt-out is a claim that the site has no AI Use item. A footer-align config that selects the item says otherwise.
+    for (const config of [join(kit, '..', 'footer-align.json'), join(kit, 'footer-align.json')]) {
+      if (existsSync(config) && readFileSync(config, 'utf8').includes('data-ai-use-item')) {
+        problems.push(`  opted out     ${KIT_COPIES_FILE} says no AI Use item, but ${relative(join(kit, '..'), config)} measures [data-ai-use-item]`)
+      }
+    }
+  }
   for (const { from, to, source, target } of copies) {
     if (!existsSync(source)) problems.push(`  missing       ${kit}/${from} (the source of ${to})`)
     else if (!existsSync(target)) problems.push(`  missing       ${to} (copy of ${kit}/${from})`)
     else if (hash(source) !== hash(target)) problems.push(`  differs here  ${to} (copy of ${kit}/${from})`)
   }
-  return { listed: copies.length, problems }
+  return { listed: copies.length, problems, optOut: copies.optOut }
+}
+
+/** The first refresh of a kit that ships the item into a project with no list: write the explicit opt-out. */
+export function writeDefaultOptOut(kit) {
+  const file = join(kit, '..', KIT_COPIES_FILE)
+  if (existsSync(file)) return false
+  writeFileSync(file, `${JSON.stringify({ optOut: 'No AI Use item on this site yet. Replace this with the copies list when the site adopts it.' }, null, 2)}\n`)
+  return true
 }
 
 /** Write each copy from its source. Run after the kit files are written. */

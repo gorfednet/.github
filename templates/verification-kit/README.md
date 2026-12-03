@@ -234,8 +234,10 @@ check, so a site wires `check-kit-drift.mjs --offline` in its own workflow, neve
 online form per pull request. Run that way it fails a copy that is missing or differs,
 an unreadable or empty list, a `from` the kit doesn't ship, a `to` that leaves the
 project, lands inside the kit, names a `.git` path or goes through a symlink, and a
-project that vendors `assets/ai-use-item` with no `kit-copies.json`. A project that
-doesn't vendor it is unaffected.
+kit that ships `assets/ai-use-item` with no `kit-copies.json`. A refresh writes
+`{ "optOut": "…" }` when the file is absent, so no consumer goes red without a fix
+`refresh-kit` can make. A site that adopts the item replaces it with its copies, and
+an opt-out fails while the site's `footer-align.json` measures `[data-ai-use-item]`.
 
 Local integrity is checked without a network. Staleness needs one, and **fails
 closed** when it cannot reach the canonical manifest: a check that reports

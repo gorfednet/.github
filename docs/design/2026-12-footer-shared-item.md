@@ -33,7 +33,7 @@ The overlay hook is the Popover API: `popovertarget="ai-use-panel"` on the butto
 ### How it moves
 
 - Kit release 0.87.0 adds the files. `refresh-kit.mjs` brings them down. `check-kit-drift --offline`, wired in each site's own workflow (the shared gate doesn't run it), fails a hand edit and a missing `kit-copies.json`. So the fix stays in one place.
-- Every site lists a served copy in `kit-copies.json` (a Vite site lists the path its bundler imports). A static site can't serve the kit path, so the file beside the kit names a served path. Refresh writes the copy there and the drift check compares it.
+- A site that uses the item lists a served copy in `kit-copies.json` (a refresh writes an explicit opt-out for the rest) (a Vite site lists the path its bundler imports). A static site can't serve the kit path, so the file beside the kit names a served path. Refresh writes the copy there and the drift check compares it.
 - A kit refresh that changes `ai-use-item.css` changes 9 live footers. Each site's refresh PR runs footer-align in enforce mode. A red one waits on that site.
 
 ## Migration order and risk
