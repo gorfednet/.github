@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T16:39:14.048Z",
-  "renderedAt": "2026-12-03T16:39:14.048Z",
+  "generatedAt": "2026-12-03T18:41:24.881Z",
+  "renderedAt": "2026-12-03T18:41:24.881Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,10 +23,10 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 12,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
-      "idlePrCount": 8,
+      "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.85.0",
@@ -61,7 +61,7 @@
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.87.0",
       "kitPin": {
         "ref": "main"
       },
@@ -87,13 +87,13 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 7,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.87.0",
       "kitPin": {
         "ref": "main"
       },
@@ -103,13 +103,13 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.87.0",
       "kitPin": {
         "ref": "main"
       },
@@ -119,13 +119,13 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 2,
       "noPrCount": 7,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.87.0",
       "kitPin": {
         "ref": "main"
       },
@@ -135,13 +135,13 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 5,
       "noPrCount": 22,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.87.0",
       "kitPin": {
         "ref": "main"
       },
@@ -173,7 +173,7 @@
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.87.0",
       "kitPin": {
         "ref": "main"
       },
@@ -929,7 +929,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 3,
@@ -998,7 +998,7 @@
         {
           "number": 23,
           "title": "Spec 1.2.1: a site footer mark, and ordering a long Tool list",
-          "ageDays": 20,
+          "ageDays": 21,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1035,7 +1035,7 @@
       "idlePrs": [
         {
           "number": 23,
-          "idleDays": 20
+          "idleDays": 21
         },
         {
           "number": 3,
@@ -1126,7 +1126,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 28,
+      "openPrCount": 27,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 24,
@@ -1193,11 +1193,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-03T16:39:14.048Z",
+    "measuredAt": "2026-12-03T18:41:24.881Z",
     "counts": {
       "pr": {
-        "total": 132,
-        "orphans": 65
+        "total": 126,
+        "orphans": 61
       },
       "session": null,
       "worktree": null,
@@ -1481,12 +1481,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 57,
+    "hiddenPrivate": 53,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-03T16:40:19.187Z",
+    "measuredAt": "2026-12-03T18:42:35.896Z",
     "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
