@@ -153,6 +153,11 @@ test('top: one spike among calm samples reads calm (2 December 2026: 9.4 then 71
   assert.equal(parseTopIdle(cpu(50, 9.4, 78, 83, 71, 80)), 78) // wherever the spike falls
   assert.equal(classify({ ...backingUp, idlePct: parseTopIdle(cpu(50, 78, 83, 71, 80, 9.4)) }).state, 'headroom')
 })
+test('top: a comma-decimal sample is unknown, never its fraction (9,71% idle is not 71)', () => {
+  const comma = 'CPU usage: 1,0% user, 0,0% sys, 9,71% idle\n'
+  assert.equal(parseTopIdle(cpu(50, 80, 80, 80) + comma), null)
+  assert.equal(parseTopIdle(cpu(50, 80, 80) + comma), null) // would read 80 (3 usable) on the old regex
+})
 test('top: a sustained load still holds', () => {
   assert.equal(parseTopIdle(cpu(50, 20, 15, 9, 30, 25)), 20)
   assert.equal(classify({ ...backingUp, idlePct: parseTopIdle(cpu(50, 20, 15, 9, 30, 25)) }).state, 'hold')
