@@ -93,12 +93,39 @@ export function parseTmutil(text) {
   return /Running\s*=\s*1\b/.test(String(text ?? ''))
 }
 
-/** CPU idle percent from the last `CPU usage` line of `top -l 2` output (the first sample is since boot), or null. */
-export function parseTopIdle(text) {
-  const lines = String(text ?? '').split('\n').filter((l) => l.startsWith('CPU usage'))
-  const m = /([0-9.]+)% idle/.exec(lines.at(-1) ?? '')
-  const v = m ? Number(m[1]) : NaN
-  return Number.isFinite(v) ? v : null
+/**
+ * CPU idle percent from `top -l N` output: the median of the samples after the first (the first is since boot), or null.
+ * One 2-second sample read 9.4% idle in a spike (2 December 2026, load 41.8) while the next five read 71 to 83%, and held Desk for 15 minutes.
+ * Fewer than `minSamples` usable samples after the first is unknown (null): the load rule applies, which fails closed.
+ */
+export function parseTopIdle(text, minSamples = 3) {
+  const vals = String(text ?? '').split('\n').filter((l) => l.startsWith('CPU usage')).slice(1).map((l) => {
+    const m = /([0-9.]+)% idle/.exec(l)
+    return m ? Number(m[1]) : NaN
+  })
+  if (vals.some((v) => !Number.isFinite(v)) || vals.length < minSamples) return null // a garbled sample is unknown, never dropped
+  const sorted = [...vals].sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+/**
+ * Herdr sessions in `working`, from `hc ls` JSON: live Claude Code terminals whose status is working. Unreadable output is null (unknown):
+ * not JSON, no `terminals` array, or any entry that is not an object with a string `agent`.
+ * Status is the signal (a session with only a background shell reads `done` on this hc, so it is not counted: accepted).
+ */
+export function parseHerdrWorking(text) {
+  try {
+    const terminals = JSON.parse(String(text ?? '')).terminals
+    if (!Array.isArray(terminals)) return null
+    if (!terminals.every((t) => t !== null && typeof t === 'object' && typeof t.agent === 'string')) return null
+    return terminals.filter((t) => t.agent === 'claude-code' && t.state === 'live' && t.status === 'working').length
+  } catch { return null }
+}
+
+/** Claude-app plus Herdr working sessions; either one unknown makes the total unknown. */
+export function addWorking(app, herdr) {
+  return Number.isInteger(app) && Number.isInteger(herdr) ? app + herdr : null
 }
 
 /**
@@ -175,7 +202,9 @@ export function shouldPush(previousState, state) {
 
 export async function run(deps) {
   const { read, now, writeJson, readPrevious, push } = deps
-  const inputs = { ...read(), working: deps.working() }
+  // With the split sources, read each once; `working` is their sum (either unknown makes it unknown).
+  const split = deps.workingApp ? { workingApp: deps.workingApp(), workingHerdr: deps.workingHerdr() } : {}
+  const inputs = { ...read(), working: deps.workingApp ? addWorking(split.workingApp, split.workingHerdr) : deps.working(), ...split }
   let usage = deps.usage ? deps.usage() : { pct: null, reason: 'no usage source configured' }
   const prev = readPrevious()
   // Herdr writes pct null with a fresh `at` on a failed probe. Keep the last known reading while it is still valid, so one bad probe at 93% cannot read as headroom.
@@ -185,7 +214,7 @@ export async function run(deps) {
   const weeklyUsage = usage.pct ?? null
   const { state, freeSlots, reason } = classify({ ...inputs, weeklyUsage })
   const queued = deps.queue()
-  const out = { state, freeSlots, load1: inputs.load1, cores: inputs.cores, freeGb: Number(inputs.freeGb.toFixed(2)), backup: inputs.backup ?? null, idlePct: inputs.idlePct ?? null, working: inputs.working, sessionsKnown: inputs.working !== null, poolQueue: queued, weeklyUsage, weeklyUsageAt: weeklyUsage === null ? null : usage.at ?? null, weeklyUsageReason: weeklyUsage === null ? usage.reason ?? 'unknown' : usage.kept ? 'kept: last reading, the new one was unusable' : null, ...(reason ? { reason } : {}), at: new Date(now).toISOString() }
+  const out = { state, freeSlots, load1: inputs.load1, cores: inputs.cores, freeGb: Number(inputs.freeGb.toFixed(2)), backup: inputs.backup ?? null, idlePct: inputs.idlePct ?? null, working: inputs.working, ...(deps.workingApp ? { workingApp: inputs.workingApp, workingHerdr: inputs.workingHerdr } : {}), sessionsKnown: inputs.working !== null, poolQueue: queued, weeklyUsage, weeklyUsageAt: weeklyUsage === null ? null : usage.at ?? null, weeklyUsageReason: weeklyUsage === null ? usage.reason ?? 'unknown' : usage.kept ? 'kept: last reading, the new one was unusable' : null, ...(reason ? { reason } : {}), at: new Date(now).toISOString() }
   // Compare with the last state a push actually reached, so a failed POST is retried next run.
   let lastPushed = prev && 'lastPushedState' in prev ? prev.lastPushedState : (prev?.state ?? null)
   const text = message({ state, freeSlots, queued, reason })
@@ -271,33 +300,37 @@ export async function afterRun({ helpers, home, pushOps, log = console.log, root
   return done
 }
 
-/** Backup state and, only while one runs, CPU idle (a second `top` sample takes about 2 seconds). Any failure leaves the load rule in force. */
-function backupInputs() {
-  const exec = (cmd, args) => execFileSync(cmd, args, { timeout: 10000 }).toString()
+/** Backup state and, only while one runs, CPU idle (6 samples 5 seconds apart, about 25 seconds; the first is dropped). Any failure leaves the load rule in force. */
+export function backupInputs(exec = (cmd, args, timeout = 10000) => execFileSync(cmd, args, { timeout }).toString()) {
   const backup = detectBackup(exec)
   if (!backup) return { backup: null, idlePct: null }
   let idlePct = null
-  try { idlePct = parseTopIdle(exec('top', ['-l', '2', '-n', '0', '-s', '2'])) } catch { /* unreadable: load rule */ }
+  try { idlePct = parseTopIdle(exec('top', ['-l', '6', '-n', '0', '-s', '5'], 45000)) } catch { /* unreadable: load rule */ }
   return { backup, idlePct }
 }
 
 /** The production wiring of `run`, exported so a test can prove every input (usage included) is passed. */
-export function productionDeps({ home, pushOps, helpers = null, now = Date.now() }) {
+export function productionDeps({ home, pushOps, helpers = null, now = Date.now(), env = process.env, exec = null }) {
   const dir = path.join(home, '.desk')
   const file = path.join(dir, 'capacity.json')
   const sessions = path.join(home, 'Library/Application Support/Claude/claude-code-sessions')
   const poolReader = productionPool({ cacheFile: path.join(dir, 'capacity-etags.json') })
-  return {
+  const deps = {
     now,
     pool: async (at) => { const p = await poolReader.pool(at); poolReader.save(); return p },
     read: () => ({
       load1: os.loadavg()[0],
       cores: Number(execFileSync('sysctl', ['-n', 'hw.ncpu']).toString()),
       freeGb: parseVmStat(execFileSync('vm_stat').toString()),
-      ...backupInputs(),
+      ...(exec ? backupInputs(exec) : backupInputs()),
     }),
     usage: () => readWeeklyUsage(path.join(home, '.herdr-jobs', 'state.json'), undefined, { now }),
-    working: () => (fs.existsSync(sessions) ? countWorking(sessions, now) : null),
+    workingApp: () => (fs.existsSync(sessions) ? countWorking(sessions, now) : null),
+    // launchd's PATH has no hc: an absolute path, overridable with HC (the test stub). A failed or non-JSON read is unknown, never zero.
+    workingHerdr: () => {
+      try { return parseHerdrWorking(execFileSync(env.HC || path.join(home, '.local/bin/hc'), ['ls'], { timeout: 10000 }).toString()) } catch { return null }
+    },
+    working: () => addWorking(deps.workingApp(), deps.workingHerdr()),
     // One optional command printing a number; null when none is configured (README).
     queue: () => {
       const cmd = process.env.CAPACITY_QUEUE_CMD
@@ -310,6 +343,7 @@ export function productionDeps({ home, pushOps, helpers = null, now = Date.now()
     // Pool lines go on both paths: with the box's ntfy down, "pool down" is exactly the message that must still arrive.
     poolPush: makePush({ helpers, home, pushOps }),
   }
+  return deps
 }
 
 async function main() {
