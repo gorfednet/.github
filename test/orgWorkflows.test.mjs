@@ -722,15 +722,19 @@ describe('production-healthcheck workflow', () => {
    * a lower bound on the floor rather than an exact value so raising it stays
    * easy and lowering it has to come past this assertion.
    */
-  it('holds its own suite to a floor near the real count', () => {
+  it('holds its own suites to a floor near the real count (plan row 1.219)', () => {
     const kit = readFileSync(join(WORKFLOWS, 'verification-kit.yml'), 'utf8')
-    const floor = /-lt (\d+) \]; then\n\s*echo "::error::The kit's own suite/.exec(kit)
-    assert.ok(floor, "no floor found on the kit's own self-test count")
-    assert.ok(
-      Number(floor[1]) >= 250,
-      `the kit's self-test floor is ${floor[1]}; the suite executes far more than that, ` +
-        'so a floor this low passes with most of it deleted',
-    )
+    // Counts come from node:test's TAP summary inside ci-tool-tests.sh, not a grep of `ok` lines.
+    const floorOf = (dir) => {
+      // A real step line only: `run:` at the start of the line, so a commented-out invocation never satisfies this.
+      const m = new RegExp(`^\\s+run: bash scripts/ci-tool-tests\\.sh ${dir.replace('.', '\\.')} (\\d+) \\d+$`, 'm').exec(kit)
+      assert.ok(m, `no floor found on the ${dir} suite run`)
+      return Number(m[1])
+    }
+    // Runner counts: 501 kit tests, 1,781 org guards. A floor below 90% of either passes with a tenth deleted.
+    assert.ok(floorOf('templates/verification-kit') >= 450, 'the kit suite floor is too far under its count')
+    assert.ok(floorOf('.') >= 1600, 'the org guards floor is too far under its count')
+    assert.ok(!/^\s+run: node --test[^\n]*'test\/\*\.test\.mjs'/m.test(kit), 'the org guards run bare, with no executed count')
   })
 
   /**

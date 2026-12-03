@@ -138,9 +138,10 @@ jobs:
           node scripts/write-status-md.mjs --in status.json --digest > "${RUNNER_TEMP}/out/digest.txt"
 
       # Scheduled, never per pull request: a pull request cannot change what the kit
-      # released. Fails the run (and so the ops alert) when a repository is more than
-      # one minor behind canonical. Before Publish, which checks out the status branch.
-      - name: Every repository is within one minor of the canonical kit
+      # released. Kit lag is a warning, shown in STATUS.md and the digest (plan row 1.218); the step
+      # fails the run only for a pin or version it cannot read. Before Publish, which checks out the
+      # status branch.
+      - name: Every repository's kit pin is readable (lag is reported, not failed)
         if: ${{ !cancelled() }}
         run: node scripts/fleet-kit-versions.mjs --in status.json
 
