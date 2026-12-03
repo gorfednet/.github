@@ -21,31 +21,37 @@
  *
  * Rolling the pin (the gate rides @main, so a pin move reaches every open pull
  * request at once; this is the order that never turns one red):
- *   A new minor (1.3 to 1.4): consumers first, pin last. A copy newer than the
- *     pin is `ahead`, a warning that exits 0, so every repository can move to
- *     the release while the pin still says 1.3. An `ahead` copy gets no content
+ *   A new minor or patch (1.3 to 1.4, or 1.3 to 1.3.1): consumers first, pin
+ *     last. A copy whose hash the pin does not list and whose version, patch
+ *     included, is above the pin's is `ahead`, a warning that exits 0, so every
+ *     repository can move to the release while the pin still says 1.3. An `ahead` copy gets no content
  *     check, so a mis-vendored newer copy only shows once the pin moves, and
  *     then it reads `edited` on every open pull request. Move the pin only
  *     after every vendored copy hashes to the new release: run this checker in
  *     each repository with `--pin <candidate pin file>` before the move. No
  *     scheduled report runs this checker yet (plan row 2.18e is that report),
  *     so the check is by hand until it lands.
- *   A corrected release of the same minor (new content, same version): pin
+ *   A corrected release with the same version string (new content): pin
  *     first, and keep both hashes. `sha256` is one hash or a list, and a copy
  *     matching any listed hash is `current`, so the repository that moves
  *     first and the one that has not moved both read current. Drop the old
- *     hash from the list once no copy carries it.
+ *     hash from the list once no copy carries it. A patch release with a new
+ *     version string (1.3.1) can also go pin-first if the pin lists both hashes,
+ *     since a listed hash is current whatever its version says; with only the
+ *     new hash, roll it consumers first, as for a minor.
  * Both orders need no coordination beyond that, and neither needs a pinned gate
  * ref.
  *
  * Results, per copy:
- *   current   same version, same canonical-JSON sha256 as the pin (any of them,
- *             when the pin lists several).
- *   stale     older than the pin. Fails.
- *   edited    the pinned version with other content. Fails. Formatting does
+ *   current   the canonical-JSON sha256 is one the pin lists, whatever the
+ *             version string says.
+ *   stale     not a listed hash, and a version older than the pin's. Fails.
+ *   edited    not a listed hash, at exactly the pinned version (patch
+ *             included; 1.3 means 1.3.0). Fails. Formatting does
  *             not count: the hash is of the parsed JSON, because a copy
  *             re-indented by a formatter is still the published spec.
- *   ahead     newer than the pin. Warns, exits 0: the kit's pin is behind,
+ *   ahead     not a listed hash, and a version newer than the pin's, a patch
+ *             above it included. Warns, exits 0: the kit's pin is behind,
  *             which is the kit's to fix and not this repository's.
  *   unreadable  invalid JSON or no version string. Fails: could not tell is
  *             never current.
@@ -53,7 +59,7 @@
  * Older editions kept on purpose, as papers.4thcltr.com publishes each version,
  * are recognised by their layout and need no setting: a stale copy at
  * `<dir>/<its own version>/spec.json` is an archived edition when `<dir>` also
- * holds `<pinned version>/spec.json`. The pinned edition has to be there, so an
+ * holds `<pinned version>/spec.json`. A current edition has to be there (the pinned version's folder, or any folder beside it whose copy reads current), so an
  * archive cannot hide the lack of a current copy, and a stale copy outside
  * such a directory still fails.
  *
@@ -94,14 +100,14 @@ export function parseArgs(argv) {
   return args
 }
 
-/** "1.3" or "1.3.0" to [1, 3]. Anything else is null: could not tell. */
+/** "1.3" is [1, 3, 0]; "1.3.1" is [1, 3, 1]. Anything else is null: could not tell. */
 export function versionParts(v) {
-  const m = /^(\d+)\.(\d+)(?:\.\d+)?$/.exec(String(v ?? ''))
-  return m ? [Number(m[1]), Number(m[2])] : null
+  const m = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(String(v ?? ''))
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)] : null
 }
 
 export function compareVersions(a, b) {
-  return a[0] - b[0] || a[1] - b[1]
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
 }
 
 /** The pin's accepted hashes: `sha256` is one 64-hex string or a non-empty list of them. */
@@ -129,11 +135,15 @@ export function classify(text, pin) {
   const want = versionParts(pin.version)
   if (!have) return { status: 'unreadable', detail: `no readable version (${JSON.stringify(parsed.version)})` }
   if (!want) throw new Error(`pin has no readable version (${JSON.stringify(pin.version)})`)
+  // The content check comes first. A copy whose hash the pin lists is the published
+  // spec whatever its version string says, so a pin that lists the hashes of 1.3 and
+  // 1.3.1 reads either copy as current. Only a copy the pin does not list is compared
+  // by version, patch included.
+  if (pinHashes(pin)?.includes(canonicalHash(parsed))) return { status: 'current', version: parsed.version }
   const order = compareVersions(have, want)
   if (order < 0) return { status: 'stale', version: parsed.version }
   if (order > 0) return { status: 'ahead', version: parsed.version }
-  if (!pinHashes(pin)?.includes(canonicalHash(parsed))) return { status: 'edited', version: parsed.version }
-  return { status: 'current', version: parsed.version }
+  return { status: 'edited', version: parsed.version }
 }
 
 function trackedSpecs(root) {
@@ -165,11 +175,19 @@ export function run(argv, log = console) {
     if (result) rows.push({ file, ...result })
   }
   const present = new Set(rows.map((r) => r.file))
+  const currentFiles = new Set(rows.filter((r) => r.status === 'current').map((r) => r.file))
   for (const r of rows) {
-    // <dir>/<its own version>/spec.json, with <dir>/<pinned version>/spec.json beside it.
+    // <dir>/<its own version>/spec.json, with a current edition beside it: the pinned
+    // version's own folder, or any other folder in <dir> whose copy is current (a pin
+    // at 1.3.1 listing the 1.3 hash too, before a 1.3.1 folder exists).
     const m = /^(.*\/)?([^/]+)\/spec\.json$/.exec(r.file)
+    const dir = m?.[1] ?? ''
+    const beside = (f) => f.startsWith(dir) && /^[^/]+\/spec\.json$/.test(f.slice(dir.length))
     r.archived =
-      r.status === 'stale' && !!m && m[2] === r.version && present.has(`${m[1] ?? ''}${pin.version}/spec.json`)
+      r.status === 'stale' &&
+      !!m &&
+      m[2] === r.version &&
+      (present.has(`${dir}${pin.version}/spec.json`) || [...currentFiles].some(beside))
   }
   let failed = false
   for (const r of rows) {
