@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T14:39:04.462Z",
-  "renderedAt": "2026-12-03T14:39:04.462Z",
+  "generatedAt": "2026-12-03T16:39:14.048Z",
+  "renderedAt": "2026-12-03T16:39:14.048Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -55,7 +55,7 @@
       "slug": "gorfednet/subrythm.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 1,
       "noPrCount": 2,
       "idlePrCount": 2,
@@ -71,13 +71,13 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 2,
       "noPrCount": 3,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.87.0",
       "kitPin": {
         "ref": "main"
       },
@@ -103,7 +103,7 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -135,7 +135,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 7,
       "lapsedBacklogCount": 5,
       "noPrCount": 22,
       "idlePrCount": 2,
@@ -151,7 +151,7 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 1,
       "idlePrCount": 0,
@@ -167,7 +167,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 1,
       "noPrCount": 6,
       "idlePrCount": 1,
@@ -217,7 +217,7 @@
         {
           "number": 306,
           "title": ".github: B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
-          "ageDays": 5,
+          "ageDays": 6,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -814,7 +814,7 @@
       "idlePrs": [
         {
           "number": 306,
-          "idleDays": 5
+          "idleDays": 6
         },
         {
           "number": 297,
@@ -827,7 +827,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "00380afe4747a117b127eb433487ce9a5098020d",
+      "mainSha": "083bf6713e723e372f0e642db264cb7a55440d62",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.87.0",
@@ -847,7 +847,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 10,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
@@ -879,7 +879,7 @@
         {
           "number": 8,
           "title": "Drain: Acid3 sample fixtures",
-          "ageDays": 19,
+          "ageDays": 20,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -904,7 +904,7 @@
         },
         {
           "number": 8,
-          "idleDays": 19
+          "idleDays": 20
         }
       ],
       "duplicatePrs": [],
@@ -929,7 +929,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 3,
@@ -1193,11 +1193,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-03T14:39:04.462Z",
+    "measuredAt": "2026-12-03T16:39:14.048Z",
     "counts": {
       "pr": {
         "total": 132,
-        "orphans": 68
+        "orphans": 65
       },
       "session": null,
       "worktree": null,
@@ -1481,12 +1481,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 60,
+    "hiddenPrivate": 57,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-03T14:40:16.821Z",
+    "measuredAt": "2026-12-03T16:40:19.187Z",
     "branches": 47,
     "merged": 3,
     "exposedFiles": 54,
