@@ -68,11 +68,15 @@ export function serve(root) {
 function measureInPage({ items, footer }) {
   const out = {}
   const box = (r) => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right })
-  const container = footer ? document.querySelector(footer) : null
+  let container = null
+  let invalidFooter = null
+  try { container = footer ? document.querySelector(footer) : null } catch (error) { invalidFooter = `${footer}: ${error.message}` }
   for (const { key, selector, own } of items) {
-    const els = document.querySelectorAll(selector)
+    let els = []
+    let invalid = invalidFooter
+    try { els = document.querySelectorAll(selector) } catch (error) { invalid = `${selector}: ${error.message}` }
     const el = els[0]
-    const m = { matches: els.length, visible: false, text: null, fontSize: 0, lineHeight: '', container: container ? box(container.getBoundingClientRect()) : null }
+    const m = { matches: els.length, visible: false, text: null, fontSize: 0, lineHeight: '', invalid, container: container ? box(container.getBoundingClientRect()) : (footer ? 'missing' : null) }
     if (el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       const rects = []
@@ -138,6 +142,8 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
           await tab.evaluate(() => document.fonts.ready)
           const items = page.rows.flatMap((row, ri) => row.items.map((item) => ({ key: `${row.name ?? ri}/${item.name}`, selector: item.selector, own: item.own === true, row, item })))
           const measurements = await tab.evaluate(measureInPage, { items: items.filter(({ item }) => itemApplies(item, width)).map(({ key, selector, own }) => ({ key, selector, own })), footer: page.footer ?? null })
+          const invalid = Object.values(measurements).find((m) => m.invalid)
+          if (invalid) throw new Error(`footer-align config: ${page.path} has a selector the browser rejects (${invalid.invalid})`)
           const result = evaluate(page, width, measurements)
           measured += result.measured
           problems.push(...result.problems)

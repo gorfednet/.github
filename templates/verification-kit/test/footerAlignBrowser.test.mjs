@@ -50,6 +50,14 @@ describe('check-footer-alignment in a browser', { skip: on ? false : 'FOOTER_ALI
     assert.ok(checks(r).includes('flush-right'))
     assert.ok(table(r).includes('FAIL'))
   })
+  it('treats a selector the browser rejects as a config error, and a footer that matched nothing as a finding', async () => {
+    const bad = config('good.html')
+    bad.pages[0].rows[0].items[2].selector = 'footer .a['
+    await assert.rejects(run(bad), /footer-align config/)
+    const lost = config('good.html', {})
+    lost.pages[0].footer = '.nope'
+    assert.ok(checks(await run(lost)).includes('selector'))
+  })
   it('fails closed on a selector that matches nothing', async () => {
     const c = config('good.html')
     c.pages[0].rows[0].items[2].selector = '.nope'

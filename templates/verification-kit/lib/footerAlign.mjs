@@ -47,6 +47,7 @@ export function validateConfig(config) {
         errors.push(`${at}.path must be a string starting with /`)
         return
       }
+      if (page.footer !== undefined && (typeof page.footer !== 'string' || page.footer.trim() === '')) errors.push(`${at}.footer must be a non-empty selector`)
       if (!Array.isArray(page.rows) || page.rows.length === 0) errors.push(`${at}.rows must be a non-empty list`)
       const rows = Array.isArray(page.rows) ? page.rows : []
       const names = new Set()
@@ -56,7 +57,7 @@ export function validateConfig(config) {
           continue
         }
         for (const item of row.items) {
-          if (!isObject(item) || typeof item.name !== 'string' || typeof item.selector !== 'string') {
+          if (!isObject(item) || typeof item.name !== 'string' || typeof item.selector !== 'string' || item.selector.trim() === '') {
             errors.push(`${at}.rows[${ri}] has an item without a name and a selector`)
           } else {
             const key = `${row.name ?? ri}/${item.name}`
@@ -134,6 +135,8 @@ export function evaluate(page, width, measurements) {
       measured += 1
       present.push({ key, m })
     }
+    const lostFooter = present.find(({ m }) => m.container === 'missing')
+    if (lostFooter) flag(row.name ?? String(ri), 'selector', `row ${row.name ?? ri}: the footer selector ${page.footer} matched nothing`)
     if (present.length < 2) return
     const sameFont = present.every(({ m }) => Math.abs(m.fontSize - present[0].m.fontSize) <= 0.01)
     if (!sameFont) flag(row.name ?? String(ri), 'font-size', `row ${row.name ?? ri}: font sizes differ: ${present.map(({ key, m }) => `${key} ${m.fontSize}px`).join(', ')}`)
@@ -159,7 +162,7 @@ export function evaluate(page, width, measurements) {
     }
     for (const { key, m } of present) {
       if (m.text.right > width + TOLERANCE || m.text.left < -TOLERANCE) flag(key, 'overflow', `${key} runs outside the viewport (${m.text.left.toFixed(1)} to ${m.text.right.toFixed(1)})`)
-      if (m.container && (m.text.right > m.container.right + TOLERANCE || m.text.left < m.container.left - TOLERANCE)) {
+      if (m.container && m.container !== 'missing' && (m.text.right > m.container.right + TOLERANCE || m.text.left < m.container.left - TOLERANCE)) {
         flag(key, 'overflow', `${key} overflows its footer (${m.text.left.toFixed(1)} to ${m.text.right.toFixed(1)} against ${m.container.left.toFixed(1)} to ${m.container.right.toFixed(1)})`)
       }
     }

@@ -49,6 +49,11 @@ describe('evaluate', () => {
     assert.ok(checks(evaluate(page, 1440, sheet({ lineHeight: '24px' }))).includes('line-height'))
   })
 
+  it('fails a footer selector that matched nothing instead of dropping the container check', () => {
+    const r = evaluate({ ...page, footer: '.nope' }, 1440, sheet({ container: 'missing' }))
+    assert.ok(checks(r).includes('selector'))
+  })
+
   it('fails two items that overlap', () => {
     assert.ok(checks(evaluate(page, 320, sheet({ text: { top: 100, bottom: 118, left: 220, right: 300 } }))).includes('overlap'))
   })
@@ -118,7 +123,7 @@ describe('the CLI on a bad config', () => {
     assert.equal(run({ mode: 'warn', root: 'dist', pages: [] }), 2)
     assert.equal(run({ mode: 'warn', root: 'dist', pages }), 2) // warn without a planRow
     assert.equal(run({ mode: 'enforce', root: 'dist', pages: [] }), 2)
-    for (const bad of [{ rows: {} }, { rows: pages[0].rows, flushRight: {} }, { rows: pages[0].rows, flushRight: [null] }]) {
+    for (const bad of [{ rows: [{ items: [{ name: 'a', selector: '' }, { name: 'b', selector: '.b' }] }] }, { footer: '', rows: pages[0].rows }, { rows: {} }, { rows: pages[0].rows, flushRight: {} }, { rows: pages[0].rows, flushRight: [null] }]) {
       assert.equal(run({ mode: 'enforce', root: 'dist', pages: [{ path: '/', ...bad }] }), 2, JSON.stringify(bad))
     }
   })
