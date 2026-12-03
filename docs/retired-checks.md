@@ -6,13 +6,13 @@ check caught, why it went, and what still catches that class. Newest first.
 
 ## 2026-12-02: kit lag no longer fails the fleet-status run (plan row 1.218)
 
-**One failure narrowed.** `fleet-kit-versions` no longer exits 1 for a readable gate pin or vendored copy more than one minor behind or ahead. It prints a `::warning title=Kit lag` line and exits 0.
+**One failure narrowed.** `fleet-kit-versions` no longer exits 1 for a readable gate pin or vendored copy more than one minor, or any major, behind canonical. It prints a `::warning title=Kit lag` line and exits 0.
 
-**What it caught:** a vendored kit or pin over one minor behind. Red on every run since 15 Nov.
+**What it caught:** a vendored kit or pin over one minor behind. The last 5 scheduled runs (2 Dec 2026) were all red on it, and the report says red since 15 Nov.
 
 **Why it went:** the standing red hid the run's last step, "Every repository was readable", and taught everyone to ignore the run (verification-floor rule 5 in spirit: a scheduled report belongs in a report).
 
-**What catches that class now:** `kitSummary` in STATUS.md and a `Kit lag:` line in the ntfy digest, both from `kitLagLine`. An unreadable pin or version still fails the step, as does a run that measured nothing, an unreadable repository ("Every repository was readable") and a failed publish. `test/fleetKit.test.mjs` runs a lagging fixture to a warning with exit 0 and an unreadable one to exit 1.
+**What catches that class now:** `kitSummary` in STATUS.md (unchanged) and a `Kit lag:` line in the ntfy digest (`kitLagLine`). A pin or copy ahead of canonical is not lag and still fails the step, as does an unreadable pin or version, as does a run that measured nothing, an unreadable repository ("Every repository was readable") and a failed publish. `test/fleetKit.test.mjs` runs a lagging fixture to a warning with exit 0 and an unreadable one to exit 1.
 
 ## 2026-12-02: kit check skips archived repositories (plan rows 1.198, 1.200)
 

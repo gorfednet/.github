@@ -41,7 +41,7 @@ if (isMain(import.meta.url)) {
   // Lag is a report (plan row 1.218): STATUS.md and the digest carry it, and a standing red teaches everyone to ignore the run.
   for (const r of lag) console.warn(`::warning title=Kit lag::${kitAdvice(r, canonical)}`)
   // An unreadable pin or version stays red: nothing here treats "could not tell" as current.
-  for (const r of broken) console.error(`::error title=Kit unreadable::${kitAdvice(r, canonical)}`)
+  for (const r of broken) console.error(`::error title=Kit check failed::${kitAdvice(r, canonical)}`)
   if (broken.length > 0) process.exit(1)
   console.log(`fleet-kit-versions: ${measured.length} repositories checked against ${canonical}, ${lag.length} lagging (reported, not failed)`)
 }

@@ -83,8 +83,9 @@ export function copyGap(row, canonical) {
 }
 
 /**
- * Rows that must fail: pinned far behind, ahead of canonical, an unreadable version, or a pin that could
- * not be read; and, where the pin passes, a vendored copy far behind, ahead or unreadable (kind `vendored`). A dormant repository (fleet.json monitorClass) is reported but never fails, so a standing
+ * Every row that is off canonical beyond one minor: pinned far behind, ahead of canonical, an unreadable version, or a pin that could
+ * not be read; and, where the pin passes, a vendored copy far behind, ahead or unreadable (kind `vendored`). The fleet-status run fails only
+ * for the rows `splitKitFailures` calls broken: far behind alone is lag, reported and not failed (plan row 1.218). A dormant repository (fleet.json monitorClass) is reported but never fails, so a standing
  * exemption cannot bury a real alert. `projects` is fleet.json's list.
  */
 export function kitFailures(repos, canonical, projects = []) {
@@ -105,8 +106,8 @@ export function kitFailures(repos, canonical, projects = []) {
     .filter((r) => FAILING.includes(r.gap))
 }
 
-/** Gaps that are lag, a pin or copy that is readable but not current: reported, never a red run (plan row 1.218). */
-const LAGGING = ['far-behind', 'ahead']
+/** Lag: a readable pin or copy more than one minor, or any major, behind canonical. Reported, never a red run (plan row 1.218). `ahead` is not lag: it stays in the failures. */
+const LAGGING = ['far-behind']
 
 /**
  * Splits kitFailures into `lag` (a readable pin or vendored copy far behind or ahead: shown in STATUS.md and the
