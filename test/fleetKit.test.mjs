@@ -90,6 +90,13 @@ describe('fleet-kit-versions CLI', () => {
     assert.match(r.stderr, /::warning title=Kit lag::o\/a/)
     assert.match(r.stderr, /::error title=Kit unreadable::o\/b .*workflow list empty/)
   })
+  it('plan row 1.218 review Low: a lagging pin does not hide an unreadable vendored version on the same row', () => {
+    const r = run([{ slug: 'o/a', kitVersion: 'garbage', kitPin: { ref: 'abc1234', version: '0.49.0' } }])
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /::error title=Kit unreadable::o\/a .*vendored kit garbage/)
+    assert.doesNotMatch(r.stderr, /Kit lag/)
+    assert.equal(run([{ slug: 'o/a', kitVersion: '0.61.0', kitPin: { ref: 'abc1234', version: '0.49.0' } }]).status, 0)
+  })
   it('plan row 1.218 near miss: an unreadable version on a ref or vendored pin is not lag and stays red', () => {
     assert.equal(run([{ slug: 'o/a', kitPin: { ref: 'abc1234', version: 'garbage' } }]).status, 1)
     assert.equal(run([{ slug: 'o/a', kitPin: { vendored: true, version: '' } }]).status, 1)

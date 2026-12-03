@@ -115,8 +115,12 @@ const LAGGING = ['far-behind', 'ahead']
  */
 export function splitKitFailures(repos, canonical, projects = []) {
   const rows = kitFailures(repos, canonical, projects)
-  const lag = rows.filter((r) => r.kind !== 'error' && LAGGING.includes(r.gap))
-  return { lag, broken: rows.filter((r) => !lag.includes(r)) }
+  const byslug = new Map(repos.map((r) => [r.slug, r]))
+  // A lagging pin must not hide an unreadable vendored version on the same row: that one stays red.
+  const copyUnreadable = (r) => r.kind === 'ref' && copyGap(byslug.get(r.slug), canonical) === 'unknown'
+  const lag = rows.filter((r) => r.kind !== 'error' && LAGGING.includes(r.gap) && !copyUnreadable(r))
+  const broken = rows.filter((r) => !lag.includes(r)).map((r) => (copyUnreadable(r) && LAGGING.includes(r.gap) ? { slug: r.slug, pin: `vendored kit ${byslug.get(r.slug).kitVersion || 'unreadable'}`, gap: 'unknown', kind: 'vendored' } : r))
+  return { lag, broken }
 }
 
 /** One digest line naming the lagging repositories; empty when none lag. */
