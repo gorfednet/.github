@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T01:02:41.555Z",
-  "renderedAt": "2026-12-03T01:02:41.555Z",
+  "generatedAt": "2026-12-03T02:42:54.087Z",
+  "renderedAt": "2026-12-03T02:42:54.087Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -45,7 +45,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.83.0",
+      "kitVersion": "0.85.0",
       "kitPin": {
         "ref": "main"
       },
@@ -55,7 +55,7 @@
       "slug": "gorfednet/subrythm.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 1,
       "noPrCount": 2,
       "idlePrCount": 3,
@@ -87,7 +87,7 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 4,
       "lapsedBacklogCount": 0,
       "noPrCount": 7,
       "idlePrCount": 0,
@@ -103,7 +103,7 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 6,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -119,13 +119,13 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 2,
       "noPrCount": 7,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.83.0",
+      "kitVersion": "0.85.0",
       "kitPin": {
         "ref": "main"
       },
@@ -167,7 +167,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 7,
       "lapsedBacklogCount": 1,
       "noPrCount": 6,
       "idlePrCount": 1,
@@ -185,15 +185,39 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 355,
-          "title": "STATUS.md pin-lag hint reads the new spec's own version string (row 2.18g)",
+          "number": 359,
+          "title": "fleet-status: kit lag is a report, not a red run (row 1.218)",
           "ageDays": 0,
           "labels": [],
           "draft": false,
           "review": "findings",
-          "headSha": "24b9bdef88a1ac2c42b97e5ccc14225c36bdb49b",
+          "headSha": "447694f2c8447cce883b0506589320803ba71e55",
           "ci": "pending",
-          "next": "merge (checks and review clean)",
+          "next": "Desk: Fable read, then label",
+          "author": "gorfednet"
+        },
+        {
+          "number": 358,
+          "title": "CI runs ship-bot's and capacity's test suites (row 1.217)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "clean",
+          "headSha": "b248e8ffefc2cb485306ce77411a108630d34b03",
+          "ci": "pending",
+          "next": "Desk: Fable read, then label",
+          "author": "gorfednet"
+        },
+        {
+          "number": 356,
+          "title": "Kit check: footer items align at six widths (row 1.215)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "findings",
+          "headSha": "2cd65e52301acadd09a35ab083c00792d4c4f642",
+          "ci": "green",
+          "next": "Desk: Fable read, then label",
           "author": "gorfednet"
         },
         {
@@ -839,7 +863,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "09d597430b0c3ea28991a10e1186183b2b6a5cd7",
+      "mainSha": "4f7ae998b1fbe5fa6ec1ee83826b1d0c13b847e2",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.85.0",
@@ -859,7 +883,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 10,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
@@ -934,7 +958,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 43
+        "unreleasedDays": 44
       }
     },
     {
@@ -957,7 +981,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 9,
       "lapsedBacklogCount": 45,
       "noPrCount": 10,
       "idlePrCount": 5,
@@ -973,9 +997,9 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 5,
-      "noPrCount": 6,
+      "noPrCount": 7,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -1080,7 +1104,7 @@
         {
           "number": 4,
           "title": "fix: --help exit code, drop arbitrary ratingKey length cap",
-          "ageDays": 11,
+          "ageDays": 12,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1122,7 +1146,7 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 28,
       "noPrCount": 8,
       "idlePrCount": 0,
@@ -1156,8 +1180,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-02T02:41:06.235Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-03T02:42:54.087Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1205,11 +1229,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-03T01:02:41.555Z",
+    "measuredAt": "2026-12-03T02:42:54.087Z",
     "counts": {
       "pr": {
-        "total": 150,
-        "orphans": 88
+        "total": 162,
+        "orphans": 100
       },
       "session": null,
       "worktree": null,
@@ -1220,6 +1244,30 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#359",
+        "label": "fleet-status: kit lag is a report, not a red run (row 1.218)",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#358",
+        "label": "CI runs ship-bot's and capacity's test suites (row 1.217)",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#356",
+        "label": "Kit check: footer items align at six widths (row 1.215)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1493,13 +1541,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 80,
+    "hiddenPrivate": 89,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-03T01:04:03.253Z",
-    "branches": 48,
+    "measuredAt": "2026-12-03T02:44:27.960Z",
+    "branches": 50,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
