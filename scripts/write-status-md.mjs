@@ -15,11 +15,18 @@ import { renderInventory } from './lib/inventory.mjs'
 import { digestLine, isWeeklyDay, renderDotgithub } from './dotgithub-hygiene.mjs'
 import { kitSummary } from './lib/kit-version.mjs'
 
+/** The roll-order clause for a patch tag, from the new spec's own version string (plan row 2.18g); neutral when it can't be read. */
+function patchHint(p) {
+  if (p.specKind === 'patch') return 'a patch: the spec carries the patch, so consumers first, pin last'
+  if (p.specKind === 'same') return p.hashDiffers ? 'the spec still says the pin\'s version but its hash differs: list both hashes in the pin and move it first' : 'the spec is unchanged: no copy to move'
+  return 'a patch: read the new spec\'s version string and hash before choosing the roll order'
+}
+
 /** One line when the kit's AI Use Levels pin lags upstream or could not be compared; empty when current (plan row 2.18e). */
 export function aiUsePinLine(p) {
   if (!p) return ''
   if (p.error) return `AI Use Levels pin: not compared (${p.error}).`
-  return p.behind ? `AI Use Levels pin lags: kit pins ${p.pin}, latest release is ${p.latest}${p.newMinor ? ' (a new minor: consumers first, pin last)' : ' (a patch: list both hashes in the pin and move it first)'}.` : ''
+  return p.behind ? `AI Use Levels pin lags: kit pins ${p.pin}, latest release is ${p.latest}${p.newMinor ? ' (a new minor: consumers first, pin last)' : ` (${patchHint(p)})`}.` : ''
 }
 
 /** The canonical kit version: this repository's own manifest, which is what a refresh pulls. */
