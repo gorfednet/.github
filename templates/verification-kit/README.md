@@ -33,6 +33,7 @@ an ignore rule that did not cover them.
 | `bin/mutation-canary.mjs` | A guard nobody has ever seen fail being counted as coverage. |
 | `bin/check-voice.mjs` | Copy drifting back to praise-then-pivot summaries, software metaphors, "delivers value" and "Learn more" links, and warns on runs of "I" openers and commas that join sentences. Enforces the checkable half of [`docs/content-guidelines.md`](../../docs/content-guidelines.md). |
 | `bin/check-privacy-date.mjs` | A privacy page's "last changed" date going stale after a policy edit, or moving with no edit behind it. Reads the pull request's own diff and the commit dates, never the network, and fails closed on a missing page, region or date. Rule V78. Warning-only until hardened (`PRIVACY_DATE_ENFORCE=1` fails). |
+| `assets/ai-use-item/` | The AI Use footer item written nine times, each with its own baseline fault. One stylesheet (`ai-use-item.css`), the markup contract (`ai-use-item.html`) and a README with the custom properties and the Popover hook. A static site that can't serve the kit path lists a served copy in `kit-copies.json`; `refresh-kit` writes it and `check-kit-drift` holds it. Plan row 1.216a, design `docs/design/2026-12-footer-shared-item.md`. |
 | `bin/check-footer-alignment.mjs` | A footer item (the AI Use button, Terms, the copyright) sitting off its neighbours: another baseline, size or line-height, overlapping, or off the right edge, at 1440, 1024, 768, 414, 375 and 320 px. Measures in Chromium from the site's own `verification-kit/footer-align.json` (starter in `templates/footer-align.json`), fails closed on a selector that matches nothing or a run that measured fewer items than configured. `mode: "warn"` with a `planRow` for a site that does not pass yet. Rule V79, plan row 1.215. |
 | `bin/check-ai-use-version.mjs` | A vendored AI Use Levels spec staying at an old version after a release, or being edited in place. Finds the spec by its content, compares to `lib/ai-use-levels-pin.json` in this kit and never to the network, and reads the same spec re-indented as current. Enforced in the gate: a stale or edited copy fails the job. A repository known to carry a copy sets the gate's `require-ai-use-spec` input, so a copy that is renamed or put under a fixtures directory fails instead of reading as none. Plan rows 2.18 and 2.18a. |
 | `bin/check-links.mjs` | A built page linking to a page, asset, font or #fragment the build does not contain. Reads every page and stylesheet under the root, not a sample. Outbound links are not read: someone else's server belongs in a scheduled report. |
@@ -224,6 +225,14 @@ release behind** fails again, and so does being behind at all once the tolerance
 expires on 2026-12-15, because an undated leniency becomes permanent by accident.
 Being *ahead* of canonical fails too: it means the kit was edited here and
 version-bumped, which the hash comparison alone would read as staleness.
+
+A project that serves a kit file from another path (a static site and the AI Use
+stylesheet) lists it in `kit-copies.json` at the project root, beside the kit:
+`{ "copies": [ { "from": "assets/ai-use-item/ai-use-item.css", "to": "public/ai-use-item.css" } ] }`.
+`refresh-kit` writes each `to` from its `from`. The drift check fails a copy that is
+missing or differs, offline included, and fails an unreadable or empty list, a
+`from` the kit doesn't ship, and a `to` that leaves the project or lands inside the
+kit. A project with no `kit-copies.json` is unaffected.
 
 Local integrity is checked without a network. Staleness needs one, and **fails
 closed** when it cannot reach the canonical manifest: a check that reports

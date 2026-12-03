@@ -81,6 +81,21 @@ function fetchText(url) {
 
 const { kit, dryRun } = parseArgs(process.argv.slice(2))
 
+/*
+ * Served copies (plan row 1.216a) live in lib/kitCopies.mjs. It is loaded only when the project
+ * has a kit-copies.json: a refresh from a kit that predates the module can't have it yet, and a
+ * project with no list needs nothing. A list with no module is an error, never a skip.
+ */
+async function loadKitCopies() {
+  if (!existsSync(join(kit, '..', 'kit-copies.json'))) return null
+  try {
+    return await import(new URL('../lib/kitCopies.mjs', import.meta.url).href)
+  } catch (cause) {
+    console.error(`\n✗ refresh-kit: kit-copies.json is present but lib/kitCopies.mjs could not load (${cause.message}).\n`)
+    process.exit(1)
+  }
+}
+
 let manifest
 try {
   manifest = JSON.parse(fetchText(`${RAW}/MANIFEST.json`))
@@ -126,6 +141,12 @@ if (dryRun) {
   for (const rel of files) console.log(`  write   ${kit}/${rel}`)
   for (const rel of Object.keys(manifest.companions ?? {})) console.log(`  write   ${rel}`)
   for (const rel of wouldRemove) console.log(`  REMOVE  ${kit}/${rel}`)
+  try {
+    for (const { from, to } of (await loadKitCopies())?.readKitCopies(kit, manifest.files) ?? []) console.log(`  copy    ${kit}/${from} -> ${to}`)
+  } catch (cause) {
+    console.error(`\n✗ refresh-kit: ${cause.message}\n`)
+    process.exit(1)
+  }
   process.exit(0)
 }
 
@@ -165,6 +186,19 @@ for (const rel of kitFiles(kit)) {
 }
 
 /*
+ * Served copies (plan row 1.216a): a project that lists kit files in kit-copies.json gets each one
+ * written to its served path. `check-kit-drift` compares them, so a refresh that skipped this would
+ * leave the printed remedy unable to reach green. An invalid list is an error, never a skip.
+ */
+let copied = []
+try {
+  copied = (await loadKitCopies())?.writeKitCopies(kit, manifest.files) ?? []
+} catch (cause) {
+  console.error(`\n✗ refresh-kit: ${cause.message}\n`)
+  process.exit(1)
+}
+
+/*
  * See SUPERSEDED above. Compare this script's source as it was when the process
  * started against what now sits at the same path: if the refresh rewrote it,
  * the run that just finished used superseded logic and has to defer.
@@ -184,6 +218,7 @@ if (!process.env[SUPERSEDED] && readFileSync(SELF_PATH, 'utf8') !== SELF_AT_STAR
 console.log(
   `✓ refresh-kit: ${files.length} file(s) written to ${kit}/` +
     (companions.length > 0 ? ` and ${companions.length} shared document(s)` : '') +
+    (copied.length > 0 ? `, ${copied.length} served copy(ies)` : '') +
     `, v${before} → v${manifest.version}` +
     (removed.length > 0 ? `\n  removed ${removed.length} file(s) upstream no longer ships:` : '') +
     removed.map((rel) => `\n    ${kit}/${rel}`).join('') +

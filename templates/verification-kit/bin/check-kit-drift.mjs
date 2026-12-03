@@ -212,6 +212,30 @@ if (modified.length > 0 || missing.length > 0 || extra.length > 0) {
   )
 }
 
+/*
+ * Served copies (plan row 1.216a). A project that lists kit files in kit-copies.json serves them
+ * from another path, so a hand edit there would change what visitors get while the kit directory
+ * still hashes clean. Local, so it runs offline too, and it fails closed: an unreadable list, a
+ * missing copy and a differing copy are all errors.
+ */
+let servedCopies
+try {
+  // Loaded only when a list exists: a project with none needs nothing, and a list with no module is an error.
+  servedCopies = existsSync(join(kit, '..', 'kit-copies.json'))
+    ? (await import(new URL('../lib/kitCopies.mjs', import.meta.url).href)).checkKitCopies(kit, expected)
+    : { listed: 0, problems: [] }
+} catch (cause) {
+  die(`check-kit-drift: ${cause.message}\n\n  Fix the list, or refresh with:\n    ${REFRESH}`)
+}
+if (servedCopies.problems.length > 0) {
+  die(
+    `check-kit-drift: a served copy of a kit file does not match the kit.\n\n${servedCopies.problems.join('\n')}\n\n` +
+      '  A served copy is what visitors receive, so a hand edit there is the divergence this\n' +
+      '  check exists to stop. Upstream the change to gorfednet/.github, then refresh:\n' +
+      `    ${REFRESH}`,
+  )
+}
+
 if (offline) {
   // Loud and named, never a silent default: a run that skipped the staleness
   // half must not print the same tick as one that did it.
