@@ -6,11 +6,11 @@ Design note, 2 December 2026. Row 1.215 measures the footer (rule V79, .github P
 
 Nine sites outside the 4th Culture family each wrote their own AI Use button. They are gorfed.net, MoonMan, ssatcy.com, promptboi.com, denseware.com, blackpixelrecords.com, subrythm.com, gorfmusic.com and anal0g.org. The 1.215 sweep found 3 faults, all in the button rule:
 
-- `inline-flex` with `align-items: center` takes its baseline from the icon. anal0g.org was 3.0 to 3.4px low.
+- `inline-flex` with `align-items: center` takes its baseline from the icon. anal0g.org was 3.0 to 3.4px low until its PR 56 moved the button to `inline-block`.
 - A button doesn't inherit `line-height`. gorfed.net, blackpixelrecords.com and gorfmusic.com fail on it today.
 - A `min-height` touch target changes the line box unless the row aligns on the baseline.
 
-Eight of the 9 use `inline-flex` or `flex` with centred items. Four pass today by luck of their neighbours, so the next edit can break them. The 4th Culture family (4thcltr.com, heuristics, papers) already shares one footer from 4thcltr.com and passes. It stays out of this.
+anal0g.org now passes by design. The other 8 use `inline-flex` or `flex` with centred items. Four pass today by luck of their neighbours, so the next edit can break them. The 4th Culture family (4thcltr.com, heuristics, papers) already shares one footer from 4thcltr.com and passes. It stays out of this.
 
 ## Decision: one item, shipped in the kit
 
@@ -40,7 +40,7 @@ The overlay hook is the Popover API: `popovertarget="ai-use-panel"` on the butto
 
 | Order | Site | Today | Risk |
 |---|---|---|---|
-| 1 | anal0g.org | passes, already `inline-block` | Low. Pilot: closest to the target |
+| 1 | anal0g.org | passes since PR 56, `inline-block` | Low. Pilot: closest to the target |
 | 2 | gorfed.net | fails line-height | Medium. Its 2.75rem touch target moves to the hit area |
 | 3 | blackpixelrecords.com | fails line-height | Low. Static, one rule |
 | 4 | gorfmusic.com | fails line-height | Medium. Tailwind utilities on the button must go |
@@ -65,6 +65,6 @@ Right edges and one baseline become rule V79 in `docs/verification-rules.md`, wi
 ## Owner decisions
 
 1. Ship the item through the verification kit. The other homes were 4thcltr.com's footer vendor and the ai-use-levels repository. **Recommended: yes.** The kit already reaches every site and blocks hand edits.
-2. Move the 4 sites that pass today as well. **Recommended: yes**, after the failing ones. Passing by luck is the fault that keeps coming back.
+2. Move the 4 sites that pass today by luck as well. **Recommended: yes**, after the failing ones. Passing by luck is the fault that keeps coming back.
 3. Keep the 4th Culture family on its own shared footer. **Recommended: yes.** It passes. On 28 November 2026 you asked that only that family share the fat footer.
 4. The 1.170 candidate rule becomes V79 and stays out of the content guidelines. **Recommended: yes.**
