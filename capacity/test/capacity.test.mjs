@@ -406,3 +406,16 @@ test('production wiring: the top call is 6 samples 5 seconds apart with a timeou
   assert.ok(top.timeout >= 6 * 5 * 1000, 'timeout must cover the 25 s the samples take')
   assert.deepEqual(out, { backup: 'Time Machine', idlePct: 78 })
 })
+
+test('the default exec runs every probe under LC_ALL=C, so a comma-decimal locale cannot print 9,71% idle', () => {
+  const dir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-path-'))
+  const stub = (name, body) => fsMod.writeFileSync(pathMod.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  stub('tmutil', 'echo "Running = 1;"')
+  stub('top', 'if [ "$LC_ALL" = C ]; then v=5.71; else v=5,71; fi\nfor i in 1 2 3 4 5 6; do echo "CPU usage: 20% user, 5% sys, $v% idle"; done')
+  const saved = { PATH: process.env.PATH, LC_ALL: process.env.LC_ALL }
+  process.env.PATH = `${dir}:${saved.PATH}`; process.env.LC_ALL = 'de_DE.UTF-8'
+  try { assert.deepEqual(backupInputs(), { backup: 'Time Machine', idlePct: 5.71 }) } finally {
+    process.env.PATH = saved.PATH
+    if (saved.LC_ALL === undefined) delete process.env.LC_ALL; else process.env.LC_ALL = saved.LC_ALL
+  }
+})

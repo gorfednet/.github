@@ -301,7 +301,7 @@ export async function afterRun({ helpers, home, pushOps, log = console.log, root
 }
 
 /** Backup state and, only while one runs, CPU idle (6 samples 5 seconds apart, about 25 seconds; the first is dropped). Any failure leaves the load rule in force. */
-export function backupInputs(exec = (cmd, args, timeout = 10000) => execFileSync(cmd, args, { timeout }).toString()) {
+export function backupInputs(exec = (cmd, args, timeout = 10000) => execFileSync(cmd, args, { timeout, env: { ...process.env, LC_ALL: 'C' } }).toString()) { // LC_ALL=C: a comma-decimal locale prints `9,71% idle`, which reads as 71
   const backup = detectBackup(exec)
   if (!backup) return { backup: null, idlePct: null }
   let idlePct = null
