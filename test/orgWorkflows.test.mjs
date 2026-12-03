@@ -726,14 +726,15 @@ describe('production-healthcheck workflow', () => {
     const kit = readFileSync(join(WORKFLOWS, 'verification-kit.yml'), 'utf8')
     // Counts come from node:test's TAP summary inside ci-tool-tests.sh, not a grep of `ok` lines.
     const floorOf = (dir) => {
-      const m = new RegExp(`bash scripts/ci-tool-tests\\.sh ${dir.replace('.', '\\.')} (\\d+) \\d+\n`).exec(kit)
+      // A real step line only: `run:` at the start of the line, so a commented-out invocation never satisfies this.
+      const m = new RegExp(`^\\s+run: bash scripts/ci-tool-tests\\.sh ${dir.replace('.', '\\.')} (\\d+) \\d+$`, 'm').exec(kit)
       assert.ok(m, `no floor found on the ${dir} suite run`)
       return Number(m[1])
     }
-    // Real runs: 501 kit tests, 1,755 org guards. A floor below 90% of either passes with a tenth deleted.
+    // Runner counts: 501 kit tests, 1,781 org guards. A floor below 90% of either passes with a tenth deleted.
     assert.ok(floorOf('templates/verification-kit') >= 450, 'the kit suite floor is too far under its count')
-    assert.ok(floorOf('.') >= 1580, 'the org guards floor is too far under its count')
-    assert.ok(!/node --test[^\n]*'test\/\*\.test\.mjs'/.test(kit), 'the org guards run bare, with no executed count')
+    assert.ok(floorOf('.') >= 1600, 'the org guards floor is too far under its count')
+    assert.ok(!/^\s+run: node --test[^\n]*'test\/\*\.test\.mjs'/m.test(kit), 'the org guards run bare, with no executed count')
   })
 
   /**

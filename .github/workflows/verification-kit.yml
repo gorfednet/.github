@@ -62,15 +62,16 @@ jobs:
       # tool-tests.yml. Floor: 5% under the 501 tests a real run reports
       # (24 files). An empty glob, a failure, a cancel or a todo fails it.
       - name: Unit and behavioural tests
+        if: ${{ !cancelled() }}
         run: bash scripts/ci-tool-tests.sh templates/verification-kit 476 0
 
       # Guards on this repository's own workflows. Every project inherits its
       # CI from one of them, so a gap here is a gap in fifteen places.
       - name: Org workflow guards
         if: ${{ !cancelled() }}
-        # Floor: 5% under the 1,755 tests a real run reports (58 files), so a
+        # Floor: 5% under the 1,781 tests the runner executes (58 files; a local run counts about 26 fewer because the rg half of noSmbGuard skips without rg on PATH), so a
         # deleted file or a skipped suite is red, not green (plan row 1.219).
-        run: bash scripts/ci-tool-tests.sh . 1667 0
+        run: bash scripts/ci-tool-tests.sh . 1692 0
 
       # The shared deploy helper's own suite, which nothing ran until now. Every
       # static site in the fleet sources this script from a sibling checkout, so
