@@ -146,6 +146,17 @@ describe('the CLI on a bad config', () => {
   })
 })
 
+describe('isLoopback', () => {
+  it('accepts exactly localhost, 127.0.0.1 and [::1], with any port', async () => {
+    const { isLoopback } = await import('../bin/check-footer-alignment.mjs')
+    for (const url of ['http://localhost:4173', 'http://127.0.0.1:8080/x', 'http://[::1]:3000']) assert.equal(isLoopback(url), true, url)
+  })
+  it('refuses a DNS name that merely starts like one, and any other address', async () => {
+    const { isLoopback } = await import('../bin/check-footer-alignment.mjs')
+    for (const url of ['http://127.0.0.1.nip.io', 'http://127.example.com', 'http://localhost.example.com', 'http://127.0.0.2', 'https://example.com']) assert.equal(isLoopback(url), false, url)
+  })
+})
+
 describe('the static server', () => {
   it('answers 400 to a bad percent sequence instead of crashing the checker', async () => {
     const { serve } = await import('../bin/check-footer-alignment.mjs')

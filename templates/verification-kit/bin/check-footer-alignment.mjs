@@ -111,8 +111,8 @@ function measureInPage({ items, footer }) {
 }
 
 export function isLoopback(url) {
-  const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
-  return host === 'localhost' || host === '::1' || /^127\./.test(host)
+  // Exact names only. A prefix test lets 127.0.0.1.nip.io or 127.example.com, which resolve over the network, through.
+  return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)
 }
 
 export async function run(rawConfig, { report = false, requireFrom = process.env.PLAYWRIGHT_CORE ?? process.cwd() } = {}) {
