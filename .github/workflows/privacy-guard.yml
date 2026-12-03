@@ -14,7 +14,10 @@ name: privacy-guard
 # not a variable, so the log masks it. Actions masks each line of a multi-line secret
 # on its own; it masks a comma-separated one only as a whole string, so one name per
 # line is the format. Unset or empty, the guard fails closed with a message. A pull
-# request from a fork gets no secrets, so it fails closed too.
+# request from a fork gets no secrets, so it fails closed too. A pull request Dependabot
+# opens reads Dependabot secrets in place of Actions secrets, so the same value is also
+# set as the Dependabot secret PRIVATE_REPOS. Without it every Dependabot pull request
+# here fails closed (exit 2), as 338 and 348 did on 2 December 2026 (plan row 1.242).
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]

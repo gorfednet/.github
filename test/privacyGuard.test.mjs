@@ -432,6 +432,9 @@ describe('privacy guard: it fails closed rather than pass having read nothing', 
     const r = guard({ after: { 'ok.md': 'clean\n' }, env: { PRIVATE_REPOS: undefined } })
     assert.equal(r.status, 2, r.out)
     assert.match(r.out, /PRIVATE_REPOS is unset or empty/)
+    // A Dependabot run sees only Dependabot secrets: the message names that store, or
+    // the next empty-secret failure on a Dependabot PR is read as a fault in the guard.
+    assert.match(r.out, /Dependabot secret PRIVATE_REPOS/)
   })
 
   it('fails when PRIVATE_REPOS holds only separators', () => {
