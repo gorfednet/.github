@@ -10,7 +10,8 @@
 #   "$RUNNER_TEMP/pw/node_modules/.bin/playwright-core" install chromium
 # and sets PLAYWRIGHT_CORE: ${{ runner.temp }}/pw on the footer check step.
   footer:
-    runs-on: ${{ fromJSON(vars.HEAVY_RUNS_ON) }}
+    # A public repository runs hosted and never sets HEAVY_RUNS_ON; a private one uses the pool label.
+    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || vars.HEAVY_RUNS_ON) }}
     timeout-minutes: 15
     permissions:
       contents: read
