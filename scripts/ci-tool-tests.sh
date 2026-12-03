@@ -4,7 +4,7 @@
 #   scripts/ci-tool-tests.sh <suite dir> <floor> <skipped>
 #
 # <suite dir> holds test/*.test.mjs. <floor> is the fewest passing tests that proves the suite ran
-# (set about 5% under the count the runner reported). <skipped> is the exact number of tests the suite
+# (a positive number, set about 5% under the count the runner reported). <skipped> is the exact number of tests the suite
 # skips on this runner (the macOS-only ones, skipped by name inside the test files). A skip count that
 # moves either way is an error: a test skipped for a new reason, or a skip that stopped skipping, is a
 # decision a person makes, never a silent change.
@@ -15,7 +15,7 @@
 set -uo pipefail
 
 dir="${1:-}"; floor="${2:-}"; want_skipped="${3:-}"
-if [[ -z "${dir}" || ! "${floor}" =~ ^[0-9]+$ || ! "${want_skipped}" =~ ^[0-9]+$ ]]; then
+if [[ -z "${dir}" || ! "${floor}" =~ ^[1-9][0-9]*$ || ! "${want_skipped}" =~ ^[0-9]+$ ]]; then
   echo "usage: ci-tool-tests.sh <suite dir> <floor> <skipped>" >&2
   exit 2
 fi

@@ -1,11 +1,12 @@
 {
   "label": "2026-12-03-tool-tests-expected-check",
-  "note": "Plan row 1.217: tool-tests.yml runs ship-bot's and capacity's suites on every pull request in gorfednet/.github. Adds its job name beside kit and guard, as config.example.json now does. Apply after that pull request merges: until the workflow is on main the name cannot have run, hence allowUnseen.",
+  "note": "Plan row 1.217: tool-tests.yml runs ship-bot's and capacity's suites on every pull request in gorfednet/.github. A patch REPLACES the whole expectedChecks key (no merge), so this list is the live row's current list plus the new name: kit, guard, trailers / trailers (applied by 2026-11-28-trailers-expected-check, backup config.json.bak-2026-11-28-trailers-expected-check) and tool-tests. Compare it with the live row before applying; if the live row has changed since, edit this list first, or the missing name's gate is silently dropped. Apply after the pull request merges: until the workflow is on main the name cannot have run, hence allowUnseen. Every .github pull request open when this is applied, with no push after the merge, has no tool-tests run on its head and reads expected-missing until main is merged into it.",
   "repos": {
     "gorfednet/.github": {
       "expectedChecks": [
         "kit",
         "guard",
+        "trailers / trailers",
         "tool-tests"
       ]
     }

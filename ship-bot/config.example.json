@@ -660,6 +660,7 @@
       "expectedChecks": [
         "kit",
         "guard",
+        "trailers / trailers",
         "tool-tests"
       ],
       "note": "guard is the privacy-guard.yml job (plan row 1.30); tool-tests is tool-tests.yml, ship-bot's and capacity's own suites (row 1.217). A pull request whose workflow never starts shows no check run at all, so it has to be expected by name."

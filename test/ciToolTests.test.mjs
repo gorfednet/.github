@@ -2,11 +2,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, readFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const script = new URL('../scripts/ci-tool-tests.sh', import.meta.url).pathname
+const example = JSON.parse(readFileSync(new URL('../ship-bot/config.example.json', import.meta.url), 'utf8'))
 const workflow = readFileSync(new URL('../.github/workflows/tool-tests.yml', import.meta.url), 'utf8')
 
 /** A suite dir whose tests are `pass` passing, `skip` skipped, `fail` failing. */
@@ -52,13 +53,48 @@ test('a skip count that moves either way fails', () => {
 test('an empty selection fails closed', () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tool-tests-')))
   mkdirSync(join(dir, 'test'))
-  const r = run(dir, 0, 0)
+  const r = run(dir, 1, 0)
   assert.equal(r.status, 1)
   assert.match(r.stderr, /No test files match/)
 })
 
-test('bad arguments are refused', () => {
+test('bad arguments are refused, a floor of 0 included', () => {
   assert.equal(spawnSync('bash', [script, 'x', 'abc', '0'], { encoding: 'utf8', env }).status, 2)
+  assert.equal(run(suite({ pass: 5 }), 0, 0).status, 2, 'a floor of 0 proves nothing')
+})
+
+test('a todo test fails', () => {
+  const dir = suite({ pass: 5 })
+  writeFileSync(join(dir, 'test', 'todo.test.mjs'), "import test from 'node:test'\ntest('t', { todo: true }, () => {})\n")
+  const r = run(dir, 5, 0)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /1 tests are marked todo/)
+})
+
+test('a cancelled test fails', () => {
+  const dir = suite({ pass: 5 })
+  writeFileSync(join(dir, 'test', 'hang.test.mjs'), "import test from 'node:test'\ntest('h', () => new Promise(() => {}))\n")
+  const r = run(dir, 5, 0)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /cancelled|failed/)
+})
+
+test('a missing summary fails closed', () => {
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), 'tool-tests-bin-')))
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 0\n')
+  chmodSync(join(bin, 'node'), 0o755)
+  const r = spawnSync('bash', [script, suite({ pass: 5 }), '5', '0'], { encoding: 'utf8', env: { ...env, PATH: `${bin}:${process.env.PATH}` } })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /TAP summary is missing a count/)
+})
+
+test('the ship-bot row expects tool-tests (a head whose workflow never starts is blocked) and keeps the trailers gate', () => {
+  const job = workflow.match(/^jobs:\n {2}([a-z-]+):/m)[1]
+  const row = example.repos.find((r) => r.slug === 'gorfednet/.github')
+  assert.ok(row.expectedChecks.includes(job))
+  assert.ok(row.expectedChecks.includes('trailers / trailers'))
+  const patch = JSON.parse(readFileSync(new URL('../ship-bot/patches/2026-12-03-tool-tests-expected-check.json', import.meta.url), 'utf8'))
+  assert.deepEqual(patch.repos['gorfednet/.github'].expectedChecks, row.expectedChecks, 'the patch replaces the whole key, so it must equal the example row')
 })
 
 test('the workflow runs both suites, each step with !cancelled(), no paths filter', () => {
