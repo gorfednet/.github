@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T20:36:20.046Z",
-  "renderedAt": "2026-12-03T20:36:20.046Z",
+  "generatedAt": "2026-12-03T22:35:27.934Z",
+  "renderedAt": "2026-12-03T22:35:27.934Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 12,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
       "idlePrCount": 7,
@@ -184,6 +184,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 367,
+          "title": "kit 0.88.0: pin Playwright in the footer job, set --ai-use-focus (row 1.250)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "findings",
+          "headSha": "36406a0434e15e1c06e4f38f1f3df48cd116bf4c",
+          "ci": "pending",
+          "next": "Desk: Fable read, then label",
+          "author": "gorfednet"
+        },
         {
           "number": 348,
           "title": "build(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 in /ship-bot/mutation in the npm-security group across 1 directory",
@@ -847,15 +859,16 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 9,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": null,
+      "kitVersion": "0.87.0",
       "kitPin": {
-        "none": true
+        "version": "0.87.0",
+        "vendored": true
       },
       "alertsOverdue": 8
     },
@@ -1126,7 +1139,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 27,
+      "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 24,
@@ -1193,11 +1206,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-03T20:36:20.046Z",
+    "measuredAt": "2026-12-03T22:35:27.934Z",
     "counts": {
       "pr": {
-        "total": 124,
-        "orphans": 60
+        "total": 126,
+        "orphans": 62
       },
       "session": null,
       "worktree": null,
@@ -1208,6 +1221,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#367",
+        "label": "kit 0.88.0: pin Playwright in the footer job, set --ai-use-focus (row 1.250)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1481,13 +1502,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 52,
+    "hiddenPrivate": 53,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-03T20:37:16.552Z",
-    "branches": 47,
+    "measuredAt": "2026-12-03T22:36:33.516Z",
+    "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
