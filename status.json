@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T14:31:52.878Z",
-  "renderedAt": "2026-12-04T14:31:52.878Z",
+  "generatedAt": "2026-12-04T16:32:03.554Z",
+  "renderedAt": "2026-12-04T16:32:03.554Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -229,7 +229,7 @@
         {
           "number": 306,
           "title": ".github: B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
-          "ageDays": 6,
+          "ageDays": 7,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -826,11 +826,11 @@
       "idlePrs": [
         {
           "number": 306,
-          "idleDays": 6
+          "idleDays": 7
         },
         {
           "number": 297,
-          "idleDays": 6
+          "idleDays": 7
         },
         {
           "number": 270,
@@ -892,7 +892,7 @@
         {
           "number": 8,
           "title": "Drain: Acid3 sample fixtures",
-          "ageDays": 20,
+          "ageDays": 21,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -917,7 +917,7 @@
         },
         {
           "number": 8,
-          "idleDays": 20
+          "idleDays": 21
         }
       ],
       "duplicatePrs": [],
@@ -1014,22 +1014,10 @@
           "ageDays": 0,
           "labels": [],
           "draft": true,
-          "review": "findings",
-          "headSha": "ee080c8c02ad5f695c302559c0e8c466ab574363",
-          "ci": "green",
-          "next": "Merge once the review is clean (`claude review` commented once).",
-          "author": "gorfednet"
-        },
-        {
-          "number": 36,
-          "title": "Spec 1.3.1: a site-footer row in section 8",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
           "review": "clean",
-          "headSha": "69e5cfa925ee91f9a1b9501fbb1d59a236267e93",
+          "headSha": "297f3e5bc7d24f08557b0af40e86fcd88ac972b2",
           "ci": "green",
-          "next": "Merge once the review is clean on the new head.",
+          "next": "Merge once the review is clean (`claude review` commented once for round 2).",
           "author": "gorfednet"
         },
         {
@@ -1069,7 +1057,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "8f66b44a5ba74fb93512741cba61be3e90f97379",
+      "mainSha": "539600548131e48759b2ab4429ceeabaf743db28",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -1079,10 +1067,10 @@
       "alertsOverdue": 0,
       "face": {
         "description": true,
-        "homepage": false,
+        "homepage": true,
         "topics": 11,
-        "release": "v1.3.0",
-        "unreleasedDays": 13
+        "release": "v1.3.1",
+        "unreleasedDays": 0
       }
     },
     {
@@ -1154,7 +1142,7 @@
       "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
-      "idlePrCount": 22,
+      "idlePrCount": 23,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1218,10 +1206,10 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-04T14:31:52.878Z",
+    "measuredAt": "2026-12-04T16:32:03.554Z",
     "counts": {
       "pr": {
-        "total": 129,
+        "total": 128,
         "orphans": 63
       },
       "session": null,
@@ -1519,7 +1507,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-04T14:32:50.380Z",
+    "measuredAt": "2026-12-04T16:33:00.864Z",
     "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
@@ -1533,8 +1521,10 @@
   },
   "aiUsePin": {
     "pin": "v1.3.0",
-    "latest": "v1.3.0",
-    "behind": false,
-    "newMinor": false
+    "latest": "v1.3.1",
+    "behind": true,
+    "newMinor": false,
+    "specKind": "same",
+    "hashDiffers": false
   }
 }
