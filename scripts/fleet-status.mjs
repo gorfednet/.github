@@ -70,10 +70,13 @@ export function nextItem(body) {
  * green, red, pending or none for one commit, from the REST results a fine-grained token can read:
  * `runs` is the `workflow_runs` array of `actions/runs?head_sha=` and `status` the combined commit status.
  * Only the latest run of each workflow counts, so a re-run replaces the attempt it superseded.
+ * Comment-triggered runs (`issue_comment`, the review caller) are ignored: they record the default branch head as head_sha
+ * and concurrency cancels them, so they say nothing about the commit's own CI.
  */
 export function ciState(runs, status = null) {
   const latest = new Map()
   for (const run of Array.isArray(runs) ? runs : []) {
+    if (run.event === 'issue_comment') continue
     const key = run.workflow_id ?? run.name ?? run.id
     const seen = latest.get(key)
     if (!seen || (run.run_number ?? 0) > (seen.run_number ?? 0) || ((run.run_number ?? 0) === (seen.run_number ?? 0) && (run.run_attempt ?? 1) > (seen.run_attempt ?? 1))) latest.set(key, run)

@@ -109,6 +109,15 @@ describe('helpers', () => {
     // A re-run replaces the failed attempt of the same workflow.
     assert.equal(ciState([done('failure'), done('success', { run_number: 2 })]), 'green')
   })
+  it('ciState ignores comment-triggered runs but not push or pull_request runs', () => {
+    const done = (conclusion, extra = {}) => ({ workflow_id: 1, status: 'completed', conclusion, run_number: 1, ...extra })
+    const cancelledReview = done('cancelled', { workflow_id: 9, event: 'issue_comment', run_number: 5 })
+    assert.equal(ciState([done('success', { event: 'push' }), cancelledReview]), 'green')
+    assert.equal(ciState([done('failure', { event: 'push' }), cancelledReview]), 'red')
+    assert.equal(ciState([done('cancelled', { event: 'pull_request' })]), 'red')
+    assert.equal(ciState([done('success'), done('cancelled', { workflow_id: 9 })]), 'red')
+    assert.equal(ciState([cancelledReview]), 'none')
+  })
   it('recentLines counts only lines dated in the last 7 days', () => {
     const text = '2026-11-06 a\n2026-11-01 b\n2026-10-31 c\nundated\n2026-11-09 future'
     assert.equal(recentLines(text, '2026-11-07'), 2)
