@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T01:16:57.459Z",
-  "renderedAt": "2026-12-04T01:16:57.459Z",
+  "generatedAt": "2026-12-04T02:34:50.420Z",
+  "renderedAt": "2026-12-04T02:34:50.420Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -8,7 +8,7 @@
       "mainRed": false,
       "openPrCount": 17,
       "lapsedBacklogCount": 26,
-      "noPrCount": 81,
+      "noPrCount": 82,
       "idlePrCount": 10,
       "duplicatePrCount": 0,
       "dependabotRedCount": 9,
@@ -57,7 +57,7 @@
       "mainRed": false,
       "openPrCount": 2,
       "lapsedBacklogCount": 1,
-      "noPrCount": 2,
+      "noPrCount": 3,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -89,7 +89,7 @@
       "mainRed": false,
       "openPrCount": 1,
       "lapsedBacklogCount": 0,
-      "noPrCount": 7,
+      "noPrCount": 8,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -121,7 +121,7 @@
       "mainRed": false,
       "openPrCount": 2,
       "lapsedBacklogCount": 2,
-      "noPrCount": 7,
+      "noPrCount": 8,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -153,7 +153,7 @@
       "mainRed": false,
       "openPrCount": 1,
       "lapsedBacklogCount": 0,
-      "noPrCount": 1,
+      "noPrCount": 2,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -169,7 +169,7 @@
       "mainRed": false,
       "openPrCount": 3,
       "lapsedBacklogCount": 1,
-      "noPrCount": 6,
+      "noPrCount": 8,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -839,7 +839,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "cd85a019815b3dc419d763377e3e3b64389f6347",
+      "mainSha": "cbb538e86edf12b242bafd1d0ce4b25b63301618",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.88.0",
@@ -935,7 +935,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 44
+        "unreleasedDays": 45
       }
     },
     {
@@ -960,7 +960,7 @@
       "mainRed": false,
       "openPrCount": 6,
       "lapsedBacklogCount": 45,
-      "noPrCount": 10,
+      "noPrCount": 11,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -1039,6 +1039,10 @@
           "ahead": 5
         },
         {
+          "branch": "spec/footer-mark-and-long-tool-lists",
+          "ahead": 1
+        },
+        {
           "branch": "worktree-validated-napping-parnas",
           "ahead": 1
         }
@@ -1077,7 +1081,7 @@
         {
           "number": 4,
           "title": "fix: --help exit code, drop arbitrary ratingKey length cap",
-          "ageDays": 12,
+          "ageDays": 13,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1134,7 +1138,7 @@
     {
       "slug": "gorfednet/ops",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 26,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
@@ -1153,8 +1157,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-03T02:42:54.087Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-04T02:34:50.420Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1202,7 +1206,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-04T01:16:57.459Z",
+    "measuredAt": "2026-12-04T02:34:50.420Z",
     "counts": {
       "pr": {
         "total": 127,
@@ -1495,7 +1499,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-04T01:18:13.640Z",
+    "measuredAt": "2026-12-04T02:36:10.062Z",
     "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
