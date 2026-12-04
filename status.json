@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T22:35:27.934Z",
-  "renderedAt": "2026-12-03T22:35:27.934Z",
+  "generatedAt": "2026-12-04T01:16:57.459Z",
+  "renderedAt": "2026-12-04T01:16:57.459Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 13,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
       "idlePrCount": 7,
@@ -185,15 +185,15 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 367,
-          "title": "kit 0.88.0: pin Playwright in the footer job, set --ai-use-focus (row 1.250)",
+          "number": 368,
+          "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
           "ageDays": 0,
           "labels": [],
-          "draft": false,
-          "review": "findings",
-          "headSha": "36406a0434e15e1c06e4f38f1f3df48cd116bf4c",
-          "ci": "pending",
-          "next": "Desk: Fable read, then label",
+          "draft": true,
+          "review": "not-run",
+          "headSha": "f57bf56fc95cfc70d93d305672b2da9439865526",
+          "ci": "green",
+          "next": "Desk: send this R2 diff to a Fable `reviewer`, then label if clean.",
           "author": "gorfednet"
         },
         {
@@ -839,10 +839,10 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "083bf6713e723e372f0e642db264cb7a55440d62",
+      "mainSha": "cd85a019815b3dc419d763377e3e3b64389f6347",
       "incidents7d": 0,
       "dependabotRed": 2,
-      "kitVersion": "0.87.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -880,7 +880,7 @@
         {
           "number": 9,
           "title": "README: replace the last em dash",
-          "ageDays": 12,
+          "ageDays": 13,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -913,7 +913,7 @@
       "idlePrs": [
         {
           "number": 9,
-          "idleDays": 12
+          "idleDays": 13
         },
         {
           "number": 8,
@@ -942,7 +942,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 6,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 3,
@@ -1009,15 +1009,15 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 23,
-          "title": "Spec 1.2.1: a site footer mark, and ordering a long Tool list",
-          "ageDays": 21,
+          "number": 36,
+          "title": "Spec 1.3.1: a site-footer row in section 8",
+          "ageDays": 0,
           "labels": [],
           "draft": true,
           "review": "not-run",
-          "headSha": "1ed66c421768e052a5a465ba913ea78f4cf2f594",
+          "headSha": "f7737573ce2481bf80c304dde72b09e53cdfd596",
           "ci": "green",
-          "next": "Owner confirms the 2 sentences and the draft tag, or corrects them",
+          "next": "Owner confirms the tag and the row.",
           "author": "gorfednet"
         },
         {
@@ -1047,10 +1047,6 @@
       "backlogOpen": [],
       "idlePrs": [
         {
-          "number": 23,
-          "idleDays": 21
-        },
-        {
           "number": 3,
           "idleDays": 38
         }
@@ -1070,7 +1066,7 @@
         "homepage": false,
         "topics": 11,
         "release": "v1.3.0",
-        "unreleasedDays": 12
+        "unreleasedDays": 13
       }
     },
     {
@@ -1138,11 +1134,11 @@
     {
       "slug": "gorfednet/ops",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 28,
+      "mainRed": true,
+      "openPrCount": 26,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
-      "idlePrCount": 24,
+      "idlePrCount": 22,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1206,11 +1202,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-03T22:35:27.934Z",
+    "measuredAt": "2026-12-04T01:16:57.459Z",
     "counts": {
       "pr": {
-        "total": 126,
-        "orphans": 62
+        "total": 127,
+        "orphans": 61
       },
       "session": null,
       "worktree": null,
@@ -1224,8 +1220,8 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#367",
-        "label": "kit 0.88.0: pin Playwright in the footer job, set --ai-use-focus (row 1.250)",
+        "ref": "#368",
+        "label": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
         "private": false,
         "lapsed": false
       },
@@ -1274,14 +1270,6 @@
         "repo": "gorfednet/ACID2REAPER",
         "ref": "#9",
         "label": "README: replace the last em dash",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
-        "repo": "gorfednet/ai-use-levels",
-        "ref": "#23",
-        "label": "Spec 1.2.1: a site footer mark, and ordering a long Tool list",
         "private": false,
         "lapsed": false
       },
@@ -1507,7 +1495,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-03T22:36:33.516Z",
+    "measuredAt": "2026-12-04T01:18:13.640Z",
     "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
