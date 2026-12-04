@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T18:33:44.596Z",
-  "renderedAt": "2026-12-04T18:33:44.596Z",
+  "generatedAt": "2026-12-04T20:32:21.605Z",
+  "renderedAt": "2026-12-04T20:32:21.605Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -214,7 +214,7 @@
         {
           "number": 338,
           "title": "build(deps): bump anthropics/claude-code-action from 1.0.276 to 1.0.290 in the actions group across 1 directory",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [
             "dependencies",
             "github_actions"
@@ -241,7 +241,7 @@
         {
           "number": 297,
           "title": "Register gorfednet/gorfednet (profile) with the fleet and ship-bot (plan row 1.81)",
-          "ageDays": 12,
+          "ageDays": 13,
           "labels": [],
           "draft": false,
           "review": "findings",
@@ -1058,8 +1058,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": null,
-        "unread": true
+        "unreleasedDays": 0
       }
     },
     {
@@ -1086,7 +1085,7 @@
       "idlePrs": [
         {
           "number": 4,
-          "idleDays": 12
+          "idleDays": 13
         }
       ],
       "duplicatePrs": [],
@@ -1195,7 +1194,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-04T18:33:44.596Z",
+    "measuredAt": "2026-12-04T20:32:21.605Z",
     "counts": {
       "pr": {
         "total": 126,
@@ -1488,7 +1487,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-04T18:34:38.717Z",
+    "measuredAt": "2026-12-04T20:33:17.141Z",
     "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
