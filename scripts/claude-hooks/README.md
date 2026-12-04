@@ -139,10 +139,11 @@ A hook on `Stop`, `StopFailure`, `Notification` and `PermissionRequest`. It appe
 A hook on `UserPromptSubmit` and `SessionStart`. In the Desk session only, it prints the owner's open items as additional context, so Desk opens its reply with what is waiting on him.
 
 - Desk session: the input's `session_id` equals `session` in `~/.desk/desk-session.json`. A missing, unreadable or non-matching file prints nothing.
-- Items: the `- [ ]` lines under `YOU:` in the Desk checklist (`control/desk/checklist.md` on the `desk-log` worktree of the private ops repository), up to the first blank line, in file order. At most 8, each cut to 200 characters, under the line `Owner open items (open the reply with these):`. Ticked `- [x]` lines never print. Nothing open prints nothing.
+- Items: the `- [ ]` lines under `YOU:` in the Desk checklist (`control/desk/checklist.md` on the `desk-log` worktree of the private ops repository), up to the first blank line, in file order. At most 8, each cut to 300 characters (a cut line ends with an ellipsis), then a last line `+N more in the checklist` when more are open, under the line `Owner open items (open the reply with these):`. Ticked `- [x]` lines never print. Nothing open prints nothing.
 - Never blocks, never changes a tool call, always exits 0. No network, no `gh`, no model call.
 - Install: copy the file to `~/.claude/hooks/desk-reminders.py` and merge `desk-reminders.settings.json` into the `hooks` block of `~/.claude/settings.json`, through an ops PR under `control/claude-home/`.
 - Test overrides: `DESK_SESSION_FILE`, `DESK_CHECKLIST_FILE`.
+- Limit: the hook is silent until the successor Desk arms `desk-waker --wait`, which writes `desk-session.json`. A stale file keeps feeding the retired Desk until then.
 - Tests: `test/deskReminders.test.mjs`. The truncation, line-cut and session-match tests were watched failing against a broken hook.
 
 ## desk-message-guard.py (plan row 1.62)

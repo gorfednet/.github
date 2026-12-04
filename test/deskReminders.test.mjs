@@ -22,6 +22,7 @@ function run({ input, sessionId = 'desk-1', checklist, raw, event = 'UserPromptS
     encoding: 'utf8',
     env: { PATH: process.env.PATH, DESK_SESSION_FILE: sessionFile, DESK_CHECKLIST_FILE: checklistFile },
   });
+  assert.equal(r.status, 0);
   let ctx = null;
   if (r.stdout) ctx = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
   return { r, ctx };
@@ -67,17 +68,43 @@ test('items stop at the first blank line', () => {
   assert.ok(ctx.endsWith('- [ ] a'));
 });
 
-test('12 open items truncate to the first 8, in file order', () => {
+test('12 open items truncate to the first 8, in file order, then a count line', () => {
   const { ctx } = run({ checklist: doc(list(12)) });
   const lines = ctx.split('\n');
-  assert.equal(lines.length, 9);
+  assert.equal(lines.length, 10);
   assert.equal(lines[1], '- [ ] item 1');
   assert.equal(lines[8], '- [ ] item 8');
+  assert.equal(lines[9], '+4 more in the checklist');
 });
 
-test('a 500-character line is cut to 200', () => {
+test('exactly 8 items print with no count line', () => {
+  const { ctx } = run({ checklist: doc(list(8)) });
+  assert.equal(ctx.split('\n').length, 9);
+  assert.ok(!ctx.includes('more in the checklist'));
+});
+
+test('a 500-character line is cut to 300 and ends with an ellipsis', () => {
   const { ctx } = run({ checklist: doc('- [ ] ' + 'x'.repeat(494)) });
-  assert.equal(ctx.split('\n')[1].length, 200);
+  const line = ctx.split('\n')[1];
+  assert.equal(line.length, 300);
+  assert.ok(line.endsWith('\u2026'));
+});
+
+test('a 300-character line is not cut', () => {
+  const { ctx } = run({ checklist: doc('- [ ] ' + 'x'.repeat(294)) });
+  const line = ctx.split('\n')[1];
+  assert.equal(line.length, 300);
+  assert.ok(!line.endsWith('\u2026'));
+});
+
+test('an indented "- [ ]" line is not printed', () => {
+  const { ctx } = run({ checklist: doc('- [ ] one\n  - [ ] nested') });
+  assert.ok(!ctx.includes('nested'));
+});
+
+test('an event other than UserPromptSubmit or SessionStart prints nothing', () => {
+  const { r } = run({ input: { hook_event_name: 'Stop', session_id: 'desk-1' }, checklist: doc('- [ ] one') });
+  assert.equal(r.stdout, '');
 });
 
 test('malformed input exits 0 silently', () => {

@@ -2,15 +2,19 @@
 # checklist items as hook additional context, so the reply opens with what is waiting on him.
 # Desk session = the input's session_id equals "session" in ~/.desk/desk-session.json. Missing, unreadable or
 # non-matching: print nothing. Items = the "- [ ]" lines under "YOU:" up to the first blank line, in file
-# order, at most 8, each cut to 200 characters. "- [x]" lines never print. Nothing open prints nothing.
+# order, at most 8, each cut to 300 characters (the last is an ellipsis when cut). More than 8 add a last line "+N more in the checklist". "- [x]" lines never print. Nothing open prints nothing.
 # No network, no gh, no model call. It never blocks, never changes a tool call, and always exits 0.
 # Test overrides: DESK_SESSION_FILE, DESK_CHECKLIST_FILE.
 import json, os, sys
 
 MAX_ITEMS = 8
-MAX_CHARS = 200
+MAX_CHARS = 300
 HEADER = 'Owner open items (open the reply with these):'
 DEFAULT_CHECKLIST = '~/Developer/gorfednet/ops/.claude/worktrees/desk-log/control/desk/checklist.md'
+
+
+def cut(line):
+    return line if len(line) <= MAX_CHARS else line[:MAX_CHARS - 1] + '\u2026'
 
 
 def open_items(text):
@@ -22,8 +26,11 @@ def open_items(text):
         if not line.strip():
             break
         if line.startswith('- [ ]'):
-            items.append(line.rstrip()[:MAX_CHARS])
-    return items[:MAX_ITEMS]
+            items.append(cut(line.rstrip()))
+    if len(items) > MAX_ITEMS:
+        more = len(items) - MAX_ITEMS
+        items = items[:MAX_ITEMS] + ['+%d more in the checklist' % more]
+    return items
 
 
 def context_for(inp, env=os.environ):
