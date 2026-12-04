@@ -1,20 +1,20 @@
 {
-  "generatedAt": "2026-12-04T10:32:00.064Z",
-  "renderedAt": "2026-12-04T10:32:00.064Z",
+  "generatedAt": "2026-12-04T12:36:05.088Z",
+  "renderedAt": "2026-12-04T12:36:05.088Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 18,
+      "mainRed": false,
+      "openPrCount": 17,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
       "idlePrCount": 10,
       "duplicatePrCount": 0,
       "dependabotRedCount": 9,
-      "kitVersion": "0.86.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
-        "version": "0.86.0",
+        "version": "0.88.0",
         "vendored": true
       },
       "alertsOverdue": 20
@@ -839,7 +839,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "cbb538e86edf12b242bafd1d0ce4b25b63301618",
+      "mainSha": "7cb0700db9d1af869d370beece8dbb356940bc05",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.88.0",
@@ -1009,6 +1009,32 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 40,
+          "title": "ai-use command, commit hook and reusable trailer check",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "9f22fdf20f87e0b4a444752e9332028aac7d2bfe",
+          "ci": "green",
+          "next": "Merge once the review is clean and CI is green.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 37,
+          "title": "Snippets so coding agents draft the AI-Use tag",
+          "ageDays": 0,
+          "labels": [
+            "ready-to-merge"
+          ],
+          "draft": false,
+          "review": "findings",
+          "headSha": "202e6e1e40349c9482646346caf7211ee18ded05",
+          "ci": "green",
+          "next": "Merge once the review is clean (round 2 left 1 Low, replied in its thread).",
+          "author": "gorfednet"
+        },
+        {
           "number": 36,
           "title": "Spec 1.3.1: a site-footer row in section 8",
           "ageDays": 0,
@@ -1057,7 +1083,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "9cff4015aedaedcb3be9cdd7bb8fdafe1cd96d3a",
+      "mainSha": "9298aa9d8567ecf4791156813d93b97b95be2bb4",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -1139,7 +1165,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 27,
+      "openPrCount": 26,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 22,
@@ -1206,11 +1232,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-04T10:32:00.064Z",
+    "measuredAt": "2026-12-04T12:36:05.088Z",
     "counts": {
       "pr": {
-        "total": 128,
-        "orphans": 62
+        "total": 129,
+        "orphans": 63
       },
       "session": null,
       "worktree": null,
@@ -1221,6 +1247,22 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/ai-use-levels",
+        "ref": "#40",
+        "label": "ai-use command, commit hook and reusable trailer check",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/ai-use-levels",
+        "ref": "#37",
+        "label": "Snippets so coding agents draft the AI-Use tag",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1494,12 +1536,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 54,
+    "hiddenPrivate": 53,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-04T10:32:49.696Z",
+    "measuredAt": "2026-12-04T12:37:12.090Z",
     "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
