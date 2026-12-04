@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T02:34:50.420Z",
-  "renderedAt": "2026-12-04T02:34:50.420Z",
+  "generatedAt": "2026-12-04T04:31:56.970Z",
+  "renderedAt": "2026-12-04T04:31:56.970Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -199,7 +199,7 @@
         {
           "number": 348,
           "title": "build(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 in /ship-bot/mutation in the npm-security group across 1 directory",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [
             "dependencies",
             "javascript"
@@ -1023,7 +1023,7 @@
         {
           "number": 3,
           "title": "Verification kit 0.48.0: the content guidelines and check-voice",
-          "ageDays": 38,
+          "ageDays": 39,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1158,7 +1158,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-04T02:34:50.420Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1206,7 +1206,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-04T02:34:50.420Z",
+    "measuredAt": "2026-12-04T04:31:56.970Z",
     "counts": {
       "pr": {
         "total": 127,
@@ -1499,7 +1499,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-04T02:36:10.062Z",
+    "measuredAt": "2026-12-04T04:32:47.951Z",
     "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
