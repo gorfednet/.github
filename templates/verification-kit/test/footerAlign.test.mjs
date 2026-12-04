@@ -167,3 +167,40 @@ describe('the static server', () => {
     } finally { server.close() }
   })
 })
+
+describe('roles, tap target and neighbour (row 1.251)', () => {
+  const rolePage = () => ({ ...page, rows: [{ name: 'bottom', items: [{ name: 'copy', selector: '.copy', role: 'copyright' }, { name: 'terms', selector: '.terms' }, { name: 'ai', selector: '.ai', role: 'ai-use' }] }] })
+  const tap = (over = {}) => ({ hitW: 60, hitH: 24, ...over })
+  const withTap = (ai = {}) => { const s = sheet(ai); for (const k of Object.keys(s)) s[k] = { hitW: 60, hitH: 24, ...s[k] }; return s }
+  const base = () => ({ mode: 'enforce', root: 'x', pages: [rolePage()] })
+
+  it('passes an ai-use item with a 24px tap target on the copyright line', () => {
+    const r = evaluate(rolePage(), 1440, withTap())
+    assert.deepEqual(r.problems, [])
+    assert.deepEqual(r.sharedLine, [{ row: 'bottom', width: 1440, shared: true }])
+  })
+  it('fails a tap target of 23px, passes 24px', () => {
+    assert.ok(checks(evaluate(rolePage(), 1440, withTap({ hitH: 23 }))).includes('tap-target'))
+    assert.ok(checks(evaluate(rolePage(), 1440, withTap({ hitW: 23.9 }))).includes('tap-target'))
+    assert.deepEqual(evaluate(rolePage(), 1440, withTap({ hitH: 24 })).problems, [])
+  })
+  it('does not check the tap target of an item with no role', () => {
+    assert.deepEqual(evaluate(page, 1440, sheet({ hitH: 5 })).problems, [])
+  })
+  it('reports the ai-use and copyright items on separate lines as not shared', () => {
+    const s = withTap({ text: { top: 130, bottom: 148, left: 300, right: 340 } })
+    assert.equal(evaluate(rolePage(), 375, s).sharedLine[0].shared, false)
+  })
+  it('refuses a config whose ai-use item has no copyright neighbour, or a second ai-use item', () => {
+    const noCopy = base()
+    delete noCopy.pages[0].rows[0].items[0].role
+    assert.throws(() => validateConfig(noCopy), /no copyright item/)
+    const two = base()
+    two.pages[0].rows[0].items[1].role = 'ai-use'
+    assert.throws(() => validateConfig(two), /more than one ai-use/)
+    const bad = base()
+    bad.pages[0].rows[0].items[1].role = 'nope'
+    assert.throws(() => validateConfig(bad), /role must be one of/)
+    assert.doesNotThrow(() => validateConfig(base()))
+  })
+})
