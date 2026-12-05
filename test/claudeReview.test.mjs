@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { buildReviewInput } from '../.github/actions/review-input/review-input.mjs'
+import { CONTROL_PLANE_BASENAMES, CONTROL_PLANE_PATHS, touchesControlPlane } from '../ship-bot/lib/drafts.mjs'
 import { claudeReviewVerdict, REVIEW_BOT_LOGIN } from '../scripts/lib/reviewVerdict.mjs'
 
 const workflow = readFileSync('.github/workflows/claude-review.yml', 'utf8')
@@ -736,7 +737,7 @@ describe('claude-review model choice', () => {
       assert.equal(pick(['package-lock.json', 'pnpm-lock.yaml', 'src/x.generated.ts', 'a/generated/y.ts']), sonnet)
     })
     it('keeps Opus for a lockfile or generated file under a control-plane path', () => {
-      for (const p of ['scripts/x.generated.mjs', 'ship-bot/package-lock.json', 'control/generated/a.json', '.github/x.generated.yml', 'templates/yarn.lock']) assert.equal(pick([p]), opus, p)
+      for (const p of ['scripts/x.generated.mjs', 'ship-bot/package-lock.json', 'control/claude-home/generated/a.json', '.github/x.generated.yml']) assert.equal(pick([p]), opus, p)
     })
     it('picks Sonnet for a patch bump in package.json and its lockfile', () => {
       assert.equal(pick(['package.json', 'package-lock.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.9')) }), sonnet)
@@ -760,6 +761,47 @@ describe('claude-review model choice', () => {
     it('keeps Opus for a package.json edit that is not a version bump', () => {
       assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3'), { scripts: { a: 'x' } }), after: pkgOf(dep('^1.2.4'), { scripts: { a: 'y' } }) }), opus)
       assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.4'), { version: '1.0.1' }) }), opus)
+    })
+    const REPO_EXTRA = (() => {
+      const source = readFileSync('ship-bot/lib/drafts.mjs', 'utf8')
+      const block = /const REPO_EXTRA = \{([\s\S]*?)\n\}/.exec(source)[1]
+      const out = {}
+      for (const m of block.matchAll(/'(gorfednet\/[^']+)': \[([^\]]*)\]/g)) out[m[1]] = [...m[2].matchAll(/'([^']+)'/g)].map((x) => x[1])
+      return out
+    })()
+    /** A lockfile or generated file inside each control-plane entry (the entry itself when it is a file). */
+    const probes = (entry) => (entry.endsWith('/') ? [`${entry}package-lock.json`, `${entry}generated/x.json`] : [entry])
+
+    it('keeps Opus for every control-plane path ship-bot knows, in the repository it applies to', () => {
+      assert.deepEqual(Object.keys(REPO_EXTRA).sort(), ['gorfednet/.github', 'gorfednet/ops'])
+      for (const repo of ['gorfednet/assess', ...Object.keys(REPO_EXTRA)]) {
+        for (const entry of [...CONTROL_PLANE_PATHS, ...(REPO_EXTRA[repo] ?? [])]) {
+          for (const path of probes(entry)) {
+            assert.equal(touchesControlPlane(path, repo), true, `${repo} ${path}`)
+            assert.equal(choose(repo, 'auto', { files: [path] }), opus, `${repo} ${path}`)
+          }
+        }
+      }
+    })
+    it('names each ops and .github extra by path, with a test per path', () => {
+      for (const [path, repo] of [['infra/generated/nginx.conf', 'ops'], ['hosts/web/package-lock.json', 'ops'], ['inventory-patches/generated/x.json', 'ops'], ['control/ship-bot-patches/generated/a.json', 'ops'], ['scripts/package-lock.json', 'ops'], ['templates/yarn.lock', '.github'], ['docs/claude-home/generated/a.json', '.github'], ['scripts/x.generated.mjs', '.github']]) {
+        assert.equal(choose(`gorfednet/${repo}`, 'auto', { files: [path] }), opus, `${repo} ${path}`)
+      }
+    })
+    it('lets a lockfile through where ship-bot does not call the path control plane', () => {
+      assert.equal(choose('gorfednet/assess', 'auto', { files: ['scripts/package-lock.json', 'hosts/x/package-lock.json'] }), sonnet)
+      assert.equal(choose('gorfednet/ops', 'auto', { files: ['apps/web/package-lock.json'] }), sonnet)
+    })
+    it("carries ship-bot's lists exactly: drift in drafts.mjs fails here", () => {
+      const lists = /cp_paths=\(([^)]*)\)\n\s+cp_basenames=\(([^)]*)\)/.exec(workflow)
+      const words = (text) => text.trim().split(/\s+/).sort()
+      assert.deepEqual(words(lists[1]), [...CONTROL_PLANE_PATHS].sort())
+      assert.deepEqual(words(lists[2]), CONTROL_PLANE_BASENAMES.map((b) => b.toLowerCase()).sort())
+      const extras = /case "\$\(printf[^\n]*\n([\s\S]*?)\n\s+esac/.exec(workflow)[1]
+      for (const [repo, entries] of Object.entries(REPO_EXTRA)) {
+        const line = extras.split('\n').find((l) => l.includes(repo + ')'))
+        assert.deepEqual(words(/\+=\(([^)]*)\)/.exec(line)[1]), [...entries].sort(), repo)
+      }
     })
     it('keeps Opus for a mixed list (code beside a lockfile)', () => {
       assert.equal(pick(['package-lock.json', 'src/app.ts']), opus)

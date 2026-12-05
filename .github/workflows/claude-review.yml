@@ -266,6 +266,36 @@ jobs:
           HEAD: ${{ steps.pr.outputs.head }}
         run: |
           set -euo pipefail
+          # The lists of ship-bot/lib/drafts.mjs: CONTROL_PLANE_PATHS, CONTROL_PLANE_BASENAMES and
+          # REPO_EXTRA. test/claudeReview.test.mjs fails when they drift apart.
+          cp_paths=(.github/ .claude/ ship-bot/ scripts/gates/ scripts/lib/ scripts/review-status.mjs janitor/ capacity/ verification-kit/)
+          cp_basenames=(review.md claude.md agents.md skill.md canaries.json)
+          case "$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" in
+            gorfednet/.github) cp_paths+=(scripts/ fleet.json templates/ docs/claude-home/) ;;
+            gorfednet/ops) cp_paths+=(control/claude-home/ control/ship-bot-patches/ hosts/ infra/ scripts/ inventory-patches/ credentials.json rotations.json crawler-policy.json cta-sites.json) ;;
+          esac
+          # 0 when the lowercased path is control plane.
+          control_plane() {
+            local p="${1#./}" x
+            for x in "${cp_paths[@]}"; do
+              if [[ "$x" == */ ]]; then
+                [[ "$p" == "$x"* || "$p" == "${x%/}" ]] && return 0
+              else
+                [[ "$p" == "$x" ]] && return 0
+              fi
+            done
+            for x in "${cp_basenames[@]}"; do [[ "${p##*/}" == "$x" ]] && return 0; done
+            return 1
+          }
+          # 0 when the path is a lockfile, a generated file or a patch-bumped package.json.
+          r0_class() {
+            case "$1" in
+              package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock|bun.lock|*/bun.lock|bun.lockb|*/bun.lockb|cargo.lock|*/cargo.lock|poetry.lock|*/poetry.lock|gemfile.lock|*/gemfile.lock) return 0 ;;
+              *.generated.*|*/generated/*) return 0 ;;
+              package.json|*/package.json) patch_bump_only "$2" ;;
+              *) return 1 ;;
+            esac
+          }
           # 0 only when every changed path is R0. Matching is on the lowercased path, as ship-bot's
           # touchesControlPlane does (a case-insensitive disk lands Docs/x on docs/x).
           r0_only() {
@@ -277,12 +307,9 @@ jobs:
               lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
               case "$lower" in
                 *'=>'*|\"*) return 1 ;;
-                # Control plane and rule paths (ship-bot's touchesControlPlane): never R0, whatever the file type.
-                .claude/*|.github/*|control/*|scripts/*|ship-bot/*|janitor/*|capacity/*|verification-kit/*|*/verification-kit/*|templates/*|docs/claude-home/*) return 1 ;;
-                package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock|bun.lock|*/bun.lock|bun.lockb|*/bun.lockb|cargo.lock|*/cargo.lock|poetry.lock|*/poetry.lock|gemfile.lock|*/gemfile.lock) ;;
-                *.generated.*|*/generated/*) ;;
-                package.json|*/package.json) patch_bump_only "$path" || return 1 ;;
-                *) return 1 ;;
+                # Control plane (ship-bot's touchesControlPlane, ship-bot/lib/drafts.mjs): never R0.
+                *) control_plane "$lower" && return 1
+                   r0_class "$lower" "$path" || return 1 ;;
               esac
             done < "$list"
             [[ "$found" == 1 ]]
