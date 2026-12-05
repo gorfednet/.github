@@ -47,7 +47,7 @@ try {
   if (verdict.state === 'clean') {
     if (verdict.triageOnly) {
       console.log(`#${pr}  clean  Claude reviewed ${short} (${rounds}): ${verdict.findings} Low finding(s), triage by reply  ${verdict.url ?? ''}`.trimEnd())
-      console.log(`  Past the round cap only High or Medium forces a fix. Reply to each Low on the pull request with fix, defer or decline (a Low-strict PR fixes every Low).`)
+      console.log(`  Past the round cap only High or Medium forces a fix. Reply to each Low on the pull request with defer or decline (a Low-strict PR fixes every Low).`)
       process.exit(0)
     }
     console.log(`#${pr}  clean  Claude reviewed ${short} (${rounds}): no findings  ${verdict.url ?? ''}`.trimEnd())
