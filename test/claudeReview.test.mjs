@@ -814,8 +814,10 @@ describe('claude-review model choice', () => {
       assert.equal(pick([]), opus)
       assert.equal(choose('gorfednet/ops', 'auto', {}), opus)
       assert.equal(choose('gorfednet/ops', 'auto'), opus)
-      assert.equal(pick(['docs/{a => b}.md']), opus)
-      assert.equal(pick(['"docs/odd\\303\\251.md"']), opus)
+      // Only the guard stops these: each matches */generated/* and no control-plane prefix sees through the brace or the quote.
+      assert.equal(pick(['{.github/workflows => x}/generated/ci.yml']), opus)
+      assert.equal(pick(['"x/generated/odd\\303\\251.json"']), opus)
+      assert.equal(pick(['x/generated/ok.json']), sonnet)
     })
     it('never overrides an explicit model', () => {
       assert.equal(choose('gorfednet/ops', 'claude-opus-5-5', { files: ['package-lock.json'] }), opus)
