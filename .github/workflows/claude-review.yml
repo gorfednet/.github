@@ -65,7 +65,9 @@ on:
         description: >-
           Claude model that reviews. "auto" (the default) means Opus, except that the "Pick the
           model" step reviews the small sites (the repositories it lists) with Sonnet, so one
-          place sets the model for 19 callers (owner, 2026-10-30, token efficiency). Any other
+          place sets the model for 19 callers (owner, 2026-10-30, token efficiency). A diff of
+          only lockfiles, generated files or package.json patch bumps (outside ship-bot's
+          control-plane paths) gets Sonnet in any repository. Any other
           value, claude-opus-5-5 included, is used exactly as passed.
         required: false
         type: string

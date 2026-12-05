@@ -803,6 +803,10 @@ describe('claude-review model choice', () => {
         assert.deepEqual(words(/\+=\(([^)]*)\)/.exec(line)[1]), [...entries].sort(), repo)
       }
     })
+    it('keeps Opus for a rule basename at any depth, even inside a generated directory', () => {
+      for (const p of ['docs/generated/CLAUDE.md', 'x/generated/canaries.json', 'a/generated/REVIEW.md', 'a/generated/SKILL.md', 'a/generated/AGENTS.md']) assert.equal(pick([p]), opus, p)
+      assert.equal(pick(['x/generated/notes.json']), sonnet)
+    })
     it('keeps Opus for a mixed list (code beside a lockfile)', () => {
       assert.equal(pick(['package-lock.json', 'src/app.ts']), opus)
       assert.equal(pick(['package-lock.json', '.github/workflows/ci.yml']), opus)
