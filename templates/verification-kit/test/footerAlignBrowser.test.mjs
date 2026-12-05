@@ -22,6 +22,12 @@ const config = (file, extra = {}) => ({
   ] }] }],
   ...extra,
 })
+const roleConfig = (file) => {
+  const c = config(file)
+  c.pages[0].rows[0].items[0].role = 'copyright'
+  c.pages[0].rows[0].items[2].role = 'ai-use'
+  return c
+}
 const checks = (r) => [...new Set(r.problems.map((p) => p.check))]
 
 describe('check-footer-alignment in a browser', { skip: on ? false : 'FOOTER_ALIGN_BROWSER=1 not set: browser cases not run' }, () => {
@@ -44,6 +50,16 @@ describe('check-footer-alignment in a browser', { skip: on ? false : 'FOOTER_ALI
   })
   it('compares an item dropped 10px, as a min-height box drops it', async () => {
     assert.ok(checks(await run(config('drop-10px.html'))).includes('baseline'))
+  })
+  it('passes a button with a 24px hit area beside its copyright (row 1.251)', async () => {
+    const r = await run(roleConfig('role-good.html'))
+    assert.deepEqual(r.problems, [])
+  })
+  it('fails an ai-use button with no hit area under 24px', async () => {
+    assert.ok(checks(await run(roleConfig('tap-small.html'))).includes('tap-target'))
+  })
+  it('fails when the ai-use button and the copyright never share a line', async () => {
+    assert.ok(checks(await run(roleConfig('no-neighbour.html'))).includes('neighbour'))
   })
   it('refuses a non-loopback baseUrl in a gate', async () => {
     const c = config('good.html')
