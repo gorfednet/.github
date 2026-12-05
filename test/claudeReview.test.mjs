@@ -663,11 +663,33 @@ describe('claude-review model choice', () => {
   const script = /run: \|\n([\s\S]*)$/.exec(pick)[1].replace(/^ {10}/gm, '')
 
   /** The model the step selects for a repository and requested model. */
-  function choose(repo, requested) {
+  function choose(repo, requested, input) {
     const dir = mkdtempSync(join(tmpdir(), 'pick-model-'))
     const out = join(dir, 'out')
     writeFileSync(out, '')
-    execFileSync('bash', ['-c', script], { env: { PATH: process.env.PATH, REPO: repo, REQUESTED: requested, GITHUB_OUTPUT: out } })
+    let cwd = dir
+    const env = { PATH: process.env.PATH, REPO: repo, REQUESTED: requested, GITHUB_OUTPUT: out }
+    if (input) {
+      mkdirSync(join(dir, 'in'))
+      if (input.files !== undefined) writeFileSync(join(dir, 'in', 'files.txt'), input.files.map((p) => `1\t0\t${p}`).join('\n') + (input.files.length ? '\n' : ''))
+      if (input.diff !== undefined) writeFileSync(join(dir, 'in', 'full.diff'), input.diff)
+      env.REVIEW_INPUT = join(dir, 'in')
+    }
+    if (input?.pkg) {
+      const repoDir = join(dir, 'repo')
+      mkdirSync(repoDir)
+      const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: repoDir, encoding: 'utf8' }).trim()
+      git('init', '-q', '-b', 'main')
+      writeFileSync(join(repoDir, 'package.json'), JSON.stringify(input.pkg.before, null, 2) + '\n')
+      git('add', '-A')
+      git('commit', '-q', '-m', 'base')
+      env.BASE = git('rev-parse', 'HEAD')
+      writeFileSync(join(repoDir, 'package.json'), JSON.stringify(input.pkg.after, null, 2) + '\n')
+      git('commit', '-q', '-am', 'head')
+      env.HEAD = git('rev-parse', 'HEAD')
+      cwd = repoDir
+    }
+    execFileSync('bash', ['-c', script], { env, cwd })
     const model = /^model=(.*)$/m.exec(readFileSync(out, 'utf8'))[1]
     rmSync(dir, { recursive: true, force: true })
     return model
@@ -701,5 +723,60 @@ describe('claude-review model choice', () => {
   it('treats an empty input as auto', () => {
     assert.equal(choose('gorfednet/promptboi.com', ''), 'claude-sonnet-5-5')
     assert.equal(choose('gorfednet/assess', ''), 'claude-opus-5-5')
+  })
+
+  describe('R0-only diffs', () => {
+    const opus = 'claude-opus-5-5'
+    const sonnet = 'claude-sonnet-5-5'
+    const pick = (files, pkg) => choose('gorfednet/ops', 'auto', { files, pkg })
+    const pkgOf = (deps, extra = {}) => ({ name: 'x', version: '1.0.0', ...extra, ...deps })
+    const dep = (v, section = 'dependencies') => ({ [section]: { 'left-pad': v, other: '^2.0.0' } })
+
+    it('picks Sonnet for lockfiles and generated files in an Opus repository', () => {
+      assert.equal(pick(['package-lock.json', 'pnpm-lock.yaml', 'src/x.generated.ts', 'a/generated/y.ts']), sonnet)
+    })
+    it('keeps Opus for a lockfile or generated file under a control-plane path', () => {
+      for (const p of ['scripts/x.generated.mjs', 'ship-bot/package-lock.json', 'control/generated/a.json', '.github/x.generated.yml', 'templates/yarn.lock']) assert.equal(pick([p]), opus, p)
+    })
+    it('picks Sonnet for a patch bump in package.json and its lockfile', () => {
+      assert.equal(pick(['package.json', 'package-lock.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.9')) }), sonnet)
+    })
+    it('keeps Opus for a minor or major bump', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.3.0')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^2.0.0')) }), opus)
+    })
+    it('keeps Opus when only the range prefix changes (not a patch bump)', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('~1.2.3')), after: pkgOf(dep('^1.2.3')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.4')) }), sonnet)
+    })
+    it('keeps Opus when a dependency moves between sections', () => {
+      const before = pkgOf({ dependencies: { esbuild: '^0.25.1' }, devDependencies: {} })
+      const after = pkgOf({ dependencies: {}, devDependencies: { esbuild: '^0.25.2' } })
+      assert.equal(pick(['package.json'], { before, after }), opus)
+      for (const [a, b] of [['dependencies', 'peerDependencies'], ['devDependencies', 'optionalDependencies'], ['dependencies', 'overrides'], ['dependencies', 'resolutions']]) {
+        assert.equal(pick(['package.json'], { before: pkgOf({ [a]: { x: '1.0.0' }, [b]: {} }), after: pkgOf({ [a]: {}, [b]: { x: '1.0.1' } }) }), opus, `${a} to ${b}`)
+      }
+    })
+    it('keeps Opus for a package.json edit that is not a version bump', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3'), { scripts: { a: 'x' } }), after: pkgOf(dep('^1.2.4'), { scripts: { a: 'y' } }) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.4'), { version: '1.0.1' }) }), opus)
+    })
+    it('keeps Opus for a mixed list (code beside a lockfile)', () => {
+      assert.equal(pick(['package-lock.json', 'src/app.ts']), opus)
+      assert.equal(pick(['package-lock.json', '.github/workflows/ci.yml']), opus)
+    })
+    it('keeps Opus for every markdown file: docs are not an R0 class', () => {
+      for (const p of ['REVIEW.md', 'CLAUDE.md', 'control/claude-home/rules/x.md', '.claude/agents/a.md', 'README.md', 'ship-bot/README.md', 'docs/verification-rules.md', 'docs/retired-checks.md', 'docs/content-guidelines.md', 'templates/REVIEW.site-footer.md', 'templates/CLAUDE.snippet.md', 'scripts/local-llm/out.md', 'janitor/PROMPT.md', 'janitor/SKILL.md', 'skills/x/SKILL.md', 'docs/skills/a.md', 'a/agents/b.md', 'x/rules/y.md', 'Docs/Verification-Rules.md', 'MEMORY.md', 'ship-bot/lib/notes.md', 'docs/programme-template.md', 'docs/a.md', 'docs/notes/README.md', 'hosts/x/README.md', 'infra/README.md']) assert.equal(pick([p]), opus, p)
+    })
+    it('fails closed: an empty, missing or unreadable list keeps Opus', () => {
+      assert.equal(pick([]), opus)
+      assert.equal(choose('gorfednet/ops', 'auto', {}), opus)
+      assert.equal(choose('gorfednet/ops', 'auto'), opus)
+      assert.equal(pick(['docs/{a => b}.md']), opus)
+      assert.equal(pick(['"docs/odd\\303\\251.md"']), opus)
+    })
+    it('never overrides an explicit model', () => {
+      assert.equal(choose('gorfednet/ops', 'claude-opus-5-5', { files: ['package-lock.json'] }), opus)
+    })
   })
 })
