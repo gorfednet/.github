@@ -667,6 +667,7 @@ describe('claude-review model choice', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pick-model-'))
     const out = join(dir, 'out')
     writeFileSync(out, '')
+    let cwd = dir
     const env = { PATH: process.env.PATH, REPO: repo, REQUESTED: requested, GITHUB_OUTPUT: out }
     if (input) {
       mkdirSync(join(dir, 'in'))
@@ -674,7 +675,21 @@ describe('claude-review model choice', () => {
       if (input.diff !== undefined) writeFileSync(join(dir, 'in', 'full.diff'), input.diff)
       env.REVIEW_INPUT = join(dir, 'in')
     }
-    execFileSync('bash', ['-c', script], { env })
+    if (input?.pkg) {
+      const repoDir = join(dir, 'repo')
+      mkdirSync(repoDir)
+      const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: repoDir, encoding: 'utf8' }).trim()
+      git('init', '-q', '-b', 'main')
+      writeFileSync(join(repoDir, 'package.json'), JSON.stringify(input.pkg.before, null, 2) + '\n')
+      git('add', '-A')
+      git('commit', '-q', '-m', 'base')
+      env.BASE = git('rev-parse', 'HEAD')
+      writeFileSync(join(repoDir, 'package.json'), JSON.stringify(input.pkg.after, null, 2) + '\n')
+      git('commit', '-q', '-am', 'head')
+      env.HEAD = git('rev-parse', 'HEAD')
+      cwd = repoDir
+    }
+    execFileSync('bash', ['-c', script], { env, cwd })
     const model = /^model=(.*)$/m.exec(readFileSync(out, 'utf8'))[1]
     rmSync(dir, { recursive: true, force: true })
     return model
@@ -713,34 +728,42 @@ describe('claude-review model choice', () => {
   describe('R0-only diffs', () => {
     const opus = 'claude-opus-5-5'
     const sonnet = 'claude-sonnet-5-5'
-    const bump = (file, from, to) => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1,3 +1,3 @@\n-    "left-pad": "^${from}",\n+    "left-pad": "^${to}",\n`
-    const pick = (files, diff) => choose('gorfednet/ops', 'auto', { files, diff })
+    const pick = (files, pkg) => choose('gorfednet/ops', 'auto', { files, pkg })
+    const pkgOf = (deps, extra = {}) => ({ name: 'x', version: '1.0.0', ...extra, ...deps })
+    const dep = (v, section = 'dependencies') => ({ [section]: { 'left-pad': v, other: '^2.0.0' } })
 
     it('picks Sonnet for docs, lockfiles and generated files in an Opus repository', () => {
       assert.equal(pick(['docs/a.md', 'docs/notes/README.md', 'package-lock.json', 'src/x.generated.ts']), sonnet)
     })
     it('picks Sonnet for a patch bump in package.json and its lockfile', () => {
-      assert.equal(pick(['package.json', 'package-lock.json'], bump('package.json', '1.2.3', '1.2.9')), sonnet)
+      assert.equal(pick(['package.json', 'package-lock.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.9')) }), sonnet)
     })
     it('keeps Opus for a minor or major bump', () => {
-      assert.equal(pick(['package.json'], bump('package.json', '1.2.3', '1.3.0')), opus)
-      assert.equal(pick(['package.json'], bump('package.json', '1.2.3', '2.0.0')), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.3.0')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^2.0.0')) }), opus)
     })
     it('keeps Opus when only the range prefix changes (not a patch bump)', () => {
-      const diff = bump('package.json', '1.2.3', '1.2.3').replace('"^1.2.3",\n+', '"~1.2.3",\n+')
-      assert.equal(pick(['package.json'], diff), opus)
-      assert.equal(pick(['package.json'], bump('package.json', '1.2.3', '1.2.4')), sonnet)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('~1.2.3')), after: pkgOf(dep('^1.2.3')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.4')) }), sonnet)
+    })
+    it('keeps Opus when a dependency moves between sections', () => {
+      const before = pkgOf({ dependencies: { esbuild: '^0.25.1' }, devDependencies: {} })
+      const after = pkgOf({ dependencies: {}, devDependencies: { esbuild: '^0.25.2' } })
+      assert.equal(pick(['package.json'], { before, after }), opus)
+      for (const [a, b] of [['dependencies', 'peerDependencies'], ['devDependencies', 'optionalDependencies'], ['dependencies', 'overrides'], ['dependencies', 'resolutions']]) {
+        assert.equal(pick(['package.json'], { before: pkgOf({ [a]: { x: '1.0.0' }, [b]: {} }), after: pkgOf({ [a]: {}, [b]: { x: '1.0.1' } }) }), opus, `${a} to ${b}`)
+      }
     })
     it('keeps Opus for a package.json edit that is not a version bump', () => {
-      const diff = 'diff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -1 +1 @@\n-  "scripts": "a",\n+  "scripts": "b",\n'
-      assert.equal(pick(['package.json'], diff), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3'), { scripts: { a: 'x' } }), after: pkgOf(dep('^1.2.4'), { scripts: { a: 'y' } }) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.4'), { version: '1.0.1' }) }), opus)
     })
     it('keeps Opus for a mixed list (code beside docs)', () => {
       assert.equal(pick(['docs/a.md', 'src/app.ts']), opus)
       assert.equal(pick(['package-lock.json', '.github/workflows/ci.yml']), opus)
     })
     it('keeps Opus for rule, review and control files even though they are markdown', () => {
-      for (const p of ['REVIEW.md', 'CLAUDE.md', 'control/claude-home/rules/x.md', '.claude/agents/a.md', 'README.md', 'ship-bot/README.md', 'docs/verification-rules.md', 'docs/retired-checks.md', 'docs/content-guidelines.md', 'templates/REVIEW.site-footer.md', 'templates/CLAUDE.snippet.md', 'scripts/local-llm/out.md']) assert.equal(pick([p]), opus, p)
+      for (const p of ['REVIEW.md', 'CLAUDE.md', 'control/claude-home/rules/x.md', '.claude/agents/a.md', 'README.md', 'ship-bot/README.md', 'docs/verification-rules.md', 'docs/retired-checks.md', 'docs/content-guidelines.md', 'templates/REVIEW.site-footer.md', 'templates/CLAUDE.snippet.md', 'scripts/local-llm/out.md', 'janitor/PROMPT.md', 'janitor/SKILL.md', 'skills/x/SKILL.md', 'docs/skills/a.md', 'a/agents/b.md', 'x/rules/y.md', 'Docs/Verification-Rules.md', 'MEMORY.md', 'ship-bot/lib/notes.md', 'docs/programme-template.md']) assert.equal(pick([p]), opus, p)
     })
     it('fails closed: an empty, missing or unreadable list keeps Opus', () => {
       assert.equal(pick([]), opus)

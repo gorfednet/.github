@@ -261,22 +261,30 @@ jobs:
           REPO: ${{ github.repository }}
           REQUESTED: ${{ inputs.model }}
           REVIEW_INPUT: review-input
+          BASE: ${{ steps.pr.outputs.base }}
+          HEAD: ${{ steps.pr.outputs.head }}
         run: |
           set -euo pipefail
-          # 0 only when every changed path is R0.
+          # 0 only when every changed path is R0. Matching is on the lowercased path, as ship-bot's
+          # touchesControlPlane does (a case-insensitive disk lands Docs/x on docs/x).
           r0_only() {
-            local list="${REVIEW_INPUT:-review-input}/files.txt" added deleted path found=0
+            local list="${REVIEW_INPUT:-review-input}/files.txt" added deleted path lower found=0
             [[ -s "$list" ]] || return 1
             while IFS=$'\t' read -r added deleted path; do
               [[ -n "$path" ]] || return 1
               found=1
-              case "$path" in
+              lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
+              case "$lower" in
                 *'=>'*|\"*) return 1 ;;
-                REVIEW.md|*/REVIEW.md|CLAUDE.md|*/CLAUDE.md|AGENTS.md|*/AGENTS.md|.claude/*|control/*|.github/*) return 1 ;;
-                # What REVIEW.md lists under "Where the rules live", and the rule text behind it.
-                README.md|ship-bot/README.md|docs/verification-rules.md|docs/retired-checks.md|docs/content-guidelines.md|templates/*|verification-kit/*|*/verification-kit/*|scripts/local-llm/*) return 1 ;;
+                # Rule, skill, agent and memory files, and everything ship-bot's touchesControlPlane
+                # and scripts/check-rules-drift.mjs treat as control plane or rules: never docs.
+                review.md|*/review.md|claude.md|*/claude.md|agents.md|*/agents.md|skill.md|*/skill.md|memory.md|*/memory.md) return 1 ;;
+                .claude/*|.github/*|control/*|scripts/*|ship-bot/*|janitor/*|capacity/*|verification-kit/*|*/verification-kit/*|templates/*|docs/claude-home/*) return 1 ;;
+                skills/*|*/skills/*|agents/*|*/agents/*|rules/*|*/rules/*) return 1 ;;
+                # What REVIEW.md lists under "Where the rules live", and the rule text beside it.
+                readme.md|docs/verification-rules.md|docs/retired-checks.md|docs/content-guidelines.md|docs/programme-template.md|docs/backlog.json) return 1 ;;
                 *.md|docs/*.txt|docs/*/*.txt) ;;
-                package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock|bun.lock|*/bun.lock|bun.lockb|*/bun.lockb|Cargo.lock|*/Cargo.lock|poetry.lock|*/poetry.lock|Gemfile.lock|*/Gemfile.lock) ;;
+                package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock|bun.lock|*/bun.lock|bun.lockb|*/bun.lockb|cargo.lock|*/cargo.lock|poetry.lock|*/poetry.lock|gemfile.lock|*/gemfile.lock) ;;
                 *.generated.*|*/generated/*) ;;
                 package.json|*/package.json) patch_bump_only "$path" || return 1 ;;
                 *) return 1 ;;
@@ -284,28 +292,46 @@ jobs:
             done < "$list"
             [[ "$found" == 1 ]]
           }
-          # 0 only when every changed line in this package.json is a dependency version moving
-          # within the same major.minor (a patch bump), removed and added lines pairing up by name.
+          # 0 only when this package.json changed nothing but dependency versions that stay within
+          # the same range prefix, major and minor, inside the same section (dependencies,
+          # devDependencies, peerDependencies, optionalDependencies, overrides, resolutions). Read
+          # from git, so a line's section is known. Fails closed on any error.
           patch_bump_only() {
-            [[ -s "${REVIEW_INPUT:-review-input}/full.diff" ]] || return 1
-            awk -v want="$1" '
-              function flush(   i) {
-                if (!infile) return
-                if (nr != na) bad = 1
-                for (i = 1; i <= nr; i++) if (rn[i] != an[i] || rm[i] != am[i]) bad = 1
-                nr = na = 0
+            [[ -n "${BASE:-}" && -n "${HEAD:-}" ]] || return 1
+            local mb
+            mb="$(git merge-base "$BASE" "$HEAD")" || return 1
+            node - "$mb" "$HEAD" "$1" <<'JS' || return 1
+          import { execFileSync } from 'node:child_process'
+          import { isDeepStrictEqual } from 'node:util'
+          const [, , base, head, path] = process.argv
+          const read = (rev) => JSON.parse(execFileSync('git', ['show', `${rev}:${path}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }))
+          const before = read(base)
+          const after = read(head)
+          const SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'overrides', 'resolutions']
+          const VERSION = /^([\^~]?)(\d+)\.(\d+)\.\d+$/
+          const sameBump = (x, y) => {
+            if (x === y) return true
+            if (typeof x !== 'string' || typeof y !== 'string') return false
+            const a = VERSION.exec(x)
+            const b = VERSION.exec(y)
+            return Boolean(a && b && a[1] === b[1] && a[2] === b[2] && a[3] === b[3])
+          }
+          const ok = (() => {
+            const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+            for (const key of keys) {
+              if (!SECTIONS.includes(key)) {
+                if (!isDeepStrictEqual(before[key], after[key])) return false
+                continue
               }
-              /^diff --git / { flush(); infile = ($0 == "diff --git a/" want " b/" want); seen += infile; next }
-              !infile || /^(---|\+\+\+) / || !/^[-+]/ { next }
-              {
-                if (!match($0, /^[-+] *"[^"]+": *"[\^~]?[0-9]+\.[0-9]+\.[0-9]+",?$/)) { bad = 1; next }
-                sign = substr($0, 1, 1)
-                name = $0; sub(/^[-+] *"/, "", name); sub(/".*$/, "", name)
-                ver = $0; sub(/^[-+] *"[^"]+": *"/, "", ver); sub(/\.[0-9]+",?$/, "", ver)
-                if (sign == "-") { nr++; rn[nr] = name; rm[nr] = ver } else { na++; an[na] = name; am[na] = ver }
-              }
-              END { flush(); exit (bad || seen != 1) ? 1 : 0 }
-            ' "${REVIEW_INPUT:-review-input}/full.diff"
+              const x = before[key] ?? {}
+              const y = after[key] ?? {}
+              if (!isDeepStrictEqual(Object.keys(x).sort(), Object.keys(y).sort())) return false
+              for (const name of Object.keys(x)) if (!sameBump(x[name], y[name])) return false
+            }
+            return true
+          })()
+          process.exit(ok ? 0 : 1)
+          JS
           }
           model="${REQUESTED:-auto}"
           if [[ "$model" == auto ]]; then
