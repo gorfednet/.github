@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-05T00:45:22.797Z",
-  "renderedAt": "2026-12-05T00:45:22.797Z",
+  "generatedAt": "2026-12-05T02:32:10.005Z",
+  "renderedAt": "2026-12-05T02:32:10.005Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 11,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
       "idlePrCount": 7,
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 0,
@@ -103,7 +103,7 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -870,7 +870,7 @@
         "version": "0.87.0",
         "vendored": true
       },
-      "alertsOverdue": 9
+      "alertsOverdue": 10
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -935,7 +935,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 45
+        "unreleasedDays": 46
       }
     },
     {
@@ -1027,6 +1027,10 @@
           "ahead": 5
         },
         {
+          "branch": "claude/ai-use-cli",
+          "ahead": 4
+        },
+        {
           "branch": "spec/footer-mark-and-long-tool-lists",
           "ahead": 1
         },
@@ -1069,7 +1073,7 @@
         {
           "number": 4,
           "title": "fix: --help exit code, drop arbitrary ratingKey length cap",
-          "ageDays": 13,
+          "ageDays": 14,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1127,7 +1131,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 27,
+      "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 23,
@@ -1145,8 +1149,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-04T02:34:50.420Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-05T02:32:10.005Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1194,11 +1198,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-05T00:45:22.797Z",
+    "measuredAt": "2026-12-05T02:32:10.005Z",
     "counts": {
       "pr": {
         "total": 127,
-        "orphans": 61
+        "orphans": 62
       },
       "session": null,
       "worktree": null,
@@ -1482,12 +1486,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 53,
+    "hiddenPrivate": 54,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-05T00:46:14.924Z",
+    "measuredAt": "2026-12-05T02:33:36.733Z",
     "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
