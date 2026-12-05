@@ -31,9 +31,12 @@
 # set, or with a hosted runner name (ubuntu-, macos-, windows-), fails at once with a message that
 # names the fix: a job that waited for a label no runner carries would sit queued for a day and
 # alert nobody. Paid minutes are never used.
-# Both jobs are light (row 1.276f): a caller that sets a LIGHT_RUNS_ON variable (a pool label ending in `light`)
-# runs them there. Unset, they run exactly where they did, on the input or HEAVY_RUNS_ON. An explicit
-# `runs-on` input wins over both variables. The pr-check-* and browser-compat workflows stay on heavy.
+# Both jobs are light (row 1.276f): the `runs-on` input, else the caller's LIGHT_RUNS_ON, else HEAVY_RUNS_ON.
+# A caller that passes `runs-on` (the shipped template passes `${{ vars.HEAVY_RUNS_ON }}`) never uses
+# LIGHT_RUNS_ON, so an adopting caller drops that `with: runs-on` block. Set LIGHT_RUNS_ON only after the
+# repository's `classes` row is installed on the pool: a job asking for a class with no row is never picked
+# up and queues until GitHub cancels it at 24 hours, and the heartbeat stays fresh, so no pool-down test fires.
+# The pr-check-* and browser-compat workflows stay on heavy.
 #
 # A pull request whose head is in another repository (a fork) is never reviewed here, on either
 # trigger: the review job holds the token and runs on the pool, and a fork's head must not reach it.
