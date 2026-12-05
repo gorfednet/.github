@@ -75,6 +75,12 @@ describe('control-plane PRs need a clean review for Medium and High threads (row
     await fixed.s.run()
     assert.equal(merges(fixed.gh).length, 0, fixed.s.logs.join('\n'))
     assert.match(fixed.gh.commentsPosted()[0].body, /control-plane paths and a Medium or High thread was raised/)
+    // A clean review of a new head merges despite the resolved earlier Medium: no deadlock.
+    const clean = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 0, stdout: '#7  clean  Claude reviewed aaaaaaaaa: no findings\n' } : undefined)
+    const gh2 = new FakeGitHub({ threads: [{ ...at(EARLIER, 'Medium: x'), isResolved: true }], files: ['scripts/lib/x.mjs'], pulls: [makePr({ head: { sha: HEAD, repo: { full_name: 'gorfednet/ops' } } })] })
+    const { envFiles: e2, setup: u2, deploy: d2, ...row2 } = repoEntry({ slug: 'gorfednet/ops', dir: 'ops', claudeReview: true, mode: 'merge-only', reason: 'r' })
+    await scenario({ repos: [row2], github: gh2, runner: makeRunner({ handle: clean }) }).run()
+    assert.equal(merges(gh2).length, 1)
     // Near miss: the same pull request that never had a Medium or High merges on the replied Low.
     const never = ops([at(HEAD, 'Low: a stale comment')])
     await never.s.run()

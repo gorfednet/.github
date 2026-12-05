@@ -497,6 +497,7 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
     // Low-strict (shipping.md, "Review in the inner loop"; plan row 1.305): a control-plane PR that EVER had a Medium or High
     // merges only on a clean review, every Low on it fixed with a push. So a resolved Medium or High counts, even one fixed on an
     // earlier commit: the head's findings are then Lows or Mediums, and only a clean review of a new head lifts them.
+    // (A clean head returned above, so a resolved earlier Medium never blocks a clean review of a new head.)
     const all = (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author))
     if (all.some((t) => !opensWithLow(t.body)) && (await controlPlane())) strict = true
   }
