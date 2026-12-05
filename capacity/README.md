@@ -4,9 +4,9 @@ A LaunchAgent (`net.gorfed.capacity`, every 15 minutes) that makes local reads, 
 
 | State | Rule | Free slots |
 |-------|------|-----------|
-| `headroom` | 1-minute load under 0.7 x cores, at least 4 GB free, fewer than 5 working sessions | 5 minus working, capped at 2 (the builder rule) |
+| `headroom` | 1-minute load under 0.7 x cores, at least 4 GB free, fewer than 12 working sessions | 12 minus working, capped at 3 (the builder rule) |
 | `hold` | load over cores, or under 4 GB free | 0 |
-| during a backup | CPU idle under 40% or under 4 GB free is `hold`; load is ignored. Otherwise `headroom` if fewer than 5 sessions are working | as `headroom` |
+| during a backup | CPU idle under 40% or under 4 GB free is `hold`; load is ignored. Otherwise `headroom` if fewer than 12 sessions are working | as `headroom` |
 | `hold` on usage | weekly usage at 90% or over (`reason` says so) | 0 |
 | `steady` | anything between | 0 |
 

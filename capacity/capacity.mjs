@@ -45,7 +45,9 @@ export function usageReadingState(pct, at, now, holdPct = THRESHOLDS.holdUsagePc
   return now - at > USAGE_MAX_AGE_MS ? 'stale' : null
 }
 
-export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 5, maxBuilders: 2, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
+// Row 1.291 (5 December 2026): maxWorking 5 to 12 matches Desk's ceiling of 12 (brief.md); in 48 h of readings it never passed 4, so 5 was never the limit.
+// maxBuilders 2 to 3 matches Desk's 3 starts a pass: it was the limit that bound (freeSlots 2 in 109 of 189 samples).
+export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 12, maxBuilders: 3, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
 
 /**
  * Pure: inputs in, state out.
