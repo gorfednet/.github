@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-05T02:32:10.005Z",
-  "renderedAt": "2026-12-05T02:32:10.005Z",
+  "generatedAt": "2026-12-05T04:31:51.300Z",
+  "renderedAt": "2026-12-05T04:31:51.300Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -103,7 +103,7 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -199,7 +199,7 @@
         {
           "number": 348,
           "title": "build(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 in /ship-bot/mutation in the npm-security group across 1 directory",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [
             "dependencies",
             "javascript"
@@ -846,7 +846,7 @@
       "kitPin": {
         "ref": "main"
       },
-      "alertsOverdue": 3,
+      "alertsOverdue": 5,
       "face": {
         "description": true,
         "homepage": false,
@@ -1011,7 +1011,7 @@
         {
           "number": 3,
           "title": "Verification kit 0.48.0: the content guidelines and check-voice",
-          "ageDays": 39,
+          "ageDays": 40,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1150,7 +1150,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-05T02:32:10.005Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1198,11 +1198,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-05T02:32:10.005Z",
+    "measuredAt": "2026-12-05T04:31:51.300Z",
     "counts": {
       "pr": {
-        "total": 127,
-        "orphans": 62
+        "total": 126,
+        "orphans": 61
       },
       "session": null,
       "worktree": null,
@@ -1486,12 +1486,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 54,
+    "hiddenPrivate": 53,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-05T02:33:36.733Z",
+    "measuredAt": "2026-12-05T04:32:40.714Z",
     "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
