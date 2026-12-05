@@ -1172,6 +1172,20 @@ describe('needsHeadroom', () => {
   })
 })
 
+describe('Mac banner failure log', () => {
+  const failing = (result) => scenario({ runner: makeRunner({ handle: (cmd) => (cmd.kind === 'notify' ? result : undefined) }) })
+  it('names the exit code and timeout when stderr and error are empty (26 Nov 03:41 ET)', async () => {
+    const s = failing({ code: null, timedOut: true })
+    await s.run()
+    assert.ok(s.logs.some((l) => /notification failed: exit none, timed out$/.test(l)), s.logs.join('\n'))
+  })
+  it('keeps stderr beside the exit code', async () => {
+    const s = failing({ code: 1, stderr: 'execution error\n' })
+    await s.run()
+    assert.ok(s.logs.some((l) => /notification failed: exit 1, execution error$/.test(l)), s.logs.join('\n'))
+  })
+})
+
 describe('ntfy', () => {
   const NTFY_TOKEN = ['tk', '_ops_', 'FAKEntfytoken0123456789'].join('')
   /** A deploy scenario with ntfy configured and a token file in its home. */

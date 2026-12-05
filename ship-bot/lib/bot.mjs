@@ -1955,6 +1955,16 @@ export function tailscaleApprovalLink(text) {
   return /https:\/\/login\.tailscale\.com\/\S+/.exec(text)?.[0] ?? null
 }
 
+/** Why the Mac banner failed: stderr and the spawn error when they have text, always the exit code, signal and timeout. */
+export function bannerFailure(result) {
+  const parts = [`exit ${result.code ?? 'none'}`]
+  if (result.signal) parts.push(`signal ${result.signal}`)
+  if (result.timedOut) parts.push('timed out')
+  const text = [result.stderr, result.error].map((t) => (t ?? '').trim()).filter(Boolean).join(' / ')
+  if (text) parts.push(text)
+  return parts.join(', ')
+}
+
 /**
  * @param {{mac?: boolean}} [opts] mac=false skips the Mac notification (a queued message already shown there)
  * @returns {Promise<boolean>} whether ntfy accepted the message; false when ntfy is not configured or notify is off
@@ -1965,7 +1975,7 @@ async function notify(ctx, message, loud = false, { mac = true } = {}) {
   if (mac) {
     const script = `display notification "${escapeAppleScript(text)}" with title "ship bot"${loud ? ' sound name "Basso"' : ''}`
     const result = await ctx.runner.run({ kind: 'notify', cmd: 'osascript', args: ['-e', script], env: ctx.baseEnv, timeoutMs: 15_000 })
-    if (result.code !== 0) ctx.say('warn', `notification failed: ${result.stderr ?? result.error ?? ''}`)
+    if (result.code !== 0) ctx.say('warn', `notification failed: ${bannerFailure(result)}`)
   }
   return notifyNtfy(ctx, text, loud)
 }
