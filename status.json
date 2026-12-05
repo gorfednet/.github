@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-05T06:37:16.825Z",
-  "renderedAt": "2026-12-05T06:37:16.825Z",
+  "generatedAt": "2026-12-05T08:31:44.151Z",
+  "renderedAt": "2026-12-05T08:31:44.151Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 17,
+      "mainRed": true,
+      "openPrCount": 18,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
       "idlePrCount": 16,
@@ -22,7 +22,7 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 11,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
@@ -184,6 +184,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 371,
+          "title": "Shared reviewer and ai-use-trailers take LIGHT_RUNS_ON, no-op until adopted (row 1.276f)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "clean",
+          "headSha": "a08f5d8d66b9e291ad0838063bfe05b64b1833c4",
+          "ci": "pending",
+          "next": "Wait for `claude review` and CI on this head, then a scoped Fable read of the whole diff (R2: shared workflows).",
+          "author": "gorfednet"
+        },
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
@@ -859,7 +871,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 9,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
@@ -1198,10 +1210,10 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-05T06:37:16.825Z",
+    "measuredAt": "2026-12-05T08:31:44.151Z",
     "counts": {
       "pr": {
-        "total": 126,
+        "total": 127,
         "orphans": 60
       },
       "session": null,
@@ -1213,6 +1225,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#371",
+        "label": "Shared reviewer and ai-use-trailers take LIGHT_RUNS_ON, no-op until adopted (row 1.276f)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1486,13 +1506,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 52,
+    "hiddenPrivate": 51,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-05T06:38:25.197Z",
-    "branches": 48,
+    "measuredAt": "2026-12-05T08:32:31.080Z",
+    "branches": 49,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
