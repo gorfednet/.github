@@ -672,7 +672,7 @@ describe('claude-review model choice', () => {
     const env = { PATH: process.env.PATH, REPO: repo, REQUESTED: requested, GITHUB_OUTPUT: out }
     if (input) {
       mkdirSync(join(dir, 'in'))
-      if (input.files !== undefined) writeFileSync(join(dir, 'in', 'files.txt'), input.files.map((p) => `1\t0\t${p}`).join('\n') + (input.files.length ? '\n' : ''))
+      if (input.files !== undefined) writeFileSync(join(dir, 'in', 'files.txt'), input.files.map((p) => `1\t0\t${p}`).join('\n') + (input.files.length && !input.noFinalNewline ? '\n' : ''))
       if (input.diff !== undefined) writeFileSync(join(dir, 'in', 'full.diff'), input.diff)
       env.REVIEW_INPUT = join(dir, 'in')
     }
@@ -742,6 +742,11 @@ describe('claude-review model choice', () => {
     it('picks Sonnet for a patch bump in package.json and its lockfile', () => {
       assert.equal(pick(['package.json', 'package-lock.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.9')) }), sonnet)
     })
+    it('keeps Opus when the patch does not rise, and for 0.0.x', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.9')), after: pkgOf(dep('^1.2.3')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('0.0.1')), after: pkgOf(dep('0.0.2')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^0.1.2')), after: pkgOf(dep('^0.1.3')) }), sonnet)
+    })
     it('keeps Opus for a minor or major bump', () => {
       assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.3.0')) }), opus)
       assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^2.0.0')) }), opus)
@@ -803,6 +808,18 @@ describe('claude-review model choice', () => {
         assert.deepEqual(words(/\+=\(([^)]*)\)/.exec(line)[1]), [...entries].sort(), repo)
       }
     })
+    it('does not let *.generated.* cross a slash in a directory name', () => {
+      assert.equal(pick(['a.generated.d/app.ts']), opus)
+      assert.equal(pick(['a.generated.d/sub/app.ts']), opus)
+      assert.equal(pick(['a/app.generated.ts']), sonnet)
+    })
+    it('keeps the last path of a list with no final newline', () => {
+      assert.equal(choose('gorfednet/ops', 'auto', { files: ['package-lock.json', 'src/app.ts'], noFinalNewline: true }), opus)
+      assert.equal(choose('gorfednet/ops', 'auto', { files: ['package-lock.json', 'x/app.generated.ts'], noFinalNewline: true }), sonnet)
+    })
+    it('reads the heredoc script as a module', () => {
+      assert.match(workflow, /node --input-type=module - "\$mb"/)
+    })
     it('keeps Opus for a rule basename at any depth, even inside a generated directory', () => {
       for (const p of ['docs/generated/CLAUDE.md', 'x/generated/canaries.json', 'a/generated/REVIEW.md', 'a/generated/SKILL.md', 'a/generated/AGENTS.md']) assert.equal(pick([p]), opus, p)
       assert.equal(pick(['x/generated/notes.json']), sonnet)
@@ -812,7 +829,7 @@ describe('claude-review model choice', () => {
       assert.equal(pick(['package-lock.json', '.github/workflows/ci.yml']), opus)
     })
     it('keeps Opus for every markdown file: docs are not an R0 class', () => {
-      for (const p of ['REVIEW.md', 'CLAUDE.md', 'control/claude-home/rules/x.md', '.claude/agents/a.md', 'README.md', 'ship-bot/README.md', 'docs/verification-rules.md', 'docs/retired-checks.md', 'docs/content-guidelines.md', 'templates/REVIEW.site-footer.md', 'templates/CLAUDE.snippet.md', 'scripts/local-llm/out.md', 'janitor/PROMPT.md', 'janitor/SKILL.md', 'skills/x/SKILL.md', 'docs/skills/a.md', 'a/agents/b.md', 'x/rules/y.md', 'Docs/Verification-Rules.md', 'MEMORY.md', 'ship-bot/lib/notes.md', 'docs/programme-template.md', 'docs/a.md', 'docs/notes/README.md', 'hosts/x/README.md', 'infra/README.md']) assert.equal(pick([p]), opus, p)
+      for (const p of ['REVIEW.md', 'CLAUDE.md', 'control/claude-home/rules/x.md', '.claude/agents/a.md', 'README.md', 'ship-bot/README.md', 'docs/verification-rules.md', 'docs/retired-checks.md', 'docs/content-guidelines.md', 'templates/REVIEW.site-footer.md', 'templates/CLAUDE.snippet.md', 'scripts/local-llm/out.md', 'janitor/PROMPT.md', 'janitor/SKILL.md', 'skills/x/SKILL.md', 'docs/skills/a.md', 'a/agents/b.md', 'x/rules/y.md', 'Docs/Verification-Rules.md', 'MEMORY.md', 'ship-bot/lib/notes.md', 'docs/programme-template.md', 'docs/a.md', 'docs/notes/README.md', 'hosts/x/README.md', 'infra/README.md', 'docs/generated/notes.md', 'docs/x.generated.md', 'a/generated/page.mdx', 'a/x.generated.markdown']) assert.equal(pick([p]), opus, p)
     })
     it('fails closed: an empty, missing or unreadable list keeps Opus', () => {
       assert.equal(pick([]), opus)

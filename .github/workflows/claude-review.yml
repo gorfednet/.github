@@ -292,18 +292,23 @@ jobs:
           # 0 when the path is a lockfile, a generated file or a patch-bumped package.json.
           r0_class() {
             case "$1" in
+              *.md|*.mdx|*.markdown) return 1 ;;
               package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock|bun.lock|*/bun.lock|bun.lockb|*/bun.lockb|cargo.lock|*/cargo.lock|poetry.lock|*/poetry.lock|gemfile.lock|*/gemfile.lock) return 0 ;;
-              *.generated.*|*/generated/*) return 0 ;;
-              package.json|*/package.json) patch_bump_only "$2" ;;
-              *) return 1 ;;
+              */generated/*) return 0 ;;
+              package.json|*/package.json) patch_bump_only "$2"; return ;;
             esac
+            # *.generated.* on the file name only: a pattern over the whole path would cross slashes.
+            case "${1##*/}" in
+              *.generated.*) return 0 ;;
+            esac
+            return 1
           }
           # 0 only when every changed path is R0. Matching is on the lowercased path, as ship-bot's
           # touchesControlPlane does (a case-insensitive disk lands Docs/x on docs/x).
           r0_only() {
             local list="${REVIEW_INPUT:-review-input}/files.txt" added deleted path lower found=0
             [[ -s "$list" ]] || return 1
-            while IFS=$'\t' read -r added deleted path; do
+            while IFS=$'\t' read -r added deleted path || [[ -n "$path" ]]; do
               [[ -n "$path" ]] || return 1
               found=1
               lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
@@ -324,7 +329,7 @@ jobs:
             [[ -n "${BASE:-}" && -n "${HEAD:-}" ]] || return 1
             local mb
             mb="$(git merge-base "$BASE" "$HEAD")" || return 1
-            node - "$mb" "$HEAD" "$1" <<'JS' || return 1
+            node --input-type=module - "$mb" "$HEAD" "$1" <<'JS' || return 1
           import { execFileSync } from 'node:child_process'
           import { isDeepStrictEqual } from 'node:util'
           const [, , base, head, path] = process.argv
@@ -332,13 +337,14 @@ jobs:
           const before = read(base)
           const after = read(head)
           const SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'overrides', 'resolutions']
-          const VERSION = /^([\^~]?)(\d+)\.(\d+)\.\d+$/
+          const VERSION = /^([\^~]?)(\d+)\.(\d+)\.(\d+)$/
           const sameBump = (x, y) => {
             if (x === y) return true
             if (typeof x !== 'string' || typeof y !== 'string') return false
             const a = VERSION.exec(x)
             const b = VERSION.exec(y)
-            return Boolean(a && b && a[1] === b[1] && a[2] === b[2] && a[3] === b[3])
+            // Same prefix, major and minor; the patch must rise; 0.0.x moves every patch, so it is no patch bump.
+            return Boolean(a && b && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] && !(a[2] === '0' && a[3] === '0') && Number(b[4]) > Number(a[4]))
           }
           const ok = (() => {
             const keys = new Set([...Object.keys(before), ...Object.keys(after)])
