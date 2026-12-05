@@ -717,7 +717,7 @@ describe('claude-review model choice', () => {
     const pick = (files, diff) => choose('gorfednet/ops', 'auto', { files, diff })
 
     it('picks Sonnet for docs, lockfiles and generated files in an Opus repository', () => {
-      assert.equal(pick(['docs/a.md', 'README.md', 'package-lock.json', 'src/x.generated.ts']), sonnet)
+      assert.equal(pick(['docs/a.md', 'docs/notes/README.md', 'package-lock.json', 'src/x.generated.ts']), sonnet)
     })
     it('picks Sonnet for a patch bump in package.json and its lockfile', () => {
       assert.equal(pick(['package.json', 'package-lock.json'], bump('package.json', '1.2.3', '1.2.9')), sonnet)
@@ -725,6 +725,11 @@ describe('claude-review model choice', () => {
     it('keeps Opus for a minor or major bump', () => {
       assert.equal(pick(['package.json'], bump('package.json', '1.2.3', '1.3.0')), opus)
       assert.equal(pick(['package.json'], bump('package.json', '1.2.3', '2.0.0')), opus)
+    })
+    it('keeps Opus when only the range prefix changes (not a patch bump)', () => {
+      const diff = bump('package.json', '1.2.3', '1.2.3').replace('"^1.2.3",\n+', '"~1.2.3",\n+')
+      assert.equal(pick(['package.json'], diff), opus)
+      assert.equal(pick(['package.json'], bump('package.json', '1.2.3', '1.2.4')), sonnet)
     })
     it('keeps Opus for a package.json edit that is not a version bump', () => {
       const diff = 'diff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -1 +1 @@\n-  "scripts": "a",\n+  "scripts": "b",\n'
@@ -735,7 +740,7 @@ describe('claude-review model choice', () => {
       assert.equal(pick(['package-lock.json', '.github/workflows/ci.yml']), opus)
     })
     it('keeps Opus for rule, review and control files even though they are markdown', () => {
-      for (const p of ['REVIEW.md', 'CLAUDE.md', 'control/claude-home/rules/x.md', '.claude/agents/a.md']) assert.equal(pick([p]), opus, p)
+      for (const p of ['REVIEW.md', 'CLAUDE.md', 'control/claude-home/rules/x.md', '.claude/agents/a.md', 'README.md', 'ship-bot/README.md', 'docs/verification-rules.md', 'docs/retired-checks.md', 'docs/content-guidelines.md', 'templates/REVIEW.site-footer.md', 'templates/CLAUDE.snippet.md', 'scripts/local-llm/out.md']) assert.equal(pick([p]), opus, p)
     })
     it('fails closed: an empty, missing or unreadable list keeps Opus', () => {
       assert.equal(pick([]), opus)

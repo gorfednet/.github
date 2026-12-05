@@ -253,7 +253,7 @@ jobs:
       # A diff whose every changed path is R0 (shipping.md ladder: docs, lockfiles, generated
       # files, a patch bump in package.json) gets Sonnet in an Opus repository too. Fails closed:
       # a missing or empty file list, a rename, a quoted path or any path outside the R0 classes
-      # keeps Opus. Rule files, REVIEW.md, CLAUDE.md, .claude/ and control/ never count as docs.
+      # keeps Opus. Rule files (REVIEW.md, CLAUDE.md, the files REVIEW.md lists under "Where the rules live", templates, .claude/, control/) never count as docs.
       - name: Pick the model
         if: steps.dup.outputs.skip != 'true'
         id: model
@@ -273,6 +273,8 @@ jobs:
               case "$path" in
                 *'=>'*|\"*) return 1 ;;
                 REVIEW.md|*/REVIEW.md|CLAUDE.md|*/CLAUDE.md|AGENTS.md|*/AGENTS.md|.claude/*|control/*|.github/*) return 1 ;;
+                # What REVIEW.md lists under "Where the rules live", and the rule text behind it.
+                README.md|ship-bot/README.md|docs/verification-rules.md|docs/retired-checks.md|docs/content-guidelines.md|templates/*|verification-kit/*|*/verification-kit/*|scripts/local-llm/*) return 1 ;;
                 *.md|docs/*.txt|docs/*/*.txt) ;;
                 package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock|bun.lock|*/bun.lock|bun.lockb|*/bun.lockb|Cargo.lock|*/Cargo.lock|poetry.lock|*/poetry.lock|Gemfile.lock|*/Gemfile.lock) ;;
                 *.generated.*|*/generated/*) ;;
@@ -299,7 +301,7 @@ jobs:
                 if (!match($0, /^[-+] *"[^"]+": *"[\^~]?[0-9]+\.[0-9]+\.[0-9]+",?$/)) { bad = 1; next }
                 sign = substr($0, 1, 1)
                 name = $0; sub(/^[-+] *"/, "", name); sub(/".*$/, "", name)
-                ver = $0; sub(/^[-+] *"[^"]+": *"[\^~]?/, "", ver); sub(/\.[0-9]+",?$/, "", ver)
+                ver = $0; sub(/^[-+] *"[^"]+": *"/, "", ver); sub(/\.[0-9]+",?$/, "", ver)
                 if (sign == "-") { nr++; rn[nr] = name; rm[nr] = ver } else { na++; an[na] = name; am[na] = ver }
               }
               END { flush(); exit (bad || seen != 1) ? 1 : 0 }
