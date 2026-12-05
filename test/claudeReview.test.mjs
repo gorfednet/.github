@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { buildReviewInput } from '../.github/actions/review-input/review-input.mjs'
+import { CONTROL_PLANE_BASENAMES, CONTROL_PLANE_PATHS, touchesControlPlane } from '../ship-bot/lib/drafts.mjs'
 import { claudeReviewVerdict, REVIEW_BOT_LOGIN } from '../scripts/lib/reviewVerdict.mjs'
 
 const workflow = readFileSync('.github/workflows/claude-review.yml', 'utf8')
@@ -663,11 +664,33 @@ describe('claude-review model choice', () => {
   const script = /run: \|\n([\s\S]*)$/.exec(pick)[1].replace(/^ {10}/gm, '')
 
   /** The model the step selects for a repository and requested model. */
-  function choose(repo, requested) {
+  function choose(repo, requested, input) {
     const dir = mkdtempSync(join(tmpdir(), 'pick-model-'))
     const out = join(dir, 'out')
     writeFileSync(out, '')
-    execFileSync('bash', ['-c', script], { env: { PATH: process.env.PATH, REPO: repo, REQUESTED: requested, GITHUB_OUTPUT: out } })
+    let cwd = dir
+    const env = { PATH: process.env.PATH, REPO: repo, REQUESTED: requested, GITHUB_OUTPUT: out }
+    if (input) {
+      mkdirSync(join(dir, 'in'))
+      if (input.files !== undefined) writeFileSync(join(dir, 'in', 'files.txt'), input.files.map((p) => `1\t0\t${p}`).join('\n') + (input.files.length && !input.noFinalNewline ? '\n' : ''))
+      if (input.diff !== undefined) writeFileSync(join(dir, 'in', 'full.diff'), input.diff)
+      env.REVIEW_INPUT = join(dir, 'in')
+    }
+    if (input?.pkg) {
+      const repoDir = join(dir, 'repo')
+      mkdirSync(repoDir)
+      const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: repoDir, encoding: 'utf8' }).trim()
+      git('init', '-q', '-b', 'main')
+      writeFileSync(join(repoDir, 'package.json'), JSON.stringify(input.pkg.before, null, 2) + '\n')
+      git('add', '-A')
+      git('commit', '-q', '-m', 'base')
+      env.BASE = git('rev-parse', 'HEAD')
+      writeFileSync(join(repoDir, 'package.json'), JSON.stringify(input.pkg.after, null, 2) + '\n')
+      git('commit', '-q', '-am', 'head')
+      env.HEAD = git('rev-parse', 'HEAD')
+      cwd = repoDir
+    }
+    execFileSync('bash', ['-c', script], { env, cwd })
     const model = /^model=(.*)$/m.exec(readFileSync(out, 'utf8'))[1]
     rmSync(dir, { recursive: true, force: true })
     return model
@@ -701,5 +724,124 @@ describe('claude-review model choice', () => {
   it('treats an empty input as auto', () => {
     assert.equal(choose('gorfednet/promptboi.com', ''), 'claude-sonnet-5-5')
     assert.equal(choose('gorfednet/assess', ''), 'claude-opus-5-5')
+  })
+
+  describe('R0-only diffs', () => {
+    const opus = 'claude-opus-5-5'
+    const sonnet = 'claude-sonnet-5-5'
+    const pick = (files, pkg) => choose('gorfednet/ops', 'auto', { files, pkg })
+    const pkgOf = (deps, extra = {}) => ({ name: 'x', version: '1.0.0', ...extra, ...deps })
+    const dep = (v, section = 'dependencies') => ({ [section]: { 'left-pad': v, other: '^2.0.0' } })
+
+    it('picks Sonnet for lockfiles and generated files in an Opus repository', () => {
+      assert.equal(pick(['package-lock.json', 'pnpm-lock.yaml', 'src/x.generated.ts', 'a/generated/y.ts']), sonnet)
+    })
+    it('keeps Opus for a lockfile or generated file under a control-plane path', () => {
+      for (const p of ['scripts/x.generated.mjs', 'ship-bot/package-lock.json', 'control/claude-home/generated/a.json', '.github/x.generated.yml']) assert.equal(pick([p]), opus, p)
+    })
+    it('picks Sonnet for a patch bump in package.json and its lockfile', () => {
+      assert.equal(pick(['package.json', 'package-lock.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.9')) }), sonnet)
+    })
+    it('keeps Opus when the patch does not rise, and for 0.0.x', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.9')), after: pkgOf(dep('^1.2.3')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('0.0.1')), after: pkgOf(dep('0.0.2')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^0.1.2')), after: pkgOf(dep('^0.1.3')) }), sonnet)
+    })
+    it('keeps Opus for a minor or major bump', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.3.0')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^2.0.0')) }), opus)
+    })
+    it('keeps Opus when only the range prefix changes (not a patch bump)', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('~1.2.3')), after: pkgOf(dep('^1.2.3')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.4')) }), sonnet)
+    })
+    it('keeps Opus when a dependency moves between sections', () => {
+      const before = pkgOf({ dependencies: { esbuild: '^0.25.1' }, devDependencies: {} })
+      const after = pkgOf({ dependencies: {}, devDependencies: { esbuild: '^0.25.2' } })
+      assert.equal(pick(['package.json'], { before, after }), opus)
+      for (const [a, b] of [['dependencies', 'peerDependencies'], ['devDependencies', 'optionalDependencies'], ['dependencies', 'overrides'], ['dependencies', 'resolutions']]) {
+        assert.equal(pick(['package.json'], { before: pkgOf({ [a]: { x: '1.0.0' }, [b]: {} }), after: pkgOf({ [a]: {}, [b]: { x: '1.0.1' } }) }), opus, `${a} to ${b}`)
+      }
+    })
+    it('keeps Opus for a package.json edit that is not a version bump', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3'), { scripts: { a: 'x' } }), after: pkgOf(dep('^1.2.4'), { scripts: { a: 'y' } }) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.4'), { version: '1.0.1' }) }), opus)
+    })
+    const REPO_EXTRA = (() => {
+      const source = readFileSync('ship-bot/lib/drafts.mjs', 'utf8')
+      const block = /const REPO_EXTRA = \{([\s\S]*?)\n\}/.exec(source)[1]
+      const out = {}
+      for (const m of block.matchAll(/'(gorfednet\/[^']+)': \[([^\]]*)\]/g)) out[m[1]] = [...m[2].matchAll(/'([^']+)'/g)].map((x) => x[1])
+      return out
+    })()
+    /** A lockfile or generated file inside each control-plane entry (the entry itself when it is a file). */
+    const probes = (entry) => (entry.endsWith('/') ? [`${entry}package-lock.json`, `${entry}generated/x.json`] : [entry])
+
+    it('keeps Opus for every control-plane path ship-bot knows, in the repository it applies to', () => {
+      assert.deepEqual(Object.keys(REPO_EXTRA).sort(), ['gorfednet/.github', 'gorfednet/ops'])
+      for (const repo of ['gorfednet/assess', ...Object.keys(REPO_EXTRA)]) {
+        for (const entry of [...CONTROL_PLANE_PATHS, ...(REPO_EXTRA[repo] ?? [])]) {
+          for (const path of probes(entry)) {
+            assert.equal(touchesControlPlane(path, repo), true, `${repo} ${path}`)
+            assert.equal(choose(repo, 'auto', { files: [path] }), opus, `${repo} ${path}`)
+          }
+        }
+      }
+    })
+    it('names each ops and .github extra by path, with a test per path', () => {
+      for (const [path, repo] of [['infra/generated/nginx.conf', 'ops'], ['hosts/web/package-lock.json', 'ops'], ['inventory-patches/generated/x.json', 'ops'], ['control/ship-bot-patches/generated/a.json', 'ops'], ['scripts/package-lock.json', 'ops'], ['templates/yarn.lock', '.github'], ['docs/claude-home/generated/a.json', '.github'], ['scripts/x.generated.mjs', '.github']]) {
+        assert.equal(choose(`gorfednet/${repo}`, 'auto', { files: [path] }), opus, `${repo} ${path}`)
+      }
+    })
+    it('lets a lockfile through where ship-bot does not call the path control plane', () => {
+      assert.equal(choose('gorfednet/assess', 'auto', { files: ['scripts/package-lock.json', 'hosts/x/package-lock.json'] }), sonnet)
+      assert.equal(choose('gorfednet/ops', 'auto', { files: ['apps/web/package-lock.json'] }), sonnet)
+    })
+    it("carries ship-bot's lists exactly: drift in drafts.mjs fails here", () => {
+      const lists = /cp_paths=\(([^)]*)\)\n\s+cp_basenames=\(([^)]*)\)/.exec(workflow)
+      const words = (text) => text.trim().split(/\s+/).sort()
+      assert.deepEqual(words(lists[1]), [...CONTROL_PLANE_PATHS].sort())
+      assert.deepEqual(words(lists[2]), CONTROL_PLANE_BASENAMES.map((b) => b.toLowerCase()).sort())
+      const extras = /case "\$\(printf[^\n]*\n([\s\S]*?)\n\s+esac/.exec(workflow)[1]
+      for (const [repo, entries] of Object.entries(REPO_EXTRA)) {
+        const line = extras.split('\n').find((l) => l.includes(repo + ')'))
+        assert.deepEqual(words(/\+=\(([^)]*)\)/.exec(line)[1]), [...entries].sort(), repo)
+      }
+    })
+    it('does not let *.generated.* cross a slash in a directory name', () => {
+      assert.equal(pick(['a.generated.d/app.ts']), opus)
+      assert.equal(pick(['a.generated.d/sub/app.ts']), opus)
+      assert.equal(pick(['a/app.generated.ts']), sonnet)
+    })
+    it('keeps the last path of a list with no final newline', () => {
+      assert.equal(choose('gorfednet/ops', 'auto', { files: ['package-lock.json', 'src/app.ts'], noFinalNewline: true }), opus)
+      assert.equal(choose('gorfednet/ops', 'auto', { files: ['package-lock.json', 'x/app.generated.ts'], noFinalNewline: true }), sonnet)
+    })
+    it('reads the heredoc script as a module', () => {
+      assert.match(workflow, /node --input-type=module - "\$mb"/)
+    })
+    it('keeps Opus for a rule basename at any depth, even inside a generated directory', () => {
+      for (const p of ['docs/generated/CLAUDE.md', 'x/generated/canaries.json', 'a/generated/REVIEW.md', 'a/generated/SKILL.md', 'a/generated/AGENTS.md']) assert.equal(pick([p]), opus, p)
+      assert.equal(pick(['x/generated/notes.json']), sonnet)
+    })
+    it('keeps Opus for a mixed list (code beside a lockfile)', () => {
+      assert.equal(pick(['package-lock.json', 'src/app.ts']), opus)
+      assert.equal(pick(['package-lock.json', '.github/workflows/ci.yml']), opus)
+    })
+    it('keeps Opus for every markdown file: docs are not an R0 class', () => {
+      for (const p of ['REVIEW.md', 'CLAUDE.md', 'control/claude-home/rules/x.md', '.claude/agents/a.md', 'README.md', 'ship-bot/README.md', 'docs/verification-rules.md', 'docs/retired-checks.md', 'docs/content-guidelines.md', 'templates/REVIEW.site-footer.md', 'templates/CLAUDE.snippet.md', 'scripts/local-llm/out.md', 'janitor/PROMPT.md', 'janitor/SKILL.md', 'skills/x/SKILL.md', 'docs/skills/a.md', 'a/agents/b.md', 'x/rules/y.md', 'Docs/Verification-Rules.md', 'MEMORY.md', 'ship-bot/lib/notes.md', 'docs/programme-template.md', 'docs/a.md', 'docs/notes/README.md', 'hosts/x/README.md', 'infra/README.md', 'docs/generated/notes.md', 'docs/x.generated.md', 'a/generated/page.mdx', 'a/x.generated.markdown']) assert.equal(pick([p]), opus, p)
+    })
+    it('fails closed: an empty, missing or unreadable list keeps Opus', () => {
+      assert.equal(pick([]), opus)
+      assert.equal(choose('gorfednet/ops', 'auto', {}), opus)
+      assert.equal(choose('gorfednet/ops', 'auto'), opus)
+      // Only the guard stops these: each matches */generated/* and no control-plane prefix sees through the brace or the quote.
+      assert.equal(pick(['{.github/workflows => x}/generated/ci.yml']), opus)
+      assert.equal(pick(['"x/generated/odd\\303\\251.json"']), opus)
+      assert.equal(pick(['x/generated/ok.json']), sonnet)
+    })
+    it('never overrides an explicit model', () => {
+      assert.equal(choose('gorfednet/ops', 'claude-opus-5-5', { files: ['package-lock.json'] }), opus)
+    })
   })
 })
