@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-05T16:32:06.971Z",
-  "renderedAt": "2026-12-05T16:32:06.971Z",
+  "generatedAt": "2026-12-05T18:32:06.349Z",
+  "renderedAt": "2026-12-05T18:32:06.349Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 17,
+      "openPrCount": 18,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
       "idlePrCount": 16,
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 13,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
       "idlePrCount": 7,
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 0,
@@ -182,20 +182,8 @@
     {
       "slug": "gorfednet/.github",
       "defaultBranch": "main",
-      "mainRed": false,
+      "mainRed": true,
       "openPrs": [
-        {
-          "number": 372,
-          "title": "Row 1.291: capacity maxWorking 5 to 12, maxBuilders 2 to 3",
-          "ageDays": 0,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "b41e8c81d0f648dd45eecd9d06ac1a2d05ab2518",
-          "ci": "pending",
-          "next": "Desk: `claude review`, then a Fable read of the `THRESHOLDS` line and the `classify` tests, then merge",
-          "author": "gorfednet"
-        },
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
@@ -859,7 +847,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "683e0ead01c6b71b517f9b86fd556138e7b5f623",
+      "mainSha": "ab3e35d286185451bf41e18fc147567c231a53e5",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.88.0",
@@ -878,7 +866,7 @@
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 10,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
@@ -1151,7 +1139,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 30,
+      "openPrCount": 28,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 23,
@@ -1218,11 +1206,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-05T16:32:06.971Z",
+    "measuredAt": "2026-12-05T18:32:06.349Z",
     "counts": {
       "pr": {
-        "total": 133,
-        "orphans": 65
+        "total": 130,
+        "orphans": 63
       },
       "session": null,
       "worktree": null,
@@ -1233,14 +1221,6 @@
       }
     },
     "orphans": [
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#372",
-        "label": "Row 1.291: capacity maxWorking 5 to 12, maxBuilders 2 to 3",
-        "private": false,
-        "lapsed": false
-      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1514,13 +1494,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 56,
+    "hiddenPrivate": 55,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-05T16:33:03.105Z",
-    "branches": 49,
+    "measuredAt": "2026-12-05T18:32:58.542Z",
+    "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
