@@ -31,6 +31,12 @@
 # set, or with a hosted runner name (ubuntu-, macos-, windows-), fails at once with a message that
 # names the fix: a job that waited for a label no runner carries would sit queued for a day and
 # alert nobody. Paid minutes are never used.
+# Both jobs are light (row 1.276f): the `runs-on` input, else the caller's LIGHT_RUNS_ON, else HEAVY_RUNS_ON.
+# A caller that passes `runs-on` (the shipped template passes `${{ vars.HEAVY_RUNS_ON }}`) never uses
+# LIGHT_RUNS_ON, so an adopting caller drops that `with: runs-on` block. Set LIGHT_RUNS_ON only after the
+# repository's `classes` row is installed on the pool: a job asking for a class with no row is never picked
+# up and queues until GitHub cancels it at 24 hours, and the heartbeat stays fresh, so no pool-down test fires.
+# The pr-check-* and browser-compat workflows stay on heavy.
 #
 # A pull request whose head is in another repository (a fork) is never reviewed here, on either
 # trigger: the review job holds the token and runs on the pool, and a fork's head must not reach it.
@@ -46,8 +52,8 @@ on:
       runs-on:
         description: >-
           Where every job runs, as JSON: a label string or an array of labels, e.g.
-          '["self-hosted","linux","4c-heavy"]'. Optional: left empty, the caller's HEAVY_RUNS_ON
-          variable is used, so no caller has to pass it. A public caller always runs
+          '["self-hosted","linux","4c-heavy"]'. Optional: left empty, the caller's LIGHT_RUNS_ON
+          variable, else its HEAVY_RUNS_ON, is used, so no caller has to pass it. A public caller always runs
           GitHub-hosted, which is free (owner, 2026-11-20: free runners only), whatever this input
           or the variable say: the pool serves no public repository. A scheduled run's event carries no
           repository, so that rule can't see one: a public caller on a schedule passes a hosted runs-on
@@ -87,7 +93,7 @@ jobs:
        ((github.event.comment.user.type != 'Bot' &&
          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
         (vars.SHIP_BOT_LOGIN != '' && github.event.comment.user.login == vars.SHIP_BOT_LOGIN)))
-    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON) }}
+    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON) }}
     timeout-minutes: 2
     permissions:
       pull-requests: read
@@ -154,7 +160,7 @@ jobs:
   review:
     needs: trigger
     if: needs.trigger.outputs.go == 'true'
-    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON) }}
+    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON) }}
     timeout-minutes: 30
     permissions:
       contents: read

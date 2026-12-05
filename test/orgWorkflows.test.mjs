@@ -1094,6 +1094,8 @@ function hostedWithoutReason(text) {
 }
 
 const EXPR = "fromJSON(github.event.repository.visibility == 'public' && '\"ubuntu-latest\"' || inputs.runs-on == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON)"
+// The light jobs (claude-review, ai-use-trailers; row 1.276f) read LIGHT_RUNS_ON first. Every other shared workflow stays on EXPR.
+const LIGHT_EXPR = "fromJSON(github.event.repository.visibility == 'public' && '\"ubuntu-latest\"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON)"
 const RUNS_ON_EXPRESSION = '${{ ' + EXPR + ' }}'
 
 describe('reusable workflows have no hosted fallback (owner, 2026-11-20)', () => {
@@ -1121,16 +1123,18 @@ describe('reusable workflows have no hosted fallback (owner, 2026-11-20)', () =>
 describe('the reusable runs-on expression, evaluated', () => {
   it('has no ": " in the plain YAML scalar, which would make the workflow file invalid', () => {
     assert.doesNotMatch(RUNS_ON_EXPRESSION, /: /)
+    assert.doesNotMatch(LIGHT_EXPR, /: /)
   })
   // GitHub's && and || return their operands, as JavaScript's do, and a missing context is ''.
-  const raw = (ctx) => {
-    const text = readFileSync(join(WORKFLOWS, 'claude-review.yml'), 'utf8')
-    const line = text.match(/^\s+runs-on: \$\{\{ fromJSON\((.+)\) \}\}$/m)[1]
-    const evaluate = new Function('github', 'inputs', 'vars', 'contains', 'fromJSON', `return ${line.replaceAll('inputs.runs-on', "inputs['runs-on']")}`)
+  const evaluate = (expression, ctx) => {
+    const code = expression.replace(/^fromJSON\((.*)\)$/, '$1').replaceAll('inputs.runs-on', "inputs['runs-on']")
+    const run = new Function('github', 'inputs', 'vars', 'contains', `return ${code}`)
     // Actions' contains() on strings ignores case.
     const contains = (haystack, needle) => String(haystack).toLowerCase().includes(String(needle).toLowerCase())
-    return evaluate({ event: { repository: { visibility: ctx.visibility ?? '' } } }, { 'runs-on': ctx.input ?? '' }, { HEAVY_RUNS_ON: ctx.variable ?? '' }, contains, (x) => x)
+    return run({ event: { repository: { visibility: ctx.visibility ?? '' } } }, { 'runs-on': ctx.input ?? '' }, { HEAVY_RUNS_ON: ctx.variable ?? '', LIGHT_RUNS_ON: ctx.light ?? '' }, contains)
   }
+  // The expression as the shared claude-review workflow carries it (the pr-check-* files carry EXPR, asserted above).
+  const raw = (ctx) => evaluate(LIGHT_EXPR, ctx)
   const where = (ctx) => JSON.parse(raw(ctx))
   // A string that is not JSON makes fromJSON fail the job at once, with the text in the error, so
   // the job never queues for a runner that doesn't exist.
@@ -1143,6 +1147,7 @@ describe('the reusable runs-on expression, evaluated', () => {
     assert.equal(where({ visibility: 'public' }), 'ubuntu-latest')
     assert.equal(where({ visibility: 'public', variable: '["self-hosted","linux","x-heavy"]' }), 'ubuntu-latest')
     assert.equal(where({ visibility: 'public', input: '["self-hosted","linux","x-heavy"]' }), 'ubuntu-latest')
+    assert.equal(where({ visibility: 'public', light: '["self-hosted","linux","x","light"]' }), 'ubuntu-latest')
   })
   it('sends a private caller to the input, else the variable, else a label nothing carries', () => {
     assert.deepEqual(where({ visibility: 'private', variable: '["self-hosted","linux","x-heavy"]' }), ['self-hosted', 'linux', 'x-heavy'])
@@ -1163,6 +1168,79 @@ describe('the reusable runs-on expression, evaluated', () => {
     assert.equal(where({ input: '"ubuntu-latest"' }), 'ubuntu-latest')
     fails({}, /no pool for this repository/)
     assert.deepEqual(where({ variable: '["self-hosted","linux","x-heavy"]' }), ['self-hosted', 'linux', 'x-heavy'])
+  })
+})
+
+describe('the light runs-on expression (row 1.276f): LIGHT_RUNS_ON when set, else exactly the heavy one', () => {
+  const LIGHT_LABELS = '["self-hosted","linux","x","light"]'
+  const HEAVY_LABELS = '["self-hosted","linux","x-heavy"]'
+  const OTHER_LABELS = '["self-hosted","linux","y-heavy"]'
+  const run = (expression, ctx) => {
+    const code = expression.replace(/^fromJSON\((.*)\)$/, '$1').replaceAll('inputs.runs-on', "inputs['runs-on']")
+    const contains = (haystack, needle) => String(haystack).toLowerCase().includes(String(needle).toLowerCase())
+    return new Function('github', 'inputs', 'vars', 'contains', `return ${code}`)(
+      { event: { repository: { visibility: ctx.visibility ?? '' } } },
+      { 'runs-on': ctx.input ?? '' },
+      { HEAVY_RUNS_ON: ctx.variable ?? '', LIGHT_RUNS_ON: ctx.light ?? '' },
+      contains,
+    )
+  }
+  const light = (ctx) => run(LIGHT_EXPR, ctx)
+
+  it('with LIGHT_RUNS_ON empty, gives exactly the heavy expression result for every combination', () => {
+    const visibilities = ['', 'public', 'private', 'internal']
+    const values = ['', HEAVY_LABELS, '"ubuntu-latest"', '["ubuntu-24.04"]', '"macos-14"', '["windows-latest"]', '"Ubuntu-Latest"']
+    let combinations = 0
+    for (const visibility of visibilities) {
+      for (const input of values) {
+        for (const variable of values) {
+          assert.equal(light({ visibility, input, variable }), run(EXPR, { visibility, input, variable }), JSON.stringify({ visibility, input, variable }))
+          combinations++
+        }
+      }
+    }
+    assert.equal(combinations, 4 * 7 * 7, 'every combination ran')
+  })
+
+  it('keeps the same no-pool and hosted-refusal messages as the heavy expression', () => {
+    assert.match(light({ visibility: 'private' }), /^no pool for this repository - set HEAVY_RUNS_ON$/)
+    assert.match(light({ visibility: 'private', variable: '"ubuntu-latest"' }), /^hosted runner refused for a private repository - use the pool label$/)
+    assert.equal(light({ visibility: 'public' }), '"ubuntu-latest"')
+  })
+
+  it('runs a private caller on LIGHT_RUNS_ON when set, over HEAVY_RUNS_ON', () => {
+    assert.equal(light({ visibility: 'private', light: LIGHT_LABELS, variable: HEAVY_LABELS }), LIGHT_LABELS)
+    assert.equal(light({ visibility: 'private', light: LIGHT_LABELS }), LIGHT_LABELS, 'a caller with only the light variable has a pool')
+    assert.equal(light({ visibility: 'internal', light: LIGHT_LABELS, variable: HEAVY_LABELS }), LIGHT_LABELS)
+  })
+
+  it('lets an explicit runs-on input win over both variables', () => {
+    assert.equal(light({ visibility: 'private', input: OTHER_LABELS, light: LIGHT_LABELS, variable: HEAVY_LABELS }), OTHER_LABELS)
+  })
+
+  it('refuses a hosted runner name in LIGHT_RUNS_ON for a private caller, as it does for HEAVY_RUNS_ON', () => {
+    for (const name of ['"ubuntu-latest"', '["ubuntu-24.04"]', '"macos-14"', '["windows-latest"]', '"Ubuntu-Latest"']) {
+      assert.match(light({ visibility: 'private', light: name, variable: HEAVY_LABELS }), /^hosted runner refused for a private repository/, name)
+      assert.match(light({ visibility: 'private', light: name }), /^hosted runner refused for a private repository/, name)
+    }
+    // Only the value used counts: an explicit input beats a hosted light variable.
+    assert.equal(light({ visibility: 'private', input: OTHER_LABELS, light: '"ubuntu-latest"' }), OTHER_LABELS)
+  })
+
+  it('still sends a public caller hosted, whatever LIGHT_RUNS_ON says', () => {
+    assert.equal(light({ visibility: 'public', light: LIGHT_LABELS, variable: HEAVY_LABELS }), '"ubuntu-latest"')
+  })
+
+  it('is the expression on every job of claude-review.yml and ai-use-trailers.yml, and nowhere else', () => {
+    for (const file of ['claude-review.yml', 'ai-use-trailers.yml']) {
+      const text = readFileSync(join(WORKFLOWS, file), 'utf8')
+      const lines = [...text.matchAll(/^\s+runs-on: (.+)$/gm)].map((m) => m[1])
+      assert.equal(lines.length, file === 'claude-review.yml' ? 2 : 1, `${file} runs-on lines`)
+      for (const value of lines) assert.equal(value, '${{ ' + LIGHT_EXPR + ' }}', file)
+    }
+    for (const file of readdirSync(WORKFLOWS).filter((f) => /^(pr-check-.*|browser-compat)\.yml$/.test(f))) {
+      assert.doesNotMatch(readFileSync(join(WORKFLOWS, file), 'utf8'), /LIGHT_RUNS_ON/, `${file} stays on heavy`)
+    }
   })
 })
 
