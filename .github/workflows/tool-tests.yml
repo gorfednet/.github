@@ -36,10 +36,11 @@ jobs:
 
       # Linux runner, 3 December 2026: ship-bot 869 passed, 0 skipped (floor 825, 5% under);
       # capacity 81 passed, 2 skipped (floor 77), the 2 being install.sh tests that need macOS.
+      # Linux runner, 5 December 2026 (run 47545259305, main at 1c768463, after row 1.291's test): capacity 95 passed, 2 skipped; floor 90, 5% under.
       - name: ship-bot suite
         if: ${{ !cancelled() }}
         run: scripts/ci-tool-tests.sh ship-bot 825 0
 
       - name: capacity suite
         if: ${{ !cancelled() }}
-        run: scripts/ci-tool-tests.sh capacity 77 2
+        run: scripts/ci-tool-tests.sh capacity 90 2
