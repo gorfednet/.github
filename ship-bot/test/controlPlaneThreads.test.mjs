@@ -35,9 +35,11 @@ describe('control-plane PRs need a clean review for Medium and High threads (row
   // Changed 14 November 2026: this test used to assert that a Low-only relief round merged a replied High.
   // The rule says a reply never lifts a Medium or High on a control-plane change, in any round.
   const relief = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 0, stdout: '#7  clean  Claude reviewed aaaaaaaaa (round 5 of 4): 1 Low finding(s), triage by reply\n' } : undefined)
-  it('a High thread that was fixed and resolved does not deadlock, in a relief round too', async () => {
-    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true })).gh).length, 1)
-    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true, handle: relief })).gh).length, 1)
+  // Changed 5 December 2026 (row 1.305): a resolved High used to merge when the head's findings were answered. shipping.md's
+  // Low-strict rule says a control-plane PR that ever had a Medium or High merges only on a clean review, so a resolved one holds too.
+  it('a High thread that was fixed and resolved holds findings on the head, in a relief round too', async () => {
+    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true })).gh).length, 0)
+    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true, handle: relief })).gh).length, 0)
   })
   it('a Low-only relief round past the cap lifts a replied Low, never a replied Medium or High', async () => {
     assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'Low: x', { handle: relief })).gh).length, 1)
@@ -67,10 +69,16 @@ describe('control-plane PRs need a clean review for Medium and High threads (row
     await planted.s.run()
     assert.equal(merges(planted.gh).length, 0, planted.s.logs.join('\n'))
     assert.match(planted.gh.commentsPosted()[0].body, /control-plane paths and a Medium or High thread was raised/)
-    // The same pull request with the Medium resolved (opened on an earlier commit) merges on the replied Low.
+    // Row 1.305: resolving the earlier Medium doesn't lift it. The replied Low still holds; every Low on it is fixed with a push.
+    // (Before 5 December 2026 this merged, against shipping.md's Low-strict rule.)
     const fixed = ops([{ ...at(EARLIER, 'Medium: the lock is read before it is taken'), isResolved: true }, at(HEAD, 'Low: a stale comment')])
     await fixed.s.run()
-    assert.equal(merges(fixed.gh).length, 1, fixed.s.logs.join('\n'))
+    assert.equal(merges(fixed.gh).length, 0, fixed.s.logs.join('\n'))
+    assert.match(fixed.gh.commentsPosted()[0].body, /control-plane paths and a Medium or High thread was raised/)
+    // Near miss: the same pull request that never had a Medium or High merges on the replied Low.
+    const never = ops([at(HEAD, 'Low: a stale comment')])
+    await never.s.run()
+    assert.equal(merges(never.gh).length, 1, never.s.logs.join('\n'))
   })
   it('resolving a High thread this head\'s review opened is a reply, not a triage: still no merge', async () => {
     assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true, onHead: true })).gh).length, 0)
