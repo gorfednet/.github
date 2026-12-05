@@ -97,9 +97,9 @@ jobs:
       # CI from one of them, so a gap here is a gap in fifteen places.
       - name: Org workflow guards
         if: ${{ !cancelled() }}
-        # Floor: 5% under the 1,781 tests the runner executes (58 files; a local run counts about 26 fewer because the rg half of noSmbGuard skips without rg on PATH), so a
+        # Floor: 5% under the 1,788 tests the runner executes (59 files; a local run counts about 26 fewer because the rg half of noSmbGuard skips without rg on PATH), so a
         # deleted file or a skipped suite is red, not green (plan row 1.219).
-        run: bash scripts/ci-tool-tests.sh . 1692 0
+        run: bash scripts/ci-tool-tests.sh . 1699 0
 
       # The shared deploy helper's own suite, which nothing ran until now. Every
       # static site in the fleet sources this script from a sibling checkout, so
