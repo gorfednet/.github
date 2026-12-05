@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T22:31:36.425Z",
-  "renderedAt": "2026-12-04T22:31:36.425Z",
+  "generatedAt": "2026-12-05T00:45:22.797Z",
+  "renderedAt": "2026-12-05T00:45:22.797Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 0,
@@ -187,7 +187,7 @@
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
-          "ageDays": 0,
+          "ageDays": 1,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -880,7 +880,7 @@
         {
           "number": 9,
           "title": "README: replace the last em dash",
-          "ageDays": 13,
+          "ageDays": 14,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -913,7 +913,7 @@
       "idlePrs": [
         {
           "number": 9,
-          "idleDays": 13
+          "idleDays": 14
         },
         {
           "number": 8,
@@ -1127,7 +1127,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 26,
+      "openPrCount": 27,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 23,
@@ -1194,11 +1194,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-04T22:31:36.425Z",
+    "measuredAt": "2026-12-05T00:45:22.797Z",
     "counts": {
       "pr": {
-        "total": 125,
-        "orphans": 59
+        "total": 127,
+        "orphans": 61
       },
       "session": null,
       "worktree": null,
@@ -1482,12 +1482,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 51,
+    "hiddenPrivate": 53,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-04T22:32:28.182Z",
+    "measuredAt": "2026-12-05T00:46:14.924Z",
     "branches": 48,
     "merged": 3,
     "exposedFiles": 54,
