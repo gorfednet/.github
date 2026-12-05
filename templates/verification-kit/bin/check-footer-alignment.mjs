@@ -12,7 +12,10 @@
  *   - items that share a line share a text bottom edge, within 1px;
  *   - equal computed font-size and line-height;
  *   - no item overlaps another or runs outside its footer or the viewport;
- *   - items listed in a flushRight group share a right edge, within 1px.
+ *   - items listed in a flushRight group share a right edge, within 1px;
+ *   - an item with "role": "ai-use" has a tap target of at least 24 by 24px (its box, or its ::before hit area),
+ *     and its row holds an item with "role": "copyright" that shares its line at some width (row 1.251), so the
+ *     baseline rule always compares the button with something.
  * It fails closed: a selector that matches nothing is an error, and a run that
  * measured fewer items than the config implies is an error (the executed floor).
  *
@@ -82,7 +85,7 @@ function measureInPage({ items, footer }) {
     let invalid = invalidFooter
     try { els = document.querySelectorAll(selector) } catch (error) { invalid = `${selector}: ${error.message}` }
     const el = els[0]
-    const m = { matches: els.length, inFooter: container ? container.contains(els[0] ?? null) : true, visible: false, text: null, fontSize: 0, lineHeight: '', invalid, container: container ? box(container.getBoundingClientRect()) : (footer ? 'missing' : null) }
+    const m = { hitW: 0, hitH: 0, matches: els.length, inFooter: container ? container.contains(els[0] ?? null) : true, visible: false, text: null, fontSize: 0, lineHeight: '', invalid, container: container ? box(container.getBoundingClientRect()) : (footer ? 'missing' : null) }
     if (el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       const rects = []
@@ -101,6 +104,12 @@ function measureInPage({ items, footer }) {
         m.visible = true
         m.text = { top, bottom: Math.max(...line.map((r) => r.bottom)), left: Math.min(...line.map((r) => r.left)), right: Math.max(...line.map((r) => r.right)) }
         const style = getComputedStyle(first.parentElement)
+        // The tap target is the element's box, or the larger of it and an absolutely positioned ::before hit area.
+        const eb = el.getBoundingClientRect()
+        const pseudo = getComputedStyle(el, '::before')
+        const hit = pseudo.content !== 'none' && pseudo.position === 'absolute'
+        m.hitW = Math.max(eb.width, hit ? parseFloat(pseudo.width) || 0 : 0)
+        m.hitH = Math.max(eb.height, hit ? parseFloat(pseudo.height) || 0 : 0)
         m.fontSize = parseFloat(style.fontSize)
         m.lineHeight = style.lineHeight
       }
@@ -137,6 +146,7 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
     const problems = []
     const rows = [] // for the table: { page, width, item, status }
     let measured = 0
+    const shared = new Map() // page+row -> true once the ai-use and copyright items shared a line at any width
     for (const page of config.pages) {
       for (const width of config.widths) {
         const tab = await browser.newPage({ viewport: { width, height: 900 } })
@@ -169,11 +179,18 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
           const result = evaluate(page, width, measurements)
           measured += result.measured
           problems.push(...result.problems)
+          for (const s of result.sharedLine) shared.set(`${page.path}\u0000${s.row}`, shared.get(`${page.path}\u0000${s.row}`) || s.shared)
           for (const { key, item } of items) {
             if (!itemApplies(item, width)) continue
             rows.push({ page: page.path, width, item: key, ok: !result.problems.some((p) => p.item === key || p.item.split(/[+,]/).includes(key) || p.item === key.split('/')[0]) })
           }
         } finally { await tab.close() }
+      }
+    }
+    for (const [key, ok] of shared) {
+      if (!ok) {
+        const [path, row] = key.split('\u0000')
+        problems.push({ page: path, width: 0, item: row, check: 'neighbour', message: `${path} row ${row}: the ai-use and copyright items never share a line at any width, so the baseline rule compares nothing` })
       }
     }
     const expected = expectedMeasurements(config)
