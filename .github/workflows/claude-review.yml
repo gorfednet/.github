@@ -250,14 +250,61 @@ jobs:
       # One place for the model. The small sites get Sonnet; 4thcltr.com, heuristics, papers,
       # gorfed.net, bindercurve.com, assess and ops keep Opus under "auto". Matching is by
       # repository name, case-insensitive (ACID2REAPER's remote is spelled in capitals).
+      # A diff whose every changed path is R0 (shipping.md ladder: docs, lockfiles, generated
+      # files, a patch bump in package.json) gets Sonnet in an Opus repository too. Fails closed:
+      # a missing or empty file list, a rename, a quoted path or any path outside the R0 classes
+      # keeps Opus. Rule files, REVIEW.md, CLAUDE.md, .claude/ and control/ never count as docs.
       - name: Pick the model
         if: steps.dup.outputs.skip != 'true'
         id: model
         env:
           REPO: ${{ github.repository }}
           REQUESTED: ${{ inputs.model }}
+          REVIEW_INPUT: review-input
         run: |
           set -euo pipefail
+          # 0 only when every changed path is R0.
+          r0_only() {
+            local list="${REVIEW_INPUT:-review-input}/files.txt" added deleted path found=0
+            [[ -s "$list" ]] || return 1
+            while IFS=$'\t' read -r added deleted path; do
+              [[ -n "$path" ]] || return 1
+              found=1
+              case "$path" in
+                *'=>'*|\"*) return 1 ;;
+                REVIEW.md|*/REVIEW.md|CLAUDE.md|*/CLAUDE.md|AGENTS.md|*/AGENTS.md|.claude/*|control/*|.github/*) return 1 ;;
+                *.md|docs/*.txt|docs/*/*.txt) ;;
+                package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock|bun.lock|*/bun.lock|bun.lockb|*/bun.lockb|Cargo.lock|*/Cargo.lock|poetry.lock|*/poetry.lock|Gemfile.lock|*/Gemfile.lock) ;;
+                *.generated.*|*/generated/*) ;;
+                package.json|*/package.json) patch_bump_only "$path" || return 1 ;;
+                *) return 1 ;;
+              esac
+            done < "$list"
+            [[ "$found" == 1 ]]
+          }
+          # 0 only when every changed line in this package.json is a dependency version moving
+          # within the same major.minor (a patch bump), removed and added lines pairing up by name.
+          patch_bump_only() {
+            [[ -s "${REVIEW_INPUT:-review-input}/full.diff" ]] || return 1
+            awk -v want="$1" '
+              function flush(   i) {
+                if (!infile) return
+                if (nr != na) bad = 1
+                for (i = 1; i <= nr; i++) if (rn[i] != an[i] || rm[i] != am[i]) bad = 1
+                nr = na = 0
+              }
+              /^diff --git / { flush(); infile = ($0 == "diff --git a/" want " b/" want); seen += infile; next }
+              !infile || /^(---|\+\+\+) / || !/^[-+]/ { next }
+              {
+                if (!match($0, /^[-+] *"[^"]+": *"[\^~]?[0-9]+\.[0-9]+\.[0-9]+",?$/)) { bad = 1; next }
+                sign = substr($0, 1, 1)
+                name = $0; sub(/^[-+] *"/, "", name); sub(/".*$/, "", name)
+                ver = $0; sub(/^[-+] *"[^"]+": *"[\^~]?/, "", ver); sub(/\.[0-9]+",?$/, "", ver)
+                if (sign == "-") { nr++; rn[nr] = name; rm[nr] = ver } else { na++; an[na] = name; am[na] = ver }
+              }
+              END { flush(); exit (bad || seen != 1) ? 1 : 0 }
+            ' "${REVIEW_INPUT:-review-input}/full.diff"
+          }
           model="${REQUESTED:-auto}"
           if [[ "$model" == auto ]]; then
             model=claude-opus-5-5
@@ -265,6 +312,10 @@ jobs:
             case "$repo" in
               promptboi.com|denseware.com|ssatcy.com|gorfmusic.com|subrythm.com|blackpixelrecords.com|anal0g.org|rowanmcarthur.com|acid2reaper) model=claude-sonnet-5-5 ;;
             esac
+            if [[ "$model" == claude-opus-5-5 ]] && r0_only; then
+              model=claude-sonnet-5-5
+              echo "every changed path is R0: Sonnet reads it"
+            fi
           fi
           echo "model=${model}" >> "$GITHUB_OUTPUT"
           echo "reviewing ${REPO} with ${model}"

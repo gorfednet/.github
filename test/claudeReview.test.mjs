@@ -663,11 +663,18 @@ describe('claude-review model choice', () => {
   const script = /run: \|\n([\s\S]*)$/.exec(pick)[1].replace(/^ {10}/gm, '')
 
   /** The model the step selects for a repository and requested model. */
-  function choose(repo, requested) {
+  function choose(repo, requested, input) {
     const dir = mkdtempSync(join(tmpdir(), 'pick-model-'))
     const out = join(dir, 'out')
     writeFileSync(out, '')
-    execFileSync('bash', ['-c', script], { env: { PATH: process.env.PATH, REPO: repo, REQUESTED: requested, GITHUB_OUTPUT: out } })
+    const env = { PATH: process.env.PATH, REPO: repo, REQUESTED: requested, GITHUB_OUTPUT: out }
+    if (input) {
+      mkdirSync(join(dir, 'in'))
+      if (input.files !== undefined) writeFileSync(join(dir, 'in', 'files.txt'), input.files.map((p) => `1\t0\t${p}`).join('\n') + (input.files.length ? '\n' : ''))
+      if (input.diff !== undefined) writeFileSync(join(dir, 'in', 'full.diff'), input.diff)
+      env.REVIEW_INPUT = join(dir, 'in')
+    }
+    execFileSync('bash', ['-c', script], { env })
     const model = /^model=(.*)$/m.exec(readFileSync(out, 'utf8'))[1]
     rmSync(dir, { recursive: true, force: true })
     return model
@@ -701,5 +708,44 @@ describe('claude-review model choice', () => {
   it('treats an empty input as auto', () => {
     assert.equal(choose('gorfednet/promptboi.com', ''), 'claude-sonnet-5-5')
     assert.equal(choose('gorfednet/assess', ''), 'claude-opus-5-5')
+  })
+
+  describe('R0-only diffs', () => {
+    const opus = 'claude-opus-5-5'
+    const sonnet = 'claude-sonnet-5-5'
+    const bump = (file, from, to) => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1,3 +1,3 @@\n-    "left-pad": "^${from}",\n+    "left-pad": "^${to}",\n`
+    const pick = (files, diff) => choose('gorfednet/ops', 'auto', { files, diff })
+
+    it('picks Sonnet for docs, lockfiles and generated files in an Opus repository', () => {
+      assert.equal(pick(['docs/a.md', 'README.md', 'package-lock.json', 'src/x.generated.ts']), sonnet)
+    })
+    it('picks Sonnet for a patch bump in package.json and its lockfile', () => {
+      assert.equal(pick(['package.json', 'package-lock.json'], bump('package.json', '1.2.3', '1.2.9')), sonnet)
+    })
+    it('keeps Opus for a minor or major bump', () => {
+      assert.equal(pick(['package.json'], bump('package.json', '1.2.3', '1.3.0')), opus)
+      assert.equal(pick(['package.json'], bump('package.json', '1.2.3', '2.0.0')), opus)
+    })
+    it('keeps Opus for a package.json edit that is not a version bump', () => {
+      const diff = 'diff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -1 +1 @@\n-  "scripts": "a",\n+  "scripts": "b",\n'
+      assert.equal(pick(['package.json'], diff), opus)
+    })
+    it('keeps Opus for a mixed list (code beside docs)', () => {
+      assert.equal(pick(['docs/a.md', 'src/app.ts']), opus)
+      assert.equal(pick(['package-lock.json', '.github/workflows/ci.yml']), opus)
+    })
+    it('keeps Opus for rule, review and control files even though they are markdown', () => {
+      for (const p of ['REVIEW.md', 'CLAUDE.md', 'control/claude-home/rules/x.md', '.claude/agents/a.md']) assert.equal(pick([p]), opus, p)
+    })
+    it('fails closed: an empty, missing or unreadable list keeps Opus', () => {
+      assert.equal(pick([]), opus)
+      assert.equal(choose('gorfednet/ops', 'auto', {}), opus)
+      assert.equal(choose('gorfednet/ops', 'auto'), opus)
+      assert.equal(pick(['docs/{a => b}.md']), opus)
+      assert.equal(pick(['"docs/odd\\303\\251.md"']), opus)
+    })
+    it('never overrides an explicit model', () => {
+      assert.equal(choose('gorfednet/ops', 'claude-opus-5-5', { files: ['docs/a.md'] }), opus)
+    })
   })
 })
