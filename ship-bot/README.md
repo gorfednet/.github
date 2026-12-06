@@ -163,9 +163,10 @@ A release deploys everything merged since the commit last deployed
 (`lastDeployedSha` in `~/.ship-bot/state.json`): changed paths,
 `pausedIfChanged` and `onlyIfChanged` count from there, and the default
 rollback redeploys that commit. With no deploy on record, every tracked path
-counts as changed, and the default rollback redeploys the merge's first
-parent. That is the nearest guess at what was live, and on a row's first deploy it can hold merges that never were:
-record the live commit (`--record-deployed`) before a row's first merge. A paused deploy's block remembers its
+counts as changed, and the default rollback has nothing safe to redeploy, so
+it reports "nothing was rolled back" rather than redeploying the merge's first
+parent, which may never have been live: record the live commit
+(`--record-deployed`) before a row's first merge. A paused deploy's block remembers its
 commit: deploy that exact commit by hand, then
 `ship-bot --unblock <repo> --deployed <sha>` records it as deployed, so the next deploy diffs from there
 instead of pausing again. A plain `--unblock` is refused for that block. On a

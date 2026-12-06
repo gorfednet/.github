@@ -491,9 +491,10 @@ export async function deployMerged(ctx, repo, { mergeSha, log, release = null, s
     try {
       steps.push(...(await runSteps(ctx, log, repo, [step], 'deploy')))
     } catch (cause) {
-      // The default rollback redeploys what was live: the last deployed commit. With none on record the first
-      // parent is the nearest guess (on a row's first deploy it may hold merges that were never live).
-      const previous = base ?? parent
+      // The default rollback redeploys what was live: the last deployed commit. With no deploy on record at all
+      // (a row's first deploy) the first parent may hold merges that were never live, so there is nothing safe
+      // to redeploy. A record that is not an ancestor of this merge falls back to the first parent, as before.
+      const previous = base ?? (since ? parent : null)
       const rollback = await rollBack(ctx, log, repo, { parent: previous, selected, failedStep: step.name })
       const status = !rollback.applied ? 'failed-not-rolled-back' : rollback.ok ? 'rolled-back' : 'rollback-failed'
       return { status, tagged, steps, error: cause.message, failedStep: step.name, rollback }

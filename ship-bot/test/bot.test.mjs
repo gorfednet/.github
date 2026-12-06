@@ -654,6 +654,9 @@ describe('deploying', () => {
     let deploys = 0
     const runner = makeRunner({ handle: (cmd) => (cmd.kind === 'deploy' && ++deploys === 1 ? { code: 1 } : undefined) })
     const s = scenario({ runner })
+    // The default rollback needs a deploy on record: with none there is nothing safe to redeploy.
+    mkdirSync(s.config.stateDir, { recursive: true })
+    writeFileSync(s.statePath, JSON.stringify({ version: 1, prs: {}, repos: { [SLUG]: { lastDeployedSha: PARENT } } }))
     await s.run()
     const ws = runner.commandLines('workspace')
     assert.ok(ws.some((l) => l.endsWith(`checkout --force --detach ${PARENT}`)), ws.join('\n'))
@@ -718,6 +721,9 @@ describe('deploying', () => {
   it('reports loudly when the rollback fails too, and never retries', async () => {
     const runner = makeRunner({ handle: (cmd) => (cmd.kind === 'deploy' || cmd.kind === 'rollback' ? { code: 1 } : undefined) })
     const s = scenario({ runner })
+    // The default rollback needs a deploy on record: with none there is nothing safe to redeploy.
+    mkdirSync(s.config.stateDir, { recursive: true })
+    writeFileSync(s.statePath, JSON.stringify({ version: 1, prs: {}, repos: { [SLUG]: { lastDeployedSha: PARENT } } }))
     await s.run()
     await s.run()
     assert.match(bodies(s.github)[0], /DEPLOY FAILED AND THE ROLLBACK FAILED TOO/)
@@ -1706,14 +1712,24 @@ describe('every merge deploys: the labelled release path is gone (plan row 1.112
     assert.match(bodies(s.github)[0], /Rolled back by redeploying the previous commit ddddddd/)
   })
 
-  it('with no deploy on record the default rollback redeploys the first parent, the nearest guess at what was live', async () => {
+  it('with no deploy on record the default rollback redeploys nothing (the first parent was never known to be live) and says so', async () => {
     let deploys = 0
     const runner = makeRunner({ handle: (cmd) => (cmd.kind === 'deploy' && ++deploys === 1 ? { code: 1 } : undefined) })
     const s = rel({ runner })
     await s.run()
+    assert.ok(!runner.commandLines('workspace').some((l) => l.endsWith(`checkout --force --detach ${PARENT}`)), 'the first parent is not redeployed')
+    assert.equal(runner.ofKind('rollback').length, 0)
+    assert.match(bodies(s.github)[0], /DEPLOY FAILED AND NOTHING WAS ROLLED BACK.*no record of the commit that was live/s)
+    assert.ok(s.state().repo(SLUG).blocked)
+  })
+
+  it('a deploy on record that is not an ancestor of the merge still rolls back, to the first parent', async () => {
+    let deploys = 0
+    const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'merge-base' ? { code: 1 } : cmd.kind === 'deploy' && ++deploys === 1 ? { code: 1 } : undefined) })
+    const s = rel({ runner, state: { lastDeployedSha: LAST } })
+    await s.run()
     assert.ok(runner.commandLines('workspace').some((l) => l.endsWith(`checkout --force --detach ${PARENT}`)), runner.commandLines('workspace').join('\n'))
     assert.match(bodies(s.github)[0], /Rolled back by redeploying the previous commit ccccccc/)
-    assert.ok(s.state().repo(SLUG).blocked)
   })
 
   it('a paused deploy, deployed by hand and unblocked, records that commit, so the next deploy does not pause again', async () => {
