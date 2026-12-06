@@ -654,6 +654,9 @@ describe('deploying', () => {
     let deploys = 0
     const runner = makeRunner({ handle: (cmd) => (cmd.kind === 'deploy' && ++deploys === 1 ? { code: 1 } : undefined) })
     const s = scenario({ runner })
+    // The default rollback needs a deploy on record: with none there is nothing safe to redeploy.
+    mkdirSync(s.config.stateDir, { recursive: true })
+    writeFileSync(s.statePath, JSON.stringify({ version: 1, prs: {}, repos: { [SLUG]: { lastDeployedSha: PARENT } } }))
     await s.run()
     const ws = runner.commandLines('workspace')
     assert.ok(ws.some((l) => l.endsWith(`checkout --force --detach ${PARENT}`)), ws.join('\n'))
@@ -718,6 +721,9 @@ describe('deploying', () => {
   it('reports loudly when the rollback fails too, and never retries', async () => {
     const runner = makeRunner({ handle: (cmd) => (cmd.kind === 'deploy' || cmd.kind === 'rollback' ? { code: 1 } : undefined) })
     const s = scenario({ runner })
+    // The default rollback needs a deploy on record: with none there is nothing safe to redeploy.
+    mkdirSync(s.config.stateDir, { recursive: true })
+    writeFileSync(s.statePath, JSON.stringify({ version: 1, prs: {}, repos: { [SLUG]: { lastDeployedSha: PARENT } } }))
     await s.run()
     await s.run()
     assert.match(bodies(s.github)[0], /DEPLOY FAILED AND THE ROLLBACK FAILED TOO/)
@@ -1475,17 +1481,6 @@ describe('release tags (a repository that ships only from a tag)', () => {
     assert.match(bodies(noTitle.github)[0], /the pull request title is empty/)
   })
 
-  it('a release-mode row never tags automatically: an unlabelled pull request with no line merges and nothing else', async () => {
-    const s = relScenario('Just a fix.\n', { deployOn: 'release' })
-    await s.run()
-    assert.equal(merges(s.github).length, 1)
-    assert.equal(s.runner.ofKind('workspace').length, 0)
-    assert.equal(s.runner.ofKind('deploy').length, 0)
-    assert.equal(s.runner.ofKind('preflight').length, 0)
-    assert.match(bodies(s.github)[0], /not deployed: this repo deploys only from a release/)
-    assert.equal(s.state().repo(SLUG).blocked, undefined)
-  })
-
   it('refuses to merge a wrong declaration: not higher than the newest tag, a tag that exists, a bad version, two lines, no sentence', async () => {
     const bad = {
       'Release: 3.9.6 Same as the newest.': /tag v3\.9\.6 already exists/,
@@ -1548,6 +1543,21 @@ describe('release tags (a repository that ships only from a tag)', () => {
     assert.match(bodies(late.github)[0], /tag v3\.9\.7 was pushed to the merge commit/)
   })
 
+  it('a refused Release line gets one comment, not a new one every pass, on a live row and none on an observed one', async () => {
+    const s = relScenario('Release: 3.9.6 x')
+    await s.run()
+    s.clock.advance(300)
+    await s.run()
+    assert.equal(merges(s.github).length, 0)
+    assert.equal(bodies(s.github).length, 1)
+    assert.match(bodies(s.github)[0], /tag v3\.9\.6 already exists/)
+    const observed = relScenario('Release: 3.9.6 x')
+    observed.config.repos[0].live = false
+    await observed.run('dry-run')
+    assert.equal(observed.github.writes.length, 0)
+    assert.ok(observed.logs.some((l) => /not merging: the `Release:` line is wrong/.test(l)), observed.logs.join('\n'))
+  })
+
   it('an edited description that is wrong for a new reason gets a new comment', async () => {
     const s = relScenario('Release: 3.9.6 x')
     await s.run()
@@ -1601,12 +1611,12 @@ describe('release tags (a repository that ships only from a tag)', () => {
   })
 })
 
-describe('releases, not every merge (plan row 1.25)', () => {
+describe('every merge deploys: the labelled release path is gone (plan row 1.112)', () => {
   const NOTES = '## Release notes\n\n- The new figures page.\n- Fixes the footer.\n\nLocal gate: gate-run make verify, exit 0, ~/Library/Logs/gate-run/x.log\nSmoke: npm run preview, read /, /figures and the 404 page\n'
   const LAST = 'd'.repeat(40)
-  const rel = ({ body = NOTES, labels = ['ready-to-merge', 'release'], row = {}, state = {}, runner = makeRunner(), now } = {}) => {
+  const rel = ({ body = 'A fix.', labels = ['ready-to-merge'], row = {}, state = {}, runner = makeRunner() } = {}) => {
     const github = new FakeGitHub({ pulls: [makePr({ body, labels: labels.map((name) => ({ name })) })] })
-    const s = scenario({ github, runner, repos: [repoEntry({ deployOn: 'release', ...row })], ...(now ? { now } : {}) })
+    const s = scenario({ github, runner, repos: [repoEntry(row)] })
     if (Object.keys(state).length > 0) {
       mkdirSync(s.config.stateDir, { recursive: true })
       writeFileSync(s.statePath, JSON.stringify({ version: 1, prs: {}, repos: { [SLUG]: state } }))
@@ -1614,30 +1624,7 @@ describe('releases, not every merge (plan row 1.25)', () => {
     return s
   }
 
-  it('a row with no deployOn deploys only from a release (the default)', async () => {
-    const { deployOn, deployOnMergeReason, ...row } = repoEntry()
-    const github = new FakeGitHub({ pulls: [makePr({ body: 'A fix.' })] })
-    const s = scenario({ github, repos: [row] })
-    assert.equal(s.config.repos[0].deployOn, 'release')
-    await s.run()
-    assert.equal(merges(s.github).length, 1)
-    assert.equal(s.runner.ofKind('deploy').length, 0)
-    assert.equal(s.runner.ofKind('setup').length, 0)
-  })
-
-  it('a ready pull request with no release label is merged, not deployed, and says it goes out with the next release', async () => {
-    const s = rel({ body: 'A fix.', labels: ['ready-to-merge'] })
-    await s.run()
-    assert.equal(merges(s.github).length, 1)
-    assert.equal(s.runner.ofKind('workspace').length, 0)
-    assert.equal(s.runner.ofKind('deploy').length, 0)
-    assert.equal(s.runner.ofKind('preflight').length, 0, 'no ssh preflight for a merge that deploys nothing')
-    assert.match(bodies(s.github)[0], /not deployed: this repo deploys only from a release\. It goes live with the next pull request labelled `release`/)
-    assert.equal(s.state().repo(SLUG).blocked, undefined)
-    assert.equal(s.state().repo(SLUG).deployInProgress, undefined)
-  })
-
-  it('a release with notes, a local gate line and a smoke line deploys everything since the last deploy and records the release', async () => {
+  it('a merge deploys everything since the last deploy and records no release time', async () => {
     const s = rel({ state: { lastDeployedSha: LAST } })
     await s.run()
     assert.equal(merges(s.github).length, 1)
@@ -1651,76 +1638,51 @@ describe('releases, not every merge (plan row 1.25)', () => {
     assert.ok(s.github.calls.length > 0 && bodies(s.github).every((b) => !b.includes('\0')), 'no NUL byte reaches a comment body')
     const st = s.state().repo(SLUG)
     assert.equal(st.lastDeployedSha, MERGE)
-    assert.equal(st.lastReleasedAt, '2026-10-09T12:00:00.000Z')
+    assert.equal(st.lastReleasedAt, undefined)
   })
 
-  it('refuses to merge a release missing its notes, a bullet, the local gate line or the smoke line', async () => {
-    const cases = {
-      'Local gate: x\nSmoke: y\n': /no `## Release notes` section/,
-      '## Release notes\n\nJust prose.\n\nLocal gate: x\nSmoke: y\n': /has no bullet/,
-      '## Release notes\n\n- a\n\nSmoke: y\n': /no `Local gate:` line/,
-      '## Release notes\n\n- a\n\nLocal gate: x\n': /no `Smoke:` line/,
-      '## Release notes\n\n- a\n\nLocal gate:\nSmoke: y\n': /no `Local gate:` line/,
-      // A bullet under a later heading is not in the notes.
-      '## Release notes\n\nprose\n\n## Next\n\n- [ ] merge\n\nLocal gate: x\nSmoke: y\n': /has no bullet/,
-    }
-    for (const [body, expected] of Object.entries(cases)) {
-      const s = rel({ body })
+  it('the release and hotfix labels change nothing: with or without one, in any case, the merge deploys and says only that', async () => {
+    for (const label of [null, 'release', 'Release', 'hotfix']) {
+      const s = rel({ labels: ['ready-to-merge', ...(label ? [label] : [])], state: { lastDeployedSha: LAST } })
       await s.run()
-      assert.equal(merges(s.github).length, 0, body)
-      assert.equal(s.runner.ofKind('deploy').length, 0, body)
-      assert.match(bodies(s.github)[0], expected, body)
-      assert.match(bodies(s.github)[0], /is missing what a release needs/, body)
+      assert.equal(merges(s.github).length, 1, String(label))
+      assert.deepEqual(s.runner.commandLines('deploy'), ['make deploy'], String(label))
+      assert.match(bodies(s.github)[0], /^Merged as bbbbbbb and deployed: /, String(label))
+      assert.match(s.runner.ofKind('notify')[0].args[1], /merged and deployed"/, String(label))
     }
   })
 
-  it('milestone releases: a second release 1 day after the first is accepted, with or without an old Early release line', async () => {
-    const dayAfter = { lastDeployedSha: LAST, lastReleasedAt: '2026-10-08T12:00:00Z' }
-    const s = rel({ state: dayAfter })
-    await s.run()
-    assert.equal(merges(s.github).length, 1)
-    assert.deepEqual(s.runner.commandLines('deploy'), ['make deploy'])
-    const old = rel({ state: dayAfter, body: `${NOTES}Early release: the owner asked for the price fix today\n` })
-    await old.run()
-    assert.equal(merges(old.github).length, 1)
-  })
-
-  it('a hotfix deploys on merge when it names its exemption and main is still the last deploy', async () => {
-    for (const ex of ['security', 'outage']) {
-      const s = rel({ labels: ['ready-to-merge', 'hotfix'], body: `Fix.\n\nExemption: ${ex} the login page leaks a token\n`, state: { lastDeployedSha: PARENT } })
-      await s.run()
-      assert.equal(merges(s.github).length, 1, ex)
-      assert.deepEqual(s.runner.commandLines('deploy'), ['make deploy'], ex)
-      assert.equal(s.state().repo(SLUG).lastDeployedSha, MERGE)
-      assert.equal(s.state().repo(SLUG).lastReleasedAt, undefined, 'a hotfix is not a release and is not recorded as a release')
-    }
-  })
-
-  it('refuses a hotfix with no exemption, a made-up one, no reason, two, or both labels', async () => {
-    const cases = [
-      [['hotfix'], 'Fix.', /says which exemption applies/],
-      [['hotfix'], 'Exemption: urgent the owner wants it', /"urgent" is not an exemption/],
-      [['hotfix'], 'Exemption: security', /needs a sentence saying why/],
-      [['hotfix'], 'Exemption: security a\nExemption: outage b', /2 "Exemption:" lines/],
-      [['hotfix', 'release'], `${NOTES}Exemption: security a`, /both the `release` and `hotfix` labels/],
+  it('release notes, a missing gate or smoke line, and Exemption lines are not read: none stops or changes a merge', async () => {
+    const bodiesNoLongerRead = [
+      NOTES,
+      '## Release notes\n\nJust prose.\n',
+      '## Release notes\n\n- a\n\nSmoke: y\n',
+      'Exemption: outage the site is down',
+      'Exemption: urgent the owner wants it',
+      'Exemption: security a\nExemption: outage b',
+      `${NOTES}Early release: the owner asked for the price fix today\n`,
     ]
-    for (const [labels, body, expected] of cases) {
-      const s = rel({ labels: ['ready-to-merge', ...labels], body, state: { lastDeployedSha: PARENT } })
-      await s.run()
-      assert.equal(merges(s.github).length, 0, body)
-      assert.match(bodies(s.github)[0], expected, body)
+    for (const body of bodiesNoLongerRead) {
+      for (const labels of [['ready-to-merge'], ['ready-to-merge', 'release'], ['ready-to-merge', 'hotfix'], ['ready-to-merge', 'hotfix', 'release']]) {
+        const s = rel({ body, labels, state: { lastDeployedSha: LAST } })
+        await s.run()
+        assert.equal(merges(s.github).length, 1, `${labels}: ${body}`)
+        assert.deepEqual(s.runner.commandLines('deploy'), ['make deploy'], `${labels}: ${body}`)
+        assert.equal(bodies(s.github).length, 1, `${labels}: ${body}`)
+      }
     }
   })
 
-  it('a hotfix never ships undeployed merges: refused when main moved since the last deploy, or when no deploy is on record', async () => {
-    const moved = rel({ labels: ['ready-to-merge', 'hotfix'], body: 'Exemption: outage the site is down', state: { lastDeployedSha: LAST } })
-    await moved.run()
-    assert.equal(merges(moved.github).length, 0)
-    assert.match(bodies(moved.github)[0], /main \(ccccccc\) has merges since the last deploy \(ddddddd\)/)
-    const unknown = rel({ labels: ['ready-to-merge', 'hotfix'], body: 'Exemption: outage the site is down' })
-    await unknown.run()
-    assert.equal(merges(unknown.github).length, 0)
-    assert.match(bodies(unknown.github)[0], /no record of the commit this repo last deployed/)
+  it('a hotfix label asks nothing of main: no branch read, no compare, and it deploys whatever the last deploy on record is', async () => {
+    for (const state of [{ lastDeployedSha: LAST }, { lastDeployedSha: PARENT }, {}]) {
+      const s = rel({ labels: ['ready-to-merge', 'hotfix'], body: 'Exemption: outage the site is down', state })
+      s.github.branchSha = new Error('404')
+      s.github.compare = 'behind'
+      await s.run()
+      assert.equal(merges(s.github).length, 1)
+      assert.deepEqual(s.runner.commandLines('deploy'), ['make deploy'])
+      assert.equal(s.github.calls.filter((c) => c.name === 'getBranchSha' || c.name === 'compareStatus').length, 0)
+    }
   })
 
   it('with no deploy on record, every tracked path counts as changed, so pausedIfChanged still pauses', async () => {
@@ -1732,8 +1694,8 @@ describe('releases, not every merge (plan row 1.25)', () => {
     assert.match(bodies(s.github)[0], /not deployed\*\*: the changes since the last deploy include `deploy\/nginx\.conf`/)
   })
 
-  it('a path changed by an earlier, undeployed merge still pauses the release (the diff starts at the last deploy)', async () => {
-    // The release's own merge touches only index.html; deploy/ changed in a merge since the last deploy.
+  it('a path changed by an earlier, undeployed merge still pauses the deploy (the diff starts at the last deploy)', async () => {
+    // This merge touches only index.html; deploy/ changed in a merge since the last deploy.
     const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'diff' ? { stdout: cmd.args.at(-2) === LAST ? 'deploy/nginx.conf\0index.html\0' : 'index.html\0' } : undefined) })
     const s = rel({ runner, row: { pausedIfChanged: ['deploy/'] }, state: { lastDeployedSha: LAST } })
     await s.run()
@@ -1750,119 +1712,6 @@ describe('releases, not every merge (plan row 1.25)', () => {
     assert.match(bodies(s.github)[0], /Rolled back by redeploying the previous commit ddddddd/)
   })
 
-  it('a tag repo needs the release label for its Release line, and the line for its release label', async () => {
-    const tagRow = { release: { tagPrefix: 'v' }, rollback: [{ name: 'previous release', command: ['make', 'rollback'] }] }
-    const lineOnly = rel({ labels: ['ready-to-merge'], body: 'Release: 3.9.7 New figures.', row: tagRow })
-    lineOnly.github.tags = ['v3.9.6']
-    await lineOnly.run()
-    assert.equal(merges(lineOnly.github).length, 0)
-    assert.match(bodies(lineOnly.github)[0], /has a `Release:` line but no `release` or `hotfix` label/)
-    const labelOnly = rel({ row: tagRow })
-    labelOnly.github.tags = ['v3.9.6']
-    await labelOnly.run()
-    assert.equal(merges(labelOnly.github).length, 0)
-    assert.match(bodies(labelOnly.github)[0], /needs a `Release: X\.Y\.Z One sentence\.` line/)
-    const both = rel({ row: tagRow, body: `${NOTES}\nRelease: 3.9.7 New figures.\n` })
-    both.github.tags = ['v3.9.6']
-    await both.run()
-    assert.equal(merges(both.github).length, 1)
-    assert.ok(both.runner.commandLines('workspace').some((l) => l.endsWith('push origin refs/tags/v3.9.7')))
-    assert.deepEqual(both.runner.commandLines('deploy'), ['make deploy'])
-    const plain = rel({ labels: ['ready-to-merge'], body: 'A fix.', row: tagRow })
-    plain.github.tags = ['v3.9.6']
-    await plain.run()
-    assert.equal(merges(plain.github).length, 1)
-    assert.equal(plain.runner.ofKind('workspace').length, 0)
-  })
-
-  it('a dry run says whether it would deploy, and why not', async () => {
-    const s = rel({ state: { lastDeployedSha: LAST } })
-    await s.run('dry-run')
-    assert.equal(s.github.writes.length, 0)
-    assert.ok(s.logs.some((l) => /would deploy it as a release, with everything merged since the last deploy/.test(l)), s.logs.join('\n'))
-    const none = rel({ labels: ['ready-to-merge'], body: 'x' })
-    await none.run('dry-run')
-    assert.ok(none.logs.some((l) => /would merge only: not deployed: this repo deploys only from a release/.test(l)), none.logs.join('\n'))
-  })
-})
-
-describe('releases: what the first review found (plan row 1.25)', () => {
-  const NOTES = '## Release notes\n\n- The new figures page.\n\nLocal gate: gate-run make verify, exit 0, ~/Library/Logs/gate-run/x.log\nSmoke: npm run preview, read / and /figures\n'
-  const LAST = 'd'.repeat(40)
-  const rel = ({ body = NOTES, labels = ['ready-to-merge', 'release'], row = {}, state = {}, runner = makeRunner() } = {}) => {
-    const github = new FakeGitHub({ pulls: [makePr({ body, labels: labels.map((name) => ({ name })) })] })
-    const s = scenario({ github, runner, repos: [repoEntry({ deployOn: 'release', ...row })] })
-    if (Object.keys(state).length > 0) {
-      mkdirSync(s.config.stateDir, { recursive: true })
-      writeFileSync(s.statePath, JSON.stringify({ version: 1, prs: {}, repos: { [SLUG]: state } }))
-    }
-    return s
-  }
-
-  it('a release whose head does not contain main is refused: the gate and smoke never saw those merges', async () => {
-    for (const status of ['behind', 'diverged', null]) {
-      const s = rel({ state: { lastDeployedSha: LAST } })
-      s.github.compare = status
-      await s.run()
-      assert.equal(merges(s.github).length, 0, String(status))
-      assert.match(bodies(s.github)[0], /the release head does not contain main/, String(status))
-    }
-    const same = rel({ state: { lastDeployedSha: LAST } })
-    same.github.compare = 'identical'
-    await same.run()
-    assert.equal(merges(same.github).length, 1)
-  })
-
-  it('a paused release, deployed by hand and unblocked, records that commit, so the next release does not pause again', async () => {
-    const { clearBlock } = await import('../ship-bot.mjs')
-    const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'diff' ? { stdout: cmd.args.at(-2) === LAST ? 'server/x.sql\0index.html\0' : 'index.html\0' } : undefined) })
-    const s = rel({ runner, row: { pausedIfChanged: ['server/'] }, state: { lastDeployedSha: LAST } })
-    await s.run()
-    assert.equal(runner.ofKind('deploy').length, 0)
-    assert.match(bodies(s.github)[0], /ship-bot --unblock site --deployed bbbbbbb/)
-    const st = s.state()
-    assert.equal(st.repo(SLUG).blocked.pausedSha, MERGE)
-    assert.equal(st.repo(SLUG).blocked.pausedKind, 'release')
-    assert.equal(clearBlock(st.repo(SLUG)), MERGE)
-    assert.equal(st.repo(SLUG).blocked, undefined)
-    assert.equal(st.repo(SLUG).lastDeployedSha, MERGE)
-    // Any other block lifts without touching the record.
-    const other = { blocked: { reason: 'deploy failed' }, lastDeployedSha: LAST }
-    assert.equal(clearBlock(other), null)
-    assert.equal(other.lastDeployedSha, LAST)
-  })
-
-  it('a label forgotten is not a quiet merge: notes or an Exemption line with no label stop the merge', async () => {
-    for (const body of [NOTES, 'Exemption: outage the site is down']) {
-      const s = rel({ labels: ['ready-to-merge'], body })
-      await s.run()
-      assert.equal(merges(s.github).length, 0, body)
-      assert.match(bodies(s.github)[0], /but no `release` or `hotfix` label/, body)
-    }
-    const capital = rel({ labels: ['ready-to-merge', 'Release'], state: { lastDeployedSha: LAST } })
-    await capital.run()
-    assert.deepEqual(capital.runner.commandLines('deploy'), ['make deploy'], 'a capitalised label is the same label')
-  })
-
-  it('a failed or paused release leaves lastReleasedAt alone, so no release time is recorded', async () => {
-    const failed = rel({ runner: makeRunner({ handle: (cmd) => (cmd.kind === 'setup' ? { code: 1 } : undefined) }), state: { lastDeployedSha: LAST } })
-    await failed.run()
-    assert.equal(merges(failed.github).length, 1)
-    assert.equal(failed.state().repo(SLUG).lastReleasedAt, undefined)
-    const paused = rel({ runner: makeRunner({ changed: ['server/a'] }), row: { pausedIfChanged: ['server/'] }, state: { lastDeployedSha: LAST } })
-    await paused.run()
-    assert.equal(paused.state().repo(SLUG).lastReleasedAt, undefined)
-  })
-
-  it('a last deploy that is not an ancestor counts as unknown: every tracked path is changed', async () => {
-    const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'merge-base' ? { code: 1 } : undefined) })
-    const s = rel({ runner, state: { lastDeployedSha: LAST } })
-    await s.run()
-    const ws = runner.commandLines('workspace')
-    assert.ok(ws.some((l) => / ls-tree /.test(l) && l.split(' ').includes('-z') && l.endsWith(` ${MERGE}`)), ws.join('\n'))
-    assert.ok(!ws.some((l) => / diff /.test(l)), 'no diff from the last deploy when it is not an ancestor')
-  })
-
   it('with no deploy on record the default rollback redeploys nothing (the first parent was never known to be live) and says so', async () => {
     let deploys = 0
     const runner = makeRunner({ handle: (cmd) => (cmd.kind === 'deploy' && ++deploys === 1 ? { code: 1 } : undefined) })
@@ -1874,85 +1723,89 @@ describe('releases: what the first review found (plan row 1.25)', () => {
     assert.ok(s.state().repo(SLUG).blocked)
   })
 
-  it('a hotfix whose merge parent is not the last deploy (main moved after the check) deploys nothing and blocks', async () => {
-    const s = rel({ labels: ['ready-to-merge', 'hotfix'], body: 'Exemption: security a token leaks', state: { lastDeployedSha: LAST } })
-    s.github.branchSha = LAST // the check passes; the real merge then lands on PARENT
+  it('a deploy on record that is not an ancestor of the merge still rolls back, to the first parent', async () => {
+    let deploys = 0
+    const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'merge-base' ? { code: 1 } : cmd.kind === 'deploy' && ++deploys === 1 ? { code: 1 } : undefined) })
+    const s = rel({ runner, state: { lastDeployedSha: LAST } })
     await s.run()
-    assert.equal(merges(s.github).length, 1)
-    assert.equal(s.runner.ofKind('setup').length, 0)
-    assert.equal(s.runner.ofKind('deploy').length, 0)
-    assert.match(bodies(s.github)[0], /did not start\*\*:.*main moved to ccccccc between the hotfix check and the merge/)
-    assert.ok(s.state().repo(SLUG).blocked)
+    assert.ok(runner.commandLines('workspace').some((l) => l.endsWith(`checkout --force --detach ${PARENT}`)), runner.commandLines('workspace').join('\n'))
+    assert.match(bodies(s.github)[0], /Rolled back by redeploying the previous commit ccccccc/)
   })
 
-  it('a hotfix says so in its comment and on the phone; a release says it is one', async () => {
-    const hot = rel({ labels: ['ready-to-merge', 'hotfix'], body: 'Exemption: outage the site is down', state: { lastDeployedSha: PARENT } })
-    await hot.run()
-    assert.match(bodies(hot.github)[0], /deployed as a hotfix \(exemption: outage\): site/)
-    assert.match(hot.runner.ofKind('notify')[0].args[1], /merged and deployed as a hotfix \(exemption: outage\)/)
-    const r = rel({ state: { lastDeployedSha: LAST } })
-    await r.run()
-    assert.match(bodies(r.github)[0], /deployed as a release: site/)
+  it('a paused deploy, deployed by hand and unblocked, records that commit, so the next deploy does not pause again', async () => {
+    const { clearBlock } = await import('../ship-bot.mjs')
+    const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'diff' ? { stdout: cmd.args.at(-2) === LAST ? 'server/x.sql\0index.html\0' : 'index.html\0' } : undefined) })
+    const s = rel({ runner, row: { pausedIfChanged: ['server/'] }, state: { lastDeployedSha: LAST } })
+    await s.run()
+    assert.equal(runner.ofKind('deploy').length, 0)
+    assert.match(bodies(s.github)[0], /ship-bot --unblock site --deployed bbbbbbb/)
+    const st = s.state()
+    assert.equal(st.repo(SLUG).blocked.pausedSha, MERGE)
+    assert.equal('pausedKind' in st.repo(SLUG).blocked, false)
+    assert.equal(clearBlock(st.repo(SLUG)), MERGE)
+    assert.equal(st.repo(SLUG).blocked, undefined)
+    assert.equal(st.repo(SLUG).lastDeployedSha, MERGE)
+    assert.equal(st.repo(SLUG).lastReleasedAt, undefined)
+    // A block written before row 1.112 still lifts, and records no release time.
+    const old = { blocked: { reason: 'paused', pausedSha: MERGE, pausedKind: 'release' }, lastDeployedSha: LAST }
+    assert.equal(clearBlock(old), MERGE)
+    assert.equal(old.lastReleasedAt, undefined)
+    // Any other block lifts without touching the record.
+    const other = { blocked: { reason: 'deploy failed' }, lastDeployedSha: LAST }
+    assert.equal(clearBlock(other), null)
+    assert.equal(other.lastDeployedSha, LAST)
   })
 
-  it('a hotfix fails closed when main cannot be read', async () => {
-    const s = rel({ labels: ['ready-to-merge', 'hotfix'], body: 'Exemption: outage down', state: { lastDeployedSha: PARENT } })
-    s.github.branchSha = null
+  it('a last deploy that is not an ancestor counts as unknown: every tracked path is changed', async () => {
+    const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'merge-base' ? { code: 1 } : undefined) })
+    const s = rel({ runner, state: { lastDeployedSha: LAST } })
     await s.run()
-    assert.equal(merges(s.github).length, 0)
-    assert.match(bodies(s.github)[0], /main \(unknown\) has merges/)
-    const t = rel({ labels: ['ready-to-merge', 'hotfix'], body: 'Exemption: outage down', state: { lastDeployedSha: PARENT } })
-    t.github.branchSha = new Error('404')
-    await t.run()
-    assert.equal(merges(t.github).length, 0)
+    const ws = runner.commandLines('workspace')
+    assert.ok(ws.some((l) => / ls-tree /.test(l) && l.split(' ').includes('-z') && l.endsWith(` ${MERGE}`)), ws.join('\n'))
+    assert.ok(!ws.some((l) => / diff /.test(l)), 'no diff from the last deploy when it is not an ancestor')
   })
 
-  it('a plain merge does not wait on what a deploy needs (headroom, env files)', async () => {
-    const s = rel({ labels: ['ready-to-merge'], body: 'A fix.', row: { needsHeadroom: true, envFiles: ['.missing-env'] } })
-    s.machine.load = 50
-    await s.run()
-    assert.equal(merges(s.github).length, 1)
+  it('every merge waits on what a deploy needs (env files), whatever its labels', async () => {
+    for (const labels of [['ready-to-merge'], ['ready-to-merge', 'release']]) {
+      const s = rel({ labels, row: { envFiles: ['.missing-env'] } })
+      await s.run()
+      assert.equal(merges(s.github).length, 0)
+      assert.match(bodies(s.github)[0], /the deploy for this repo could not run/)
+    }
   })
 
-  it('a refused release gets one comment, not a new one every pass', async () => {
-    const s = rel({ body: '## Release notes\n\n- a\n\nSmoke: y\n' })
-    await s.run()
-    s.clock.advance(300)
-    await s.run()
-    assert.equal(bodies(s.github).length, 1)
-    assert.match(bodies(s.github)[0], /no `Local gate:` line/)
-  })
-
-  it('a hotfix on a tag repo needs its Release line, then tags and deploys', async () => {
+  it('a tag repo tags and deploys with no label; a release or hotfix label adds nothing and takes nothing away', async () => {
     const tagRow = { release: { tagPrefix: 'v' }, rollback: [{ name: 'previous release', command: ['make', 'rollback'] }] }
-    const none = rel({ labels: ['ready-to-merge', 'hotfix'], body: 'Exemption: outage down', row: tagRow, state: { lastDeployedSha: PARENT } })
-    none.github.tags = ['v3.9.6']
-    await none.run()
-    assert.equal(merges(none.github).length, 0)
-    assert.match(bodies(none.github)[0], /a `hotfix` pull request needs a `Release: X\.Y\.Z One sentence\.` line/)
-    const ok = rel({ labels: ['ready-to-merge', 'hotfix'], body: 'Exemption: outage down\n\nRelease: 3.9.7 Puts the site back.', row: tagRow, state: { lastDeployedSha: PARENT } })
-    ok.github.tags = ['v3.9.6']
-    await ok.run()
-    assert.ok(ok.runner.commandLines('workspace').some((l) => l.endsWith('push origin refs/tags/v3.9.7')))
-    assert.deepEqual(ok.runner.commandLines('deploy'), ['make deploy'])
+    for (const labels of [['ready-to-merge'], ['ready-to-merge', 'release'], ['ready-to-merge', 'hotfix']]) {
+      const line = rel({ labels, body: 'Release: 3.10.0 New figures.', row: tagRow })
+      line.github.tags = ['v3.9.6']
+      await line.run()
+      assert.equal(merges(line.github).length, 1, String(labels))
+      assert.ok(line.runner.commandLines('workspace').some((l) => l.endsWith('push origin refs/tags/v3.10.0')), String(labels))
+      assert.deepEqual(line.runner.commandLines('deploy'), ['make deploy'], String(labels))
+      const plain = rel({ labels, body: `${NOTES}Exemption: outage down\n`, row: tagRow })
+      plain.github.tags = ['v3.9.6']
+      await plain.run()
+      assert.equal(merges(plain.github).length, 1, String(labels))
+      assert.ok(plain.runner.commandLines('workspace').some((l) => l.endsWith('push origin refs/tags/v3.9.7')), String(labels))
+    }
   })
 
-  it('an observed repo (live false) plans the deploy and writes nothing', async () => {
-    const s = rel({ labels: ['ready-to-merge'], body: NOTES })
-    s.config.repos[0].live = false
-    await s.run('dry-run')
-    assert.equal(s.github.writes.length, 0)
-    assert.ok(s.logs.some((l) => /not merging: it has a `## Release notes` section but no `release` or `hotfix` label/.test(l)), s.logs.join('\n'))
+  it('a dry run says it would deploy, never "as a release" or "as a hotfix"', async () => {
+    for (const labels of [['ready-to-merge'], ['ready-to-merge', 'release'], ['ready-to-merge', 'hotfix']]) {
+      const s = rel({ labels, body: NOTES, state: { lastDeployedSha: LAST } })
+      await s.run('dry-run')
+      assert.equal(s.github.writes.length, 0)
+      assert.ok(s.logs.some((l) => /would deploy from /.test(l)), s.logs.join('\n'))
+      assert.ok(!s.logs.some((l) => /as a (release|hotfix)|would merge only|not merging/.test(l)), s.logs.join('\n'))
+    }
   })
-})
 
-describe('a release goes before plain merges (plan row 1.25, review round 2)', () => {
-  it('with one merge a pass, the release merges first even when a plain pull request is older', async () => {
-    const notes = '## Release notes\n\n- a\n\nLocal gate: gate-run make verify, log x\nSmoke: read / on preview\n'
-    const github = new FakeGitHub({ pulls: [makePr({ number: 40, body: 'plain' }), makePr({ number: 42, body: notes, labels: [{ name: 'ready-to-merge' }, { name: 'release' }] })] })
-    const s = scenario({ github, repos: [repoEntry({ deployOn: 'release' })], configOverrides: { maxMergesPerPass: 1 } })
+  it('with one merge a pass, the oldest pull request merges first: a release label no longer jumps the queue', async () => {
+    const github = new FakeGitHub({ pulls: [makePr({ number: 42, body: NOTES, labels: [{ name: 'ready-to-merge' }, { name: 'release' }] }), makePr({ number: 40, body: 'plain' })] })
+    const s = scenario({ github, repos: [repoEntry()], configOverrides: { maxMergesPerPass: 1 } })
     await s.run()
-    assert.deepEqual(merges(s.github).map((m) => m.n), [42])
+    assert.deepEqual(merges(s.github).map((m) => m.n), [40])
     assert.deepEqual(s.runner.commandLines('deploy'), ['make deploy'])
   })
 })

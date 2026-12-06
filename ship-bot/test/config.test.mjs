@@ -17,12 +17,15 @@ const deployRepo = (extra = {}) => ({
   slug: 'gorfednet/site',
   dir: 'site',
   mode: 'deploy',
+  deployOn: 'merge',
+  deployOnMergeReason: 'test fixture: every merge deploys',
   claudeReview: true,
   expectedChecks: ['check / check'],
   deploy: [{ name: 'site', command: ['make', 'deploy'] }],
   ...extra,
 })
 const problemsFor = (raw) => validateConfig(raw).join('\n')
+const ON_MERGE = { deployOn: 'merge', deployOnMergeReason: 'test fixture: every merge deploys' }
 
 describe('config validation', () => {
   it('accepts the shipped example config', () => {
@@ -38,14 +41,14 @@ describe('config validation', () => {
     const repos = (rows) => normalizeConfig({ ...example(), repos: rows }, { home: HOME }).repos
     const helper = join(HOME, '.ship-bot', 'work', 'gorfednet.github')
     const [bare, listed, own] = repos([
-      { slug: 'gorfednet/MoonMan', dir: 'MoonMan', mode: 'deploy', claudeReview: false, expectedChecks: ['c'], deploy: [{ name: 'game', command: ['npm', 'run', 'deploy'] }] },
-      { slug: 'gorfednet/x', dir: 'x', mode: 'deploy', claudeReview: false, expectedChecks: ['c'], siblings: [{ dir: 'gorfednet.github', slug: 'gorfednet/.github', branch: 'main' }], deploy: [{ name: 'd', command: ['true'] }] },
-      { slug: 'gorfednet/.github', dir: 'gorfednet.github', mode: 'deploy', claudeReview: false, expectedChecks: ['c'], deploy: [{ name: 'd', command: ['true'] }] },
+      { slug: 'gorfednet/MoonMan', dir: 'MoonMan', mode: 'deploy', ...ON_MERGE, claudeReview: false, expectedChecks: ['c'], deploy: [{ name: 'game', command: ['npm', 'run', 'deploy'] }] },
+      { slug: 'gorfednet/x', dir: 'x', mode: 'deploy', ...ON_MERGE, claudeReview: false, expectedChecks: ['c'], siblings: [{ dir: 'gorfednet.github', slug: 'gorfednet/.github', branch: 'main' }], deploy: [{ name: 'd', command: ['true'] }] },
+      { slug: 'gorfednet/.github', dir: 'gorfednet.github', mode: 'deploy', ...ON_MERGE, claudeReview: false, expectedChecks: ['c'], deploy: [{ name: 'd', command: ['true'] }] },
     ])
     assert.deepEqual(bare.siblings.map((s) => [s.path, s.branch]), [[helper, 'main']])
     assert.equal(listed.siblings.length, 1)
     assert.deepEqual(own.siblings, [])
-    const [custom] = repos([{ slug: 'gorfednet/y', dir: 'y', mode: 'deploy', claudeReview: false, expectedChecks: ['c'], workDir: '~/Developer/gorfednet/y', deploy: [{ name: 'd', command: ['true'] }] }])
+    const [custom] = repos([{ slug: 'gorfednet/y', dir: 'y', mode: 'deploy', ...ON_MERGE, claudeReview: false, expectedChecks: ['c'], workDir: '~/Developer/gorfednet/y', deploy: [{ name: 'd', command: ['true'] }] }])
     assert.deepEqual(custom.siblings, [], 'a custom workDir gets no implied sibling: it could be the owner clone')
   })
 
@@ -78,18 +81,28 @@ describe('config validation', () => {
     assert.equal(config.repos.find((r) => r.name === 'heuristics.4thcltr.com').env.ASSESS_JOBS, join(HOME, 'Developer', 'gorfednet', 'assess', 'jobs'))
   })
 
-  it('deployOn: "release" by default; "merge" only with a reason; nowhere else (plan row 1.25)', () => {
-    assert.equal(normalizeConfig(base([deployRepo()]), { home: HOME }).repos[0].deployOn, 'release')
-    assert.deepEqual(validateConfig(base([deployRepo({ deployOn: 'release' })])), [])
-    assert.deepEqual(validateConfig(base([deployRepo({ deployOn: 'merge', deployOnMergeReason: 'an API no visitor sees' })])), [])
-    assert.match(problemsFor(base([deployRepo({ deployOn: 'merge' })])), /deployOnMergeReason: required with deployOn "merge"/)
-    assert.match(problemsFor(base([deployRepo({ deployOn: 'merge', deployOnMergeReason: ' ' })])), /deployOnMergeReason: required/)
-    assert.match(problemsFor(base([deployRepo({ deployOn: 'tag' })])), /deployOn: must be "release" \(the default\) or "merge"/)
-    assert.match(problemsFor(base([deployRepo({ deployOnMergeReason: 'x' })])), /deployOnMergeReason: only with deployOn "merge"/)
+  it('deployOn: a deploy row must say "merge", with a reason; a missing key or "release" is refused, never defaulted (plan row 1.112)', () => {
+    assert.deepEqual(validateConfig(base([deployRepo()])), [])
+    assert.equal(normalizeConfig(base([deployRepo()]), { home: HOME }).repos[0].deployOn, 'merge')
+    // The near miss: a row written for the labelled release path. Read as "merge" it would start deploying every merge unasked.
+    assert.match(problemsFor(base([deployRepo({ deployOn: undefined, deployOnMergeReason: undefined })])), /repos\[0\] \(gorfednet\/site\)\.deployOn: must be "merge" \(it is missing\)/)
+    assert.match(problemsFor(base([deployRepo({ deployOn: 'release', deployOnMergeReason: undefined })])), /deployOn: must be "merge" \(it is "release"\).*the labelled release path is gone \(plan row 1\.112\)/)
+    for (const bad of ['tag', 'Merge', '', null, true]) {
+      assert.match(problemsFor(base([deployRepo({ deployOn: bad })])), /deployOn: must be "merge"/, String(bad))
+    }
+    // The bot refuses to load such a config, so install.sh refuses a version that would meet one (lib/install.mjs versionRefusesConfig).
+    const path = join(mkdtempSync(join(tmpdir(), 'ship-bot-deployon-')), 'config.json')
+    writeFileSync(path, JSON.stringify(base([deployRepo({ deployOn: undefined, deployOnMergeReason: undefined })])))
+    assert.throws(() => loadConfig(path, { exists: () => true }), (e) => e instanceof ConfigError && /deployOn: must be "merge" \(it is missing\)/.test(e.message))
+    assert.match(problemsFor(base([deployRepo({ deployOnMergeReason: undefined })])), /deployOnMergeReason: required with deployOn "merge"/)
+    assert.match(problemsFor(base([deployRepo({ deployOnMergeReason: ' ' })])), /deployOnMergeReason: required/)
+    assert.match(problemsFor(base([deployRepo({ deployOn: 'release' })])), /deployOnMergeReason: only with deployOn "merge"/)
     const mergeOnly = { slug: 'gorfednet/m', dir: 'm', mode: 'merge-only', reason: 'x', claudeReview: true, expectedChecks: ['c'], deployOn: 'merge' }
     assert.match(problemsFor(base([mergeOnly])), /unknown key "deployOn"/)
-    // The example config sets none, so every visitor-facing row there deploys only from a release.
-    assert.ok(normalizeConfig(example(), { home: HOME }).repos.filter((r) => r.mode === 'deploy').every((r) => r.deployOn === 'release'))
+    // Every deploy row in the example says so itself.
+    const rows = example().repos.filter((r) => r.mode === 'deploy')
+    assert.ok(rows.length >= 10, `only ${rows.length} deploy rows in the example`)
+    assert.ok(rows.every((r) => r.deployOn === 'merge' && r.deployOnMergeReason.trim() !== ''))
   })
 
   it('toolWorktree: an optional per-row worktree for an installed command, with an optional refresh (21 November 2026)', () => {

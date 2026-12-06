@@ -38,13 +38,12 @@ so in a comment on the pull request (once, not every two minutes).
 If every answer is yes, it **merges** (always a merge commit) and then, depending
 on the repository:
 
-- **Deploys it, but only for a release** (MoonMan and the websites): it
+- **Deploys it, on every merge** (MoonMan and the websites): it
   builds and publishes from its own copy of the code in `~/.ship-bot/work/`,
   never from your folders. The deploy checks the live site itself. If anything
   fails it **puts the previous version back**, comments on the pull request,
   shows a Mac notification, and **stops touching that repository** until
-  someone has looked. See "Releases, not every merge" below: an ordinary merge
-  is not deployed.
+  someone has looked. See "Every merge deploys" below.
 - **Merges only** (BinderCurve, 4thcltr, ACID2REAPER, .github): those ship
   through a release step in a session, so the bot just says "Merged; deploying
   is a session's job for this repo".
@@ -54,37 +53,32 @@ promptboi.com is special: the bot only ever publishes its website. If a merge
 changes the API or the database (`server/`), the bot merges it but does **not**
 deploy, says so, and leaves the deploy to a session.
 
-## Releases, not every merge (plan row 1.25)
+## Every merge deploys (plan rows 1.100 and 1.112)
 
-Owner, 14 November 2026: "We need to slow down now. Big releases, not
-incremental. More local testing before deploying live." So in every `deploy`
-row merging and deploying are split (`deployOn`, default `"release"`;
-`lib/deploy-plan.mjs`):
+Since 21 November 2026 a merge is a deploy in every `deploy` row
+(`lib/deploy-plan.mjs`):
 
-- **A plain merge is not deployed.** It goes live with the next release, and
-  its comment says so.
-- **Label `release`: a release.** Milestone releases (owner, 2026-11-18): no
-  spacing between them, so one goes whenever it is labelled. The description needs a
-  `## Release notes` section with at least one bullet, a `Local gate:` line
-  (the full local gate through `gate-run` on this Mac, and where its log is) and
-  a `Smoke:` line (the built site or app read on a local or preview host, and
-  what was checked). A tag repo (4thcltr.com) also needs its `Release:` line,
-  and a `Release:` line without the label stops the merge.
-- **Label `hotfix`: an exemption**, said on its own line:
-  `Exemption: security <why>` or `Exemption: outage <why>`. It deploys on merge
-  only when main is still the commit last deployed, so a hotfix never carries
-  undeployed merges live. Otherwise: cut a release, or deploy the fix by hand.
-- **The release head must contain main** (GitHub's compare says `ahead` or
-  `identical`). Otherwise main holds merges the gate and the smoke never saw:
-  merge main in and run both again.
-- **A forgotten label stops the merge.** Release notes, an `Exemption:` line or
-  a `Release:` line with neither label is refused, so it never becomes a quiet
-  merge that is not live. Labels match whatever their case.
-- **`deployOn: "merge"`** deploys on every merge. It needs
-  `deployOnMergeReason`. A row with `release` (a tag repo) then tags every
-  merge: from its `Release:` line, or with no line one patch above the newest
-  tag with the pull request's title as the sentence (plan row 1.101, below).
-  The infra repositories (`.github`, `ops`) are `merge-only`.
+- **The `ready-to-merge` label is the decision.** What stops a change going
+  live is leaving that label off, or `hold`. The bot merges, runs the row's
+  deploy steps and its post-deploy smoke, and rolls back when that fails.
+- **Every deploy row says `deployOn: "merge"`**, with a `deployOnMergeReason`
+  naming who decided it and when. Config validation refuses a `deploy` row
+  with no `deployOn`, or any other value: a row written for the old labelled
+  release path is never read as "deploy every merge" by default. `install.sh`
+  refuses a version that would refuse the live config, so such a row keeps the
+  installed bot where it is until the row flips in its own patch or becomes
+  `merge-only`.
+- **The labelled release path is gone** (plan row 1.112). The bot no longer
+  reads the `release` and `hotfix` labels, a `## Release notes` section, or
+  the `Local gate:`, `Smoke:`, `Exemption:` and `Early release:` lines. A pull
+  request that still carries one merges and deploys like any other, in number
+  order. A security or outage fix is labelled like any pull request, with the
+  reason in its title. `docs/retired-checks.md` records what those checks
+  caught and what catches it now.
+- **A row with `release`** (a tag repo) tags every merge: from its `Release:`
+  line, or with no line one patch above the newest tag with the pull request's
+  title as the sentence (plan row 1.101, below). A wrong `Release:` line still
+  stops the merge. The infra repositories (`.github`, `ops`) are `merge-only`.
 - **`release.parts: 4`** (plan row 1.109): the tag is the version file's
   `X.Y.Z.W`, and the tag's own workflow deploys. The row is
   `release: { tagPrefix, parts: 4, versionFile, workflow, smokeJob, rollbackJob }`
@@ -171,22 +165,16 @@ A release deploys everything merged since the commit last deployed
 rollback redeploys that commit. With no deploy on record, every tracked path
 counts as changed, and the default rollback has nothing safe to redeploy, so
 it reports "nothing was rolled back" rather than redeploying the merge's first
-parent, which may never have been live. A paused deploy's block remembers its
+parent, which may never have been live: record the live commit
+(`--record-deployed`) before a row's first merge. A paused deploy's block remembers its
 commit: deploy that exact commit by hand, then
-`ship-bot --unblock <repo> --deployed <sha>` records it as deployed (and, for a
-release, records its time), so the next release diffs from there
+`ship-bot --unblock <repo> --deployed <sha>` records it as deployed, so the next deploy diffs from there
 instead of pausing again. A plain `--unblock` is refused for that block. On a
 failed deploy's block `--deployed <sha>` is optional but works the same way:
 it records the commit (a prefix of the failed deploy's merge commit, which the block
 keeps, or a full 40-character sha on a block that has none: one from a crash
-before the merge, an unknown merge outcome, or before this change) so the next deploy doesn't re-take old work. A
-release or hotfix pull request is looked at before the plain ones, so a plain
-merge does not land ahead of it and push its head behind main. A
-hotfix also checks, after the merge, that the merge's first parent is the last
-deploy. The comment and the phone say "as a release" or "as a hotfix".
-HTML comments and fenced code in the description are ignored, and a
-placeholder such as `n/a` or `<log>` is no line. The bot reads labels and lines; it cannot prove the gate or
-the smoke ran. The session that labels the release runs them and names the log.
+before the merge, an unknown merge outcome, or before this change) so the next deploy doesn't re-take old work.
+Pull requests are looked at in number order.
 
 ## Watching first
 
@@ -345,12 +333,12 @@ No check is skipped. `make verify` runs the job-folder tests (`tests/*.local.tes
 
 **4thcltr.com ships only from a release tag, so its row carries `release`.** `scripts/require-release-tag.sh` refuses any HEAD that is not on an exact tag, and a merge commit never is. By hand, a release is three things in order (DEPLOY.md): `npm run rates` committed, `npm run release -- X.Y.Z "One sentence."` (annotated tag, push, GitHub release), then `make deploy`. What the bot does alone and what it does not:
 
-- **The bot tags every merge it deploys.** A pull request states its release with a line of its own in the description: `Release: 3.9.7 One sentence in the site's voice.` On a `deployOn: "merge"` row a pull request with no line is tagged too (plan row 1.101): one patch above the newest tag, with the pull request's title as the sentence. A line is needed there only for a minor or major bump, or for a sentence that is not the title, and a line that is there always wins. The automatic tag is refused, and the merge with it, when there is no X.Y.Z tag to bump or the title is empty, over 300 characters or has a control character. The sentence is editorial copy; the labelling session writes it (an editor pass for anything a visitor reads) and it is read in the pull request. The bot reads the description at merge time, so editing it after labelling changes what is tagged; only the owner's own pull requests are eligible (`allowedAuthors`), so the people who can edit it are the people who could label it. Do not edit the `Release:` line, or the title of a pull request with no line, after labelling. On a `deployOn: "release"` row a pull request with no `Release:` line and no label is merged and nothing else, and says so in its comment. A `Release:` line that is wrong (a second one, no sentence, a version that is not a bare X.Y.Z, a tag that exists, or a version not higher than the newest tag) stops the merge with a comment saying why: a typo never becomes a quiet non-release.
+- **The bot tags every merge it deploys.** A pull request states its release with a line of its own in the description: `Release: 3.9.7 One sentence in the site's voice.` A pull request with no line is tagged too (plan row 1.101): one patch above the newest tag, with the pull request's title as the sentence. A line is needed there only for a minor or major bump, or for a sentence that is not the title, and a line that is there always wins. The automatic tag is refused, and the merge with it, when there is no X.Y.Z tag to bump or the title is empty, over 300 characters or has a control character. The sentence is editorial copy; the labelling session writes it (an editor pass for anything a visitor reads) and it is read in the pull request. The bot reads the description at merge time, so editing it after labelling changes what is tagged; only the owner's own pull requests are eligible (`allowedAuthors`), so the people who can edit it are the people who could label it. Do not edit the `Release:` line, or the title of a pull request with no line, after labelling. A `Release:` line that is wrong (a second one, no sentence, a version that is not a bare X.Y.Z, a tag that exists, or a version not higher than the newest tag) stops the merge with a comment saying why: a typo never becomes a quiet non-release.
 - **After the merge** the bot checks the merge commit out in its workspace, creates the annotated tag on it with that sentence, pushes that one tag (never forced), confirms `git describe --exact-match HEAD`, then runs the row's setup and deploy steps (build, `deploy.sh`, `headers:live`) with the same rollback and block-on-failure rules as the other rows, and on success creates the GitHub release. A tag that cannot be pushed deploys nothing and blocks the repository. A tag the bot has pushed is never deleted, even if the deploy that follows rolls back; the next release then needs a higher version.
 - **The bot does not run `npm run rates`** (a network fetch that rewrites a tracked file). The labelling session runs it and commits it in the pull request before labelling, as DEPLOY.md step 1 says. There is no version bump commit: the tag is the version.
 - **Rollback.** The engine's `make rollback` is the same one papers rehearses on Fri 13 November (above); before 4thcltr.com goes live, run the same two commands from its clone once, because it is the main site: `make rollback`, then `make rollback ID=<the id that was current>` (`make releases` lists the ids), and read the live site after each. The bot-side wiring (tag pushed, deploy fails, `make rollback` runs after a `live check` failure only, the tag is kept, the repository blocks) is held by `test/bot.test.mjs` and was run once with real git against a local bare remote. A tag the remote refuses deploys nothing.
-- **A `release` row cannot also use `pausedIfChanged` or `onlyIfChanged`** (config validation refuses it): a release deploys everything merged since the last one, but those keys look only at the release's own merge commit, so an earlier merge with no `Release:` line would slip past them.
-- **No step is the owner's.** The session writes the `Release:` line for a minor or major bump; a patch needs none on a `deployOn: "merge"` row.
+- **A `release` row cannot also use `pausedIfChanged` or `onlyIfChanged`** (config validation refuses it, a limit kept from the labelled release path; a version-file row, `release.parts: 4`, may pause).
+- **No step is the owner's.** The session writes the `Release:` line for a minor or major bump; a patch needs none.
 
 ## Drafts the bot marks ready itself
 

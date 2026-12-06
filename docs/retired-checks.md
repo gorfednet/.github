@@ -4,6 +4,16 @@ A check taken out on purpose is a recorded decision, not a weakening
 (`~/.claude/rules/shipping.md`, "When CI is red"). Each entry says what the
 check caught, why it went, and what still catches that class. Newest first.
 
+## 2026-12-06: the ship bot's labelled release path (plan row 1.112)
+
+**Removed:** from `ship-bot/lib/deploy-plan.mjs`, every refusal that belonged to a `deployOn: "release"` row. On a `release` pull request: a missing `## Release notes` section, a section with no bullet, a missing or placeholder `Local gate:` or `Smoke:` line, and a head that did not contain `main`. On a `hotfix` pull request: a missing, unknown, repeated or unexplained `Exemption:` line, `main` ahead of the last deploy, no deploy on record, and (in `lib/deploy.mjs`) a merge whose first parent was not the last deploy. Also: both labels at once, a release-shaped description with no label, and a labelled pull request in a tag repo with no `Release:` line. The `Early release` word in the note filter, the release-first merge order, `lastReleasedAt` and `pausedKind` in the state file, and the "as a release" and "as a hotfix" wording went with them.
+
+**What they caught:** a deploy nobody had attested a local gate and a smoke for, a hotfix that would carry undeployed merges live, and a release description with its label forgotten, which would have merged and never gone live.
+
+**Why they went:** on 21 November 2026 the owner made a merge a deploy, confirmed 27 November. With every merge deployed there is no undeployed backlog for a hotfix to carry and no label to forget. The bot could never prove the gate or the smoke ran: it read a line a session wrote.
+
+**What catches that class now:** each row's own post-deploy smoke and rollback run by the bot (plan row 1.103), the checks moved into CI (plan row 1.110), and the `ready-to-merge` label as the one decision to ship. A deploy row that has not flipped cannot slip into deploying: `validateConfig` refuses a `deploy` row whose `deployOn` is not `"merge"`, a missing key included, and `install.sh` refuses a version that refuses the live config. A tag repo's wrong `Release:` line still stops the merge. One guard of that path is kept and now covers every deploy row: with no deploy on record the default rollback redeploys nothing and says so, since the merge's first parent may hold merges that were never live (`ship-bot/lib/deploy.mjs`). Before, a `deployOn: "merge"` row with no record redeployed its first parent. `ship-bot/test/deploy-plan.test.mjs` and the "every merge deploys" tests in `ship-bot/test/bot.test.mjs` run the old bodies and labels to a plain deploy, and `ship-bot/test/config.test.mjs` runs a row with no `deployOn` to a refused load.
+
 ## 2026-12-02: kit lag no longer fails the fleet-status run (plan row 1.218)
 
 **One failure narrowed.** `fleet-kit-versions` no longer exits 1 for a readable gate pin or vendored copy more than one minor, or any major, behind canonical. It prints a `::warning title=Kit lag` line and exits 0.

@@ -16,7 +16,7 @@ flowchart TD
   review --> ready
   ready --> bot["ship-bot checks the gates"]
   bot --> merge["Merge commit on main"]
-  merge --> deploy["Deploy for a release, or on merge for a few sites"]
+  merge --> deploy["Deploy, for a site with a deploy row"]
 ```
 
 ## Desk
@@ -125,11 +125,10 @@ Sessions label a PR `ready-to-merge` once the gates pass. Then ship-bot merges i
 
 Behind those gates are 3 scripts: `assert-checks-started`, `review-status.mjs` and `check-closing-keywords`. The first catches a workflow that failed to start. Such a workflow shows no checks at all, so the panel looks quiet and never turns red.
 
-Merging and deploying are separate.
+Every merge to a site with a deploy row goes live.
 
-- A plain merge isn't deployed
-- A release is a PR labelled `release`. Before it deploys the full gate runs on my Mac and the built site is smoked locally. Its notes list the changes and name the gate's log. They also say what the smoke test read on a local or preview host.
-- A few sites deploy on every merge
+- Ship-bot runs the site's deploy steps
+- The `ready-to-merge` label is the decision to ship. A change that has to wait stays unlabelled.
 - A failed live check puts the previous version back where a site has a rollback. Either way ship-bot stops touching that repository until someone looks.
 - Static sites deploy as immutable releases that can be rolled back. [Read the site deploy notes](site-deploy.md).
 

@@ -17,7 +17,7 @@ import { DeployLog, deployMerged, envSecrets, pagesSecrets, pauseReason, pausing
 import { controlPlaneFiles, draftClaim, draftIneligibleReason } from './drafts.mjs'
 import { CONFLICTED, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, ineligibleReason, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
-import { HOTFIX_LABEL, RELEASE_LABEL, planDeploy } from './deploy-plan.mjs'
+import { planDeploy } from './deploy-plan.mjs'
 import { isTagRunOf, planVersionFileTag, tagDeployStatus } from './release.mjs'
 import { Redactor, publicNames } from './redact.mjs'
 import { guardCommands, succeeded } from './runner.mjs'
@@ -335,9 +335,7 @@ async function processRepo(ctx, repo) {
   const info = await ctx.github.getRepo(repo.slug)
   const defaultBranch = info?.default_branch
   if (!defaultBranch) throw new Error('GitHub did not report a default branch')
-  // A release or hotfix goes first (plan row 1.25): its head must contain main, so a plain merge ahead of it would force a new gate and smoke.
-  const deploysFirst = (p) => ((p.labels ?? []).some((l) => [RELEASE_LABEL, HOTFIX_LABEL].includes(String(l.name).toLowerCase())) ? 0 : 1)
-  const pulls = [...(await ctx.github.listOpenPulls(repo.slug))].sort((a, b) => deploysFirst(a) - deploysFirst(b) || a.number - b.number)
+  const pulls = [...(await ctx.github.listOpenPulls(repo.slug))].sort((a, b) => a.number - b.number)
   forgetNotLiveTold(ctx, repo, pulls)
 
   for (const listed of pulls) {
@@ -658,19 +656,15 @@ async function processPull(ctx, repo, pr, defaultBranch) {
     return false
   }
 
-  // Does this merge deploy? (lib/deploy-plan.mjs, plan row 1.25.) Decided
-  // before the merge: a release or hotfix that is missing something must not
-  // become a quiet merge-only, and a bad tag-repo `Release:` line must not
-  // become a quiet non-release.
+  // How does this merge deploy? (lib/deploy-plan.mjs.) Decided before the
+  // merge: a tag that cannot be planned, or a bad tag-repo `Release:` line,
+  // must not become a quiet merge that is never tagged or deployed.
   let plan = null
   if (repo.mode === 'deploy') {
     plan = await planDeploy(repo, again, {
       tags: () => ctx.github.listTags(repo.slug),
       // GitHub's test merge of this head, the closest thing to the merge commit before it exists; liveMerge reads the real one.
       versionFile: () => ctx.github.getFileText(repo.slug, repo.release.versionFile, again.merge_commit_sha ?? sha),
-      mainSha: () => ctx.github.getBranchSha(repo.slug, defaultBranch),
-      headCovers: () => ctx.github.compareStatus(repo.slug, defaultBranch, sha),
-      repoState: ctx.state.repo(repo.slug),
     })
     if (plan.kind === 'invalid') {
       ctx.say('warn', `${tag}: ready, but not merging: ${plan.reason}`)
@@ -678,16 +672,14 @@ async function processPull(ctx, repo, pr, defaultBranch) {
         plan.key === 'release-file'
           ? 'Fix what is named above; it checks again every couple of minutes.'
           : plan.key === 'release-line'
-          ? 'The line is `Release: X.Y.Z One sentence.` on its own line. Fix the description; it checks again every couple of minutes.'
-          : plan.key === 'release-auto'
-            ? 'Add `Release: X.Y.Z One sentence.` on its own line in the description, or fix what is named above; it checks again every couple of minutes.'
-            : `Fix the description or the labels; it checks again every couple of minutes. A pull request with neither \`${RELEASE_LABEL}\` nor \`${HOTFIX_LABEL}\` is merged and deployed with the next release.`
+            ? 'The line is `Release: X.Y.Z One sentence.` on its own line. Fix the description; it checks again every couple of minutes.'
+            : 'Add `Release: X.Y.Z One sentence.` on its own line in the description, or fix what is named above; it checks again every couple of minutes.'
       await postOnce(ctx, repo, pr.number, sha, `${plan.key}-${createHash('sha1').update(plan.reason).digest('hex').slice(0, 8)}`, `Ship bot is not merging this: ${plan.reason}.\n\n${help}`)
       return false
     }
   }
 
-  // Only a merge that deploys waits on what a deploy needs (plan row 1.25): a plain merge deploys nothing.
+  // Only a merge that deploys waits on what a deploy needs: a merge with no tag planned deploys nothing.
   if (plan?.deploy) {
     const problems = preflight(repo, ctx.fsx)
     if (problems.length > 0) {
@@ -1697,11 +1689,8 @@ async function holdForStaleInstall(ctx, repo, pr, tag) {
   await notify(ctx, text, true)
 }
 
-/** Why a merge in a deploy-mode row was not deployed, for its comment and the log. */
-function notDeployedWhy(repo) {
-  if (repo.deployOn === 'merge') return 'no release tag could be planned for it, so it was not tagged and not deployed. Add `Release: X.Y.Z One sentence.` on its own line to the next pull request'
-  return `not deployed: this repo deploys only from a release. It goes live with the next pull request labelled \`${RELEASE_LABEL}\` (or \`${HOTFIX_LABEL}\` for a security or outage fix)`
-}
+/** Why a merge in a deploy-mode row was not deployed, for its comment and the log. Only a tag repo with no tag planned gets here. */
+const notDeployedWhy = () => 'no release tag could be planned for it, so it was not tagged and not deployed. Add `Release: X.Y.Z One sentence.` on its own line to the next pull request'
 
 /** How many passes a not-live notice ntfy did not accept is sent again, without the Mac notification. */
 export const NOT_LIVE_NOTICE_TRIES = 5
@@ -1762,10 +1751,9 @@ async function dryRunMerge(ctx, repo, pr, tag, plan) {
     return
   }
   if (!plan?.deploy) {
-    ctx.say('info', `${tag}: would merge only: ${notDeployedWhy(repo)}`)
+    ctx.say('info', `${tag}: would merge only: ${notDeployedWhy()}`)
     return
   }
-  if (plan.kind !== 'merge') ctx.say('info', `${tag}: would deploy it as a ${plan.kind}${plan.exemption ? ` (exemption: ${plan.exemption})` : ''}, with everything merged since the last deploy`)
   if (plan.tag) {
     ctx.say('info', `${tag}: would tag the merge commit ${plan.tag.tag} ("${plan.tag.message}"), push the tag, then deploy it; on success would create the GitHub release ${plan.tag.tag}`)
   }
@@ -1837,7 +1825,7 @@ async function liveMerge(ctx, repo, pr, tag, plan) {
   await advanceTools(ctx, repo)
 
   if (!deploys) {
-    const why = repo.mode === 'merge-only' ? `deploying is a session's job for this repo (${repo.reason})` : notDeployedWhy(repo)
+    const why = repo.mode === 'merge-only' ? `deploying is a session's job for this repo (${repo.reason})` : notDeployedWhy()
     await postOnce(ctx, repo, pr.number, mergeSha, 'merged', `Merged as ${short(mergeSha)}; ${why}.`)
     ctx.state.forgetPr(repo.slug, pr.number)
     return true
@@ -1869,7 +1857,7 @@ async function liveMerge(ctx, repo, pr, tag, plan) {
   }
   const outcome = unplanned
     ? { status: 'not-started', error: `no tag could be planned for the merge commit: ${unplanned}` }
-    : await deployMerged(ctx, repo, { mergeSha, log: deployLog, release, since: rs.lastDeployedSha ?? null, expectParent: plan.kind === 'hotfix' ? rs.lastDeployedSha : null })
+    : await deployMerged(ctx, repo, { mergeSha, log: deployLog, release, since: rs.lastDeployedSha ?? null })
   delete rs.deployInProgress
   // `tagged` is on an outcome that stopped after the push began: the tag may be on GitHub with its workflow running, so that is watched too.
   if (repo.release?.workflow && (outcome.status === 'deployed' || (outcome.tagged ?? 'no') !== 'no')) {
@@ -1882,14 +1870,13 @@ async function liveMerge(ctx, repo, pr, tag, plan) {
     await postOnce(ctx, repo, pr.number, mergeSha, 'tag-pushed', `Merged as ${short(mergeSha)} and ${outcome.status === 'deployed' ? 'tagged' : `began pushing the tag`} ${release.tag}${outcome.status === 'deployed' ? '' : ` (${outcome.error})`}. \`${repo.release.workflow}\` deploys the tag; the bot reports how it ends and merges nothing else in this repo until then.`)
     return true
   }
-  if (outcome.status === 'deployed' && plan.kind === 'release') rs.lastReleasedAt = ctx.clock.now().toISOString()
-  await report(ctx, repo, pr, mergeSha, outcome, deployLog, release?.kind === 'release' ? release : null, plan)
+  await report(ctx, repo, pr, mergeSha, outcome, deployLog, release?.kind === 'release' ? release : null)
   ctx.state.forgetPr(repo.slug, pr.number)
   ctx.state.save()
   return true
 }
 
-async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = null, plan = null) {
+async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = null) {
   const rs = ctx.state.repo(repo.slug)
   const tag = `${repo.slug}#${pr.number}`
   const logTail = `<details><summary>Log tail (full log on the owner's Mac: ${deployLog.path})</summary>\n\n\`\`\`\n${deployLog.tail()}\n\`\`\`\n</details>`
@@ -1897,8 +1884,6 @@ async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = nul
     // failedSha lets `--unblock --deployed <sha>` check the commit a person says they deployed by hand.
     rs.blocked = { reason, at: ctx.clock.now().toISOString(), pr: pr.number, failedSha: mergeSha, ...extra }
   }
-  // A hotfix says so wherever a release would, so a run of them is visible (plan row 1.25).
-  const as = plan?.kind === 'hotfix' ? ` as a hotfix (exemption: ${plan.exemption})` : plan?.kind === 'release' ? ' as a release' : ''
   const tagNote = release && outcome.tagged && outcome.tagged !== 'no' ? ` The tag ${release.tag} was ${outcome.tagged === 'maybe' ? 'possibly ' : ''}pushed to the merge commit and stays there (the bot never deletes a tag); the next release needs a higher version.` : ''
   const unblock = `${tagNote.trim()}${tagNote ? '\n\n' : ''}The bot will not merge or deploy anything else in this repo until someone checks the site and runs \`ship-bot --unblock ${repo.name}\`.`
   let body
@@ -1906,13 +1891,13 @@ async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = nul
     rs.lastDeployedSha = mergeSha
     const skipped = outcome.skipped?.length ? ` Skipped (nothing they cover changed): ${outcome.skipped.join(', ')}.` : ''
     const tagged = release ? ` Tagged ${release.tag}.` : ''
-    body = `Merged as ${short(mergeSha)} and deployed${as}: ${outcome.steps.join(', ')}.${tagged}${skipped}\n\n${logTail}`
-    ctx.say('info', `${tag}: deployed ${short(mergeSha)}${as}`)
+    body = `Merged as ${short(mergeSha)} and deployed: ${outcome.steps.join(', ')}.${tagged}${skipped}\n\n${logTail}`
+    ctx.say('info', `${tag}: deployed ${short(mergeSha)}`)
     if (release) await createGitHubRelease(ctx, repo, release)
-    await notify(ctx, `${repo.name} #${pr.number} merged and deployed${as}`)
+    await notify(ctx, `${repo.name} #${pr.number} merged and deployed`)
   } else if (outcome.status === 'paused') {
     // The block remembers the commit: unblocking it says a person deployed that commit by hand, so the next diff starts there.
-    block(`the changes up to #${pr.number} include ${outcome.paused.join(', ')} (${pauseReason(repo, outcome.paused)}), which this repo deploys by hand: deploy ${short(mergeSha)} by hand, then --unblock ${repo.name} --deployed ${short(mergeSha)}`, { pausedSha: mergeSha, pausedKind: plan?.kind ?? null })
+    block(`the changes up to #${pr.number} include ${outcome.paused.join(', ')} (${pauseReason(repo, outcome.paused)}), which this repo deploys by hand: deploy ${short(mergeSha)} by hand, then --unblock ${repo.name} --deployed ${short(mergeSha)}`, { pausedSha: mergeSha })
     body = `Merged as ${short(mergeSha)} but **not deployed**: the changes since the last deploy include ${outcome.paused.map((p) => `\`${p}\``).join(', ')} (${pauseReason(repo, outcome.paused)}), which this repo never deploys unattended. Deploy ${short(mergeSha)} from a session.\n\nOnce ${short(mergeSha)} is live, run \`ship-bot --unblock ${repo.name} --deployed ${short(mergeSha)}\`: that records it as deployed, so the next release diffs from there. A plain \`--unblock\` is refused for this block.`
     ctx.say('warn', `${tag}: merged, deploy paused (${outcome.paused.join(', ')})`)
     await notify(ctx, `${repo.name} #${pr.number} merged; deploy paused for a person`)
