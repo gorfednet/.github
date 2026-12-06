@@ -13,7 +13,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(here, '..', 'scripts', 'claude-hooks', 'start-session-gate.py');
 const top = realpathSync(mkdtempSync(join(tmpdir(), 'startgate-')));
 const START = 'mcp__ccd_session_mgmt__start_session';
-const LANDED_LINE = 'plan row 1.9 has landed (control/plan/landed.jsonl): not starting a session on finished or held work. Pass --allow-done if this start is meant.';
+const LANDED_LINE = 'plan row 1.9 has landed: not starting a session on finished or held work. Pass --allow-done if this start is meant.';
 
 // The stand-in gate: the brief's text picks the outcome. It also records the brief's file name and text.
 const FAKE = `
@@ -63,6 +63,12 @@ test('a bare start_session tool name is read, and a Row: line or marker names th
   assert.equal(call('start_session', { prompt: '<!-- queue-refresh-row: 1.9 -->\nplan row 1.9' }).status, 2);
 });
 
+test('a brief with CRLF or Unicode line ends is still gated', () => {
+  assert.equal(call(START, { prompt: '<!-- queue-refresh-row: 1.9 -->\r\nplan row 1.9\r\n' }).status, 2, 'crlf marker');
+  assert.equal(call(START, { prompt: 'intro\r# Brief: plan row 1.9' }).status, 2, 'bare cr before the title');
+  assert.equal(call(START, { prompt: 'intro\u2028# Brief: plan row 1.9' }).status, 2, 'line separator');
+});
+
 test('an open row starts', () => passes(call(START, { prompt: brief('1.8') })));
 
 test('everyday starts with no brief pass, and the gate is not run', () => {
@@ -86,7 +92,7 @@ test('the gate runs on a file with a neutral name, holding the whole prompt', ()
   const text = brief('1.8', 'second line\n');
   passes(call(START, { prompt: text }, { START_SESSION_GATE_LINK: LINK, FAKE_GATE_LOG: log }));
   const [name, ...rest] = readFileSync(log, 'utf8').split('\n');
-  assert.equal(name, 'brief.md');
+  assert.match(name, /^prompt-[\w-]+\.md$/, 'a name no plan row carries');
   assert.equal(rest.join('\n'), text);
 });
 

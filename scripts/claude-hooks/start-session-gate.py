@@ -14,7 +14,7 @@ Read: `start_session` and any `mcp__*__start_session`. The brief is the call's
 temporary file and the gate is run on that.
 
 The gate runs only when the prompt names a plan row outright, the way the gate
-reads one: a `# Brief:` title, a `Row:` or `Plan row:` line, or a queue marker.
+reads one (line ends of any kind): a `# Brief:` title, a `Row:` or `Plan row:` line, or a queue marker.
 A prompt with none is everyday work and passes with no gate run (the gate
 fetches before it reads, so it is not free).
 
@@ -47,19 +47,20 @@ import subprocess
 import sys
 import tempfile
 
-# The explicit forms the gate itself reads (lib/rowgate.mjs explicitRowIds).
+# The explicit forms the gate itself reads. The gate's JS also ends a line at \r, U+2028 and U+2029, so those are folded to \n first.
 EXPLICIT = re.compile(
     r"^<!-- queue-refresh-row: \S+ -->$"
     r"|^#\s*Brief:\s*(?:plan row\s+)?\d+\.\d+[A-Za-z]?\b"
     r"|^(?:Plan )?rows?:\s*`?\d+\.\d+[A-Za-z]?\b",
     re.IGNORECASE | re.MULTILINE,
 )
+NEWLINES = re.compile(r"\r\n?|\u2028|\u2029")
 GATE_TIMEOUT = 25
 MAX_PROMPT = 1 << 20
 
 MESSAGE = (
     "start-session-gate (plan row 1.322) refused this start: {line} "
-    "`desk-start` runs the same check. If this start is meant, run `desk-start <brief path> --allow-done`."
+    "`start_session` has no override. If this start is meant, start through `desk-start <brief path> --allow-done`."
 )
 
 
@@ -84,7 +85,8 @@ def run_gate(gate: str, prompt: str) -> str | None:
     if not node:
         return None
     with tempfile.TemporaryDirectory(prefix="start-gate-") as tmp:
-        brief = os.path.join(tmp, "brief.md")  # a neutral name: the gate also reads row ids from a brief's file name
+        # A name no plan row can carry: the gate also reads row ids from a brief's file name and matches rows by it.
+        brief = os.path.join(tmp, "prompt-" + os.path.basename(tmp)[len("start-gate-"):] + ".md")
         with open(brief, "w", encoding="utf-8") as f:
             f.write(prompt)
         try:
@@ -107,7 +109,7 @@ def decide(payload: object) -> str | None:
         return None
     tool_input = payload.get("tool_input")
     prompt = tool_input.get("prompt") if isinstance(tool_input, dict) else None
-    if not isinstance(prompt, str) or len(prompt) > MAX_PROMPT or not EXPLICIT.search(prompt):
+    if not isinstance(prompt, str) or len(prompt) > MAX_PROMPT or not EXPLICIT.search(NEWLINES.sub("\n", prompt)):
         return None
     gate = gate_path()
     if not gate:
