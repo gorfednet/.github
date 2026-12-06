@@ -47,7 +47,16 @@ export function usageReadingState(pct, at, now, holdPct = THRESHOLDS.holdUsagePc
 
 // Row 1.291 (5 December 2026): maxWorking 5 to 12 matches Desk's ceiling of 12 (brief.md); in 48 h of readings it never passed 4, so 5 was never the limit.
 // maxBuilders 2 to 3 matches Desk's 3 starts a pass: it was the limit that bound (freeSlots 2 in 109 of 189 samples).
-export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 12, maxBuilders: 3, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
+export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 12, maxBuilders: 3, atMacCeiling: 10, perPassStarts: 3, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
+
+/**
+ * Row 1.300: Desk's ceilings live here once and ship in capacity.json as `limits`. maxWorking is the ceiling with the owner away,
+ * atMacCeiling the one while he is at the Mac, maxBuilders the free slots one reading offers, perPassStarts the starts one Desk pass makes.
+ * brief.md, the dispatcher, desk-pass and the rules name this file and never a number. A reader that finds no `limits` treats the limit as unknown.
+ */
+export function limits(t = THRESHOLDS) {
+  return { maxWorking: t.maxWorking, maxBuilders: t.maxBuilders, atMacCeiling: t.atMacCeiling, perPassStarts: t.perPassStarts }
+}
 
 /**
  * Pure: inputs in, state out.
@@ -217,7 +226,7 @@ export async function run(deps) {
   const weeklyUsage = usage.pct ?? null
   const { state, freeSlots, reason } = classify({ ...inputs, weeklyUsage })
   const queued = deps.queue()
-  const out = { state, freeSlots, load1: inputs.load1, cores: inputs.cores, freeGb: Number(inputs.freeGb.toFixed(2)), backup: inputs.backup ?? null, idlePct: inputs.idlePct ?? null, working: inputs.working, ...(deps.workingApp ? { workingApp: inputs.workingApp, workingHerdr: inputs.workingHerdr } : {}), sessionsKnown: inputs.working !== null, poolQueue: queued, weeklyUsage, weeklyUsageAt: weeklyUsage === null ? null : usage.at ?? null, weeklyUsageReason: weeklyUsage === null ? usage.reason ?? 'unknown' : usage.kept ? 'kept: last reading, the new one was unusable' : null, ...(reason ? { reason } : {}), at: new Date(now).toISOString() }
+  const out = { state, freeSlots, limits: limits(), load1: inputs.load1, cores: inputs.cores, freeGb: Number(inputs.freeGb.toFixed(2)), backup: inputs.backup ?? null, idlePct: inputs.idlePct ?? null, working: inputs.working, ...(deps.workingApp ? { workingApp: inputs.workingApp, workingHerdr: inputs.workingHerdr } : {}), sessionsKnown: inputs.working !== null, poolQueue: queued, weeklyUsage, weeklyUsageAt: weeklyUsage === null ? null : usage.at ?? null, weeklyUsageReason: weeklyUsage === null ? usage.reason ?? 'unknown' : usage.kept ? 'kept: last reading, the new one was unusable' : null, ...(reason ? { reason } : {}), at: new Date(now).toISOString() }
   // Compare with the last state a push actually reached, so a failed POST is retried next run.
   let lastPushed = prev && 'lastPushedState' in prev ? prev.lastPushedState : (prev?.state ?? null)
   const text = message({ state, freeSlots, queued, reason })
