@@ -118,6 +118,14 @@ describe('helpers', () => {
     assert.equal(ciState([done('success'), done('cancelled', { workflow_id: 9 })]), 'red')
     assert.equal(ciState([cancelledReview]), 'none')
   })
+  it('ciState ignores workflow_run runs, which record the default branch head', () => {
+    const done = (conclusion, extra = {}) => ({ workflow_id: 1, status: 'completed', conclusion, run_number: 1, ...extra })
+    const chained = (conclusion) => done(conclusion, { workflow_id: 8, event: 'workflow_run', run_number: 3 })
+    assert.equal(ciState([done('success', { event: 'push' }), chained('failure')]), 'green')
+    assert.equal(ciState([done('success', { event: 'push' }), chained('cancelled')]), 'green')
+    assert.equal(ciState([done('failure', { event: 'push' }), chained('success')]), 'red')
+    assert.equal(ciState([chained('failure')]), 'none')
+  })
   it('recentLines counts only lines dated in the last 7 days', () => {
     const text = '2026-11-06 a\n2026-11-01 b\n2026-10-31 c\nundated\n2026-11-09 future'
     assert.equal(recentLines(text, '2026-11-07'), 2)
