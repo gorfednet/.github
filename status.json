@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-06T10:32:04.668Z",
-  "renderedAt": "2026-12-06T10:32:04.668Z",
+  "generatedAt": "2026-12-06T12:32:58.744Z",
+  "renderedAt": "2026-12-06T12:32:58.744Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 17,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
-      "idlePrCount": 16,
+      "idlePrCount": 17,
       "duplicatePrCount": 0,
       "dependabotRedCount": 9,
       "kitVersion": "0.88.0",
@@ -22,8 +22,8 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 13,
+      "mainRed": false,
+      "openPrCount": 14,
       "lapsedBacklogCount": 57,
       "noPrCount": 37,
       "idlePrCount": 7,
@@ -42,7 +42,7 @@
       "openPrCount": 1,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -106,7 +106,7 @@
       "openPrCount": 5,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
-      "idlePrCount": 2,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.87.0",
@@ -122,7 +122,7 @@
       "openPrCount": 3,
       "lapsedBacklogCount": 2,
       "noPrCount": 8,
-      "idlePrCount": 1,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.87.0",
@@ -138,7 +138,7 @@
       "openPrCount": 7,
       "lapsedBacklogCount": 5,
       "noPrCount": 22,
-      "idlePrCount": 4,
+      "idlePrCount": 6,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.87.0",
@@ -170,7 +170,7 @@
       "openPrCount": 4,
       "lapsedBacklogCount": 1,
       "noPrCount": 8,
-      "idlePrCount": 2,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.87.0",
@@ -969,7 +969,7 @@
       "openPrCount": 8,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
-      "idlePrCount": 3,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.85.0",
@@ -1142,7 +1142,7 @@
       "openPrCount": 5,
       "lapsedBacklogCount": 28,
       "noPrCount": 8,
-      "idlePrCount": 1,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.85.0",
@@ -1222,11 +1222,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-06T10:32:04.668Z",
+    "measuredAt": "2026-12-06T12:32:58.744Z",
     "counts": {
       "pr": {
-        "total": 153,
-        "orphans": 85
+        "total": 154,
+        "orphans": 86
       },
       "session": null,
       "worktree": null,
@@ -1518,12 +1518,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 76,
+    "hiddenPrivate": 77,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-06T10:32:56.808Z",
+    "measuredAt": "2026-12-06T12:34:20.128Z",
     "branches": 50,
     "merged": 3,
     "exposedFiles": 54,
