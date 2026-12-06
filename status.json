@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-06T02:32:48.267Z",
-  "renderedAt": "2026-12-06T02:32:48.267Z",
+  "generatedAt": "2026-12-06T04:32:13.686Z",
+  "renderedAt": "2026-12-06T04:32:13.686Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 18,
+      "openPrCount": 17,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
       "idlePrCount": 16,
@@ -185,18 +185,6 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 378,
-          "title": "ship-bot: control-plane PRs that ever had a Medium or High merge only on a clean review (row 1.305)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": true,
-          "review": "clean",
-          "headSha": "5de86bc5492f020992ca3345e6fcbeb9f5a9ccee",
-          "ci": "green",
-          "next": "Merge once the review is clean. R2: Fable read after the clean review.",
-          "author": "gorfednet"
-        },
-        {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
           "ageDays": 2,
@@ -211,7 +199,7 @@
         {
           "number": 348,
           "title": "build(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 in /ship-bot/mutation in the npm-security group across 1 directory",
-          "ageDays": 3,
+          "ageDays": 4,
           "labels": [
             "dependencies",
             "javascript"
@@ -863,7 +851,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "4a0a91695e6d30f0b2e4a6f76c9832aac9c2a078",
+      "mainSha": "1430bc8b85ccde43701d0c40bc51c8f5ad160d34",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.88.0",
@@ -886,7 +874,7 @@
       "openPrCount": 11,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
-      "idlePrCount": 6,
+      "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.87.0",
@@ -980,7 +968,19 @@
     },
     {
       "slug": "gorfednet/heuristics.4thcltr.com",
-      "unavailable": "unreadable"
+      "redacted": true,
+      "mainRed": false,
+      "openPrCount": 7,
+      "lapsedBacklogCount": 45,
+      "noPrCount": 11,
+      "idlePrCount": 4,
+      "duplicatePrCount": 0,
+      "dependabotRedCount": 1,
+      "kitVersion": "0.85.0",
+      "kitPin": {
+        "ref": "main"
+      },
+      "alertsOverdue": 0
     },
     {
       "slug": "gorfednet/papers.4thcltr.com",
@@ -1023,7 +1023,7 @@
         {
           "number": 3,
           "title": "Verification kit 0.48.0: the content guidelines and check-voice",
-          "ageDays": 40,
+          "ageDays": 41,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1127,7 +1127,7 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 28,
       "noPrCount": 8,
       "idlePrCount": 1,
@@ -1162,7 +1162,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-06T02:32:48.267Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1210,26 +1210,21 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-06T02:32:48.267Z",
+    "measuredAt": "2026-12-06T04:32:13.686Z",
     "counts": {
       "pr": {
-        "total": 149,
-        "orphans": 82
+        "total": 148,
+        "orphans": 81
       },
       "session": null,
       "worktree": null,
       "job": null,
-      "backlog": null
+      "backlog": {
+        "total": 31,
+        "orphans": 26
+      }
     },
     "orphans": [
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#378",
-        "label": "ship-bot: control-plane PRs that ever had a Medium or High merge only on a clean review (row 1.305)",
-        "private": false,
-        "lapsed": false
-      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1288,28 +1283,228 @@
       },
       {
         "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#270",
-        "label": ".github: A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
         "repo": "gorfednet/ai-use-levels",
         "ref": "#3",
         "label": "Verification kit 0.48.0: the content guidelines and check-voice",
         "private": false,
         "lapsed": false
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "html-min-bytes-applied-to-assets",
+        "label": "The live healthcheck applied the HTML size floor to sitemaps and robots.txt",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "cards-at-overwritable-urls",
+        "label": "Most sites still declare a social card at a URL that cannot be replaced",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "publish-the-server-never-saw",
+        "label": "Every deploy to the ten NAS sites reached the filesystem and not the visitor",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "fleet-analytics-one-service",
+        "label": "The fleet has page-view analytics only, from Cloudflare, and no way to count an enquiry; BinderCurve also runs Google Tag Manager",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-a1-kit-copied-not-distributed-drift-warns-only",
+        "label": "A1: Kit refresh: every active repo on one version; drift stays in the scheduled reports",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-a2-skills-and-agents-still-name-cursor",
+        "label": "A2: Rewrite the five files, move 4thcltr .cursor skills, add skill evals",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-b1-no-shared-design-system",
+        "label": "B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-b2-no-design-direction-per-property",
+        "label": "B2: design-direction.md per property via frontend-design two-pass method; owner approves each",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-b3-no-design-review-in-gate",
+        "label": "B3: design-reviewer agent plus check-design-tells lint, watched failing once",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-b4-heroes-are-text-on-flat-background",
+        "label": "B4: One property per session: 4thcltr, gorfed.net, MoonMan landing, BinderCurve, four Figma-scaffold sites, music sites",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-b5-og-and-image-pipelines-copied-nine-times",
+        "label": "B5: One pipeline in the design package, gated by check-og-image and check-live-og-image",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-c1-moonman-main-red-and-repo-clutter",
+        "label": "C1: heal-drift root-cause fix, backlog sync, CLAUDE.md, gitignore, move renders, check the gate pin",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-c2-wall-clock-in-tests",
+        "label": "C2: check-test-clock and check-fail-closed lints in the kit",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-c3-five-projects-no-executed-floor-and-no-device-proof",
+        "label": "C3: assert-tests-executed in five repos; required device artifact on MoonMan release PRs",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-c4-runner-image-drifts-from-lockfiles",
+        "label": "C4: Derive the image from lockfiles, report queue depth, decide a second host from data",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-c5-declared-facts-drift",
+        "label": "C5: Inventory and derive declared facts; sync checks only where drift reached users",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-d1-security-headers-dropped-or-missing",
+        "label": "D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-d2-no-vuln-scan-on-money-and-server-repos",
+        "label": "D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-d3-dependabot-and-branch-protection-open",
+        "label": "D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-d4-settings-local-allowlists-uncommitted-and-stale",
+        "label": "D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-e1-eleven-nov-phases-b-and-c-open",
+        "label": "E1: Execute as tiered in the 11 Nov plan after A1 to A4",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-e3-session-cost-not-measured",
+        "label": "E3: Monthly session-report into docs/usage, act on the top item",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "fleet-registry-missing-repos",
+        "label": "Six active repositories are missing from fleet.json",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "janitor-prompt-199-lows",
+        "label": "Janitor PROMPT.md: two Low findings left from .github 199",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "eval-triage-dangerous-must-be-zero",
+        "label": "Eval judge lets a candidate match Haiku's dangerous triage misses instead of requiring none",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "ci-parallelism-host-cpus",
+        "label": "CI tools size their parallelism from the host's 12 cpus inside the pool's 2-cpu containers",
+        "private": false,
+        "lapsed": true
       }
     ],
-    "hiddenPrivate": 72,
-    "privateReposNotItemised": 17,
+    "hiddenPrivate": 73,
+    "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-06T02:34:15.834Z",
-    "branches": 50,
+    "measuredAt": "2026-12-06T04:33:19.740Z",
+    "branches": 49,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
