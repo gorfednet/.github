@@ -358,6 +358,51 @@ describe('the verdict and the tools', () => {
   })
 })
 
+describe('every defect in one round (plan row 1.351)', () => {
+  const prompt = step(workflow, 'Review')
+
+  it('asks for every defect in the whole diff, ranked, and not only the first', () => {
+    assert.match(prompt, /report every one you can find in this\s+single pass/)
+    assert.match(prompt, /Report every defect in one round, not the first one you find/)
+    assert.match(prompt, /every file to its last hunk, before you\s+leave any comment\. Do not stop at the first defect/)
+    assert.match(prompt, /Lows included when there is also a High/)
+    assert.match(prompt, /every High first, then every Medium, then every Low/)
+    assert.match(prompt, /N must equal the\s+number of lines in the ranked list/)
+  })
+
+  it('still asks every inline comment to open with its severity, which ship-bot reads', () => {
+    assert.match(prompt, /starting with High, Medium or\s+Low/)
+  })
+
+  // A verdict comment written to the new prompt: a ranked list of five findings, whose lines open with
+  // the severity words, then the marker. Both readers of the marker must take the counts from the marker alone.
+  const head = 'd'.repeat(40)
+  const body = [
+    'Reviewed the whole diff of the ship-bot gate change and found five defects.',
+    '- High: ship-bot/lib/gates.mjs:12, a clean verdict on an older head is read as clean',
+    '- High: ship-bot/lib/gates.mjs:40, the exit code is ignored',
+    '- Medium: scripts/review-status.mjs:7, findings=0 is read before blocking',
+    '- Low: README.md:3, the help text names the old flag',
+    '- Low: test/x.test.mjs:9, the new case never runs on CI',
+    `<!-- claude-review head=${head} findings=5 blocking=3 -->`,
+  ].join('\n')
+
+  it('a multi-finding verdict still parses: review-status reads its counts from the marker', () => {
+    const verdict = claudeReviewVerdict([{ body, user: { login: REVIEW_BOT_LOGIN }, created_at: '2026-12-06T23:00:00Z' }], head)
+    assert.equal(verdict.state, 'findings')
+    assert.equal(verdict.findings, 5)
+    assert.equal(verdict.round, 1)
+    assert.equal(verdict.triageOnly, false)
+  })
+
+  it('the duplicate-head check finds the same marker in it', () => {
+    const grep = /grep -Eo '([^']+)'/.exec(step(workflow, 'Skip a head that already has a verdict'))?.[1]
+    assert.ok(grep, 'marker pattern present in the skip step')
+    const found = execFileSync('grep', ['-Eo', grep], { input: body, encoding: 'utf8' }).trim().split('\n')
+    assert.deepEqual(found, [`<!-- claude-review head=${head} findings=5 blocking=3 -->`])
+  })
+})
+
 describe('review round cap (plan row 5.8)', () => {
   const HEAD = 'd'.repeat(40)
   const sha = (n) => String(n).repeat(40).slice(0, 40)
