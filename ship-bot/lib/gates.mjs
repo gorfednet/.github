@@ -460,7 +460,27 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
   if (status.state === 'undetermined') {
     return { blocks: [{ key: 'review-undetermined', kind: 'wait', reason: `Claude review state unknown: ${ctx.redactor.apply(status.detail)}` }] }
   }
-  if (status.state === 'clean') return { blocks: [] }
+  if (status.state === 'clean') {
+    // A forced re-review (`claude review force`) can read the SAME head clean while the reviewer's threads from its first review of
+    // that head still stand. On a strict pull request those threads were raised on this commit, so a clean verdict doesn't lift them
+    // (plan row 1.305). A merge of main reads clean with every thread on an earlier commit, and passes.
+    if (requireClean || controlPlane) {
+      const threads = (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author))
+      const onHead = threads.filter((t) => t.comments?.[0]?.commit === sha)
+      if (onHead.length > 0 && (requireClean || (threads.some((t) => !opensWithLow(t.body)) && (await controlPlane())))) {
+        return {
+          blocks: [
+            {
+              key: 'review-not-clean',
+              kind: 'fail',
+              reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on this same commit (${sha.slice(0, 7)}), and this pull request merges only on a clean review of a new head (a control-plane pull request that ever had a Medium or High, or one the bot readied itself in a deploying repository). A forced re-review of the same head doesn't lift them: push a fix, even for a Low, and get a clean review of the new commit.`,
+            },
+          ],
+        }
+      }
+    }
+    return { blocks: [] }
+  }
 
   if (status.state === 'not-run') {
     // A draft gets no automatic review, so the bot asks for one (bot.mjs

@@ -86,6 +86,18 @@ describe('control-plane PRs need a clean review for Medium and High threads (row
     await never.s.run()
     assert.equal(merges(never.gh).length, 1, never.s.logs.join('\n'))
   })
+  it('a clean verdict does not lift a thread raised on this same commit (forced re-review), but a thread on an earlier commit passes', async () => {
+    const clean = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 0, stdout: '#7  clean  Claude reviewed aaaaaaaaa: no findings\n' } : undefined)
+    for (const body of ['Medium: x', 'High: x']) {
+      const { gh } = await run(['ship-bot/lib/bot.mjs'], body, { handle: clean, onHead: true })
+      assert.equal(merges(gh).length, 0, body)
+      assert.match(gh.commentsPosted()[0].body, /raised on this same commit/)
+    }
+    // Medium on an earlier commit, clean head (merge of main or a fixed push): merges.
+    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'Medium: x', { handle: clean })).gh).length, 1)
+    // Near miss: a Low on this commit on a control-plane PR that never had a Medium or High still merges.
+    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'Low: x', { handle: clean, onHead: true })).gh).length, 1)
+  })
   it('resolving a High thread this head\'s review opened is a reply, not a triage: still no merge', async () => {
     assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true, onHead: true })).gh).length, 0)
   })
