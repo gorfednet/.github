@@ -438,3 +438,9 @@ test('limits (row 1.300): the four ceilings come from THRESHOLDS and nowhere els
   assert.deepEqual(limits({ ...THRESHOLDS, maxWorking: 7 }).maxWorking, 7)
   assert.ok(limits().atMacCeiling < limits().maxWorking)
 })
+
+test('errorRecord keeps limits (row 1.300): a failed run must not make every ceiling unknown', () => {
+  const r = errorRecord('headroom', new Error('boom'), Date.now())
+  assert.equal(r.state, 'unknown')
+  assert.deepEqual(r.limits, limits())
+})

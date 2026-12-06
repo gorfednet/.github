@@ -198,7 +198,7 @@ export function errorRecord(lastPushedState, err, now, prev = null) {
     ? { weeklyUsage: prev.weeklyUsage, weeklyUsageAt: prev.weeklyUsageAt } : {}
   // The pool memo too, or the next good run would say again what the owner was already told.
   const pool = prev?.pool ? { pool: prev.pool } : {}
-  return { state: 'unknown', freeSlots: 0, lastPushedState, error: String(err.message).slice(0, 200), ...usage, ...pool, at: new Date(now).toISOString() }
+  return { state: 'unknown', freeSlots: 0, limits: limits(), lastPushedState, error: String(err.message).slice(0, 200), ...usage, ...pool, at: new Date(now).toISOString() }
 }
 
 export function message({ state, freeSlots, queued, reason }) {
