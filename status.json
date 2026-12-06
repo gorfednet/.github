@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-06T12:32:58.744Z",
-  "renderedAt": "2026-12-06T12:32:58.744Z",
+  "generatedAt": "2026-12-06T14:31:52.712Z",
+  "renderedAt": "2026-12-06T14:31:52.712Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": true,
-      "openPrCount": 17,
+      "openPrCount": 20,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
       "idlePrCount": 17,
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 14,
+      "openPrCount": 13,
       "lapsedBacklogCount": 57,
       "noPrCount": 37,
       "idlePrCount": 7,
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 1,
@@ -55,7 +55,7 @@
       "slug": "gorfednet/subrythm.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -71,7 +71,7 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 2,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -87,7 +87,7 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 8,
       "idlePrCount": 1,
@@ -103,7 +103,7 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 6,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 4,
@@ -135,7 +135,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 8,
       "lapsedBacklogCount": 5,
       "noPrCount": 22,
       "idlePrCount": 6,
@@ -167,7 +167,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 1,
       "noPrCount": 8,
       "idlePrCount": 3,
@@ -265,7 +265,7 @@
         {
           "number": 270,
           "title": ".github: A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
-          "ageDays": 15,
+          "ageDays": 16,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -858,7 +858,7 @@
         },
         {
           "number": 270,
-          "idleDays": 15
+          "idleDays": 16
         }
       ],
       "duplicatePrs": [],
@@ -883,10 +883,10 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": true,
-      "openPrCount": 11,
+      "openPrCount": 12,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
-      "idlePrCount": 7,
+      "idlePrCount": 9,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.87.0",
@@ -966,7 +966,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 7,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 4,
@@ -1131,7 +1131,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 7
+        "unreleasedDays": 8
       },
       "alertsUnread": "alerts-off"
     },
@@ -1155,7 +1155,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 33,
+      "openPrCount": 36,
       "lapsedBacklogCount": 0,
       "noPrCount": 16,
       "idlePrCount": 23,
@@ -1222,11 +1222,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-06T12:32:58.744Z",
+    "measuredAt": "2026-12-06T14:31:52.712Z",
     "counts": {
       "pr": {
-        "total": 154,
-        "orphans": 86
+        "total": 167,
+        "orphans": 88
       },
       "session": null,
       "worktree": null,
@@ -1518,12 +1518,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 77,
+    "hiddenPrivate": 79,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-06T12:34:20.128Z",
+    "measuredAt": "2026-12-06T14:33:22.433Z",
     "branches": 50,
     "merged": 3,
     "exposedFiles": 54,
