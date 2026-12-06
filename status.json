@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-06T04:32:13.686Z",
-  "renderedAt": "2026-12-06T04:32:13.686Z",
+  "generatedAt": "2026-12-06T06:37:26.965Z",
+  "renderedAt": "2026-12-06T06:37:26.965Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -184,6 +184,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 379,
+          "title": "capacity: limits in capacity.json is the one source of Desk's ceilings (row 1.300)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "55079fdcf292a2a7a62b0857cba95e9a8fc059ce",
+          "ci": "green",
+          "next": "Desk: merge, then run `capacity/install.sh` from main. Check `desk-pass` prints `limits: working 12, at the Mac 10, builders 3, starts a pass 3`.",
+          "author": "gorfednet"
+        },
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
@@ -870,7 +882,7 @@
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 11,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
@@ -1056,7 +1068,7 @@
       "idlePrs": [
         {
           "number": 3,
-          "idleDays": 40
+          "idleDays": 41
         }
       ],
       "duplicatePrs": [],
@@ -1143,7 +1155,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 30,
+      "openPrCount": 34,
       "lapsedBacklogCount": 0,
       "noPrCount": 16,
       "idlePrCount": 23,
@@ -1210,11 +1222,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-06T04:32:13.686Z",
+    "measuredAt": "2026-12-06T06:37:26.965Z",
     "counts": {
       "pr": {
-        "total": 148,
-        "orphans": 81
+        "total": 154,
+        "orphans": 85
       },
       "session": null,
       "worktree": null,
@@ -1225,6 +1237,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#379",
+        "label": "capacity: limits in capacity.json is the one source of Desk's ceilings (row 1.300)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1498,13 +1518,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 73,
+    "hiddenPrivate": 76,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-06T04:33:19.740Z",
-    "branches": 49,
+    "measuredAt": "2026-12-06T06:38:25.725Z",
+    "branches": 50,
     "merged": 3,
     "exposedFiles": 54,
     "rulesNotChecked": [],
