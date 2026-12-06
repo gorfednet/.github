@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-05T22:31:43.517Z",
-  "renderedAt": "2026-12-05T22:31:43.517Z",
+  "generatedAt": "2026-12-06T00:48:17.123Z",
+  "renderedAt": "2026-12-06T00:48:17.123Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 17,
+      "openPrCount": 18,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
       "idlePrCount": 16,
@@ -23,13 +23,13 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 14,
-      "lapsedBacklogCount": 56,
+      "openPrCount": 13,
+      "lapsedBacklogCount": 57,
       "noPrCount": 37,
       "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -39,13 +39,13 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.87.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -71,13 +71,13 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 2,
       "noPrCount": 3,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.87.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -87,13 +87,13 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 8,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.87.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -185,21 +185,21 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 377,
-          "title": "claude-review: lockfile, generated and patch-bump diffs get the Sonnet reviewer (row 1.252, replaces 376)",
+          "number": 378,
+          "title": "ship-bot: control-plane PRs that ever had a Medium or High merge only on a clean review (row 1.305)",
           "ageDays": 0,
           "labels": [],
-          "draft": false,
+          "draft": true,
           "review": "clean",
-          "headSha": "c19f14bdaf9e9549c83e8d4bc18936d084c791a6",
-          "ci": "pending",
-          "next": "Merge once `claude review` is clean on this head and CI is green.",
+          "headSha": "5de86bc5492f020992ca3345e6fcbeb9f5a9ccee",
+          "ci": "green",
+          "next": "Merge once the review is clean. R2: Fable read after the clean review.",
           "author": "gorfednet"
         },
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -859,7 +859,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "fe80b9ec6d4565fcf127b1eed396634520e40dfb",
+      "mainSha": "4a0a91695e6d30f0b2e4a6f76c9832aac9c2a078",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.88.0",
@@ -879,7 +879,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 11,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 6,
@@ -900,7 +900,7 @@
         {
           "number": 9,
           "title": "README: replace the last em dash",
-          "ageDays": 14,
+          "ageDays": 15,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -933,7 +933,7 @@
       "idlePrs": [
         {
           "number": 9,
-          "idleDays": 14
+          "idleDays": 15
         },
         {
           "number": 8,
@@ -1135,7 +1135,7 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 28,
       "noPrCount": 8,
       "idlePrCount": 1,
@@ -1151,7 +1151,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 33,
+      "openPrCount": 29,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 23,
@@ -1218,11 +1218,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-05T22:31:43.517Z",
+    "measuredAt": "2026-12-06T00:48:17.123Z",
     "counts": {
       "pr": {
-        "total": 155,
-        "orphans": 89
+        "total": 148,
+        "orphans": 81
       },
       "session": null,
       "worktree": null,
@@ -1236,8 +1236,8 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#377",
-        "label": "claude-review: lockfile, generated and patch-bump diffs get the Sonnet reviewer (row 1.252, replaces 376)",
+        "ref": "#378",
+        "label": "ship-bot: control-plane PRs that ever had a Medium or High merge only on a clean review (row 1.305)",
         "private": false,
         "lapsed": false
       },
@@ -1514,12 +1514,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 80,
+    "hiddenPrivate": 72,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-05T22:32:39.517Z",
+    "measuredAt": "2026-12-06T00:49:27.222Z",
     "branches": 50,
     "merged": 3,
     "exposedFiles": 54,
