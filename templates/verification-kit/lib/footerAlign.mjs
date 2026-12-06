@@ -16,6 +16,12 @@ export const TOLERANCE = 1
 /** Text boxes that overlap by more than this (px, both axes) collide. */
 const OVERLAP = 0.5
 
+/** Roles an item may carry. A row with an ai-use item must also hold a copyright item (plan row 1.251). */
+export const ROLES = ['ai-use', 'copyright']
+
+/** The smallest tap target, in CSS px (WCAG 2.5.8). Read from the item's box or its ::before hit area. */
+export const MIN_TAP = 24
+
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /**
@@ -60,11 +66,19 @@ export function validateConfig(config) {
           if (!isObject(item) || typeof item.name !== 'string' || typeof item.selector !== 'string' || item.selector.trim() === '') {
             errors.push(`${at}.rows[${ri}] has an item without a name and a selector`)
           } else {
+            if (item.role !== undefined && !ROLES.includes(item.role)) errors.push(`${at}.rows[${ri}] item ${item.name}: role must be one of ${ROLES.join(', ')}`)
             const key = `${row.name ?? ri}/${item.name}`
             if (names.has(key)) errors.push(`${at}: duplicate item ${key}`)
             names.add(key)
           }
         }
+      }
+      // The baseline rule proves something only when the AI Use item has a neighbour on its line. A row that
+      // names an ai-use item with no copyright item beside it compares the button with nothing that matters.
+      for (const [ri, row] of rows.entries()) {
+        const roles = Array.isArray(row?.items) ? row.items.map((item) => item?.role) : []
+        if (roles.includes('ai-use') && !roles.includes('copyright')) errors.push(`${at}.rows[${ri}] has an ai-use item and no copyright item: the baseline rule needs a neighbour on its line`)
+        if (roles.filter((r) => r === 'ai-use').length > 1) errors.push(`${at}.rows[${ri}] has more than one ai-use item`)
       }
       if (page.flushRight !== undefined && !Array.isArray(page.flushRight)) errors.push(`${at}.flushRight must be a list`)
       for (const group of Array.isArray(page.flushRight) ? page.flushRight : []) {
@@ -124,6 +138,7 @@ export function expectedMeasurements(config) {
  */
 export function evaluate(page, width, measurements) {
   const problems = []
+  const sharedLine = [] // rows with an ai-use and a copyright item: { row, shared } for the run's neighbour check
   let measured = 0
   const where = `${page.path} @${width}`
   const flag = (item, check, message) => problems.push({ page: page.path, width, item, check, message: `${where}: ${message}` })
@@ -175,6 +190,16 @@ export function evaluate(page, width, measurements) {
         }
       }
     }
+    const roleOf = (key) => row.items.find((item) => itemKey(row, ri, item) === key)?.role
+    const aiUse = present.find(({ key }) => roleOf(key) === 'ai-use')
+    const copyright = present.find(({ key }) => roleOf(key) === 'copyright')
+    if (aiUse && copyright) {
+      const shared = Math.min(aiUse.m.text.bottom, copyright.m.text.bottom) - Math.max(aiUse.m.text.top, copyright.m.text.top) > OVERLAP
+      sharedLine.push({ row: row.name ?? String(ri), width, shared })
+    }
+    if (aiUse && (aiUse.m.hitH < MIN_TAP || aiUse.m.hitW < MIN_TAP)) {
+      flag(aiUse.key, 'tap-target', `${aiUse.key} tap target is ${aiUse.m.hitW.toFixed(1)} by ${aiUse.m.hitH.toFixed(1)}px; it must be at least ${MIN_TAP} by ${MIN_TAP}`)
+    }
     for (const { key, m } of present) {
       if (m.text.right > width + TOLERANCE || m.text.left < -TOLERANCE) flag(key, 'overflow', `${key} runs outside the viewport (${m.text.left.toFixed(1)} to ${m.text.right.toFixed(1)})`)
       if (m.container && m.container !== 'missing' && (m.text.right > m.container.right + TOLERANCE || m.text.left < m.container.left - TOLERANCE)) {
@@ -192,5 +217,5 @@ export function evaluate(page, width, measurements) {
       flag(group.items.join(','), 'flush-right', `flush-right items differ: ${edges.map(({ ref, m }) => `${ref} ${m.text.right.toFixed(1)}`).join(', ')}`)
     }
   }
-  return { problems, measured }
+  return { problems, measured, sharedLine }
 }
