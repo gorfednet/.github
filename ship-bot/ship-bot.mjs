@@ -810,8 +810,8 @@ function unblock(config, name, deps, deployed) {
     }
     if (gaveUp) deps.out(`${repo.slug}: ${gaveUp}`)
     deps.out(`unblocking ${repo.slug} (was: ${rs.blocked.reason})`)
-    const recorded = clearBlock(rs, deps.clock.now(), deployed)
-    if (recorded) deps.out(`${repo.slug}: recorded ${recorded.slice(0, 7)} as deployed (the commit a person deployed by hand); the next release diffs from there`)
+    const recorded = clearBlock(rs, deployed)
+    if (recorded) deps.out(`${repo.slug}: recorded ${recorded.slice(0, 7)} as deployed (the commit a person deployed by hand); the next deploy diffs from there`)
     state.save()
     return 0
   } finally {
@@ -839,18 +839,15 @@ const unblockDir = (stateDir) => join(stateDir, 'unblock')
 /**
  * Lift a block. A paused deploy's block carries the commit it paused on, and
  * its comment says to deploy that commit by hand before unblocking: so the
- * unblock records it as deployed. Without this every later release would diff
- * from the old commit, see the paused path again, and pause forever (plan row 1.25).
+ * unblock records it as deployed. Without this every later deploy would diff
+ * from the old commit, see the paused path again, and pause forever.
  * Returns the sha recorded, if any.
  */
-export function clearBlock(rs, now = new Date(), deployed = undefined) {
-  const wasRelease = rs.blocked?.pausedKind === 'release'
+export function clearBlock(rs, deployed = undefined) {
   const sha = rs.blocked?.pausedSha ?? recordedSha(rs.blocked, deployed)
   delete rs.blocked
   if (fullSha(sha)) {
     rs.lastDeployedSha = sha
-    // A release deployed by hand still records the release time.
-    if (wasRelease) rs.lastReleasedAt = now.toISOString()
     return sha
   }
   return null
@@ -1149,7 +1146,7 @@ async function recordDeployed(config, { name, sha: given }, liveId, deps, print)
   }
   const sha = fullSha(String(given).toLowerCase())
   if (!sha) return refuse(`--record-deployed ${String(given).slice(0, 40)} is not a full 40-character commit sha.`)
-  // Required: a record on the caller's word could let a hotfix deploy merges that were never released.
+  // Required: a record on the caller's word would make the next deploy skip, as live, work that never went out.
   if (liveId === undefined) return refuse(`--live-id is required. \`site-deploy.sh list\` marks the current release; pass its id, which must end in ${sha.slice(0, 7)}.`)
   const mismatch = liveIdRefusal(liveId, sha)
   if (mismatch) return refuse(mismatch)
@@ -1193,7 +1190,7 @@ async function recordDeployed(config, { name, sha: given }, liveId, deps, print)
     const was = rs.lastDeployedSha
     rs.lastDeployedSha = sha
     state.save()
-    deps.out(`${repo.slug}: recorded ${sha.slice(0, 7)} as deployed (${was ? `was ${String(was).slice(0, 7)}` : 'no deploy was on record'}); the next release diffs from there`)
+    deps.out(`${repo.slug}: recorded ${sha.slice(0, 7)} as deployed (${was ? `was ${String(was).slice(0, 7)}` : 'no deploy was on record'}); the next deploy diffs from there`)
     return 0
   } finally {
     lock.release()
@@ -1226,7 +1223,7 @@ function applyUnblockRequests(config, state, print) {
       print('warn', `${slug}: an unblock request ${rs.blocked.pausedSha ? 'without the paused commit' : `whose --deployed does not name the failed deploy's commit`} dropped; the block stays (${rs.blocked.reason})`)
     } else if (rs?.blocked && requestedAt && String(rs.blocked.at) <= String(requestedAt)) {
       print('info', `${slug}: unblocked on request (was: ${rs.blocked.reason})`)
-      const recorded = clearBlock(rs, new Date(), deployed)
+      const recorded = clearBlock(rs, deployed)
       if (recorded) print('info', `${slug}: recorded ${recorded.slice(0, 7)} as deployed (the commit a person deployed by hand)`)
     } else if (rs?.blocked) {
       print('warn', `${slug}: an unblock request from ${requestedAt} is older than the block set at ${rs.blocked.at}; dropped, the block stays`)

@@ -159,7 +159,7 @@ describe('command line', () => {
     assert.equal(await main(['--unblock', 'site', '--deployed', 'eeeeeee'], h.deps), 0)
     assert.equal(read().blocked, undefined)
     assert.equal(read().lastDeployedSha, sha)
-    assert.ok(read().lastReleasedAt, 'a release deployed by hand records the release time')
+    assert.equal(read().lastReleasedAt, undefined, 'a block written before row 1.112 (pausedKind "release") records no release time')
   })
 
   it('--unblock --deployed records the commit on a failed block too, and refuses one the block cannot vouch for', async () => {

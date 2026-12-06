@@ -12,13 +12,11 @@
  * commit with an annotated tag carrying that sentence, pushes the tag and
  * deploys it.
  *
- * On a row where every merge deploys (`deployOn: "merge"`), a pull request
- * with no such line is tagged too (plan row 1.101): one patch above the
- * newest tag, with the pull request's title as the sentence. A line is then
- * needed only to state a minor or major bump, or a sentence that is not the
- * title. A line that is there always wins, and a wrong one is never replaced
- * by the automatic tag. On a row that deploys only from a labelled release, a
- * pull request with no line is merged and nothing else.
+ * Every merge deploys, so a pull request with no such line is tagged too
+ * (plan row 1.101): one patch above the newest tag, with the pull request's
+ * title as the sentence. A line is then needed only to state a minor or major
+ * bump, or a sentence that is not the title. A line that is there always
+ * wins, and a wrong one is never replaced by the automatic tag.
  *
  * What the bot does not do: `npm run rates` (a network fetch that rewrites a
  * tracked file; it belongs in the pull request, committed before labelling)
@@ -65,7 +63,7 @@ export function parseRelease(body) {
  * @param {{tagPrefix: string}} release the repo's release config
  * @param {string} body the pull request description
  * @param {string[]} tagNames every tag in the repository
- * @param {{title?: string|null}} [auto] give `title` (even an empty one) on a row where every merge deploys: a
+ * @param {{title?: string|null}} [auto] give `title` (even an empty one), as lib/deploy-plan.mjs always does: a
  *   description with no line then plans the automatic patch tag, and never comes back as `none`
  * @returns {{kind: 'none'} | {kind: 'invalid', reason: string, auto?: true} |
  *   {kind: 'release', version: string, tag: string, message: string, auto?: true}} `auto` marks the automatic tag

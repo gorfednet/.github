@@ -32,7 +32,7 @@ describe('planRelease: the automatic patch tag for a description with no Release
     assert.equal(planRelease(REL, 'Release: nonsense', TAGS, { title: 'Fix' }).auto, undefined)
   })
 
-  it('no line and no title given: no release, as before (a row that deploys only from a labelled release)', () => {
+  it('no line and no title given: no release (planDeploy always gives the title, so only a direct caller sees this)', () => {
     assert.deepEqual(planRelease(REL, 'Just a fix.', TAGS), { kind: 'none' })
     assert.deepEqual(planRelease(REL, 'Just a fix.', TAGS, {}), { kind: 'none' })
   })
@@ -51,7 +51,7 @@ describe('planRelease: the automatic patch tag for a description with no Release
 })
 
 describe('planDeploy: which rows tag automatically', () => {
-  const ctx = { tags: async () => TAGS, mainSha: async () => 'a', headCovers: async () => 'ahead', repoState: {} }
+  const ctx = { tags: async () => TAGS }
   const pr = (over = {}) => ({ title: 'Fix the rates table', body: 'Just a fix.', labels: [], ...over })
 
   it('a deployOn "merge" tag row with no line deploys with the automatic tag', async () => {
@@ -72,12 +72,11 @@ describe('planDeploy: which rows tag automatically', () => {
     assert.match(plan.reason, /the `Release:` line is wrong: tag v3\.9\.6 already exists/)
   })
 
-  it('a deployOn "release" tag row is unchanged: no line and no label is a plain merge, and a labelled one still needs its line', async () => {
-    assert.deepEqual(await planDeploy({ release: REL, deployOn: 'release' }, pr(), ctx), { deploy: false, kind: 'none' })
-    const labelled = await planDeploy({ release: REL, deployOn: 'release' }, pr({ labels: [{ name: 'release' }] }), ctx)
-    assert.match(labelled.reason, /needs a `Release: X\.Y\.Z One sentence\.` line/)
-    const hotfix = await planDeploy({ release: REL, deployOn: 'release' }, pr({ labels: [{ name: 'hotfix' }], body: 'Exemption: outage down' }), ctx)
-    assert.match(hotfix.reason, /needs a `Release: X\.Y\.Z One sentence\.` line/)
+  it('the automatic tag does not depend on the row saying deployOn: the plan reads no deployOn (plan row 1.112; lib/config.mjs requires "merge")', async () => {
+    const auto = { deploy: true, kind: 'merge', tag: { kind: 'release', version: '3.10.3', tag: 'v3.10.3', message: 'Fix the rates table', auto: true } }
+    assert.deepEqual(await planDeploy({ release: REL }, pr(), ctx), auto)
+    assert.deepEqual(await planDeploy({ release: REL }, pr({ labels: [{ name: 'release' }] }), ctx), auto)
+    assert.deepEqual(await planDeploy({ release: REL }, pr({ labels: [{ name: 'hotfix' }], body: 'Exemption: outage down' }), ctx), auto)
   })
 
   it('a row with no release key is untouched by the title', async () => {

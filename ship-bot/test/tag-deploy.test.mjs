@@ -84,7 +84,7 @@ describe('isImageOrComposeFile and pausingFiles (plan row 1.178)', () => {
 })
 
 describe('planDeploy on a version-file row', () => {
-  const ctx = (file) => ({ tags: async () => TAGS, versionFile: async () => file, mainSha: async () => 'a', headCovers: async () => 'ahead', repoState: {} })
+  const ctx = (file) => ({ tags: async () => TAGS, versionFile: async () => file })
   const row = { release: REL, deployOn: 'merge' }
 
   it('plans the tag from the file, and refuses before the merge what it cannot plan', async () => {
@@ -162,7 +162,7 @@ describe('config: release.parts 4', () => {
     assert.match(problems(row({ deploy: [{ name: 'd', command: ['make'] }] })), /deploy must be \[\], setup empty/)
     assert.match(problems(row({ rollback: [] })), /setup empty or absent, and rollback absent/)
     assert.match(problems(row({ setup: [{ name: 's', command: ['npm', 'ci'] }] })), /setup empty or absent/)
-    assert.match(problems(row({ deployOn: 'release' })), /needs deployOn "merge"/)
+    assert.match(problems(row({ deployOn: 'release' })), /deployOn: must be "merge" \(it is "release"\)/)
     const mergeOnly = { slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'] }
     assert.match(problems({ ...mergeOnly, release: { ...REL, smokeJob: '' } }), /release\.smokeJob: required with parts 4/)
     assert.match(problems({ ...mergeOnly, release: { tagPrefix: 'v' } }), /unknown key "release" \(a merge-only row takes it only with release\.parts 4/)

@@ -154,9 +154,9 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
       request('GET', `/repos/${slug}/git/trees/${encodeURIComponent(ref)}?recursive=1`).then((d) => (d && Array.isArray(d.tree) && !d.truncated ? d.tree.filter((t) => t.type === 'blob').map((t) => t.path) : null)),
     listOpenPulls: (slug) => paginate(`/repos/${slug}/pulls?state=open&sort=created&direction=asc`),
     getPull: (slug, n) => request('GET', `/repos/${slug}/pulls/${n}`),
-    /** The branch's head commit right now, for a hotfix's "main is still what was deployed" check (lib/deploy-plan.mjs). */
+    /** The branch's head commit right now. */
     getBranchSha: (slug, branch) => request('GET', `/repos/${slug}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`).then((r) => r?.object?.sha ?? null),
-    /** GitHub's compare of base...head: 'ahead', 'identical', 'behind' or 'diverged'. A release head must contain main (lib/deploy-plan.mjs). */
+    /** GitHub's compare of base...head: 'ahead', 'identical', 'behind' or 'diverged'. */
     compareStatus: (slug, base, head) => request('GET', `/repos/${slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`).then((r) => r?.status ?? null),
     /** The `limit` most recently merged pull requests (closed-but-unmerged ones are skipped), only those carrying `label` when given. Used by --validate only. */
     /**

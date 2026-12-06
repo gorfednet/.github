@@ -327,9 +327,10 @@ function validateRepo(repo, i, problems, seen) {
     }
   }
   if (repo.needsHeadroom !== undefined && typeof repo.needsHeadroom !== 'boolean') problems.push(`${label}.needsHeadroom: must be true or false`)
-  // Plan row 1.25: a visitor-facing row deploys only from a release. "merge" is the exemption for a deploy no visitor sees, and says why.
-  if (repo.deployOn !== undefined && !['release', 'merge'].includes(repo.deployOn)) problems.push(`${label}.deployOn: must be "release" (the default) or "merge"`)
-  if (repo.deployOn === 'merge' && !isNonEmptyString(repo.deployOnMergeReason)) problems.push(`${label}.deployOnMergeReason: required with deployOn "merge": why no visitor sees this deploy`)
+  // Every merge in a deploy row deploys, and the row says so itself (plan rows 1.100 and 1.112). A missing key is refused, never read as
+  // "merge": a row written for the labelled release path would otherwise start deploying every merge with no one having decided it.
+  if (repo.deployOn !== 'merge') problems.push(`${label}.deployOn: must be "merge" (${repo.deployOn === undefined ? 'it is missing' : `it is ${JSON.stringify(repo.deployOn)}`}): every merge in a deploy row deploys, and the labelled release path is gone (plan row 1.112). Flip the row with its own patch, or make it "merge-only" until then`)
+  if (repo.deployOn === 'merge' && !isNonEmptyString(repo.deployOnMergeReason)) problems.push(`${label}.deployOnMergeReason: required with deployOn "merge": who decided that every merge here deploys, and when`)
   if (repo.deployOnMergeReason !== undefined && repo.deployOn !== 'merge') problems.push(`${label}.deployOnMergeReason: only with deployOn "merge"`)
   if (repo.siblings !== undefined) {
     if (!Array.isArray(repo.siblings)) problems.push(`${label}.siblings: must be an array`)
@@ -347,7 +348,7 @@ function validateRepo(repo, i, problems, seen) {
   validateRelease(repo, label, problems)
   const versionFileRow = repo.release?.parts === 4
   if (repo.release !== undefined && !versionFileRow) {
-    // A release deploy diffs only its own merge commit, so an earlier merge with no Release line (merged, never deployed) would escape both.
+    // A limit kept from the labelled release path (plan row 1.112 removed the path, not this): a three-part tag row takes neither key.
     if (Array.isArray(repo.pausedIfChanged) && repo.pausedIfChanged.length > 0) problems.push(`${label}.release: cannot be combined with pausedIfChanged (a release deploys everything merged since the last one, not just its own diff)`)
     if (Array.isArray(repo.deploy) && repo.deploy.some((d) => d?.onlyIfChanged)) problems.push(`${label}.release: cannot be combined with onlyIfChanged deploy steps (same reason)`)
   }
@@ -355,8 +356,7 @@ function validateRepo(repo, i, problems, seen) {
   if (versionFileRow) {
     // pausingFiles (lib/deploy.mjs) pauses on an unlisted Dockerfile or compose file only when the literal list exists, so an empty or missing list would switch that check off (plan row 1.178).
     if (!Array.isArray(repo.pausedIfChanged) || repo.pausedIfChanged.length === 0) problems.push(`${label}.pausedIfChanged: a version-file row (release.parts 4) needs a non-empty literal list of its Dockerfiles and compose files, since an empty one switches the unlisted-image-file pause off`)
-    // Every merge is tagged or pauses the repository, so the diff since the last deploy misses nothing and pausedIfChanged is safe here.
-    if (repo.deployOn !== 'merge') problems.push(`${label}.release.parts: a version-file row tags every merge, so it needs deployOn "merge"`)
+    // Every merge is tagged or pauses the repository (deployOn "merge", required above), so the diff since the last deploy misses nothing and pausedIfChanged is safe here.
     // The tag's workflow deploys and rolls back. The bot runs no step of its own, so it can never redeploy an older commit from this Mac.
     // A setup step would run after the tag push, so its failure would read as "did not start" while the workflow deploys.
     if ([repo.deploy, repo.setup].some((steps) => Array.isArray(steps) && steps.length > 0) || repo.rollback !== undefined) problems.push(`${label}.release.parts: the tag's workflow deploys and rolls back, so deploy must be [], setup empty or absent, and rollback absent`)
@@ -560,12 +560,12 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         pausedIfChanged: repo.pausedIfChanged ?? [],
         notDeployFiles: repo.notDeployFiles ?? [],
         // With `parts: 4` the tag is the version file's X.Y.Z.W and the tag's workflow deploys (plan row 1.109). Otherwise:
-        // null: no tag. An object: a deploy tags the merge commit from the description's `Release: X.Y.Z sentence` (lib/release.mjs). With no line, a `deployOn: "merge"` row tags one patch above the newest tag with the title as the sentence; a `release` row needs the line.
+        // null: no tag. An object: a deploy tags the merge commit from the description's `Release: X.Y.Z sentence` (lib/release.mjs). With no line it tags one patch above the newest tag with the title as the sentence.
         release: releaseOf(repo.release),
         // true: a merge waits while this Mac's 1-minute load is above its core count (the row's setup or deploy is timing-sensitive).
         needsHeadroom: repo.needsHeadroom ?? false,
-        // "release": merges never deploy; only a `release` or `hotfix` pull request does (lib/deploy-plan.mjs). "merge": every merge deploys.
-        deployOn: repo.deployOn ?? 'release',
+        // Always "merge": every merge deploys (lib/deploy-plan.mjs). validateConfig refuses a deploy row that does not say so.
+        deployOn: repo.deployOn,
         deployOnMergeReason: repo.deployOnMergeReason ?? '',
       }
     }),

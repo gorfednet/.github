@@ -67,9 +67,9 @@ export class FakeGitHub {
     /** Tag names the repository already has, for a release repo's version check. */
     this.tags = []
     this.mergeResult = () => ({ merged: true, sha: MERGE })
-    /** Each repository's default-branch head, for a hotfix's check; PARENT unless a test sets it. */
+    /** Each repository's default-branch head; PARENT unless a test sets it. */
     this.branchSha = PARENT
-    /** GitHub's compare status of main...head for a release; 'ahead' unless a test sets it. */
+    /** GitHub's compare status of base...head; 'ahead' unless a test sets it. */
     this.compare = 'ahead'
     /** Compare statuses by `base...head`, for --record-deployed; a pair not listed falls back to `compare` against main. */
     this.compares = {}
@@ -321,7 +321,7 @@ export function makeRunner({ handle, changed = ['index.html'] } = {}) {
 
 /** A repo entry for tests; override anything. */
 export function repoEntry(overrides = {}) {
-  // The deploy-mechanics tests deploy on every merge; the release gate (plan row 1.25) has its own tests with deployOn "release".
+  // Every deploy row says deployOn "merge" (lib/config.mjs refuses one that does not, plan row 1.112).
   const onMerge = (overrides.mode ?? 'deploy') === 'deploy' && overrides.deployOn === undefined ? { deployOn: 'merge', deployOnMergeReason: 'test fixture: deploy mechanics' } : {}
   return {
     slug: SLUG,

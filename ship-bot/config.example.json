@@ -72,6 +72,8 @@
       "slug": "gorfednet/MoonMan",
       "dir": "MoonMan",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -123,6 +125,8 @@
       "slug": "gorfednet/gorfed.net",
       "dir": "gorfed.net",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -178,6 +182,8 @@
       "slug": "gorfednet/gorfmusic.com",
       "dir": "gorfmusic.com",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -225,6 +231,8 @@
       "slug": "gorfednet/denseware.com",
       "dir": "denseware.com",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -270,6 +278,8 @@
       "slug": "gorfednet/ssatcy.com",
       "dir": "ssatcy.com",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -319,6 +329,8 @@
       "slug": "gorfednet/anal0g.org",
       "dir": "anal0g.org",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -354,6 +366,8 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "dir": "blackpixelrecords.com",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -386,6 +400,8 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "dir": "rowanmcarthur.com",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -416,6 +432,8 @@
       "slug": "gorfednet/subrythm.com",
       "dir": "subrythm.com",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -448,6 +466,8 @@
       "slug": "gorfednet/promptboi.com",
       "dir": "promptboi.com",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -538,6 +558,8 @@
       "slug": "gorfednet/4thcltr.com",
       "dir": "4thcltr.com",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "requireChecksAfterLabel": true,
@@ -623,7 +645,7 @@
           "note": "Switches current back to the previous release. Only after the live check fails, the one step that fails after the release went live; a failure in upload either published nothing or switched itself back. The default (redeploy the previous commit) cannot work for this engine."
         }
       ],
-      "note": "A pull request states its release with a line `Release: X.Y.Z One sentence.` in its description (lib/release.mjs). The bot then merges, tags the merge commit with that sentence (annotated, pushed, never forced, never deleted), builds, deploys and creates the GitHub release, as `npm run release` plus `make deploy` do by hand. While the row is `deployOn: \"merge\"`, a pull request with no such line is tagged one patch above the newest tag with its title as the sentence, and deployed (plan row 1.101); on a `deployOn: \"release\"` row it is merged and nothing else. A stated version must be higher than the newest tag. `npm run rates` is not run by the bot: the labelling session commits it in the pull request first (DEPLOY.md, step 1). The e2e sweep runs only when the PR carries ready-to-merge (CI listens for `labeled`). e2e-gate passes when e2e was skipped, so each shard is listed and must be a success, and the checks must post-date the label. heavy-runner-preflight is left out (a pool preflight, duplicated by label re-runs)."
+      "note": "A pull request states its release with a line `Release: X.Y.Z One sentence.` in its description (lib/release.mjs). The bot then merges, tags the merge commit with that sentence (annotated, pushed, never forced, never deleted), builds, deploys and creates the GitHub release, as `npm run release` plus `make deploy` do by hand. A pull request with no such line is tagged one patch above the newest tag with its title as the sentence, and deployed (plan row 1.101). A stated version must be higher than the newest tag. `npm run rates` is not run by the bot: the labelling session commits it in the pull request first (DEPLOY.md, step 1). The e2e sweep runs only when the PR carries ready-to-merge (CI listens for `labeled`). e2e-gate passes when e2e was skipped, so each shard is listed and must be a success, and the checks must post-date the label. heavy-runner-preflight is left out (a pool preflight, duplicated by label re-runs)."
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -694,6 +716,8 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "dir": "heuristics.4thcltr.com",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -792,6 +816,8 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "dir": "papers.4thcltr.com",
       "mode": "deploy",
+      "deployOn": "merge",
+      "deployOnMergeReason": "owner decision, 21 November 2026, confirmed 27 November 2026: every website with a deploy target deploys on merge once its CI passes; ship-bot's gates are the readiness check.",
       "needsHeadroom": true,
       "claudeReview": true,
       "live": false,

@@ -432,7 +432,7 @@ export async function trackedPaths(ctx, log, workDir, sha) {
  * @returns {Promise<{status: 'deployed'|'paused'|'not-started'|'rolled-back'|'rollback-failed'|'failed-not-rolled-back',
  *   steps?: string[], paused?: string[], error?: string, rollback?: object}>}
  */
-export async function deployMerged(ctx, repo, { mergeSha, log, release = null, since = null, expectParent = null }) {
+export async function deployMerged(ctx, repo, { mergeSha, log, release = null, since = null }) {
   let parent
   let changed
   let base
@@ -440,10 +440,8 @@ export async function deployMerged(ctx, repo, { mergeSha, log, release = null, s
     await prepareWorkspace(ctx, log, repo, mergeSha)
     parent = (await git(ctx, log, repo.workDir, 'read the previous default-branch commit', ['rev-parse', `${mergeSha}^1`])).stdout.trim()
     if (!/^[0-9a-f]{40}$/.test(parent)) throw new StepFailed(`no first parent for ${mergeSha}`, { code: 1 })
-    // A hotfix was allowed because main was the last deploy when it was checked; a push since then would ride along.
-    if (expectParent && parent !== expectParent) throw new StepFailed(`main moved to ${parent.slice(0, 7)} between the hotfix check and the merge (expected the last deploy ${expectParent.slice(0, 7)}), so a deploy would ship merges no release covered`, { code: 1 })
     // What is live is the commit last deployed, not the merge's first parent:
-    // merges between the two were never deployed (plan row 1.25), so the
+    // merges between the two were never deployed (a paused or failed deploy), so the
     // changed paths, pausedIfChanged and onlyIfChanged count from there.
     base = since && /^[0-9a-f]{40}$/.test(since) && (await isAncestor(ctx, log, repo.workDir, since, mergeSha)) ? since : null
     if (base) {
@@ -493,9 +491,9 @@ export async function deployMerged(ctx, repo, { mergeSha, log, release = null, s
     try {
       steps.push(...(await runSteps(ctx, log, repo, [step], 'deploy')))
     } catch (cause) {
-      // The default rollback redeploys what was live: the last deployed commit. With none known, the first parent
-      // may hold merges that were never live, so in release mode there is nothing safe to redeploy.
-      const previous = base ?? (repo.deployOn === 'merge' ? parent : null)
+      // The default rollback redeploys what was live: the last deployed commit. With none on record the first
+      // parent is the nearest guess (on a row's first deploy it may hold merges that were never live).
+      const previous = base ?? parent
       const rollback = await rollBack(ctx, log, repo, { parent: previous, selected, failedStep: step.name })
       const status = !rollback.applied ? 'failed-not-rolled-back' : rollback.ok ? 'rolled-back' : 'rollback-failed'
       return { status, tagged, steps, error: cause.message, failedStep: step.name, rollback }
