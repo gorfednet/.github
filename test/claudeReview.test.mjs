@@ -19,6 +19,7 @@ import { after, describe, it } from 'node:test'
 import { buildReviewInput } from '../.github/actions/review-input/review-input.mjs'
 import { CONTROL_PLANE_BASENAMES, CONTROL_PLANE_PATHS, touchesControlPlane } from '../ship-bot/lib/drafts.mjs'
 import { claudeReviewVerdict, REVIEW_BOT_LOGIN } from '../scripts/lib/reviewVerdict.mjs'
+import { opensWithLow } from '../ship-bot/lib/gates.mjs'
 
 const workflow = readFileSync('.github/workflows/claude-review.yml', 'utf8')
 const action = readFileSync('.github/actions/review-input/action.yml', 'utf8')
@@ -303,6 +304,11 @@ describe('one finished review per head', () => {
       assert.equal(leftDraft.skip, 'true')
       assert.equal(leftDraft.posted, '')
     })
+    it('finds the marker after a ranked list of findings (plan row 1.351)', () => {
+      const ranked = (head) => bot(`Reviewed the diff.\n- High: a.mjs:1, x\n- Medium: b.mjs:2, y\n- Low: c.md:3, z\n<!-- claude-review head=${head} findings=3 blocking=2 -->`)
+      assert.equal(skip([[ranked(HEAD)]]), 'true')
+      assert.equal(skip([[ranked(OTHER)]]), 'false')
+    })
     it('finds a verdict that sits after a large comment', () => {
       assert.equal(skip([[bot('x'.repeat(200000)), bot(line(HEAD))]]), 'true')
       assert.equal(skip([[bot(line(HEAD)), bot('y'.repeat(200000))]]), 'true')
@@ -365,41 +371,61 @@ describe('every defect in one round (plan row 1.351)', () => {
     assert.match(prompt, /report every one you can find in this\s+single pass/)
     assert.match(prompt, /Report every defect in one round, not the first one you find/)
     assert.match(prompt, /every file to its last hunk, before you\s+leave any comment\. Do not stop at the first defect/)
-    assert.match(prompt, /Lows included when there is also a High/)
-    assert.match(prompt, /every High first, then every Medium, then every Low/)
-    assert.match(prompt, /N must equal the\s+number of lines in the ranked list/)
+    assert.match(prompt, /Lows included, even beside a High or a Medium/)
+    assert.match(prompt, /every\s+High first, then every Medium, then every Low/)
   })
 
-  it('still asks every inline comment to open with its severity, which ship-bot reads', () => {
-    assert.match(prompt, /starting with High, Medium or\s+Low/)
+  it('weighs a finding that is not real against one held back', () => {
+    assert.match(prompt, /A finding that is not real costs the same/)
+    assert.match(prompt, /Do not pad the list/)
   })
 
-  // A verdict comment written to the new prompt: a ranked list of five findings, whose lines open with
-  // the severity words, then the marker. Both readers of the marker must take the counts from the marker alone.
+  it('defines N as the findings listed: 0 with "No findings.", and an unposted inline comment still counts', () => {
+    assert.match(prompt, /N is the number of findings in the ranked list, and 0\s+with "No findings\."/)
+    assert.match(prompt, /could not be posted stays in the\s+list and in N/)
+  })
+
+  it('pins the inline opening to a form ship-bot reads as its severity', () => {
+    assert.match(prompt, /Start it with exactly\s+`High:`, `Medium:` or `Low:`/)
+    // The form the prompt asks for is the one opensWithLow accepts; the near misses it would read as Medium.
+    assert.equal(opensWithLow('Low: README.md:3 names the old flag'), true)
+    assert.equal(opensWithLow('Medium: the exit code is ignored'), false)
+    assert.equal(opensWithLow('High: a clean verdict on an older head reads clean'), false)
+    for (const near of ['Low, README.md:3, old flag', 'Low (README.md:3): old flag', '[Low] old flag', 'Low severity: old flag']) {
+      assert.equal(opensWithLow(near), false, near)
+    }
+  })
+
+  // A verdict comment written to the new prompt: a ranked list of five findings whose lines open with
+  // the severity words, then the marker. The marker here disagrees with the list on purpose, so the
+  // counts read can only have come from the marker.
   const head = 'd'.repeat(40)
-  const body = [
+  const list = [
     'Reviewed the whole diff of the ship-bot gate change and found five defects.',
     '- High: ship-bot/lib/gates.mjs:12, a clean verdict on an older head is read as clean',
     '- High: ship-bot/lib/gates.mjs:40, the exit code is ignored',
     '- Medium: scripts/review-status.mjs:7, findings=0 is read before blocking',
     '- Low: README.md:3, the help text names the old flag',
     '- Low: test/x.test.mjs:9, the new case never runs on CI',
-    `<!-- claude-review head=${head} findings=5 blocking=3 -->`,
   ].join('\n')
+  const verdictAt = (sha, findings, blocking, created_at) => ({ body: `${list}\n<!-- claude-review head=${sha} findings=${findings} blocking=${blocking} -->`, user: { login: REVIEW_BOT_LOGIN }, created_at })
 
-  it('a multi-finding verdict still parses: review-status reads its counts from the marker', () => {
-    const verdict = claudeReviewVerdict([{ body, user: { login: REVIEW_BOT_LOGIN }, created_at: '2026-12-06T23:00:00Z' }], head)
+  it('a multi-finding verdict still parses: counts come from the marker, not the list', () => {
+    const verdict = claudeReviewVerdict([verdictAt(head, 7, 4, '2026-12-06T23:00:00Z')], head)
     assert.equal(verdict.state, 'findings')
-    assert.equal(verdict.findings, 5)
+    assert.equal(verdict.findings, 7)
     assert.equal(verdict.round, 1)
-    assert.equal(verdict.triageOnly, false)
   })
 
-  it('the duplicate-head check finds the same marker in it', () => {
-    const grep = /grep -Eo '([^']+)'/.exec(step(workflow, 'Skip a head that already has a verdict'))?.[1]
-    assert.ok(grep, 'marker pattern present in the skip step')
-    const found = execFileSync('grep', ['-Eo', grep], { input: body, encoding: 'utf8' }).trim().split('\n')
-    assert.deepEqual(found, [`<!-- claude-review head=${head} findings=5 blocking=3 -->`])
+  it('reads blocking from the marker: past the cap, blocking=0 is triage by reply and blocking=3 is findings', () => {
+    const earlier = ['1', '2', '3', '4'].map((c, i) => verdictAt(c.repeat(40), 1, 1, `2026-12-06T2${i}:00:00Z`))
+    const lowOnly = claudeReviewVerdict([...earlier, verdictAt(head, 5, 0, '2026-12-06T23:00:00Z')], head)
+    assert.equal(lowOnly.round, 5)
+    assert.equal(lowOnly.triageOnly, true)
+    assert.equal(lowOnly.state, 'clean')
+    const blocking = claudeReviewVerdict([...earlier, verdictAt(head, 5, 3, '2026-12-06T23:00:00Z')], head)
+    assert.equal(blocking.triageOnly, false)
+    assert.equal(blocking.state, 'findings')
   })
 })
 

@@ -457,27 +457,32 @@ jobs:
 
             Report every defect in one round, not the first one you find. The author fixes all of
             a round's findings in one push, and each defect held back costs another push and
-            another round, which are capped. So:
+            another round, which are capped. A finding that is not real costs the same: it forces
+            a push and a re-review, so drop one you are not sure of. So:
             - Read all of what you were told to review, every file to its last hunk, before you
               leave any comment. Do not stop at the first defect, or after a High.
             - Note each candidate defect as you go. When you reach the end, trace each one through
               the surrounding code and drop any that does not lead to a concrete failure.
-            - Then go through the diff once more for each kind of defect listed above that you have
-              not yet looked for.
-            - Report every finding that survives, Lows included when there is also a High. One
-              defect per comment: do not merge two defects into one, or split one across several.
+            - Then check the diff briefly for any kind of defect listed above that you have not
+              yet looked for. This is a check, not a second full review.
+            - Report every finding that survives, Lows included, even beside a High or a Medium.
+              One defect per comment: do not merge two defects into one, or split one across
+              several.
             - Do not pad the list. Zero findings is the right answer for a correct change.
 
-            Leave one inline comment per finding on the changed line, starting with High, Medium or
-            Low, saying what goes wrong, for whom, and how to see it. Name the fix only when it is
-            clear. Leave them ranked: every High first, then every Medium, then every Low.
+            Leave one inline comment per finding on the changed line. Start it with exactly
+            `High:`, `Medium:` or `Low:` (that word, then a colon), then say what goes wrong, for
+            whom, and how to see it. Name the fix only when it is clear. Leave them ranked: every
+            High first, then every Medium, then every Low.
 
             Finish with exactly one top-level comment on the pull request (`gh pr comment`), whether
             or not you found anything: one or two sentences saying what you reviewed; then the
-            findings ranked the same way, one line each (severity, file and line, a few words), or
-            "No findings."; then this line exactly, with the number of inline comments you left (N)
-            and how many of them start with High or Medium (M; Low-only gives 0). N must equal the
-            number of lines in the ranked list:
+            findings ranked the same way, one line each, opening with the same `High:`, `Medium:`
+            or `Low:` and then the file and line and a few words, or the words "No findings.";
+            then this line exactly, with the number of findings (N) and how many of them are High
+            or Medium (M; Low-only gives 0). N is the number of findings in the ranked list, and 0
+            with "No findings.". A finding whose inline comment could not be posted stays in the
+            list and in N:
             <!-- claude-review head=${{ steps.pr.outputs.head }} findings=N blocking=M -->
           claude_args: |
             --model ${{ steps.model.outputs.model }}
