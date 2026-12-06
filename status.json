@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-06T20:31:55.091Z",
-  "renderedAt": "2026-12-06T20:31:55.091Z",
+  "generatedAt": "2026-12-06T22:31:42.877Z",
+  "renderedAt": "2026-12-06T22:31:42.877Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 20,
+      "openPrCount": 23,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
       "idlePrCount": 17,
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 1,
@@ -167,7 +167,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 1,
       "noPrCount": 8,
       "idlePrCount": 3,
@@ -185,6 +185,20 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 382,
+          "title": "ship-bot: remove the labelled release path (row 1.112)",
+          "ageDays": 0,
+          "labels": [
+            "hold"
+          ],
+          "draft": true,
+          "review": "clean",
+          "headSha": "d3094fadc4adb1c313c4746e225dd508ad3d6581",
+          "ci": "green",
+          "next": "Desk: confirm every live `deploy` row says `deployOn: \"merge\"` (rows 1.102 to 1.109c and the staged flips). Until then this stays on `hold`.",
+          "author": "gorfednet"
+        },
+        {
           "number": 381,
           "title": "fleet-status: ignore workflow_run runs in a commit's CI (row 1.266)",
           "ageDays": 0,
@@ -194,18 +208,6 @@
           "headSha": "1c3404fc5b8bd9cac3e5e9314e47837d70dcca1d",
           "ci": "green",
           "next": "merge: Desk labels (control-plane path, R2: Fable read)",
-          "author": "gorfednet"
-        },
-        {
-          "number": 379,
-          "title": "capacity: limits in capacity.json is the one source of Desk's ceilings (row 1.300)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "55079fdcf292a2a7a62b0857cba95e9a8fc059ce",
-          "ci": "green",
-          "next": "Desk: merge, then run `capacity/install.sh` from main. Check `desk-pass` prints `limits: working 12, at the Mac 10, builders 3, starts a pass 3`.",
           "author": "gorfednet"
         },
         {
@@ -875,7 +877,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "07f147a9fe7261ed2a9f98de792af3725cbff334",
+      "mainSha": "4d584664b117cc46eb171cabf35b683d2623947e",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.88.0",
@@ -906,7 +908,7 @@
         "version": "0.87.0",
         "vendored": true
       },
-      "alertsOverdue": 26
+      "alertsOverdue": 28
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -1045,6 +1047,18 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 43,
+          "title": "Design note: AI Use Levels 1.4, parts by medium and the footer (row 1.248)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "clean",
+          "headSha": "17c9246115ec84cdc2f0552dcf2ee8d0babfbde4",
+          "ci": "green",
+          "next": "Merge once review reads clean",
+          "author": "gorfednet"
+        },
+        {
           "number": 3,
           "title": "Verification kit 0.48.0: the content guidelines and check-voice",
           "ageDays": 41,
@@ -1167,7 +1181,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 40,
+      "openPrCount": 36,
       "lapsedBacklogCount": 0,
       "noPrCount": 18,
       "idlePrCount": 23,
@@ -1234,11 +1248,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-06T20:31:55.091Z",
+    "measuredAt": "2026-12-06T22:31:42.877Z",
     "counts": {
       "pr": {
-        "total": 171,
-        "orphans": 98
+        "total": 172,
+        "orphans": 96
       },
       "session": null,
       "worktree": null,
@@ -1254,14 +1268,6 @@
         "repo": "gorfednet/.github",
         "ref": "#381",
         "label": "fleet-status: ignore workflow_run runs in a commit's CI (row 1.266)",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#379",
-        "label": "capacity: limits in capacity.json is the one source of Desk's ceilings (row 1.300)",
         "private": false,
         "lapsed": false
       },
@@ -1538,12 +1544,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 88,
+    "hiddenPrivate": 87,
     "privateReposNotItemised": 18,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-06T20:33:08.950Z",
+    "measuredAt": "2026-12-06T22:32:45.776Z",
     "branches": 51,
     "merged": 3,
     "exposedFiles": 54,
