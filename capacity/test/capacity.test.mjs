@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { THRESHOLDS, errorRecord, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
+import { THRESHOLDS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
 
 const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
 
@@ -431,4 +431,10 @@ test('the default exec runs every probe under LC_ALL=C, so a comma-decimal local
     process.env.PATH = saved.PATH
     if (saved.LC_ALL === undefined) delete process.env.LC_ALL; else process.env.LC_ALL = saved.LC_ALL
   }
+})
+
+test('limits (row 1.300): the four ceilings come from THRESHOLDS and nowhere else', () => {
+  assert.deepEqual(limits(), { maxWorking: 12, maxBuilders: 3, atMacCeiling: 10, perPassStarts: 3 })
+  assert.deepEqual(limits({ ...THRESHOLDS, maxWorking: 7 }).maxWorking, 7)
+  assert.ok(limits().atMacCeiling < limits().maxWorking)
 })

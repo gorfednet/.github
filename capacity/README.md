@@ -1,6 +1,6 @@
 # Capacity check (plan row 1.9)
 
-A LaunchAgent (`net.gorfed.capacity`, every 15 minutes) that makes local reads, plus the pool check's GitHub reads with the `gh` token, and writes `~/.desk/capacity.json`. Desk reads it first on every pass and fills free slots from the ranked plan.
+A LaunchAgent (`net.gorfed.capacity`, every 15 minutes) that makes local reads, plus the pool check's GitHub reads with the `gh` token, and writes `~/.desk/capacity.json`. Desk reads it first on every pass and fills free slots from the ranked plan. It carries `limits` (`maxWorking`, `maxBuilders`, `atMacCeiling`, `perPassStarts`), the one source of Desk's ceilings (row 1.300): change a number in `THRESHOLDS` here and nowhere else.
 
 | State | Rule | Free slots |
 |-------|------|-----------|
