@@ -466,14 +466,21 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
     // (plan row 1.305). A merge of main reads clean with every thread on an earlier commit, and passes.
     if (requireClean || controlPlane) {
       const threads = (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author))
-      const onHead = threads.filter((t) => t.comments?.[0]?.commit === sha)
+      // The commit the clean verdict READ, which review-status prints: the head itself, or the older head whose clean review a
+      // head of clean merges of main inherits. Comparing to the PR head would let a merge of main shed a forced-clean head's threads.
+      // Unreadable: fall back to the head, as before.
+      const reviewed = /Claude reviewed ([0-9a-f]{7,40})\b/.exec(status.detail ?? '')?.[1] ?? sha
+      const onHead = threads.filter((t) => {
+        const c = t.comments?.[0]?.commit
+        return typeof c === 'string' && (c === sha || c.startsWith(reviewed))
+      })
       if (onHead.length > 0 && (requireClean || (threads.some((t) => !opensWithLow(t.body)) && (await controlPlane())))) {
         return {
           blocks: [
             {
               key: 'review-not-clean',
               kind: 'fail',
-              reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on this same commit (${sha.slice(0, 7)}), and this pull request merges only on a clean review of a new head (a control-plane pull request that ever had a Medium or High, or one the bot readied itself in a deploying repository). A forced re-review of the same head doesn't lift them: push a fix, even for a Low, and get a clean review of the new commit.`,
+              reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}), and this pull request merges only on a clean review of a new head (a control-plane pull request that ever had a Medium or High, or one the bot readied itself in a deploying repository). A forced re-review of the same head doesn't lift them: push a fix, even for a Low, and get a clean review of the new commit.`,
             },
           ],
         }

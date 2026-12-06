@@ -13,9 +13,10 @@ const answered = (body) => ({
   body,
   comments: [{ author: 'github-actions', createdAt: '2026-10-09T10:00:00Z' }, { author: 'gorfednet', createdAt: '2026-10-09T10:30:00Z' }],
 })
-const run = async (files, body, { resolved = false, handle = findings, onHead = false, slug } = {}) => {
+const run = async (files, body, { resolved = false, handle = findings, onHead = false, commit = null, slug } = {}) => {
   const thread = answered(body)
   if (onHead) thread.comments[0].commit = HEAD
+  if (commit) thread.comments[0].commit = commit
   // A head in another repository is a fork and never merges, so the pull's head follows the slug.
   const pulls = slug ? { pulls: [makePr({ head: { sha: HEAD, repo: { full_name: slug } } })] } : {}
   const gh = new FakeGitHub({ threads: [{ ...thread, isResolved: resolved }], files, ...pulls })
@@ -91,12 +92,23 @@ describe('control-plane PRs need a clean review for Medium and High threads (row
     for (const body of ['Medium: x', 'High: x']) {
       const { gh } = await run(['ship-bot/lib/bot.mjs'], body, { handle: clean, onHead: true })
       assert.equal(merges(gh).length, 0, body)
-      assert.match(gh.commentsPosted()[0].body, /raised on this same commit/)
+      assert.match(gh.commentsPosted()[0].body, /raised on the commit it reviewed/)
     }
     // Medium on an earlier commit, clean head (merge of main or a fixed push): merges.
     assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'Medium: x', { handle: clean })).gh).length, 1)
     // Near miss: a Low on this commit on a control-plane PR that never had a Medium or High still merges.
     assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'Low: x', { handle: clean, onHead: true })).gh).length, 1)
+  })
+  it('a merge of main on top of a forced-clean head keeps that head\'s threads (reviewed commit, not the PR head)', async () => {
+    const H1 = 'd'.repeat(40)
+    const E = 'e'.repeat(40)
+    const inherited = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 0, stdout: '#7  clean  Claude reviewed ddddddddd (clean); 1 later commit(s) up to aaaaaaaaa are clean merges of main\n' } : undefined)
+    // Medium on H1, forced clean on H1, merge of main H2: still no merge.
+    const held = await run(['ship-bot/lib/bot.mjs'], 'Medium: x', { handle: inherited, commit: H1 })
+    assert.equal(merges(held.gh).length, 0)
+    assert.match(held.gh.commentsPosted()[0].body, /raised on the commit it reviewed \(ddddddd\)/)
+    // Medium on an earlier commit than the reviewed one: merges.
+    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'Medium: x', { handle: inherited, commit: E })).gh).length, 1)
   })
   it('resolving a High thread this head\'s review opened is a reply, not a triage: still no merge', async () => {
     assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true, onHead: true })).gh).length, 0)
