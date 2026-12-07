@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-07T16:32:09.589Z",
-  "renderedAt": "2026-12-07T16:32:09.589Z",
+  "generatedAt": "2026-12-07T18:33:44.322Z",
+  "renderedAt": "2026-12-07T18:33:44.322Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 42,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
-      "idlePrCount": 8,
+      "idlePrCount": 2,
       "duplicatePrCount": 1,
       "dependabotRedCount": 7,
       "kitVersion": "0.88.0",
@@ -38,9 +38,9 @@
     {
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 5,
-      "lapsedBacklogCount": 11,
+      "mainRed": true,
+      "openPrCount": 4,
+      "lapsedBacklogCount": 10,
       "noPrCount": 7,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -71,8 +71,8 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
-      "lapsedBacklogCount": 2,
+      "openPrCount": 4,
+      "lapsedBacklogCount": 3,
       "noPrCount": 3,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -166,8 +166,8 @@
     {
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 4,
+      "mainRed": true,
+      "openPrCount": 3,
       "lapsedBacklogCount": 1,
       "noPrCount": 8,
       "idlePrCount": 1,
@@ -194,18 +194,6 @@
           "headSha": "d80828e3affe277892504dfe740155842e6c4ef5",
           "ci": "red",
           "next": "Review worktree-valiant-nibbling-pike (the job ended without writing a summary)",
-          "author": "gorfednet"
-        },
-        {
-          "number": 393,
-          "title": "Drain: purrfect-sparking-milner (worktree-purrfect-sparking-milner)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "95b45c1685a5ec40e3b9ead165794e84fa6dbf4a",
-          "ci": "red",
-          "next": "merge",
           "author": "gorfednet"
         },
         {
@@ -402,7 +390,7 @@
       "lapsedBacklog": [
         {
           "id": "html-min-bytes-applied-to-assets",
-          "status": "confirmed-bug",
+          "status": "landed",
           "reviewBy": "2026-12-01"
         },
         {
@@ -623,12 +611,6 @@
       ],
       "backlogOpen": [
         {
-          "id": "html-min-bytes-applied-to-assets",
-          "title": "The live healthcheck applied the HTML size floor to sitemaps and robots.txt",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
           "id": "cards-at-overwritable-urls",
           "title": "Most sites still declare a social card at a URL that cannot be replaced",
           "status": "confirmed-bug",
@@ -800,7 +782,7 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "e3e704a9b688c4342c6e2280b4af9c5400c5a16a",
+      "mainSha": "0224f54d8da83552e517ef7ad4fd7fc8d780fa32",
       "incidents7d": 1,
       "dependabotRed": 0,
       "kitVersion": "0.89.0",
@@ -819,7 +801,7 @@
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 11,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
@@ -869,8 +851,8 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
-      "lapsedBacklogCount": 1,
+      "openPrCount": 7,
+      "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -885,10 +867,10 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 45,
       "noPrCount": 11,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -901,7 +883,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 5,
       "noPrCount": 10,
       "idlePrCount": 0,
@@ -1166,17 +1148,17 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-07T16:32:09.589Z",
+    "measuredAt": "2026-12-07T18:33:44.322Z",
     "counts": {
       "pr": {
-        "total": 147,
-        "orphans": 67
+        "total": 139,
+        "orphans": 63
       },
       "session": null,
       "worktree": null,
       "job": null,
       "backlog": {
-        "total": 29,
+        "total": 28,
         "orphans": 24
       }
     },
@@ -1422,13 +1404,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 61,
+    "hiddenPrivate": 57,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-07T16:33:26.366Z",
-    "branches": 57,
+    "measuredAt": "2026-12-07T18:35:18.261Z",
+    "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
