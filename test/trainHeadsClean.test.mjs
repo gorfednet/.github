@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { headPushedAt, reviewAlreadyRequested, trainHeadsVerdict } from '../scripts/train-heads-clean.mjs'
+import { headPushedAt, main, parseArgs, reviewAlreadyRequested, trainHeadsVerdict, withoutTrainModeReviews } from '../scripts/train-heads-clean.mjs'
 
 describe('trainHeadsVerdict', () => {
   it('passes when every carried head is clean', () => {
@@ -119,4 +119,105 @@ describe('CLI entry point', () => {
     assert.equal(r.status, 0)
   })
   process.on('exit', () => rmSync(scratch, { recursive: true, force: true }))
+})
+
+describe('parseArgs', () => {
+  const base = ['--repo', 'gorfednet/x']
+  it('reads one comma-separated list, with an optional head per entry', () => {
+    const p = parseArgs([...base, '--prs', '11,12:ABCDEF1'])
+    assert.equal(p.ok, true)
+    assert.deepEqual(p.prs, [{ pr: 11, sha: null }, { pr: 12, sha: 'abcdef1' }])
+  })
+  it('refuses stray tokens: --prs 11 12 must not check #11 alone', () => {
+    assert.equal(parseArgs([...base, '--prs', '11', '12']).ok, false)
+  })
+  it('refuses a repeated flag, an unknown flag, a missing value and a bad entry', () => {
+    assert.equal(parseArgs([...base, '--prs', '11', '--prs', '12']).ok, false)
+    assert.equal(parseArgs([...base, '--prs', '11', '--frobnicate']).ok, false)
+    assert.equal(parseArgs([...base, '--prs']).ok, false)
+    assert.equal(parseArgs([...base, '--prs', '11,x']).ok, false)
+    assert.equal(parseArgs(['--prs', '11']).ok, false)
+    assert.equal(parseArgs([...base, '--request', '--request', '--prs', '11']).ok, false)
+  })
+  it('collapses a repeated number, and refuses one named with two heads', () => {
+    assert.deepEqual(parseArgs([...base, '--prs', '11,11']).prs, [{ pr: 11, sha: null }])
+    assert.equal(parseArgs([...base, '--prs', '11:abcdef1,11:1234567']).ok, false)
+  })
+})
+
+describe('withoutTrainModeReviews', () => {
+  it('drops a release-train review comment', () => {
+    const c = [{ body: 'Reviewed this release train: merges only\n<!-- claude-review head=x findings=0 -->' }, { body: 'hello' }]
+    assert.equal(withoutTrainModeReviews(c).length, 1)
+  })
+})
+
+// The CLI body, with gh and the clone's version control replaced. A fake gh answers by URL and records what it posted.
+describe('main', () => {
+  const H = 'a'.repeat(40)
+  const marker = (head, n = 0, at = '2026-11-18T10:00:00Z', body = '') => ({ body: `${body}<!-- claude-review head=${head} findings=${n} -->`, user: { login: 'github-actions[bot]' }, created_at: at, html_url: 'u' })
+  const fake = ({ prs, comments = {}, vcs }) => {
+    const posted = []
+    const gh = (args) => {
+      const url = args.find((a) => a.startsWith('repos/')) ?? ''
+      if (args[0] === 'pr' && args[1] === 'comment') { posted.push(args[2]); return '' }
+      if (args[1] === 'user') return 'me\n'
+      let m
+      if ((m = /pulls\/(\d+)$/.exec(url))) return JSON.stringify(prs[m[1]])
+      if ((m = /issues\/(\d+)\/comments/.exec(url))) return JSON.stringify([comments[m[1]] ?? []])
+      if (/check-suites/.test(url)) return '[]'
+      if (/commits\//.test(url)) return '2026-11-18T09:00:00Z\n'
+      if (/branches\//.test(url)) return 'f'.repeat(40) + '\n'
+      throw new Error(`unexpected gh ${args.join(' ')}`)
+    }
+    const out = []
+    const code = (argv, env = {}) => main(argv, { gh, git: vcs ?? (() => { throw new Error('no clone') }), env, now: Date.parse('2026-11-18T10:10:00Z'), log: (l) => out.push(l), err: (l) => out.push(l) })
+    return { code, posted, out }
+  }
+  const open = (sha = H) => ({ sha, state: 'open', base: 'main' })
+  const closed = { sha: H, state: 'closed', base: 'main' }
+
+  it('exits 0 for clean heads, 1 for one with no review', () => {
+    const t = fake({ prs: { 1: open(), 2: open() }, comments: { 1: [marker(H)], 2: [marker(H)] } })
+    assert.equal(t.code(['--repo', 'o/r', '--prs', '1,2']), 0)
+    assert.equal(fake({ prs: { 1: open() } }).code(['--repo', 'o/r', '--prs', '1']), 1)
+  })
+  it('exits 2 on stray arguments', () => {
+    const t = fake({ prs: { 1: open(), 2: open() }, comments: { 1: [marker(H)], 2: [marker(H)] } })
+    assert.equal(t.code(['--repo', 'o/r', '--prs', '1', '2']), 2)
+  })
+  it('blocks a head that is not the one the train carries', () => {
+    const t = fake({ prs: { 1: open() }, comments: { 1: [marker(H)] } })
+    assert.equal(t.code(['--repo', 'o/r', '--prs', '1:bbbbbbb']), 1)
+    assert.equal(t.code(['--repo', 'o/r', '--prs', `1:${H.slice(0, 9)}`]), 0)
+  })
+  it('does not count a train-mode review as a read of the code', () => {
+    const t = fake({ prs: { 1: open() }, comments: { 1: [marker(H, 0, '2026-11-18T10:00:00Z', 'Reviewed this release train\n')] } })
+    assert.equal(t.code(['--repo', 'o/r', '--prs', '1']), 1)
+  })
+  it('blocks a closed pull request and does not comment on it', () => {
+    const t = fake({ prs: { 1: closed } })
+    assert.equal(t.code(['--repo', 'o/r', '--prs', '1', '--request']), 1)
+    assert.deepEqual(t.posted, [])
+  })
+  it('--request posts once per head, even for a repeated number', () => {
+    const t = fake({ prs: { 1: open(), 2: closed } })
+    assert.equal(t.code(['--repo', 'o/r', '--prs', '1,1,2', '--request']), 1)
+    assert.deepEqual(t.posted, ['1'])
+  })
+  it('--request recognises its own earlier comment without SHIP_BOT_LOGIN', () => {
+    const mine = { body: 'claude review', created_at: '2026-11-18T10:05:00Z', author_association: 'NONE', user: { login: 'me', type: 'Bot' } }
+    const t = fake({ prs: { 1: open() }, comments: { 1: [mine] } })
+    assert.equal(t.code(['--repo', 'o/r', '--prs', '1', '--request']), 1)
+    assert.deepEqual(t.posted, [])
+  })
+  it('with --clone, a clean review of an older head is only trusted when the clone can confirm it', () => {
+    const OLD = 'c'.repeat(40)
+    const refuse = () => { throw new Error('cannot confirm') }
+    assert.equal(fake({ prs: { 1: open() }, comments: { 1: [marker(OLD)] }, vcs: refuse }).code(['--repo', 'o/r', '--prs', '1', '--clone', '/x']), 2)
+    assert.equal(fake({ prs: { 1: open() }, comments: { 1: [marker(OLD, 3)] }, vcs: () => '' }).code(['--repo', 'o/r', '--prs', '1', '--clone', '/x']), 1)
+  })
+  it('exits 2 when GitHub cannot be read', () => {
+    assert.equal(fake({ prs: {} }).code(['--repo', 'o/r', '--prs', '9']), 2)
+  })
 })
