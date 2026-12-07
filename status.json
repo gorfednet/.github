@@ -1,16 +1,16 @@
 {
-  "generatedAt": "2026-12-07T14:31:59.242Z",
-  "renderedAt": "2026-12-07T14:31:59.242Z",
+  "generatedAt": "2026-12-07T16:32:09.589Z",
+  "renderedAt": "2026-12-07T16:32:09.589Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 41,
+      "openPrCount": 42,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
       "idlePrCount": 8,
-      "duplicatePrCount": 0,
+      "duplicatePrCount": 1,
       "dependabotRedCount": 7,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -185,30 +185,6 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 398,
-          "title": "Incidents: why Dependabot PRs stayed red after the fix (row 1.242 recheck)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "0d173e68172fc92e1a9b32a8f3e008ca1200abce",
-          "ci": "green",
-          "next": "Desk: label it (R0, docs only).",
-          "author": "gorfednet"
-        },
-        {
-          "number": 396,
-          "title": ".github: C1: heal-drift root-cause fix, backlog sync, CLAUDE.md, gitignore, move renders, check the gate pin",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "findings",
-          "headSha": "9fe3b9b468b4215502b2057a4dcb6d248baf33c4",
-          "ci": "green",
-          "next": "merge",
-          "author": "gorfednet"
-        },
-        {
           "number": 394,
           "title": ".github: B3: design-reviewer agent plus check-design-tells lint, watched failing once",
           "ageDays": 0,
@@ -259,36 +235,6 @@
           "ci": "green",
           "next": "Desk: start a fresh Opus builder (control-plane: a CI-enforced kit check) from this section to fix M1 to M5 and every Low, and re-measure or mark the audit (M7). Recovery session row 1.360 stopped here at its token cap rather than run a builder round.",
           "author": "gorfednet"
-        },
-        {
-          "number": 348,
-          "title": "build(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 in /ship-bot/mutation in the npm-security group across 1 directory",
-          "ageDays": 5,
-          "labels": [
-            "dependencies",
-            "javascript"
-          ],
-          "draft": false,
-          "review": "not-run",
-          "headSha": "c1a37786989b1fb2ee0bdd6d0bea37767d304088",
-          "ci": "red",
-          "next": null,
-          "author": "app/dependabot"
-        },
-        {
-          "number": 338,
-          "title": "build(deps): bump anthropics/claude-code-action from 1.0.276 to 1.0.290 in the actions group across 1 directory",
-          "ageDays": 5,
-          "labels": [
-            "dependencies",
-            "github_actions"
-          ],
-          "draft": false,
-          "review": "not-run",
-          "headSha": "1a435bcffd49f0db4995d226b5b2eaa78bfba828",
-          "ci": "red",
-          "next": null,
-          "author": "app/dependabot"
         }
       ],
       "branchesAhead": [
@@ -506,8 +452,8 @@
         },
         {
           "id": "publish-the-server-never-saw",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-10-15"
+          "status": "landed",
+          "reviewBy": "2026-12-01"
         },
         {
           "id": "sitemap-checked-only-its-envelope",
@@ -591,7 +537,7 @@
         },
         {
           "id": "assess-1112-c1-moonman-main-red-and-repo-clutter",
-          "status": "confirmed-bug",
+          "status": "landed",
           "reviewBy": "2026-12-01"
         },
         {
@@ -689,12 +635,6 @@
           "reviewBy": "2026-11-15"
         },
         {
-          "id": "publish-the-server-never-saw",
-          "title": "Every deploy to the ten NAS sites reached the filesystem and not the visitor",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-10-15"
-        },
-        {
           "id": "fleet-analytics-one-service",
           "title": "The fleet has page-view analytics only, from Cloudflare, and no way to count an enquiry; BinderCurve also runs Google Tag Manager",
           "status": "confirmed-bug",
@@ -769,12 +709,6 @@
         {
           "id": "assess-1112-b5-og-and-image-pipelines-copied-nine-times",
           "title": "B5: One pipeline in the design package, gated by check-og-image and check-live-og-image",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-c1-moonman-main-red-and-repo-clutter",
-          "title": "C1: heal-drift root-cause fix, backlog sync, CLAUDE.md, gitignore, move renders, check the gate pin",
           "status": "confirmed-bug",
           "reviewBy": "2026-12-01"
         },
@@ -866,14 +800,14 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "bf818a6b917929be6c03f98690eadbfc727ff920",
-      "incidents7d": 0,
-      "dependabotRed": 2,
-      "kitVersion": "0.88.0",
+      "mainSha": "e3e704a9b688c4342c6e2280b4af9c5400c5a16a",
+      "incidents7d": 1,
+      "dependabotRed": 0,
+      "kitVersion": "0.89.0",
       "kitPin": {
         "ref": "main"
       },
-      "alertsOverdue": 5,
+      "alertsOverdue": 4,
       "face": {
         "description": true,
         "homepage": false,
@@ -886,15 +820,15 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 14,
+      "openPrCount": 11,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.87.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
-        "version": "0.87.0",
+        "version": "0.88.0",
         "vendored": true
       },
       "alertsOverdue": 28
@@ -935,7 +869,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 8,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 1,
@@ -951,13 +885,13 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 45,
       "noPrCount": 11,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -967,7 +901,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 5,
       "noPrCount": 10,
       "idlePrCount": 0,
@@ -1020,39 +954,21 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 2
+        "unreleasedDays": 3
       }
     },
     {
       "slug": "gorfednet/plex-lastfm-sync",
       "defaultBranch": "main",
       "mainRed": false,
-      "openPrs": [
-        {
-          "number": 4,
-          "title": "fix: --help exit code, drop arbitrary ratingKey length cap",
-          "ageDays": 16,
-          "labels": [],
-          "draft": false,
-          "review": "not-run",
-          "headSha": "24c1f4cea7b8306e1b599d87368360fc38d75b60",
-          "ci": "red",
-          "next": null,
-          "author": "salazr"
-        }
-      ],
+      "openPrs": [],
       "branchesAhead": [],
       "lapsedBacklog": [],
       "backlogOpen": [],
-      "idlePrs": [
-        {
-          "number": 4,
-          "idleDays": 15
-        }
-      ],
+      "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "c20db29a456e01137f1f177954ee16a59678d80b",
+      "mainSha": "97882b2147d20bb362321d6166be3a946d35541b",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -1183,7 +1099,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 13,
+      "openPrCount": 15,
       "lapsedBacklogCount": 0,
       "noPrCount": 24,
       "idlePrCount": 0,
@@ -1250,29 +1166,21 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-07T14:31:59.242Z",
+    "measuredAt": "2026-12-07T16:32:09.589Z",
     "counts": {
       "pr": {
-        "total": 153,
-        "orphans": 87
+        "total": 147,
+        "orphans": 67
       },
       "session": null,
       "worktree": null,
       "job": null,
       "backlog": {
-        "total": 31,
-        "orphans": 25
+        "total": 29,
+        "orphans": 24
       }
     },
     "orphans": [
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#398",
-        "label": "Incidents: why Dependabot PRs stayed red after the fix (row 1.242 recheck)",
-        "private": false,
-        "lapsed": false
-      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1318,14 +1226,6 @@
         "repo": "gorfednet/gorfednet",
         "ref": "#8",
         "label": "README: link how the fleet runs",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
-        "repo": "gorfednet/plex-lastfm-sync",
-        "ref": "#4",
-        "label": "fix: --help exit code, drop arbitrary ratingKey length cap",
         "private": false,
         "lapsed": false
       },
@@ -1406,14 +1306,6 @@
         "repo": "gorfednet/.github",
         "ref": "assess-1112-b5-og-and-image-pipelines-copied-nine-times",
         "label": "B5: One pipeline in the design package, gated by check-og-image and check-live-og-image",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-c1-moonman-main-red-and-repo-clutter",
-        "label": "C1: heal-drift root-cause fix, backlog sync, CLAUDE.md, gitignore, move renders, check the gate pin",
         "private": false,
         "lapsed": true
       },
@@ -1530,13 +1422,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 79,
+    "hiddenPrivate": 61,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-07T14:33:00.131Z",
-    "branches": 61,
+    "measuredAt": "2026-12-07T16:33:26.366Z",
+    "branches": 57,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
