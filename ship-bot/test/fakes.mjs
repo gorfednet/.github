@@ -404,3 +404,12 @@ export function scenario({ repos = [repoEntry()], configOverrides = {}, github =
   }
   return s
 }
+
+/**
+ * Verdict comments for a PR reviewed past the round cap whose third head was clean, so rule 1.350's 3-head stop (row 1.373)
+ * doesn't apply: tests of the relief round read the review gate alone. The last head is HEAD.
+ */
+export function pastCapVerdicts(pr = 7) {
+  const v = (head, findings, blocking, i) => ({ pr, user: { login: 'github-actions[bot]' }, created_at: `2026-12-06T0${i}:00:00Z`, body: `<!-- claude-review head=${head} findings=${findings} blocking=${blocking} -->` })
+  return [v('1'.repeat(40), 1, 1, 1), v('2'.repeat(40), 1, 1, 2), v('3'.repeat(40), 0, 0, 3), v('4'.repeat(40), 1, 0, 4), v(HEAD, 1, 0, 5)]
+}
