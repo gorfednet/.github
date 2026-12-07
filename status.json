@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-07T02:33:58.960Z",
-  "renderedAt": "2026-12-07T02:33:58.960Z",
+  "generatedAt": "2026-12-07T04:34:52.810Z",
+  "renderedAt": "2026-12-07T04:34:52.810Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -185,6 +185,18 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 394,
+          "title": ".github: B3: design-reviewer agent plus check-design-tells lint, watched failing once",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "d80828e3affe277892504dfe740155842e6c4ef5",
+          "ci": "red",
+          "next": "Review worktree-valiant-nibbling-pike (the job ended without writing a summary)",
+          "author": "gorfednet"
+        },
+        {
           "number": 393,
           "title": "Drain: purrfect-sparking-milner (worktree-purrfect-sparking-milner)",
           "ageDays": 0,
@@ -323,7 +335,7 @@
         {
           "number": 348,
           "title": "build(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 in /ship-bot/mutation in the npm-security group across 1 directory",
-          "ageDays": 4,
+          "ageDays": 5,
           "labels": [
             "dependencies",
             "javascript"
@@ -926,7 +938,7 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "a361839c5c3321784fe6aa0d6420627f19555208",
+      "mainSha": "e2d9b494426e7bc94789dfd987137a379e2d2dee",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.88.0",
@@ -1048,7 +1060,7 @@
       "openPrCount": 12,
       "lapsedBacklogCount": 45,
       "noPrCount": 11,
-      "idlePrCount": 4,
+      "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.85.0",
@@ -1081,7 +1093,7 @@
         {
           "number": 3,
           "title": "Verification kit 0.48.0: the content guidelines and check-voice",
-          "ageDays": 41,
+          "ageDays": 42,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1119,7 +1131,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "0aed21c8ef13afd8e701d8308da98b39d526f277",
+      "mainSha": "774b683d814764fa7e4bf3ea102b1b7a878a7ea4",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -1295,7 +1307,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 35,
+      "openPrCount": 32,
       "lapsedBacklogCount": 0,
       "noPrCount": 24,
       "idlePrCount": 5,
@@ -1314,7 +1326,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-07T02:33:58.960Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1362,11 +1374,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-07T02:33:58.960Z",
+    "measuredAt": "2026-12-07T04:34:52.810Z",
     "counts": {
       "pr": {
-        "total": 219,
-        "orphans": 130
+        "total": 217,
+        "orphans": 131
       },
       "session": null,
       "worktree": null,
@@ -1377,6 +1389,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#394",
+        "label": ".github: B3: design-reviewer agent plus check-design-tells lint, watched failing once",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/gorfednet",
@@ -1703,8 +1723,8 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-07T02:35:23.399Z",
-    "branches": 58,
+    "measuredAt": "2026-12-07T04:36:18.903Z",
+    "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
