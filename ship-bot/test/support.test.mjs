@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -7,9 +7,40 @@ import { Redactor, parseEnvValues, tail } from '../lib/redact.mjs'
 import { guardCommands, run } from '../lib/runner.mjs'
 import { StateStore, acquireLock } from '../lib/state.mjs'
 import { evaluateChecks, parseReviewStatus } from '../lib/gates.mjs'
-import { pathMatches, selectSteps } from '../lib/deploy.mjs'
+import { pagesSecrets, pathMatches, selectSteps } from '../lib/deploy.mjs'
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'ship-bot-support-'))
+
+describe('the Cloudflare Pages secrets', () => {
+  it('returns the token without whitespace and every config value, the host with and without its scheme', () => {
+    const dir = tmp()
+    writeFileSync(join(dir, 'cloudflare-pages.token'), '  pages-token-value-1234\n')
+    writeFileSync(join(dir, 'cloudflare-pages.env'), '# config\nCLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef\nPLAUSIBLE_ORIGIN="https://stats.example.test"\n')
+    const values = pagesSecrets(dir)
+    assert.deepEqual(values, [
+      'pages-token-value-1234',
+      '0123456789abcdef0123456789abcdef',
+      'https://stats.example.test',
+      'stats.example.test',
+    ])
+    const out = new Redactor(values).apply('token pages-token-value-1234 to stats.example.test for 0123456789abcdef0123456789abcdef')
+    assert.equal(out, 'token [REDACTED] to [REDACTED] for [REDACTED]')
+  })
+
+  it('returns nothing when the files are absent, and survives one it cannot read', () => {
+    const dir = tmp()
+    assert.deepEqual(pagesSecrets(dir), [])
+    mkdirSync(join(dir, 'cloudflare-pages.token'))
+    writeFileSync(join(dir, 'cloudflare-pages.env'), 'PLAUSIBLE_ORIGIN=https://stats.example.test\n')
+    assert.deepEqual(pagesSecrets(dir), ['https://stats.example.test', 'stats.example.test'])
+  })
+
+  it('reads the paths it is given in place of the state directory', () => {
+    const dir = tmp()
+    writeFileSync(join(dir, 'other.token'), 'another-token-value')
+    assert.deepEqual(pagesSecrets(join(dir, 'nowhere'), undefined, { token: join(dir, 'other.token') }), ['another-token-value'])
+  })
+})
 
 describe('redaction', () => {
   it('masks known secrets, token shapes, auth headers, secret assignments and LAN addresses', () => {
@@ -107,6 +138,14 @@ describe('command runner', () => {
     assert.ok(Date.now() - started < 15000)
   })
 
+  it('a multibyte character split across two chunks comes out whole, on stdout and stderr', async () => {
+    // \u00e9 is 0xC3 0xA9: write the halves 50 ms apart so they arrive as separate chunks.
+    const script = "const s=(w,b)=>w.write(Buffer.from(b));s(process.stdout,[0x61,0xc3]);s(process.stderr,[0xe2,0x82]);setTimeout(()=>{s(process.stdout,[0xa9,0x62]);s(process.stderr,[0xac])},50)"
+    const result = await run({ cmd: process.execPath, args: ['-e', script], kind: 'gate' })
+    assert.equal(result.stdout, 'a\u00e9b')
+    assert.equal(result.stderr, '\u20ac')
+  })
+
   it('reports a command that cannot start', async () => {
     const result = await run({ cmd: '/nonexistent/ship-bot-test-binary', kind: 'deploy' })
     assert.ok(result.error)
@@ -133,6 +172,10 @@ describe('gate helpers', () => {
     const notRun = '#5  not-run  no Claude review of abcdef123\n  Comment "claude review" on the pull request and wait for its verdict comment.\n'
     assert.equal(parseReviewStatus({ code: 0, stdout: clean }, 5).state, 'clean')
     assert.equal(parseReviewStatus({ code: 1, stdout: findings }, 5).state, 'findings')
+    // Past the round cap a Low-only round prints clean, triage by reply: the bot must still read findings.
+    const triage = '#5  clean  Claude reviewed abcdef123 (round 5 of 4): 2 Low finding(s), triage by reply\n'
+    assert.equal(parseReviewStatus({ code: 0, stdout: triage }, 5).state, 'findings', 'triage-only is findings to the bot')
+    assert.equal(parseReviewStatus({ code: 1, stdout: triage }, 5).state, 'undetermined', 'triage that exited 1')
     assert.equal(parseReviewStatus({ code: 1, stdout: notRun }, 5).state, 'not-run')
     assert.equal(parseReviewStatus({ code: 0, stdout: clean.replace('#5', '#6') }, 5).state, 'undetermined', 'another PR')
     assert.equal(parseReviewStatus({ code: 1, stdout: clean }, 5).state, 'undetermined', 'exit disagrees')
@@ -146,6 +189,20 @@ describe('gate helpers', () => {
   it('an expected check satisfied only by a commit status still counts', () => {
     const blocks = evaluateChecks({ runs: [], statuses: [{ context: 'ci/build', state: 'success' }], expectedChecks: ['ci/build'], graceOver: true })
     assert.deepEqual(blocks, [])
+  })
+
+  it('a check whose workflow cannot re-run on the label does not wait for a post-label run (row 1.187)', () => {
+    const label = '2026-12-01T12:00:00Z'
+    const run = (name, started_at) => ({ name, status: 'completed', conclusion: 'success', started_at, id: 1 })
+    const base = { statuses: [], graceOver: true, requireAfterLabel: true, labeledAt: label }
+    // The stuck case: trailers ran before the label and never again.
+    assert.deepEqual(evaluateChecks({ ...base, runs: [run('trailers / trailers', '2026-12-01T11:00:00Z')], expectedChecks: ['trailers / trailers'] }), [])
+    // A failed one still fails.
+    const red = { ...run('trailers / trailers', '2026-12-01T11:00:00Z'), conclusion: 'failure' }
+    assert.ok(evaluateChecks({ ...base, runs: [red], expectedChecks: ['trailers / trailers'] }).some((b) => b.kind === 'fail'))
+    // Near miss: any other check from before the label still waits.
+    const blocks = evaluateChecks({ ...base, runs: [run('test', '2026-12-01T11:00:00Z')], expectedChecks: ['test'] })
+    assert.equal(blocks[0].key, 'checks-before-label')
   })
 
   it('unreadable check data is not a pass', () => {
@@ -172,8 +229,9 @@ describe('branch protection plan', () => {
     const raw = JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url), 'utf8'))
     const plan = protectionPlan(normalizeConfig(raw, { home: tmpdir() }))
     const slugs = plan.map((p) => p.slug)
-    assert.ok(!slugs.includes('gorfednet/TowIt') && !slugs.includes('gorfednet/wychwood') && !slugs.includes('gorfednet/ops'))
-    assert.equal(slugs.length, 18)
+    assert.ok(!slugs.includes('gorfednet/TowIt') && !slugs.includes('gorfednet/wychwood'))
+    assert.equal(slugs.length, 22)
+    assert.deepEqual(plan.find((p) => p.slug === 'gorfednet/ops').body.required_status_checks, { strict: false, contexts: [] })
     const moon = plan.find((p) => p.slug === 'gorfednet/MoonMan').body
     assert.deepEqual(moon, {
       required_status_checks: { strict: false, contexts: ['quality', 'test', 'server', 'build', 'e2e', 'e2e-webkit', 'visual'] },

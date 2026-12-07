@@ -5,7 +5,9 @@
 # on `pull_request: [opened, ready_for_review]` and `issue_comment: [created]`. The job reviews when a
 # pull request opens or leaves draft, and again whenever an owner, member or collaborator posts a
 # comment with a line that is exactly "claude review" (any case; other lines may explain): once at open, once more on the final head after a push that changed code someone
-# wrote, which keeps reviews inside the Max plan's limits.
+# wrote, which keeps reviews inside the Max plan's limits. A head that already has a verdict is not
+# reviewed twice: the repeat request skips and says so in one comment, and a line "claude review force"
+# (or a new commit) reviews that head again.
 #
 # A pull request Dependabot opens is not reviewed on `pull_request` (7 November 2026): GitHub runs
 # that event for dependabot[bot] with read-only secrets, so the review job could not read
@@ -18,12 +20,29 @@
 # (`sk-ant-api...`) with its own spending cap. The "Pick the credential" step tells them apart by
 # prefix, so a repository switches by replacing the secret's value, with no caller change. An API
 # key keeps reviews off the subscription's weekly limit (owner, 2026-10-27: the shared limit was
-# reached and every review failed). It always runs GitHub-hosted (ubuntu-latest): it holds
-# that secret, and secret-holding jobs stay off the self-hosted pool (owner decision 2026-10-19).
-# The `runs-on` input is still accepted from older callers and ignored.
+# reached and every review failed).
+#
+# Both jobs run on the caller's pool: the optional `runs-on` input (JSON), else the caller's
+# HEAVY_RUNS_ON variable. The owner's instruction of 2026-11-20 ("we need to stop using github
+# runners entirely, only rely on local infra") replaces the decision of 2026-10-19 that kept
+# secret-holding jobs hosted. A public caller always runs GitHub-hosted, which is free (owner,
+# 2026-11-20: free runners only), whatever the input or the variable say: the pool serves no public
+# repository. A private caller with neither
+# set, or with a hosted runner name (ubuntu-, macos-, windows-), fails at once with a message that
+# names the fix: a job that waited for a label no runner carries would sit queued for a day and
+# alert nobody. Paid minutes are never used.
+# Both jobs are light (row 1.276f): the `runs-on` input, else the caller's LIGHT_RUNS_ON, else HEAVY_RUNS_ON.
+# A caller that passes `runs-on` (the shipped template passes `${{ vars.HEAVY_RUNS_ON }}`) never uses
+# LIGHT_RUNS_ON, so an adopting caller drops that `with: runs-on` block. Set LIGHT_RUNS_ON only after the
+# repository's `classes` row is installed on the pool: a job asking for a class with no row is never picked
+# up and queues until GitHub cancels it at 24 hours, and the heartbeat stays fresh, so no pool-down test fires.
+# The pr-check-* and browser-compat workflows stay on heavy.
+#
+# A pull request whose head is in another repository (a fork) is never reviewed here, on either
+# trigger: the review job holds the token and runs on the pool, and a fork's head must not reach it.
 #
 # The verdict is machine-readable: the review ends with one pull request comment carrying
-# `<!-- claude-review head=<sha> findings=<n> -->`, which scripts/review-status.mjs (in this
+# `<!-- claude-review head=<sha> findings=<n> blocking=<m> -->`, which scripts/review-status.mjs (in this
 # repository) reads for the merge gate. The repository's REVIEW.md holds its house rules.
 name: claude-review
 
@@ -32,9 +51,13 @@ on:
     inputs:
       runs-on:
         description: >-
-          Ignored, kept so existing callers do not break. Both jobs always run GitHub-hosted:
-          the review job holds CLAUDE_CODE_OAUTH_TOKEN, and secret-holding jobs stay off the
-          self-hosted pool (owner decision 2026-10-19).
+          Where every job runs, as JSON: a label string or an array of labels, e.g.
+          '["self-hosted","linux","4c-heavy"]'. Optional: left empty, the caller's LIGHT_RUNS_ON
+          variable, else its HEAVY_RUNS_ON, is used, so no caller has to pass it. A public caller always runs
+          GitHub-hosted, which is free (owner, 2026-11-20: free runners only), whatever this input
+          or the variable say: the pool serves no public repository. A scheduled run's event carries no
+          repository, so that rule can't see one: a public caller on a schedule passes a hosted runs-on
+          itself. A private caller with neither set, or with a hosted name, fails at once with a message that names the fix; no job queues.
         required: false
         type: string
         default: ""
@@ -42,7 +65,9 @@ on:
         description: >-
           Claude model that reviews. "auto" (the default) means Opus, except that the "Pick the
           model" step reviews the small sites (the repositories it lists) with Sonnet, so one
-          place sets the model for 19 callers (owner, 2026-10-30, token efficiency). Any other
+          place sets the model for 19 callers (owner, 2026-10-30, token efficiency). A diff of
+          only lockfiles, generated files or package.json patch bumps (outside ship-bot's
+          control-plane paths) gets Sonnet in any repository. Any other
           value, claude-opus-5-5 included, is used exactly as passed.
         required: false
         type: string
@@ -56,21 +81,27 @@ jobs:
   # `claude-review-<repo>-<pr>`, where a newer pending run replaces an older queued one, so a
   # comment that only mentions the words must never reach it (a prose mention would otherwise
   # cancel a real request queued behind a running review).
+  # Ship-bot asks for a draft's review by commenting `claude review`. As a GitHub App it posts
+  # as `<slug>[bot]`, type Bot, association NONE, so the org variable SHIP_BOT_LOGIN names that
+  # login (set it to `<slug>[bot]` once the App exists; unset, nothing matches). No other bot
+  # can start a review.
   trigger:
     if: >-
       (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
-       github.event.pull_request.user.login != 'dependabot[bot]') ||
+       github.event.pull_request.user.login != 'dependabot[bot]' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-       github.event.comment.user.type != 'Bot' &&
        contains(github.event.comment.body, 'claude review') &&
-       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
-    # The runs-on input is accepted and ignored.
-    # Hosted: a review request should not wait behind the self-hosted pool's queue (seconds of work).
-    runs-on: ubuntu-latest
+       ((github.event.comment.user.type != 'Bot' &&
+         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
+        (vars.SHIP_BOT_LOGIN != '' && github.event.comment.user.login == vars.SHIP_BOT_LOGIN)))
+    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON) }}
     timeout-minutes: 2
-    permissions: {}
+    permissions:
+      pull-requests: read
     outputs:
-      go: ${{ steps.trigger.outputs.go }}
+      go: ${{ steps.fork.outputs.go || steps.trigger.outputs.go }}
+      force: ${{ steps.trigger.outputs.force }}
     steps:
       # The job's `if` only prefilters a comment (the words appear somewhere, and contains() is
       # case-insensitive). This decides: a review is asked for when one line of the comment,
@@ -86,21 +117,52 @@ jobs:
         run: |
           set -euo pipefail
           go=true
+          force=false
           if [[ "$EVENT" == issue_comment ]]; then
             go=false
             while IFS= read -r line || [[ -n "$line" ]]; do
               line="$(printf '%s' "${line%$'\r'}" | tr '[:upper:]' '[:lower:]' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
               if [[ "$line" == "claude review" ]]; then go=true; fi
+              # `claude review force` also reviews a head that already has a verdict.
+              if [[ "$line" == "claude review force" ]]; then go=true; force=true; fi
             done <<<"$BODY"
           fi
           echo "go=${go}" >> "$GITHUB_OUTPUT"
+          echo "force=${force}" >> "$GITHUB_OUTPUT"
           echo "review requested: ${go}"
+
+      # A fork head never reaches the review job. The pull_request payload carries the head
+      # repository; an issue_comment payload does not, so it is read from the API. A failed read
+      # fails the job. A deleted head repository is refused, never assumed to be this one.
+      - name: Refuse a pull request from a fork
+        id: fork
+        if: steps.trigger.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE_REPO: ${{ github.repository }}
+          PAYLOAD_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          head="$PAYLOAD_HEAD_REPO"
+          if [[ "$EVENT" == issue_comment ]]; then
+            # A failed read is red, never a silent skip: only a fork, or a deleted head
+            # repository (an empty name), skips the review.
+            if ! head="$(gh api "repos/${BASE_REPO}/pulls/${NUMBER}" --jq '.head.repo.full_name // ""')"; then
+              echo "::error::Could not read pull request ${NUMBER} to check its head repository."
+              exit 1
+            fi
+          fi
+          go=false
+          if [[ -n "$head" && "$head" == "$BASE_REPO" ]]; then go=true; fi
+          echo "go=${go}" >> "$GITHUB_OUTPUT"
+          echo "head repository: ${head:-unknown}; review: ${go}"
 
   review:
     needs: trigger
     if: needs.trigger.outputs.go == 'true'
-    # Hosted: holds CLAUDE_CODE_OAUTH_TOKEN; secret-holding jobs stay off the pool (owner, 2026-10-19).
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON) }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -123,13 +185,64 @@ jobs:
           echo "head=${pull%% *}" >> "$GITHUB_OUTPUT"
           echo "base=${pull##* }" >> "$GITHUB_OUTPUT"
 
+      # One finished review per head. The concurrency group above queues a second request behind
+      # a running review (it never cancels one, so a head's review is never lost). The head is
+      # resolved here, when the job starts, so a queued run always reviews the newest head. If
+      # the bot has already posted a verdict for exactly that head, this run is a duplicate and
+      # every later step skips. A different head has a different sha and is never skipped; a
+      # review that failed before its verdict comment leaves none, so a retry still runs (ops 188
+      # took 11 reviewer runs for 3 lines). Two ways to review the same head again: a comment
+      # line `claude review force` (a retarget, or a verdict that says it could not read everything),
+      # or a new commit. A draft that ship-bot readies keeps its draft-time review of the same
+      # head: the ready_for_review run skips, on purpose. Each comment counts by its first marker
+      # only, as scripts/lib/reviewVerdict.mjs reads it, in the same shape.
+      # A pending `force` run can be replaced by a later plain request in the group: send force last.
+      - name: Skip a head that already has a verdict
+        id: dup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD: ${{ steps.pr.outputs.head }}
+          FORCE: ${{ needs.trigger.outputs.force }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "${FORCE:-false}" == true ]]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "forced: reviewing ${HEAD} again"
+            exit 0
+          fi
+          encoded="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | [.html_url, (.body | @base64)] | @tsv')"
+          skip=false
+          verdict_url=""
+          while IFS=$'\t' read -r url one; do
+            [[ -n "${one:-}" ]] || continue
+            marker="$(base64 --decode <<<"$one" | grep -Eo '<!--[[:space:]]*claude-review[[:space:]]+head=[0-9a-f]{40}[[:space:]]+findings=[0-9]+([[:space:]]+blocking=[0-9]+)?[[:space:]]*-->' | sed -n 1p || true)"
+            [[ -n "$marker" ]] || continue
+            if [[ "$(sed -E 's/.*head=([0-9a-f]{40}).*/\1/' <<<"$marker")" == "$HEAD" ]]; then skip=true; verdict_url="$url"; fi
+          done <<<"$encoded"
+          echo "skip=${skip}" >> "$GITHUB_OUTPUT"
+          if [[ "$skip" == true ]]; then
+            echo "head ${HEAD} already has a review verdict: skipping this duplicate request"
+            # A person who asked sees why nothing ran. Never on a pull_request event (leaving
+            # draft), and never a marker or a line that is only the trigger phrase.
+            # --repo is required: this step runs before actions/checkout, so gh has no git
+            # repository to read (4thcltr.com run 44933695692, 21 Nov 2026).
+            if [[ "$EVENT" == issue_comment ]]; then
+              gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "A review of \`${HEAD:0:9}\` already exists: ${verdict_url}. No new review ran. To review this head again, post the words claude review force on a line of their own, or push a new commit."
+            fi
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.dup.outputs.skip != 'true'
         with:
           ref: ${{ steps.pr.outputs.head }}
           fetch-depth: 0
 
       # From gorfednet/.github@main, never from the checkout: see the action's description.
       - name: Build the review input
+        if: steps.dup.outputs.skip != 'true'
         uses: gorfednet/.github/.github/actions/review-input@main
         with:
           base: ${{ steps.pr.outputs.base }}
@@ -139,13 +252,117 @@ jobs:
       # One place for the model. The small sites get Sonnet; 4thcltr.com, heuristics, papers,
       # gorfed.net, bindercurve.com, assess and ops keep Opus under "auto". Matching is by
       # repository name, case-insensitive (ACID2REAPER's remote is spelled in capitals).
+      # A diff whose every changed path is a mechanical R0 class (lockfiles, generated files, a
+      # patch bump in package.json) gets Sonnet in an Opus repository too. Docs are not a class:
+      # a deny-list over *.md leaked rule files four times, so a docs diff keeps the repository's
+      # normal reviewer. Fails closed: a missing or empty file list, a rename, a quoted path or any
+      # path outside those classes keeps Opus.
       - name: Pick the model
+        if: steps.dup.outputs.skip != 'true'
         id: model
         env:
           REPO: ${{ github.repository }}
           REQUESTED: ${{ inputs.model }}
+          REVIEW_INPUT: review-input
+          BASE: ${{ steps.pr.outputs.base }}
+          HEAD: ${{ steps.pr.outputs.head }}
         run: |
           set -euo pipefail
+          # The lists of ship-bot/lib/drafts.mjs: CONTROL_PLANE_PATHS, CONTROL_PLANE_BASENAMES and
+          # REPO_EXTRA. test/claudeReview.test.mjs fails when they drift apart.
+          cp_paths=(.github/ .claude/ ship-bot/ scripts/gates/ scripts/lib/ scripts/review-status.mjs janitor/ capacity/ verification-kit/)
+          cp_basenames=(review.md claude.md agents.md skill.md canaries.json)
+          case "$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" in
+            gorfednet/.github) cp_paths+=(scripts/ fleet.json templates/ docs/claude-home/) ;;
+            gorfednet/ops) cp_paths+=(control/claude-home/ control/ship-bot-patches/ hosts/ infra/ scripts/ inventory-patches/ credentials.json rotations.json crawler-policy.json cta-sites.json) ;;
+          esac
+          # 0 when the lowercased path is control plane.
+          control_plane() {
+            local p="${1#./}" x
+            for x in "${cp_paths[@]}"; do
+              if [[ "$x" == */ ]]; then
+                [[ "$p" == "$x"* || "$p" == "${x%/}" ]] && return 0
+              else
+                [[ "$p" == "$x" ]] && return 0
+              fi
+            done
+            for x in "${cp_basenames[@]}"; do [[ "${p##*/}" == "$x" ]] && return 0; done
+            return 1
+          }
+          # 0 when the path is a lockfile, a generated file or a patch-bumped package.json.
+          r0_class() {
+            case "$1" in
+              *.md|*.mdx|*.markdown) return 1 ;;
+              package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock|bun.lock|*/bun.lock|bun.lockb|*/bun.lockb|cargo.lock|*/cargo.lock|poetry.lock|*/poetry.lock|gemfile.lock|*/gemfile.lock) return 0 ;;
+              */generated/*) return 0 ;;
+              package.json|*/package.json) patch_bump_only "$2"; return ;;
+            esac
+            # *.generated.* on the file name only: a pattern over the whole path would cross slashes.
+            case "${1##*/}" in
+              *.generated.*) return 0 ;;
+            esac
+            return 1
+          }
+          # 0 only when every changed path is R0. Matching is on the lowercased path, as ship-bot's
+          # touchesControlPlane does (a case-insensitive disk lands Docs/x on docs/x).
+          r0_only() {
+            local list="${REVIEW_INPUT:-review-input}/files.txt" added deleted path lower found=0
+            [[ -s "$list" ]] || return 1
+            while IFS=$'\t' read -r added deleted path || [[ -n "$path" ]]; do
+              [[ -n "$path" ]] || return 1
+              found=1
+              lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
+              case "$lower" in
+                *'=>'*|\"*) return 1 ;;
+                # Control plane (ship-bot's touchesControlPlane, ship-bot/lib/drafts.mjs): never R0.
+                *) control_plane "$lower" && return 1
+                   r0_class "$lower" "$path" || return 1 ;;
+              esac
+            done < "$list"
+            [[ "$found" == 1 ]]
+          }
+          # 0 only when this package.json changed nothing but dependency versions that stay within
+          # the same range prefix, major and minor, inside the same section (dependencies,
+          # devDependencies, peerDependencies, optionalDependencies, overrides, resolutions). Read
+          # from git, so a line's section is known. Fails closed on any error.
+          patch_bump_only() {
+            [[ -n "${BASE:-}" && -n "${HEAD:-}" ]] || return 1
+            local mb
+            mb="$(git merge-base "$BASE" "$HEAD")" || return 1
+            node --input-type=module - "$mb" "$HEAD" "$1" <<'JS' || return 1
+          import { execFileSync } from 'node:child_process'
+          import { isDeepStrictEqual } from 'node:util'
+          const [, , base, head, path] = process.argv
+          const read = (rev) => JSON.parse(execFileSync('git', ['show', `${rev}:${path}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }))
+          const before = read(base)
+          const after = read(head)
+          const SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'overrides', 'resolutions']
+          const VERSION = /^([\^~]?)(\d+)\.(\d+)\.(\d+)$/
+          const sameBump = (x, y) => {
+            if (x === y) return true
+            if (typeof x !== 'string' || typeof y !== 'string') return false
+            const a = VERSION.exec(x)
+            const b = VERSION.exec(y)
+            // Same prefix, major and minor; the patch must rise; 0.0.x moves every patch, so it is no patch bump.
+            return Boolean(a && b && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] && !(a[2] === '0' && a[3] === '0') && Number(b[4]) > Number(a[4]))
+          }
+          const ok = (() => {
+            const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+            for (const key of keys) {
+              if (!SECTIONS.includes(key)) {
+                if (!isDeepStrictEqual(before[key], after[key])) return false
+                continue
+              }
+              const x = before[key] ?? {}
+              const y = after[key] ?? {}
+              if (!isDeepStrictEqual(Object.keys(x).sort(), Object.keys(y).sort())) return false
+              for (const name of Object.keys(x)) if (!sameBump(x[name], y[name])) return false
+            }
+            return true
+          })()
+          process.exit(ok ? 0 : 1)
+          JS
+          }
           model="${REQUESTED:-auto}"
           if [[ "$model" == auto ]]; then
             model=claude-opus-5-5
@@ -153,6 +370,10 @@ jobs:
             case "$repo" in
               promptboi.com|denseware.com|ssatcy.com|gorfmusic.com|subrythm.com|blackpixelrecords.com|anal0g.org|rowanmcarthur.com|acid2reaper) model=claude-sonnet-5-5 ;;
             esac
+            if [[ "$model" == claude-opus-5-5 ]] && r0_only; then
+              model=claude-sonnet-5-5
+              echo "every changed path is R0: Sonnet reads it"
+            fi
           fi
           echo "model=${model}" >> "$GITHUB_OUTPUT"
           echo "reviewing ${REPO} with ${model}"
@@ -160,6 +381,7 @@ jobs:
       # The secret holds either a subscription token or an API key; pass it to the matching input.
       # Fails closed: an empty or unrecognised value is an error, never a silent skip.
       - name: Pick the credential
+        if: steps.dup.outputs.skip != 'true'
         id: auth
         env:
           CREDENTIAL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -172,18 +394,29 @@ jobs:
           esac
 
       - name: Review
-        uses: anthropics/claude-code-action@1d6de8cb0c237e7c15e9e1bdf973826ebae490cc # v1.0.248
+        if: steps.dup.outputs.skip != 'true'
+        uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1.0.276
         with:
           anthropic_api_key: ${{ steps.auth.outputs.kind == 'api' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           claude_code_oauth_token: ${{ steps.auth.outputs.kind == 'oauth' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           github_token: ${{ github.token }}
+          # The action refuses any non-human actor unless it is listed here. Ship-bot readies a
+          # draft, and a `ready_for_review` run then has the ship-bot App as its actor (ops 105,
+          # 15 November 2026). Exactly that one login, never `*`: any other bot is still refused.
+          # The trigger job above decides which events reach this step; this only lets the
+          # action's own actor check agree with it.
+          allowed_bots: gorfednet-ship-bot
+          # The prompt asks for every defect in one round, ranked (plan row 1.351): on ops from
+          # 1 December 2026, 174 of 219 verdicts with findings carried exactly one, so each defect
+          # cost a push and a round. The verdict marker at the end is unchanged.
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ steps.pr.outputs.number }}
             HEAD SHA: ${{ steps.pr.outputs.head }}
 
-            Review this pull request for real defects. House rules are in REVIEW.md and CLAUDE.md
-            at the repository root, where they exist; hold the change to them.
+            Review this pull request for real defects and report every one you can find in this
+            single pass. House rules are in REVIEW.md and CLAUDE.md at the repository root, where
+            they exist; hold the change to them.
 
             Do not use `gh pr diff`: GitHub refuses it past 300 files. The diff is already built in
             `review-input/`. Read `review-input/README.txt` first; its first line says
@@ -222,14 +455,36 @@ jobs:
             Read whatever surrounding code you need to be sure a finding is real; a finding you
             have not traced to a concrete failure is not a finding.
 
-            Leave one inline comment per finding on the changed line, starting with High, Medium or
-            Low, saying what goes wrong, for whom, and how to see it. Name the fix only when it is
-            clear.
+            Report every defect in one round, not the first one you find. The author fixes all of
+            a round's findings in one push, and each defect held back costs another push and
+            another round, which are capped. A finding that is not real costs the same: it forces
+            a push and a re-review, so drop one you are not sure of. So:
+            - Read all of what you were told to review, every file to its last hunk, before you
+              leave any comment. Do not stop at the first defect, or after a High.
+            - Note each candidate defect as you go. When you reach the end, trace each one through
+              the surrounding code and drop any that does not lead to a concrete failure.
+            - Then check the diff briefly for any kind of defect listed above that you have not
+              yet looked for. This is a check, not a second full review.
+            - Report every finding that survives, Lows included, even beside a High or a Medium.
+              One defect per comment: do not merge two defects into one, or split one across
+              several.
+            - Do not pad the list. Zero findings is the right answer for a correct change.
+
+            Leave one inline comment per finding on the changed line. Start it with exactly
+            `High:`, `Medium:` or `Low:` (that word, then a colon), then say what goes wrong, for
+            whom, and how to see it. Name the fix only when it is clear. Leave them ranked: every
+            High first, then every Medium, then every Low.
 
             Finish with exactly one top-level comment on the pull request (`gh pr comment`), whether
-            or not you found anything: one or two sentences saying what you reviewed and what you
-            found, then this line exactly, with the number of inline comments you left:
-            <!-- claude-review head=${{ steps.pr.outputs.head }} findings=N -->
+            or not you found anything: one or two sentences saying what you reviewed; then the
+            findings ranked the same way, one line each, opening with the same `High:`, `Medium:`
+            or `Low:` and then the file and line and a few words, or the words "No findings.";
+            then this line exactly, with the number of findings (N) and how many of them are High
+            or Medium (M; Low-only gives 0). N is the number of findings in the ranked list, and 0
+            with "No findings.". A finding whose inline comment could not be posted stays in the
+            list and in N:
+            <!-- claude-review head=${{ steps.pr.outputs.head }} findings=N blocking=M -->
           claude_args: |
             --model ${{ steps.model.outputs.model }}
+            --permission-mode default
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr view:*),Bash(git show:*),Bash(git log:*),Bash(git diff:*),Read,Grep,Glob"

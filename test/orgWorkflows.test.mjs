@@ -206,11 +206,11 @@ describe('verification-gate composite action', () => {
       ['Backlog describes reality', 'check-backlog.mjs'],
     ]
 
-    const runWith = (name, checkerBody, extra = {}) => {
+    const runWith = (name, checkerBody, extra = {}, env = {}) => {
       const kit = mkdtempSync(join(tmpdir(), 'gate-kit-'))
       try {
         mkdirSync(join(kit, 'bin'), { recursive: true })
-        for (const [, file] of SOFTENED) {
+        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs']]) {
           writeFileSync(join(kit, 'bin', file), checkerBody, 'utf8')
         }
         let filled = stepScript(text, name)
@@ -222,9 +222,14 @@ describe('verification-gate composite action', () => {
           'inputs.og-max-bytes': '300000',
           'inputs.error-page-root': 'dist',
           'inputs.error-page-markers': '',
+          'inputs.sitemap-origin': 'https://example.test',
+          'inputs.sitemap-files': '',
+          'inputs.sitemap-allow-thin': '',
+          'inputs.sitemap-min-words': '',
           'inputs.source-dirs': '',
           'inputs.allow-machine-paths': '',
           'inputs.backlog': 'docs/backlog.json',
+          'inputs.require-ai-use-spec': 'false',
           ...extra,
         })) {
           filled = filled.replaceAll(`\${{ ${key} }}`, value)
@@ -234,9 +239,17 @@ describe('verification-gate composite action', () => {
           "${{ inputs.require-jsonld == 'true' && '--require-jsonld' || '' }}",
           '',
         )
+        filled = filled.replaceAll(
+          "${{ inputs.og-content-addressed == 'true' && '--content-addressed' || '' }}",
+          '',
+        )
+        filled = filled.replaceAll(
+          "${{ inputs.require-ai-use-spec == 'true' && '--require' || '' }}",
+          extra['inputs.require-ai-use-spec'] === 'true' ? '--require' : '',
+        )
         const run = spawnSync('bash', ['-c', filled], {
           encoding: 'utf8',
-          env: { ...process.env, VERIFICATION_GATE_KIT: kit },
+          env: { ...process.env, VERIFICATION_GATE_KIT: kit, ...env },
         })
         return { code: run.status, output: `${run.stdout}${run.stderr}` }
       } finally {
@@ -260,6 +273,81 @@ describe('verification-gate composite action', () => {
       })
     }
 
+    // The AI Use Levels version step is enforced (plan row 2.18a), so it is not in
+    // SOFTENED. Its guards: the step sets its own ENFORCE env, the env makes a
+    // failing checker fail the job, and --require reaches the checker only when
+    // the caller asked.
+    describe('AI Use Levels copy is the published version (enforced)', () => {
+      const STEP = 'AI Use Levels copy is the published version'
+      const failing = 'console.log("CHECKER SAID THIS"); process.exit(1)\n'
+
+      it('sets AI_USE_VERSION_ENFORCE=1 in the step itself, so no caller has to', () => {
+        const block = text.slice(text.indexOf(`- name: ${STEP}`))
+        const step = block.slice(0, block.indexOf('\n    - name:', 10))
+        assert.match(step, /\n      env:\n        AI_USE_VERSION_ENFORCE: "1"\n/)
+      })
+
+      it('with ENFORCE=1 a failing checker is an ::error and exit 1, output left visible', () => {
+        const { code, output } = runWith(STEP, failing, {}, { AI_USE_VERSION_ENFORCE: '1' })
+        assert.equal(code, 1, output)
+        assert.match(output, /CHECKER SAID THIS/)
+        assert.match(output, /::error title=AI Use Levels copy is the published version::/)
+        assert.doesNotMatch(output, /::warning/)
+      })
+
+      it('with ENFORCE unset the same failure stays a warning and exit 0 (the branch is the switch)', () => {
+        const { code, output } = runWith(STEP, failing, {}, { AI_USE_VERSION_ENFORCE: '' })
+        assert.equal(code, 0, output)
+        assert.match(output, /::warning title=AI Use Levels copy is the published version::/)
+      })
+
+      it('a clean run prints no warning and exits 0 under ENFORCE=1', () => {
+        const { code, output } = runWith(STEP, 'console.log("fine")\n', {}, { AI_USE_VERSION_ENFORCE: '1' })
+        assert.equal(code, 0, output)
+        assert.doesNotMatch(output, /::warning|::error/)
+      })
+
+      it('passes --require only when require-ai-use-spec is "true"', () => {
+        const argv = 'console.log("ARGS:" + process.argv.slice(2).join("|"))\n'
+        const off = runWith(STEP, argv)
+        assert.match(off.output, /ARGS:\n|ARGS:$/m, off.output)
+        const on = runWith(STEP, argv, { 'inputs.require-ai-use-spec': 'true' })
+        assert.match(on.output, /ARGS:--require/, on.output)
+      })
+    })
+
+    // Plan row 1.215. The footer alignment step carries no softening of its own: the config's
+    // mode decides, so the step has to exit with the checker's code. A deleted step, an `|| true`
+    // or a continue-on-error turns every enforcing site's check into decoration.
+    describe('Footer items align', () => {
+      const STEP = 'Footer items align'
+      const block = text.slice(text.indexOf(`- name: ${STEP}`))
+      const step = block.slice(0, block.indexOf('\n    - name:', 10))
+
+      it('is gated on the config input and keeps !cancelled()', () => {
+        assert.match(step, /if: \$\{\{ !cancelled\(\) && inputs\.footer-align-config != '' \}\}/)
+      })
+
+      it('runs the checker with --config and cannot swallow its exit code', () => {
+        assert.match(step, /check-footer-alignment\.mjs" --config "\$\{\{ inputs\.footer-align-config \}\}"/)
+        assert.doesNotMatch(step, /\|\|\s*(true|:|exit 0)|continue-on-error|set \+e/)
+      })
+
+      it('fails the step when the checker exits 2 (could not run) or 1 (findings)', () => {
+        for (const code of [1, 2]) {
+          const { code: got, output } = runWith(STEP, `console.log("CHECKER SAID THIS"); process.exit(${code})\n`, { 'inputs.footer-align-config': 'verification-kit/footer-align.json' })
+          assert.equal(got, code, output)
+          assert.match(output, /CHECKER SAID THIS/)
+        }
+      })
+
+      it('passes the config path as --config', () => {
+        const { code, output } = runWith(STEP, 'console.log("ARGS:" + process.argv.slice(2).join("|"))\n', { 'inputs.footer-align-config': 'verification-kit/footer-align.json' })
+        assert.equal(code, 0, output)
+        assert.match(output, /ARGS:--config\|verification-kit\/footer-align\.json/)
+      })
+    })
+
     it('passes each waiver through as a separate --allow argument', () => {
       const { code, output } = runWith(
         'Paths are derived, not named',
@@ -268,6 +356,96 @@ describe('verification-gate composite action', () => {
       )
       assert.equal(code, 0, output)
       assert.match(output, /--allow\|one\|--allow\|two/)
+    })
+
+    it('passes the origin and the publish root to the sitemap checker', () => {
+      const { code, output } = runWith(
+        'Sitemap lists only pages worth indexing',
+        'console.log(process.argv.slice(2).join("|"))\n',
+      )
+      assert.equal(code, 0, output)
+      assert.match(output, /--root\|dist\|--origin\|https:\/\/example\.test/)
+    })
+
+    it('fails, not warns, when sitemap-origin is set and publish-root is not (V77)', () => {
+      const { code, output } = runWith(
+        'Sitemap lists only pages worth indexing',
+        'console.log("CHECKER RAN"); process.exit(1)\n',
+        { 'inputs.publish-root': '' },
+      )
+      assert.equal(code, 1, output)
+      assert.match(output, /::error title=Sitemap check inputs agree::sitemap-origin is set but publish-root is empty/)
+      assert.doesNotMatch(output, /CHECKER RAN/)
+    })
+
+    it('the sitemap step fails the job on a finding, keeping the checker output (V77, proposed level)', () => {
+      const { code, output } = runWith(
+        'Sitemap lists only pages worth indexing',
+        'console.log("CHECKER SAID THIS"); process.exit(1)\n',
+      )
+      assert.equal(code, 1, output)
+      assert.match(output, /CHECKER SAID THIS/)
+      assert.match(output, /::error title=Sitemap lists only pages worth indexing/)
+      assert.doesNotMatch(output, /::warning/)
+    })
+
+    it('the sitemap step is quiet and exits 0 when the checker passes', () => {
+      const { code, output } = runWith('Sitemap lists only pages worth indexing', 'console.log("fine")\n')
+      assert.equal(code, 0, output)
+      assert.doesNotMatch(output, /::warning|::error/)
+    })
+
+    it('passes each sitemap file, thin-page waiver and the word floor as separate arguments', () => {
+      const { code, output } = runWith(
+        'Sitemap lists only pages worth indexing',
+        'console.log(process.argv.slice(2).join("|"))\n',
+        {
+          'inputs.sitemap-files': 'sitemap.xml en/sitemap.xml',
+          'inputs.sitemap-allow-thin': '/legal /contact',
+          'inputs.sitemap-min-words': '80',
+        },
+      )
+      assert.equal(code, 0, output)
+      assert.match(
+        output,
+        /--sitemap\|sitemap\.xml\|--sitemap\|en\/sitemap\.xml\|--allow-thin\|\/legal\|--allow-thin\|\/contact\|--min-words\|80/,
+      )
+    })
+
+    it('passes no optional flag when the optional inputs are empty', () => {
+      const { code, output } = runWith(
+        'Sitemap lists only pages worth indexing',
+        'console.log("CHECKER RAN " + process.argv.slice(2).join("|"))\n',
+      )
+      assert.equal(code, 0, output)
+      assert.match(output, /CHECKER RAN --root\|dist\|--origin\|https:\/\/example\.test/)
+      assert.doesNotMatch(output, /--sitemap|--allow-thin|--min-words/)
+    })
+
+    it('fails when a sitemap input is set but sitemap-origin is empty, and does not run the checker', () => {
+      for (const input of ['sitemap-files', 'sitemap-allow-thin', 'sitemap-min-words']) {
+        const { code, output } = runWith(
+          'Sitemap lists only pages worth indexing',
+          'console.log("CHECKER RAN")\n',
+          { 'inputs.sitemap-origin': '', [`inputs.${input}`]: '1' },
+        )
+        assert.equal(code, 1, `${input}: ${output}`)
+        assert.match(output, /sitemap-origin is empty/)
+        assert.doesNotMatch(output, /CHECKER RAN/)
+      }
+    })
+
+    it('runs the sitemap step when any of the four sitemap inputs is set, and for no caller that sets none', () => {
+      const guard = text.match(/- name: Sitemap lists only pages worth indexing\n\s+if: (.*)\n/)
+      assert.ok(guard, 'sitemap step has no if:')
+      for (const input of ['sitemap-origin', 'sitemap-files', 'sitemap-allow-thin', 'sitemap-min-words']) {
+        assert.ok(guard[1].includes(`inputs.${input} != ''`), `${input} does not opt the step in`)
+      }
+      assert.ok(!guard[1].includes('inputs.publish-root'), 'publish-root alone must not opt a caller in')
+    })
+
+    it('names a could-not-run failure as well as a bad page', () => {
+      assert.match(text, /::error title=Sitemap lists only pages worth indexing::The sitemap check failed or could not run/)
     })
 
     it('carries no grace-date logic: a dated tripwire is not something a pull request can change', () => {
@@ -527,6 +705,7 @@ describe('verification-gate composite action', () => {
       'check-og-image.mjs',
       'check-error-pages.mjs',
       'check-machine-paths.mjs',
+      'check-ai-use-version.mjs',
       'check-backlog.mjs',
       'assert-tests-executed.mjs',
     ]) {
@@ -575,15 +754,19 @@ describe('production-healthcheck workflow', () => {
    * a lower bound on the floor rather than an exact value so raising it stays
    * easy and lowering it has to come past this assertion.
    */
-  it('holds its own suite to a floor near the real count', () => {
+  it('holds its own suites to a floor near the real count (plan row 1.219)', () => {
     const kit = readFileSync(join(WORKFLOWS, 'verification-kit.yml'), 'utf8')
-    const floor = /-lt (\d+) \]; then\n\s*echo "::error::The kit's own suite/.exec(kit)
-    assert.ok(floor, "no floor found on the kit's own self-test count")
-    assert.ok(
-      Number(floor[1]) >= 250,
-      `the kit's self-test floor is ${floor[1]}; the suite executes far more than that, ` +
-        'so a floor this low passes with most of it deleted',
-    )
+    // Counts come from node:test's TAP summary inside ci-tool-tests.sh, not a grep of `ok` lines.
+    const floorOf = (dir) => {
+      // A real step line only: `run:` at the start of the line, so a commented-out invocation never satisfies this.
+      const m = new RegExp(`^\\s+run: bash scripts/ci-tool-tests\\.sh ${dir.replace('.', '\\.')} (\\d+) \\d+$`, 'm').exec(kit)
+      assert.ok(m, `no floor found on the ${dir} suite run`)
+      return Number(m[1])
+    }
+    // Runner counts: 501 kit tests, 1,781 org guards. A floor below 90% of either passes with a tenth deleted.
+    assert.ok(floorOf('templates/verification-kit') >= 450, 'the kit suite floor is too far under its count')
+    assert.ok(floorOf('.') >= 1600, 'the org guards floor is too far under its count')
+    assert.ok(!/^\s+run: node --test[^\n]*'test\/\*\.test\.mjs'/m.test(kit), 'the org guards run bare, with no executed count')
   })
 
   /**
@@ -910,6 +1093,157 @@ function hostedWithoutReason(text) {
   return bare
 }
 
+const EXPR = "fromJSON(github.event.repository.visibility == 'public' && '\"ubuntu-latest\"' || inputs.runs-on == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON)"
+// The light jobs (claude-review, ai-use-trailers; row 1.276f) read LIGHT_RUNS_ON first. Every other shared workflow stays on EXPR.
+const LIGHT_EXPR = "fromJSON(github.event.repository.visibility == 'public' && '\"ubuntu-latest\"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON)"
+const RUNS_ON_EXPRESSION = '${{ ' + EXPR + ' }}'
+
+describe('reusable workflows have no hosted fallback (owner, 2026-11-20)', () => {
+  const reusable = readdirSync(WORKFLOWS).filter((f) => /^(pr-check-.*|browser-compat|production-healthcheck)\.yml$/.test(f)) // claude-review.yml has its own test
+  it('finds the reusable workflows', () => {
+    assert.ok(reusable.length >= 6, `found ${reusable.length}`)
+  })
+  for (const file of reusable) {
+    it(`${file} takes an optional runs-on that defaults to the caller's pool, never ubuntu-latest`, () => {
+      const text = readFileSync(join(WORKFLOWS, file), 'utf8')
+      const input = text.slice(text.indexOf('      runs-on:\n'), text.indexOf('\n      ', text.indexOf('required:')) + 40)
+      // Optional (Desk, 2026-11-20): a required input would fail every caller that passes none at startup.
+      assert.match(input, /required: false/, 'the runs-on input is optional')
+      assert.doesNotMatch(text, /runs-on:\s+(ubuntu|macos|windows)/, 'no job names a hosted runner')
+      // Free hosted runners only (owner, 2026-11-20: free runners only): ubuntu-latest appears only behind the public-repository gate.
+      assert.doesNotMatch(text.replaceAll("github.event.repository.visibility == 'public' && '\"ubuntu-latest\"'", ''), /ubuntu-latest/, 'a hosted value only for a public caller')
+      // Every `runs-on:` line, not only those with an expression: a literal label would otherwise be skipped.
+      const runsOn = [...text.matchAll(/^\s+runs-on: (.+)$/gm)].map((m) => m[1])
+      assert.ok(runsOn.length >= 1, 'found a job runs-on line')
+      for (const value of runsOn) assert.equal(value, RUNS_ON_EXPRESSION)
+    })
+  }
+})
+
+describe('the reusable runs-on expression, evaluated', () => {
+  it('has no ": " in the plain YAML scalar, which would make the workflow file invalid', () => {
+    assert.doesNotMatch(RUNS_ON_EXPRESSION, /: /)
+    assert.doesNotMatch(LIGHT_EXPR, /: /)
+  })
+  // GitHub's && and || return their operands, as JavaScript's do, and a missing context is ''.
+  const evaluate = (expression, ctx) => {
+    const code = expression.replace(/^fromJSON\((.*)\)$/, '$1').replaceAll('inputs.runs-on', "inputs['runs-on']")
+    const run = new Function('github', 'inputs', 'vars', 'contains', `return ${code}`)
+    // Actions' contains() on strings ignores case.
+    const contains = (haystack, needle) => String(haystack).toLowerCase().includes(String(needle).toLowerCase())
+    return run({ event: { repository: { visibility: ctx.visibility ?? '' } } }, { 'runs-on': ctx.input ?? '' }, { HEAVY_RUNS_ON: ctx.variable ?? '', LIGHT_RUNS_ON: ctx.light ?? '' }, contains)
+  }
+  // The expression as the shared claude-review workflow carries it (the pr-check-* files carry EXPR, asserted above).
+  const raw = (ctx) => evaluate(LIGHT_EXPR, ctx)
+  const where = (ctx) => JSON.parse(raw(ctx))
+  // A string that is not JSON makes fromJSON fail the job at once, with the text in the error, so
+  // the job never queues for a runner that doesn't exist.
+  const fails = (ctx, message) => {
+    const value = raw(ctx)
+    assert.throws(() => JSON.parse(value), 'the runs-on value must not parse, so the job fails at startup')
+    assert.match(value, message)
+  }
+  it('sends a public caller hosted whatever the variable or the input say', () => {
+    assert.equal(where({ visibility: 'public' }), 'ubuntu-latest')
+    assert.equal(where({ visibility: 'public', variable: '["self-hosted","linux","x-heavy"]' }), 'ubuntu-latest')
+    assert.equal(where({ visibility: 'public', input: '["self-hosted","linux","x-heavy"]' }), 'ubuntu-latest')
+    assert.equal(where({ visibility: 'public', light: '["self-hosted","linux","x","light"]' }), 'ubuntu-latest')
+  })
+  it('sends a private caller to the input, else the variable, else a label nothing carries', () => {
+    assert.deepEqual(where({ visibility: 'private', variable: '["self-hosted","linux","x-heavy"]' }), ['self-hosted', 'linux', 'x-heavy'])
+    assert.deepEqual(where({ visibility: 'private', input: '["self-hosted","linux","y-heavy"]', variable: '["self-hosted","linux","x-heavy"]' }), ['self-hosted', 'linux', 'y-heavy'])
+  })
+  it('fails a private caller with no pool label at once, naming the fix', () => {
+    fails({ visibility: 'private' }, /no pool for this repository.*HEAVY_RUNS_ON/)
+    fails({ visibility: 'internal' }, /no pool for this repository/)
+  })
+  it('refuses a hosted runner name for a private caller, from the variable or the input', () => {
+    for (const name of ['"ubuntu-latest"', '["ubuntu-24.04"]', '"macos-14"', '["windows-latest"]', '"Ubuntu-Latest"']) {
+      fails({ visibility: 'private', variable: name }, /hosted runner refused/)
+      fails({ visibility: 'private', input: name }, /hosted runner refused/)
+    }
+    assert.deepEqual(where({ visibility: 'private', input: '["self-hosted","linux","x-heavy"]', variable: '"ubuntu-latest"' }), ['self-hosted', 'linux', 'x-heavy'], 'only the value that is used counts')
+  })
+  it('lets a scheduled run, which has no repository, use the input or the variable', () => {
+    assert.equal(where({ input: '"ubuntu-latest"' }), 'ubuntu-latest')
+    fails({}, /no pool for this repository/)
+    assert.deepEqual(where({ variable: '["self-hosted","linux","x-heavy"]' }), ['self-hosted', 'linux', 'x-heavy'])
+  })
+})
+
+describe('the light runs-on expression (row 1.276f): LIGHT_RUNS_ON when set, else exactly the heavy one', () => {
+  const LIGHT_LABELS = '["self-hosted","linux","x","light"]'
+  const HEAVY_LABELS = '["self-hosted","linux","x-heavy"]'
+  const OTHER_LABELS = '["self-hosted","linux","y-heavy"]'
+  const run = (expression, ctx) => {
+    const code = expression.replace(/^fromJSON\((.*)\)$/, '$1').replaceAll('inputs.runs-on', "inputs['runs-on']")
+    const contains = (haystack, needle) => String(haystack).toLowerCase().includes(String(needle).toLowerCase())
+    return new Function('github', 'inputs', 'vars', 'contains', `return ${code}`)(
+      { event: { repository: { visibility: ctx.visibility ?? '' } } },
+      { 'runs-on': ctx.input ?? '' },
+      { HEAVY_RUNS_ON: ctx.variable ?? '', LIGHT_RUNS_ON: ctx.light ?? '' },
+      contains,
+    )
+  }
+  const light = (ctx) => run(LIGHT_EXPR, ctx)
+
+  it('with LIGHT_RUNS_ON empty, gives exactly the heavy expression result for every combination', () => {
+    const visibilities = ['', 'public', 'private', 'internal']
+    const values = ['', HEAVY_LABELS, '"ubuntu-latest"', '["ubuntu-24.04"]', '"macos-14"', '["windows-latest"]', '"Ubuntu-Latest"']
+    let combinations = 0
+    for (const visibility of visibilities) {
+      for (const input of values) {
+        for (const variable of values) {
+          assert.equal(light({ visibility, input, variable }), run(EXPR, { visibility, input, variable }), JSON.stringify({ visibility, input, variable }))
+          combinations++
+        }
+      }
+    }
+    assert.equal(combinations, 4 * 7 * 7, 'every combination ran')
+  })
+
+  it('keeps the same no-pool and hosted-refusal messages as the heavy expression', () => {
+    assert.match(light({ visibility: 'private' }), /^no pool for this repository - set HEAVY_RUNS_ON$/)
+    assert.match(light({ visibility: 'private', variable: '"ubuntu-latest"' }), /^hosted runner refused for a private repository - use the pool label$/)
+    assert.equal(light({ visibility: 'public' }), '"ubuntu-latest"')
+  })
+
+  it('runs a private caller on LIGHT_RUNS_ON when set, over HEAVY_RUNS_ON', () => {
+    assert.equal(light({ visibility: 'private', light: LIGHT_LABELS, variable: HEAVY_LABELS }), LIGHT_LABELS)
+    assert.equal(light({ visibility: 'private', light: LIGHT_LABELS }), LIGHT_LABELS, 'a caller with only the light variable has a pool')
+    assert.equal(light({ visibility: 'internal', light: LIGHT_LABELS, variable: HEAVY_LABELS }), LIGHT_LABELS)
+  })
+
+  it('lets an explicit runs-on input win over both variables', () => {
+    assert.equal(light({ visibility: 'private', input: OTHER_LABELS, light: LIGHT_LABELS, variable: HEAVY_LABELS }), OTHER_LABELS)
+  })
+
+  it('refuses a hosted runner name in LIGHT_RUNS_ON for a private caller, as it does for HEAVY_RUNS_ON', () => {
+    for (const name of ['"ubuntu-latest"', '["ubuntu-24.04"]', '"macos-14"', '["windows-latest"]', '"Ubuntu-Latest"']) {
+      assert.match(light({ visibility: 'private', light: name, variable: HEAVY_LABELS }), /^hosted runner refused for a private repository/, name)
+      assert.match(light({ visibility: 'private', light: name }), /^hosted runner refused for a private repository/, name)
+    }
+    // Only the value used counts: an explicit input beats a hosted light variable.
+    assert.equal(light({ visibility: 'private', input: OTHER_LABELS, light: '"ubuntu-latest"' }), OTHER_LABELS)
+  })
+
+  it('still sends a public caller hosted, whatever LIGHT_RUNS_ON says', () => {
+    assert.equal(light({ visibility: 'public', light: LIGHT_LABELS, variable: HEAVY_LABELS }), '"ubuntu-latest"')
+  })
+
+  it('is the expression on every job of claude-review.yml and ai-use-trailers.yml, and nowhere else', () => {
+    for (const file of ['claude-review.yml', 'ai-use-trailers.yml']) {
+      const text = readFileSync(join(WORKFLOWS, file), 'utf8')
+      const lines = [...text.matchAll(/^\s+runs-on: (.+)$/gm)].map((m) => m[1])
+      assert.equal(lines.length, file === 'claude-review.yml' ? 2 : 1, `${file} runs-on lines`)
+      for (const value of lines) assert.equal(value, '${{ ' + LIGHT_EXPR + ' }}', file)
+    }
+    for (const file of readdirSync(WORKFLOWS).filter((f) => /^(pr-check-.*|browser-compat)\.yml$/.test(f))) {
+      assert.doesNotMatch(readFileSync(join(WORKFLOWS, file), 'utf8'), /LIGHT_RUNS_ON/, `${file} stays on heavy`)
+    }
+  })
+})
+
 describe('a hosted job says why it is not on the pool', () => {
   it('flags a bare hosted runner, a reason across a blank line, and a reason one job up', () => {
     assert.deepEqual(hostedWithoutReason('jobs:\n  a:\n    runs-on: ubuntu-latest\n'), [
@@ -972,7 +1306,7 @@ describe("the sitemap step's verdict on what a sitemap lists", () => {
    * make a 301 in a sitemap read as a 200 — passed against it. A stub blind to the
    * flag cannot test a rule about the flag; that is the same blindness as the code.
    */
-  function runStep({ robots, sitemap, codes, redirects = {} }) {
+  function runStep({ robots, sitemap, codes, redirects = {}, pages = {}, headers = {}, script = SCRIPT }) {
     const dir = mkdtempSync(join(tmpdir(), 'sitemap-step-'))
     const bin = join(dir, 'bin')
     mkdirSync(bin)
@@ -990,16 +1324,23 @@ describe("the sitemap step's verdict on what a sitemap lists", () => {
     )
     writeFileSync(join(dir, 'robots.txt'), robots, 'utf8')
     writeFileSync(join(dir, 'sitemap.xml'), sitemap ?? '', 'utf8')
+    // Per-URL bodies and extra response headers, keyed the way the stub keys them.
+    const key = (url) => url.replace(/[^a-zA-Z0-9]/g, '_')
+    mkdirSync(join(dir, 'page'))
+    mkdirSync(join(dir, 'hdr'))
+    for (const [url, html] of Object.entries(pages)) writeFileSync(join(dir, 'page', key(url)), html, 'utf8')
+    for (const [url, text] of Object.entries(headers)) writeFileSync(join(dir, 'hdr', key(url)), `${text}\n`, 'utf8')
 
     writeFileSync(
       join(bin, 'curl'),
       [
         '#!/usr/bin/env bash',
-        'out=/dev/null; url=""; follow=0',
+        'out=/dev/null; url=""; follow=0; hdr=""',
         'while [ $# -gt 0 ]; do',
         '  case "$1" in',
         '    -o) out="$2"; shift 2 ;;',
         '    -w|--max-time) shift 2 ;;',
+        '    -D) hdr="$2"; shift 2 ;;',
         '    -L) follow=1; shift ;;',
         '    -sS|-s|-S) shift ;;',
         '    *) url="$1"; shift ;;',
@@ -1007,6 +1348,7 @@ describe("the sitemap step's verdict on what a sitemap lists", () => {
         'done',
         'lookup() { awk -F"\\t" -v u="$1" \'$1==u{print $2}\' "$2"; }',
         'code="$(lookup "$url" "$DIR/codes.tsv")"',
+        'orig="$url"',
         '[ -z "$code" ] && code=404',
         '# Follow only when asked, so the -L flag is a behaviour the test can see.',
         'hops=0',
@@ -1019,21 +1361,32 @@ describe("the sitemap step's verdict on what a sitemap lists", () => {
         '  [ -z "$code" ] && code=404',
         '  hops=$((hops + 1))',
         'done',
+        'k="$(printf "%s" "$url" | tr -c "a-zA-Z0-9" "_")"',
+        'ok="$(printf "%s" "$orig" | tr -c "a-zA-Z0-9" "_")"',
         'if [ "$out" != "/dev/null" ]; then',
         '  case "$url" in',
         '    */robots.txt) cp "$DIR/robots.txt" "$out" ;;',
         '    *sitemap.xml) cp "$DIR/sitemap.xml" "$out" ;;',
-        '    *) : > "$out" ;;',
+        '    *) if [ -f "$DIR/page/$k" ]; then cp "$DIR/page/$k" "$out"; else',
+        '         # A clean page by default, so the cases about status codes stay about codes.',
+        '         printf "<html><head><link rel=\\"canonical\\" href=\\"%s\\"></head><body>ok</body></html>" "$url" > "$out"; fi ;;',
         '  esac',
+        'fi',
+        'if [ -n "$hdr" ]; then',
+        '  { printf "HTTP/1.1 %s\\r\\n" "$code"',
+        '    target="$(lookup "$orig" "$DIR/redirects.tsv")"',
+        '    case "$code" in 30[1278]) [ -n "$target" ] && printf "Location: %s\\r\\n" "$target" ;; esac',
+        '    [ -f "$DIR/hdr/$ok" ] && cat "$DIR/hdr/$ok"',
+        '    :; } > "$hdr"',
         'fi',
         'printf "%s" "$code"',
       ].join('\n'),
       { encoding: 'utf8', mode: 0o755 },
     )
 
-    const script = SCRIPT.replaceAll('${{ inputs.site-url }}', 'https://example.test')
+    const filled = script.replaceAll('${{ inputs.site-url }}', 'https://example.test')
     try {
-      return spawnSync('bash', ['-c', script], {
+      return spawnSync('bash', ['-c', filled], {
         encoding: 'utf8',
         env: { ...process.env, DIR: dir, PATH: `${bin}:${process.env.PATH}` },
       })
@@ -1146,6 +1499,229 @@ describe("the sitemap step's verdict on what a sitemap lists", () => {
     })
     assert.equal(result.status, 1)
     assert.match(result.stdout, /which answered HTTP 404/)
+  })
+
+  /**
+   * 200 is the envelope (V76); these are the payload (V77). Each case serves a
+   * page the old step passed, because it only read the status code.
+   */
+  const page = (head) => `<html><head>${head}</head><body>text</body></html>`
+  const canon = (u) => `<link rel="canonical" href="${u}">`
+  const PAGE = 'https://example.test/about/'
+  const withPage = (html, headers = {}) =>
+    runStep({
+      robots: ROBOTS,
+      sitemap: loc(PAGE),
+      codes: {
+        'https://example.test/robots.txt': 200,
+        'https://example.test/sitemap.xml': 200,
+        [PAGE]: 200,
+      },
+      pages: html === null ? {} : { [PAGE]: html },
+      headers,
+    })
+
+  it('passes a listed page that is indexable and its own canonical', () => {
+    const result = withPage(page(canon(PAGE)))
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.match(result.stdout, /indexable and self-canonical/)
+  })
+
+  it('passes single quotes and the href before the rel', () => {
+    const url = 'https://example.test/about/'
+    const result = withPage(page(`<link href='${url}' rel='canonical'>`))
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+  })
+
+  it('fails a listed page whose canonical is another URL', () => {
+    const result = withPage(page(canon('https://example.test/')))
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /names https:\/\/example\.test\/ as its canonical/)
+  })
+
+  it('fails a canonical that differs only by the trailing slash', () => {
+    const result = withPage(page(canon('https://example.test/about')))
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /its own canonical, to the character/)
+  })
+
+  it('fails a listed page with no canonical', () => {
+    const result = withPage(page(''))
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /0 canonical links/)
+  })
+
+  it('fails a listed page with a meta robots noindex', () => {
+    const result = withPage(page(`${canon(PAGE)}<meta name="robots" content="noindex, follow">`))
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /meta robots noindex/)
+  })
+
+  it('fails a listed page served with an X-Robots-Tag noindex', () => {
+    const result = withPage(page(canon(PAGE)), { [PAGE]: 'X-Robots-Tag: noindex' })
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /X-Robots-Tag of noindex/)
+  })
+
+  it('passes a robots meta that does not say noindex', () => {
+    const result = withPage(page(`${canon(PAGE)}<meta name="robots" content="index, follow">`), {
+      [PAGE]: 'X-Robots-Tag: all',
+    })
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+  })
+
+  it('fails a listed page that is a meta-refresh stub', () => {
+    const result = withPage(page(`${canon(PAGE)}<meta http-equiv="refresh" content="0; url=/new/">`))
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /meta-refresh redirect/)
+  })
+
+  describe('www and error pages, opt-in', () => {
+    const WWW = stepScript(
+      readFileSync(join(WORKFLOWS, 'production-healthcheck.yml'), 'utf8'),
+      'www redirects to the apex',
+    )
+    const HIDDEN = stepScript(
+      readFileSync(join(WORKFLOWS, 'production-healthcheck.yml'), 'utf8'),
+      'Error pages requested by name answer 404',
+    )
+    const www = (code, redirects = {}) =>
+      runStep({
+        robots: ROBOTS,
+        codes: { 'https://www.example.test/': code },
+        redirects,
+        script: WWW,
+      })
+
+    it('passes when www answers 301 with a Location on the apex', () => {
+      const result = www(301, { 'https://www.example.test/': 'https://example.test/' })
+      assert.equal(result.status, 0, result.stdout + result.stderr)
+    })
+
+    it('passes a 308 too', () => {
+      const result = www(308, { 'https://www.example.test/': 'https://example.test/' })
+      assert.equal(result.status, 0, result.stdout + result.stderr)
+    })
+
+    it('fails when www serves the site itself', () => {
+      const result = www(200)
+      assert.equal(result.status, 1)
+      assert.match(result.stdout, /answered HTTP 200, not 301 or 308/)
+    })
+
+    it('fails a 302 and a 301 that leads somewhere other than the apex', () => {
+      assert.equal(www(302, { 'https://www.example.test/': 'https://example.test/' }).status, 1)
+      const result = www(301, { 'https://www.example.test/': 'https://example.test.evil.test/' })
+      assert.equal(result.status, 1)
+      assert.match(result.stdout, /not the apex/)
+    })
+
+    it('fails a 301 with no Location at all', () => {
+      assert.equal(www(301).status, 1)
+    })
+
+    const hidden = (codes) => runStep({ robots: ROBOTS, codes, script: HIDDEN })
+
+    it('passes when both error pages answer 404 by name', () => {
+      const result = hidden({ 'https://example.test/404.html': 404, 'https://example.test/500.html': 404 })
+      assert.equal(result.status, 0, result.stdout + result.stderr)
+    })
+
+    it('fails when 404.html answers 200 by name', () => {
+      const result = hidden({ 'https://example.test/404.html': 200, 'https://example.test/500.html': 404 })
+      assert.equal(result.status, 1)
+      assert.match(result.stdout, /404\.html answered HTTP 200, not 404/)
+    })
+
+    it('fails when only 500.html is exposed', () => {
+      const result = hidden({ 'https://example.test/404.html': 404, 'https://example.test/500.html': 200 })
+      assert.equal(result.status, 1)
+      assert.match(result.stdout, /500\.html answered HTTP 200/)
+    })
+
+    it('the live sitemap step queues a sitemap index\'s children instead of probing them as pages', () => {
+      const yaml = readFileSync(join(WORKFLOWS, 'production-healthcheck.yml'), 'utf8')
+      assert.match(yaml, /grep -qi '<sitemapindex'[\s\S]*?sitemaps\+=\("\$child"\)/)
+      assert.match(yaml, /already queued[\s\S]*?\*" \$child "\*\) continue/)
+    })
+
+    it('the live sitemap step reads pages the way the offline checker does', () => {
+      const yaml = readFileSync(join(WORKFLOWS, 'production-healthcheck.yml'), 'utf8')
+      assert.match(yaml, /sed -E 's\/<!--[\s\S]*?<\/\[Hh\]\[Ee\]\[Aa\]\[Dd\]>/)
+    })
+
+    describe('sitemap indexes and page markup, run through the step', () => {
+      const idx = (...children) =>
+        `<sitemapindex>${children.map((c) => `<sitemap><loc>${c}</loc></sitemap>`).join('')}</sitemapindex>`
+      const urlset = (...locs) => `<urlset>${locs.map((l) => `<url><loc>${l}</loc></url>`).join('')}</urlset>`
+      const CHILD = 'https://example.test/pages.xml'
+      const run = (sitemap, pages = {}, extra = {}) =>
+        runStep({
+          robots: ROBOTS,
+          sitemap,
+          codes: {
+            'https://example.test/robots.txt': 200,
+            'https://example.test/sitemap.xml': 200,
+            [CHILD]: 200,
+            [PAGE]: 200,
+            ...extra,
+          },
+          pages,
+        })
+
+      it('follows an index to its child sitemap and checks the pages there', () => {
+        const result = run(idx(CHILD), { [CHILD]: urlset(PAGE) })
+        assert.equal(result.status, 0, result.stdout + result.stderr)
+        assert.match(result.stdout, /1 URL\(s\) listed/)
+      })
+
+      it('does not probe the child sitemap as a page', () => {
+        const result = run(idx(CHILD), { [CHILD]: urlset(PAGE) })
+        assert.doesNotMatch(result.stdout + result.stderr, /0 canonical links/)
+      })
+
+      it('fails a page listed by a child sitemap that is noindex', () => {
+        const result = run(idx(CHILD), {
+          [CHILD]: urlset(PAGE),
+          [PAGE]: page(`${canon(PAGE)}<meta name="robots" content="noindex">`),
+        })
+        assert.equal(result.status, 1)
+        assert.match(result.stdout, /meta robots noindex/)
+      })
+
+      it('ends on an index that lists itself', () => {
+        const result = run(idx('https://example.test/sitemap.xml', CHILD), { [CHILD]: urlset(PAGE) })
+        assert.equal(result.status, 0, result.stdout + result.stderr)
+      })
+
+      it('fails an empty index', () => {
+        const result = run('<sitemapindex></sitemapindex>')
+        assert.equal(result.status, 1)
+        assert.match(result.stdout, /contains no <loc> entries/)
+      })
+
+      it('ignores a commented-out noindex and canonical', () => {
+        const html = page(
+          `<!-- <meta name="robots" content="noindex"> ${canon('https://example.test/old/')} -->${canon(PAGE)}`,
+        )
+        const result = run(urlset(PAGE), { [PAGE]: html })
+        assert.equal(result.status, 0, result.stdout + result.stderr)
+      })
+
+      it('ignores a canonical that appears only after </head>', () => {
+        const html = `<html><head>${canon(PAGE)}</head><body>${canon('https://example.test/x/')}</body></html>`
+        const result = run(urlset(PAGE), { [PAGE]: html })
+        assert.equal(result.status, 0, result.stdout + result.stderr)
+      })
+    })
+
+    it('both steps are off unless their input is true', () => {
+      const yaml = readFileSync(join(WORKFLOWS, 'production-healthcheck.yml'), 'utf8')
+      assert.match(yaml, /if: \$\{\{ !cancelled\(\) && inputs\.expect-www-redirect \}\}/)
+      assert.match(yaml, /if: \$\{\{ !cancelled\(\) && inputs\.expect-error-pages-hidden \}\}/)
+      assert.match(yaml, /expect-www-redirect:\n(?:(?!\n      \S)[\s\S])*?default: false/)
+      assert.match(yaml, /expect-error-pages-hidden:\n(?:(?!\n      \S)[\s\S])*?default: false/)
+    })
   })
 })
 

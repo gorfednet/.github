@@ -1,0 +1,47 @@
+# Monthly dependency PRs for this repository's workflows, everything grouped into one.
+# Security updates are grouped too (applies-to: security-updates), so one advisory
+# wave is one PR. The only npm project is the ship-bot mutation harness.
+
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /ship-bot/mutation
+    schedule:
+      interval: monthly
+      day: monday
+    open-pull-requests-limit: 1
+    groups:
+      npm:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+          - major
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/*"]
+    schedule:
+      interval: monthly
+      day: monday
+    open-pull-requests-limit: 1
+    # Kit pins move only through our own kit refresh PRs, never Dependabot.
+    # It reads the kit-v0.x tags as plain 0.x, so any version range would also hide real kit upgrades.
+    ignore:
+      - dependency-name: 'gorfednet/.github'
+    groups:
+      actions:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+          - major
+      actions-security:
+        applies-to: security-updates
+        patterns:
+          - '*'

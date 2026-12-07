@@ -1,0 +1,165 @@
+/**
+ * Which draft pull requests are the bot's to mark ready (owner, 11 November
+ * 2026, fleet close-out item R6: 30 `worktree-*` drafts opened by builder jobs
+ * sat still because their session could not run `gh pr ready` or add a label).
+ *
+ * A draft is the bot's when its `## Next` section's first unchecked line is a
+ * merge instruction and no unchecked line there says to wait. Everything here
+ * is pure; the gates and the writes are in bot.mjs. (A docs-only branch was
+ * cut on 11 November 2026 after five review rounds of edge cases; it can be
+ * its own pull request later.)
+ */
+import { HOLD_LABEL } from './config.mjs'
+
+/** The line starts with the instruction: "fix the merge conflict" and "owner picks the merge strategy" name merge and are not one. */
+const MERGE_INSTRUCTION = /^\W*(merge|open the pr)\b/i
+/** "Merge later" or "merge once the owner answers" starts with merge and is not an instruction to. One `once` clause is set aside first: ONCE_OWN_GATES_CLEAN below. */
+const NOT_YET = /\b(not|no|don[’']?t|dont|never|wait|until|unless|after|before|hold|once|when|as soon as|if|yet|later)\b/i
+/** "Merge main into the branch" merges something into the branch, not the pull request. */
+const MERGE_OF_SOMETHING = /\b(main|master|origin|upstream|into|from|branch|rebase|conflicts?)\b/i
+/**
+ * "Merge once gates are clean" waits on nothing but this pull request's own
+ * gates, which the bot reads before it marks a draft ready anyway, so that one
+ * clause is no "later" (plan row 1.134: 24 drafts with this wording sat for 90
+ * minutes on 28 November 2026). The clause is narrow on purpose. `once` must
+ * be followed at once by the gates themselves (gates, checks or CI, with
+ * "and review" if wanted), then by clean, green or pass, and the clause must
+ * end the line: only a full stop or closing markdown may follow. A comma, a
+ * colon or a bracket after it can open a second condition under the same
+ * `once` ("once gates are clean, and PR 118 has merged"), so none of them
+ * ends the clause. "Once the owner says gates are clean", "once PR 118 gates
+ * are clean" and "once checks pass on PR 118" don't match either, so their
+ * `once` still means later. Only the clause is set aside; what comes before
+ * it is read by NOT_YET and MERGE_OF_SOMETHING as before.
+ */
+const ONCE_OWN_GATES_CLEAN =
+  /\bonce\s+(?:all\s+)?(?:the\s+)?(?:gates|checks|ci)(?:\s+and\s+(?:the\s+)?review)?\s+(?:(?:are|is)\s+(?:all\s+|both\s+)?(?:clean|green)|pass(?:es)?|ha(?:ve|s)\s+passed)(?=[\s.*_`]*$)/i
+export const isMergeInstruction = (line) => {
+  if (!MERGE_INSTRUCTION.test(line)) return false
+  const rest = line.replace(ONCE_OWN_GATES_CLEAN, ' ')
+  return !NOT_YET.test(rest) && !MERGE_OF_SOMETHING.test(rest)
+}
+
+/**
+ * Cheap filters on a draft, mirroring gates.mjs ineligibleReason without the
+ * draft and label checks. Dependabot is named on its own, besides the author
+ * allowlist: its drafts are never the bot's whatever the config says.
+ */
+export function draftIneligibleReason(pr, repo, defaultBranch, allowedAuthors) {
+  const labels = (pr.labels ?? []).map((l) => l.name)
+  const login = pr.user?.login ?? '(unknown)'
+  if (pr.state && pr.state !== 'open') return 'not open'
+  if (!pr.draft) return 'not a draft'
+  if (repo.draftReady === false) return 'draftReady is off for this repo'
+  if (labels.includes(HOLD_LABEL)) return `labelled ${HOLD_LABEL}`
+  if (/^dependabot(\[bot\])?$/i.test(login)) return 'opened by Dependabot'
+  if (!allowedAuthors.includes(login)) return `author ${login} is not allowlisted`
+  if (!defaultBranch || pr.base?.ref !== defaultBranch) return `base ${pr.base?.ref} is not the default branch ${defaultBranch}`
+  if ((pr.head?.repo?.full_name ?? '').toLowerCase() !== repo.slug.toLowerCase()) return 'head is in another repository (fork)'
+  if (!pr.head?.sha) return 'no head sha'
+  return null
+}
+
+/**
+ * Paths whose change alters what merges unattended, or how: CI and the shared
+ * actions, the bot, the gate scripts and their libraries, the reviewer's and
+ * agents' briefs, the janitor and the capacity starter. A draft touching any
+ * of them is never the bot's to mark ready (plan row 1.12, Fable review of 13
+ * November 2026, finding 3): a builder's own `## Next` line could otherwise
+ * ready, merge and deploy a change to its own gates. A person labels such a
+ * pull request after reading it.
+ *
+ * A prefix ending in `/` names a directory at any depth below it (and the
+ * bare name, a symlink or submodule); anything else names one file at the
+ * root. BASENAMES match at any depth. Matching ignores case, since a clone on
+ * a case-insensitive disk lands `Ship-bot/x` on `ship-bot/x`.
+ */
+export const CONTROL_PLANE_PATHS = ['.github/', '.claude/', 'ship-bot/', 'scripts/gates/', 'scripts/lib/', 'scripts/review-status.mjs', 'janitor/', 'capacity/', 'verification-kit/']
+/** Rules files every reviewer or session reads as house rules, wherever they sit. */
+export const CONTROL_PLANE_BASENAMES = ['REVIEW.md', 'CLAUDE.md', 'AGENTS.md', 'SKILL.md', 'canaries.json']
+/**
+ * In gorfednet/.github every script is fleet control plane: deploy-mode repos
+ * check it out at main and run its deploy scripts with their secrets, reading
+ * their per-site safety settings from fleet.json. templates/ holds the
+ * canonical verification kit every project's refresh-kit pulls from main.
+ * The reviewed copy of `~/.claude` (rules, agents, skills, settings) is
+ * `control/claude-home/` in gorfednet/ops since plan row 1.30 moved it out of
+ * public .github's `docs/claude-home/`: Desk copies merged files listed in the
+ * PR's `## Next` into the live `~/.claude`, so a change there changes the rules
+ * every session runs on (.github PR 192, weekly lessons). The old .github path
+ * stays listed, so a file put back there still needs Desk's label. The hooks
+ * stayed in .github under `scripts/claude-hooks/`, which `scripts/` covers.
+ */
+const REPO_EXTRA = {
+  'gorfednet/.github': ['scripts/', 'fleet.json', 'templates/', 'docs/claude-home/'],
+  // Ops installs run as root on the house hosts (plan row 3.20f): `update-ops` runs the install steps in hosts/ and infra/, and
+  // they copy scripts/, the inventory and the policy files to the hosts' /opt and systemd. A change to any of them changes what
+  // root runs on a host once the owner installs it, so it merges only on a clean review of its head. A host README under
+  // hosts/ counts too, and so do control/ship-bot-patches/ rows, which the owner applies to the live ship-bot config: prefixes can't tell it from an install step.
+  'gorfednet/ops': ['control/claude-home/', 'control/ship-bot-patches/', 'hosts/', 'infra/', 'scripts/', 'inventory-patches/', 'credentials.json', 'rotations.json', 'crawler-policy.json', 'cta-sites.json'],
+}
+
+export function touchesControlPlane(path, slug = '') {
+  const p = path.replace(/^\.?\//, '').toLowerCase()
+  const prefixes = [...CONTROL_PLANE_PATHS, ...(REPO_EXTRA[slug.toLowerCase()] ?? [])].map((x) => x.toLowerCase())
+  if (prefixes.some((x) => (x.endsWith('/') ? p.startsWith(x) || p === x.slice(0, -1) : p === x))) return true
+  const base = p.split('/').pop()
+  return CONTROL_PLANE_BASENAMES.some((b) => b.toLowerCase() === base)
+}
+
+/**
+ * Which changed files are control-plane paths. Each entry is a pulls/files
+ * item; a rename counts by both its old and new name, so moving a gate out of
+ * `scripts/gates/` is caught too. An entry without a filename is a shape the
+ * bot cannot judge, so it is returned as a hit (fail closed).
+ */
+export function controlPlaneFiles(files, slug = '') {
+  if (!Array.isArray(files)) return ['(file list unreadable)']
+  const hits = []
+  for (const f of files) {
+    const names = [f?.filename, f?.previous_filename].filter((n) => typeof n === 'string' && n)
+    if (!names.length) hits.push('(entry with no filename)')
+    for (const n of names) if (touchesControlPlane(n, slug)) hits.push(n)
+  }
+  return [...new Set(hits)]
+}
+
+/** Every line under `## Next` up to the next heading, blank lines dropped. */
+export function nextSectionLines(body) {
+  const lines = String(body ?? '').split(/\r?\n/)
+  const start = lines.findIndex((l) => /^##\s+Next\s*$/i.test(l.trim()))
+  if (start < 0) return []
+  const out = []
+  for (const line of lines.slice(start + 1)) {
+    if (/^##?\s/.test(line)) break
+    if (line.trim()) out.push(line)
+  }
+  return out
+}
+
+/** The `- [ ]` items under `## Next`, in order. */
+export const uncheckedNextItems = (body) =>
+  nextSectionLines(body)
+    .map((l) => /^\s*[-*]\s+\[ \]\s+(.*\S)/.exec(l)?.[1])
+    .filter(Boolean)
+
+/** The text of the first `- [ ]` line under `## Next`, or null when there is no such section or line. */
+export const firstNextItem = (body) => uncheckedNextItems(body)[0] ?? null
+
+/** Any line under `## Next` that is not a done item and hands the decision to a person: the bot refuses the whole draft. Prose counts, a `- [x]` does not. */
+const WAIT_WORDS = /\b(do not|don[’']?t|dont|wait|hold|owner|needs? (a )?decision|decision needed|decide)\b/i
+
+/**
+ * Why this draft is the bot's to mark ready, or why it is refused.
+ * `{claim}` names the line that took it; `{refused}` names the line that
+ * stopped it; `{}` is a draft the rule does not cover.
+ */
+export function draftClaim(pr) {
+  const waiting = nextSectionLines(pr.body)
+    .filter((l) => !/^\s*(?:[-*]|\d+[.)])\s+\[[xX]\]/.test(l))
+    .find((l) => WAIT_WORDS.test(l))
+  if (waiting) return { refused: `## Next says "${waiting.replace(/^\s*(?:[-*+]|\d+[.)])?\s*(?:\[ \])?\s*/, '').slice(0, 80)}"` }
+  const first = uncheckedNextItems(pr.body)[0]
+  if (first && isMergeInstruction(first)) return { claim: `## Next says "${first.slice(0, 80)}"` }
+  return {}
+}

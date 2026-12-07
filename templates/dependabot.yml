@@ -1,4 +1,6 @@
 # Monthly dependency PRs — copy to each repo as `.github/dependabot.yml`.
+# The `*-security` groups (applies-to: security-updates) make one advisory wave one PR per
+# ecosystem. Drop the npm entry for a repository with no package.json.
 
 version: 2
 updates:
@@ -16,13 +18,21 @@ updates:
           - minor
           - patch
           - major
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
 
   - package-ecosystem: github-actions
-    directory: /
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: monthly
       day: monday
     open-pull-requests-limit: 1
+    # Kit pins move only through our own kit refresh PRs, never Dependabot.
+    # It reads the kit-v0.x tags as plain 0.x, so any version range would also hide real kit upgrades.
+    ignore:
+      - dependency-name: 'gorfednet/.github'
     groups:
       actions:
         patterns:
@@ -31,3 +41,7 @@ updates:
           - minor
           - patch
           - major
+      actions-security:
+        applies-to: security-updates
+        patterns:
+          - '*'

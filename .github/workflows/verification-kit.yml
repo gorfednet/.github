@@ -24,9 +24,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -38,24 +38,68 @@ jobs:
       # (the runner image ships a Chrome source this build has no use for), the
       # install may not.
       - name: Install ripgrep
+        # From the release tarball, not apt: on 11 November 2026 ubuntu-latest
+        # moved to the 26.04 image, which ships no rg and whose apt could not
+        # resolve security.ubuntu.com, and 24.04's apt hung the same way. Every
+        # kit run from 9:02 AM ET that day, main included, failed here. The
+        # tarball is pinned by version and sha256.
+        env:
+          RG_VERSION: 14.1.1
+          RG_SHA256: 4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
         run: |
           set -euo pipefail
           if ! command -v rg >/dev/null 2>&1; then
-            sudo apt-get update -qq || echo "apt-get update reported errors; continuing"
-            sudo apt-get install -y -qq ripgrep
+            curl -fsSL -o /tmp/rg.tgz "https://github.com/BurntSushi/ripgrep/releases/download/${RG_VERSION}/ripgrep-${RG_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+            echo "${RG_SHA256}  /tmp/rg.tgz" | sha256sum -c -
+            tar -xzf /tmp/rg.tgz -C /tmp
+            sudo install -m 0755 "/tmp/ripgrep-${RG_VERSION}-x86_64-unknown-linux-musl/rg" /usr/local/bin/rg
           fi
           rg --version | head -1
 
-      - name: Unit and behavioural tests
+      # The footer-alignment checker is measured in a real browser, and its browser
+      # suite skips itself without one. ci-tool-tests.sh below fails on any skip (its
+      # third argument is 0), so a missing Chromium is red, not green. No --with-deps:
+      # apt could not resolve on this image on 11 November 2026 (see Install ripgrep),
+      # and the ubuntu runner image carries Chromium's libraries. The browser is cached
+      # by Playwright version.
+      - name: Cache Chromium for the footer-alignment browser tests
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-v1-1.64.1-chromium
+
+      - name: Chromium for the footer-alignment browser tests
         run: |
-          node --test --test-reporter=spec \
-            'templates/verification-kit/test/*.test.mjs'
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pw"
+          cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright-core@1.64.1
+          npx playwright-core install chromium
+          echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
+          echo "FOOTER_ALIGN_BROWSER=1" >> "$GITHUB_ENV"
+
+      # One TAP run gives the kit suite's result and its executed count
+      # (plan row 1.219). The counts come from node:test's own summary, never a
+      # grep of `ok` lines, and the same script runs the other suites in
+      # tool-tests.yml. Floor: 5 under the 605 tests a real run reports
+      # (29 files). An empty glob, a failure, a cancel or a todo fails it.
+      - name: Unit and behavioural tests
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci-tool-tests.sh templates/verification-kit 600 0
+
+      # No workflow here may install Playwright without an exact version (plan row 1.250).
+      - name: Playwright installs are pinned
+        if: ${{ !cancelled() }}
+        run: node templates/verification-kit/bin/check-playwright-pinned.mjs
 
       # Guards on this repository's own workflows. Every project inherits its
       # CI from one of them, so a gap here is a gap in fifteen places.
       - name: Org workflow guards
         if: ${{ !cancelled() }}
-        run: node --test --test-reporter=spec 'test/*.test.mjs'
+        # Floor: 5% under the 1,788 tests the runner executes (59 files; a local run counts about 26 fewer because the rg half of noSmbGuard skips without rg on PATH), so a
+        # deleted file or a skipped suite is red, not green (plan row 1.219).
+        run: bash scripts/ci-tool-tests.sh . 1699 0
 
       # The shared deploy helper's own suite, which nothing ran until now. Every
       # static site in the fleet sources this script from a sibling checkout, so
@@ -82,6 +126,20 @@ jobs:
       - name: Site deploy build-stamp guard
         if: ${{ !cancelled() }}
         run: bash scripts/test-site-deploy-build-stamp.sh
+
+      # The Cloudflare Pages backend: which backend a fleet.json row selects, the
+      # upload guard (what nginx denies and Pages cannot), the token file, the
+      # analytics origin and the wrangler pin. wrangler is a stand-in; nothing is
+      # contacted. The suite asserts its own executed-check floor.
+      - name: Site deploy Cloudflare Pages backend
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-site-deploy-pages.sh
+
+      # The gate wrappers on PATH: GITHUB_REPOSITORY and GH_TOKEN derived from the
+      # clone, and --repo passed to every gate so none of them can read another repo.
+      - name: Gate wrappers derive the repository and pass --repo
+        if: ${{ !cancelled() }}
+        run: bash scripts/gates/test/gate-env.test.sh
 
       # The backlog's shape, enforced. A `reviewBy` that has passed is printed as
       # a warning and does not fail this step: the calendar is not something a
@@ -119,6 +177,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/gates/check-closing-keywords.mjs
 
+      # Plan row 5.4. The rules, skills, agent briefs and memory indexes here are
+      # read by sessions as instructions, so a retired tool (Cursor, Bugbot,
+      # coordinator sessions) or a model outside the roster written into one is
+      # obeyed until someone notices. History passes only through the script's
+      # allowlist, each entry with its reason; an empty scope fails.
+      - name: No retired terms or off-roster models in rules, skills, agents or memory
+        if: ${{ !cancelled() }}
+        run: node scripts/check-rules-drift.mjs
+
       - name: FLEET.md matches the registry it is generated from
         if: ${{ !cancelled() }}
         run: node scripts/write-fleet-md.mjs --check
@@ -154,29 +221,6 @@ jobs:
           echo "parsed $count file(s)"
           if [ "$count" -lt 8 ]; then
             echo "::error::Only $count workflow file(s) parsed; the glob has stopped matching."
-            exit 1
-          fi
-
-      # The suite above is itself a check, and a glob that stops matching would
-      # make it exit 0 having run nothing — the exact failure
-      # assert-tests-executed exists to catch. So count its own tests.
-      - name: Assert the kit's tests actually ran
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          count=$(node --test --test-reporter=tap \
-            'templates/verification-kit/test/*.test.mjs' \
-            | grep -c '^ *ok ' || true)
-          echo "executed $count assertions"
-          # Raised from 50 to 250 when v0.37.0 took the suite to 292. The floor
-          # is meant to catch a glob that stopped matching, and at 50 it would
-          # have passed with five of the sixteen test files deleted — a floor
-          # that far under the real count is a number, not a gate. The consumer
-          # gate in actions/verification-gate/action.yml already asks 250, so
-          # this brings the kit's own runner up to what it demands of others.
-          if [ "$count" -lt 250 ]; then
-            echo "::error::The kit's own suite executed $count tests, expected at least 250." \
-                 "A glob that matches nothing exits 0 having proven nothing."
             exit 1
           fi
 
@@ -240,6 +284,13 @@ jobs:
         # No waiver. Until 2026-10-20 it allowed 'Docker/nginx/conf.d' for
         # infra/nginx/CAPTURE.json's sourcePath, which went with the vhost record.
         run: node templates/verification-kit/bin/check-machine-paths.mjs
+
+      # This repository's only spec copy is a test fixture, which the checker
+      # skips, so this reports "none". What it holds is the wiring: the checker
+      # runs against a real index on every pull request.
+      - name: No stale AI Use Levels copy in this repo
+        if: ${{ !cancelled() }}
+        run: node templates/verification-kit/bin/check-ai-use-version.mjs
 
       # The shared rules are cited from fifteen repositories, so a gap or a
       # duplicate here dangles someone else's code comment.

@@ -26,8 +26,10 @@
  * out without moving it out of here fails.
  */
 export const SELF_APPLIED = [
+  'check-ai-use-version.mjs',
   'check-backlog.mjs',
   'check-machine-paths.mjs',
+  'check-playwright-pinned.mjs',
   'check-rule-citations.mjs',
   'check-tracked-artifacts.mjs',
 ]
@@ -52,10 +54,16 @@ export const NOT_APPLICABLE = {
     'Files a scheduled report\u2019s findings as issues. This repository runs no such report, and filing issues is not a check.',
   'check-error-pages.mjs':
     'Wants a publish root containing 404.html and 500.html. This repository publishes no site.',
+  'check-footer-alignment.mjs':
+    'Measures a site\u2019s footer in a browser at six widths. This repository publishes no site and has no footer.',
   'check-kit-drift.mjs':
     'Compares a vendored copy against upstream. Here the kit IS upstream, so it would compare the canonical copy with itself.',
   'check-live-og-image.mjs':
     'Fetches a card from a running origin. There is no origin for an org repository.',
+  'check-sitemap-pages.mjs':
+    'Reads the pages a sitemap lists in a publish root. This repository publishes no site and no sitemap.',
+  'check-privacy-date.mjs':
+    'Reads a site\'s privacy page and its shown date across a pull request. This repository publishes no privacy page.',
   'check-og-image.mjs':
     'Wants a social card in a publish root. This repository publishes no site.',
   'check-page-metadata.mjs':

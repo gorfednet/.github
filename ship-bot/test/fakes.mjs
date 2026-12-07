@@ -26,6 +26,7 @@ export function makePr(overrides = {}) {
   const number = overrides.number ?? 7
   return {
     number,
+    title: 'Fix the thing',
     state: 'open',
     draft: false,
     labels: [{ name: 'ready-to-merge' }],
@@ -43,11 +44,13 @@ export const greenRuns = (names = ['check / check'], startedAt = '2026-10-09T12:
   names.map((name) => ({ name, status: 'completed', conclusion: 'success', started_at: startedAt }))
 
 export class FakeGitHub {
-  constructor({ pulls = [makePr()], pullsBySlug = undefined, runs = greenRuns(), runsBySha = undefined, statuses = [], reviews = [], comments = [], events = [], threads = [], files = [], mergedPulls = [], mergedPullsBySlug = undefined } = {}) {
+  constructor({ pulls = [makePr()], pullsBySlug = undefined, runs = greenRuns(), runsBySha = undefined, statuses = [], reviews = [], comments = [], events = [], threads = [], files = [], mergedPulls = [], mergedPullsBySlug = undefined, workflowRuns = [] } = {}) {
     this.pulls = pulls
     /** Optional: a separate list of pull requests per repository. */
     this.pullsBySlug = pullsBySlug
     this.runs = runs
+    /** Workflow runs on the head (id, workflow_id, event, head_sha, status, conclusion), for superseded cancels. */
+    this.workflowRuns = workflowRuns
     /** Optional: check runs per head sha (falls back to `runs`). --validate reads several heads. */
     this.runsBySha = runsBySha
     /** Merged pull requests, newest first, for --validate. */
@@ -61,7 +64,17 @@ export class FakeGitHub {
     this.files = files
     this.calls = []
     this.writes = []
+    /** Tag names the repository already has, for a release repo's version check. */
+    this.tags = []
     this.mergeResult = () => ({ merged: true, sha: MERGE })
+    /** Each repository's default-branch head, for a hotfix's check; PARENT unless a test sets it. */
+    this.branchSha = PARENT
+    /** GitHub's compare status of main...head for a release; 'ahead' unless a test sets it. */
+    this.compare = 'ahead'
+    /** Compare statuses by `base...head`, for --record-deployed; a pair not listed falls back to `compare` against main. */
+    this.compares = {}
+    /** Changed paths by `base...head`, for compareFiles (--record-deployed on a pausedIfChanged row); null means GitHub's list is partial, an Error is thrown. */
+    this.compareFileLists = {}
     /** Called on each getPull; lets a test move the head between reads. */
     this.onGetPull = null
   }
@@ -93,7 +106,7 @@ export class FakeGitHub {
 
   async listPullFiles(slug, n) {
     this.log('listPullFiles', slug, n)
-    return this.files.map((filename) => ({ filename }))
+    return this.files.map((f) => (typeof f === 'string' ? { filename: f } : f))
   }
 
   async listCheckRuns(slug, sha) {
@@ -101,9 +114,58 @@ export class FakeGitHub {
     return structuredClone(this.runsBySha?.[sha] ?? this.runs)
   }
 
-  async listMergedPulls(slug, limit) {
-    this.log('listMergedPulls', slug, limit)
-    return structuredClone((this.mergedPullsBySlug?.[slug] ?? this.mergedPulls).slice(0, limit))
+  async listWorkflowRuns(slug, sha) {
+    this.log('listWorkflowRuns', slug, sha)
+    return structuredClone(this.workflowRunsBySha?.[sha] ?? this.workflowRuns ?? [])
+  }
+
+  async getBranchSha(slug, branch) {
+    this.log('getBranchSha', slug, branch)
+    if (branch !== 'main') throw new Error(`the fake has only main, not ${branch}`)
+    if (this.branchSha instanceof Error) throw this.branchSha
+    return this.branchSha
+  }
+
+  async compareStatus(slug, base, head) {
+    this.log('compareStatus', slug, base, head)
+    const pair = this.compares[`${base}...${head}`]
+    if (pair instanceof Error) throw pair
+    if (pair !== undefined) return pair
+    if (base !== 'main') throw new Error(`the fake compares only against main, not ${base}`)
+    return this.compare
+  }
+
+  async listRulesets(slug) {
+    this.log('listRulesets', slug)
+    if (this.rulesets instanceof Error) throw this.rulesets
+    return structuredClone(this.rulesets ?? [])
+  }
+
+  /** Every file path at a ref (the check of a literal pausedIfChanged list, plan row 1.173); null is a list GitHub cut short. */
+  async listTreePaths(slug, ref) {
+    this.log('listTreePaths', slug, ref)
+    if (this.treePaths instanceof Error) throw this.treePaths
+    return this.treePaths ?? null
+  }
+
+  async compareFiles(slug, base, head) {
+    this.log('compareFiles', slug, base, head)
+    const list = this.compareFileLists[`${base}...${head}`]
+    if (list instanceof Error) throw list
+    if (list === undefined) throw new Error(`the fake has no file list for ${base}...${head}`)
+    return list
+  }
+
+  async getMergedPullAtHead(slug, branch) {
+    this.log('getMergedPullAtHead', slug, branch)
+    return this.headPull ? structuredClone(this.headPull) : null
+  }
+
+  async listMergedPulls(slug, limit, label, base) {
+    this.log('listMergedPulls', slug, ...(label ? [limit, label] : [limit]))
+    const all = this.mergedPullsBySlug?.[slug] ?? this.mergedPulls
+    const kept = all.filter((p) => (!label || p.labels?.some((l) => l.name === label)) && (!base || !p.base || p.base.ref === base))
+    return structuredClone(kept.slice(0, limit))
   }
 
   async listStatuses(slug, sha) {
@@ -114,6 +176,35 @@ export class FakeGitHub {
   async listReviews(slug, n) {
     this.log('listReviews', slug, n)
     return structuredClone(this.reviews)
+  }
+
+  /** `versionFile` is the text at every ref, or a function of the ref; null is a missing file, an Error is thrown. */
+  async getFileText(slug, path, ref) {
+    this.log('getFileText', slug, path, ref)
+    const text = typeof this.versionFile === 'function' ? this.versionFile(ref) : (this.versionFile ?? null)
+    if (text instanceof Error) throw text
+    return text
+  }
+
+  async getWorkflowRun(slug, runId) {
+    this.log('getWorkflowRun', slug, runId)
+    return structuredClone(this.workflowRun ?? null)
+  }
+
+  async listRunJobs(slug, runId) {
+    this.log('listRunJobs', slug, runId)
+    return structuredClone(this.runJobs ?? [])
+  }
+
+  async listTags(slug) {
+    this.log('listTags', slug)
+    return [...this.tags]
+  }
+
+  async createRelease(slug, rel) {
+    this.log('createRelease', slug, rel)
+    this.writes.push({ name: 'createRelease', slug, release: rel })
+    return { id: 1 }
   }
 
   async listIssueComments(slug, n) {
@@ -136,6 +227,42 @@ export class FakeGitHub {
     this.writes.push({ name: 'createComment', slug, n, body })
     this.comments.push({ pr: n, body, created_at: '2026-10-09T12:00:00Z', user: { login: 'gorfednet' } })
     return { id: this.comments.length }
+  }
+
+  async addLabels(slug, n, labels) {
+    this.log('addLabels', slug, n, labels)
+    this.writes.push({ name: 'addLabels', slug, n, labels })
+    const pr = this.pullsFor(slug).find((p) => p.number === n)
+    for (const name of labels) if (!pr.labels.some((l) => l.name === name)) pr.labels.push({ name })
+    return pr.labels
+  }
+
+  async removeLabel(slug, n, label) {
+    this.log('removeLabel', slug, n, label)
+    this.writes.push({ name: 'removeLabel', slug, n, label })
+    const pr = this.pullsFor(slug).find((p) => p.number === n)
+    pr.labels = pr.labels.filter((l) => l.name !== label)
+    return pr.labels
+  }
+
+  /** Annotations per check run id (`this.annotations`); none by default, as on a plain cancel. */
+  async listCheckRunAnnotations(slug, checkRunId) {
+    this.log('listCheckRunAnnotations', slug, checkRunId)
+    return structuredClone(this.annotations?.[checkRunId] ?? [])
+  }
+
+  async rerunFailedJobs(slug, runId) {
+    this.log('rerunFailedJobs', slug, runId)
+    this.writes.push({ name: 'rerunFailedJobs', slug, runId })
+    return null
+  }
+
+  async markReady(nodeId) {
+    this.log('markReady', nodeId)
+    this.writes.push({ name: 'markReady', nodeId })
+    const pr = Object.values(this.pullsBySlug ?? { x: this.pulls }).flat().find((p) => p.node_id === nodeId)
+    if (pr) pr.draft = false
+    return true
   }
 
   async mergePull(slug, n, opts) {
@@ -178,7 +305,7 @@ export function makeRunner({ handle, changed = ['index.html'] } = {}) {
         if (sub === 'checkout') runner.head = cmd.args.at(-1)
         if (sub === 'rev-parse' && cmd.args[3] === 'HEAD') return ok(`${runner.head}\n`)
         if (sub === 'rev-parse' && cmd.args[3].endsWith('^1')) return ok(`${PARENT}\n`)
-        if (sub === 'diff') return ok(`${changed.join('\n')}\n`)
+        if (sub === 'diff' || sub === 'ls-tree') return ok(changed.map((f) => `${f}\0`).join(''))
       }
       return ok()
     },
@@ -194,6 +321,8 @@ export function makeRunner({ handle, changed = ['index.html'] } = {}) {
 
 /** A repo entry for tests; override anything. */
 export function repoEntry(overrides = {}) {
+  // The deploy-mechanics tests deploy on every merge; the release gate (plan row 1.25) has its own tests with deployOn "release".
+  const onMerge = (overrides.mode ?? 'deploy') === 'deploy' && overrides.deployOn === undefined ? { deployOn: 'merge', deployOnMergeReason: 'test fixture: deploy mechanics' } : {}
   return {
     slug: SLUG,
     dir: 'site',
@@ -205,6 +334,7 @@ export function repoEntry(overrides = {}) {
     envFiles: ['.deploy-env'],
     setup: [{ name: 'install', command: ['npm', 'ci'] }],
     deploy: [{ name: 'site', command: ['make', 'deploy'] }],
+    ...onMerge,
     ...overrides,
   }
 }
@@ -214,7 +344,7 @@ export function repoEntry(overrides = {}) {
  * `run()` that performs one bot pass with a fresh StateStore read from disk,
  * the way consecutive launchd runs would.
  */
-export function scenario({ repos = [repoEntry()], configOverrides = {}, github = new FakeGitHub(), runner = makeRunner(), now = '2026-10-09T12:00:00Z' } = {}) {
+export function scenario({ repos = [repoEntry()], configOverrides = {}, github = new FakeGitHub(), runner = makeRunner(), now = '2026-10-09T12:00:00Z', machine = { load: 1, cores: 10 } } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ship-bot-test-'))
   for (const r of repos) {
     const src = join(home, 'src', r.dir)
@@ -248,6 +378,8 @@ export function scenario({ repos = [repoEntry()], configOverrides = {}, github =
     runner,
     clock,
     logs,
+    /** What the bot reads as this Mac's load; a test may reassign the fields between passes. */
+    machine,
     statePath: join(config.stateDir, 'state.json'),
     state() {
       return new StateStore(join(config.stateDir, 'state.json')).load()
@@ -264,10 +396,20 @@ export function scenario({ repos = [repoEntry()], configOverrides = {}, github =
         token: TOKEN,
         baseEnv: { PATH: '/usr/bin:/bin', HOME: home },
         nodePath: '/fake/node',
+        machineLoad: () => ({ ...s.machine }),
         log: (level, text) => logs.push(`${level} ${text}`),
         ...extra,
       })
     },
   }
   return s
+}
+
+/**
+ * Verdict comments for a PR reviewed past the round cap whose third head was clean, so rule 1.350's 3-head stop (row 1.373)
+ * doesn't apply: tests of the relief round read the review gate alone. The last head is HEAD.
+ */
+export function pastCapVerdicts(pr = 7) {
+  const v = (head, findings, blocking, i) => ({ pr, user: { login: 'github-actions[bot]' }, created_at: `2026-12-06T0${i}:00:00Z`, body: `<!-- claude-review head=${head} findings=${findings} blocking=${blocking} -->` })
+  return [v('1'.repeat(40), 1, 1, 1), v('2'.repeat(40), 1, 1, 2), v('3'.repeat(40), 0, 0, 3), v('4'.repeat(40), 1, 0, 4), v(HEAD, 1, 0, 5)]
 }

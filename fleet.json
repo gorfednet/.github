@@ -156,8 +156,8 @@
       },
       "tierTwoFloor": {
         "workflow": ".github/workflows/verification-kit.yml",
-        "pattern": "-lt 250",
-        "reason": "This repository is the kit rather than a consumer of it, so it has no shared-workflow caller to pass test-report through. Its executed-count floor is the inline comparison on its own kit suite, and the pattern above is verified in the named workflow rather than taken on trust. Raised from 50 to 250 at kit v0.37.0: the suite had grown to 292 executed assertions, so a floor of 50 would have passed with five of sixteen test files deleted. This waiver caught the edit that raised it, which is the behaviour it exists for."
+        "pattern": "ci-tool-tests.sh templates/verification-kit 600",
+        "reason": "This repository is the kit rather than a consumer of it, so it has no shared-workflow caller to pass test-report through. Its executed-count floor is the argument to ci-tool-tests.sh on its own kit suite, read from node:test's TAP summary, and the pattern above is verified in the named workflow rather than taken on trust. Raised from 50 to 250 at kit v0.37.0, then to 476 (5% under the 501 tests a real run reports) at plan row 1.219, to 507 (5% under 534) at plan row 1.215, and to 566 (5 under 571, tightened on the Fable read so the 26 tests row 1.216a added cannot vanish) at plan row 1.216a, and to 600 (5 under the 605 a real run reports) at plan row 1.250. The count of `ok` lines gave way to the TAP summary at plan row 1.219. This waiver caught the edit that raised it, which is the behaviour it exists for."
       }
     },
     {
@@ -206,6 +206,33 @@
       "owner": "gorf",
       "verifiedAt": "2026-10-26",
       "note": "4th Culture's public documents: frameworks (AI Use Levels first, vendored by tag from the public gorfednet/ai-use-levels), public versions of proposals and papers, each at a versioned address with a PDF and a machine-readable spec.json. Cloned from heuristics.4thcltr.com: the same node build, no client JavaScript but the Plausible init and the wordmark. Tier 2: the shared gate asserts an executed floor of 96 over the Vitest report and the verify step 49 over the Playwright smoke (320, 375 and 1440). Vhost live in ops since 2026-10-25; first deploy pending the site copy."
+    },
+    {
+      "slug": "gorfednet/ai-use-levels",
+      "archetype": "tool",
+      "tier": 0,
+      "monitorClass": "tool",
+      "owner": "gorf",
+      "verifiedAt": "2026-11-17",
+      "note": "The AI Use Levels spec: four words that say what one piece of work owes to generative AI. Public. Tier 0 until the verification kit (its pull request 3) and a backlog reach main. Registered by scripts/register-repo.mjs on 2026-11-17 for ship-bot (plan row 5.6a)."
+    },
+    {
+      "slug": "gorfednet/plex-lastfm-sync",
+      "archetype": "tool",
+      "tier": 0,
+      "monitorClass": "tool",
+      "owner": "gorf",
+      "verifiedAt": "2026-11-20",
+      "note": "Keeps Plex 5-star ratings and Last.fm loves in step, in both directions. Public, self-hosted Node.js service with no dependencies. Tier 0 until the verification kit and a backlog reach main. Registered by scripts/register-repo.mjs on 2026-11-20 (plan row 6.6d)."
+    },
+    {
+      "slug": "gorfednet/gorfednet",
+      "archetype": "tool",
+      "tier": 0,
+      "monitorClass": "tool",
+      "owner": "gorf",
+      "verifiedAt": "2026-11-21",
+      "note": "The public GitHub profile: README.md and RESUME.md, prose and links only, no code and no CI. Tier 0 is the honest record. Registered for ship-bot on 2026-11-21 so the Claude reviewer's pull request (gorfednet 9) can merge (plan row 1.81)."
     }
   ]
 }

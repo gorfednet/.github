@@ -5,12 +5,13 @@ on:
     inputs:
       runs-on:
         description: >-
-          Where the job runs, as JSON: a label string or an array of labels, e.g.
-          '["self-hosted","linux","4c-heavy"]' from the caller's HEAVY_RUNS_ON variable. Every
-          CI job runs on the dapyllil pool by default (owner, 2026-10-19), so a caller passes
-          its pool labels; left empty it is GitHub-hosted ubuntu-latest, as before this input
-          existed. A caller routing to the pool must also gate on its pool-liveness preflight,
-          because a label no runner carries is not red, it is queued.
+          Where every job runs, as JSON: a label string or an array of labels, e.g.
+          '["self-hosted","linux","4c-heavy"]'. Optional: left empty, the caller's HEAVY_RUNS_ON
+          variable is used, so no caller has to pass it. A public caller always runs
+          GitHub-hosted, which is free (owner, 2026-11-20: free runners only), whatever this input
+          or the variable say: the pool serves no public repository. A scheduled run's event carries no
+          repository, so that rule can't see one: a public caller on a schedule passes a hosted runs-on
+          itself. A private caller with neither set, or with a hosted name, fails at once with a message that names the fix; no job queues.
         required: false
         type: string
         default: ""
@@ -158,6 +159,17 @@ on:
         required: false
         type: string
         default: ""
+      fail-on-build-edits:
+        description: >-
+          When "true", a step right after the build fails if the build changed any tracked
+          file (`git diff --exit-code`). A build that rewrites its own inputs makes every later
+          step depend on local history (gorfmusic PR 24: CI's libvips named a card differently,
+          the generator rewrote siteMeta.ts, and the canary guarding that file refused to run).
+          Off by default: six repositories hashed rendered output, and a default of true would
+          have turned them red together. Turn it on per repository once its build is clean.
+        required: false
+        type: string
+        default: "false"
       timeout-minutes:
         description: >-
           Minutes before the check job is cancelled. Default 15; raise it for a repository whose
@@ -165,9 +177,72 @@ on:
         required: false
         type: number
         default: 15
+      og-content-addressed:
+        description: >-
+          When "true", the social card's file name must carry a content hash
+          (og-card-<hash12>.png). The host serves images immutable for a year, so
+          a card replaced at a fixed name reaches nobody.
+        required: false
+        type: string
+        default: "false"
+      sitemap-origin:
+        description: >-
+          Production base URL the sitemap lists, no trailing slash. Opts the
+          site in to check-sitemap-pages (V77) against publish-root. Empty
+          skips it; turn it on per site once the site is clean.
+        required: false
+        type: string
+        default: ""
+      sitemap-files:
+        description: >-
+          Space-separated sitemap files under publish-root (repeated
+          --sitemap). Empty uses sitemap.xml.
+        required: false
+        type: string
+        default: ""
+      sitemap-allow-thin:
+        description: >-
+          Space-separated URL paths allowed to be shorter than the word floor
+          (repeated --allow-thin). Write the reason beside the value.
+        required: false
+        type: string
+        default: ""
+      sitemap-min-words:
+        description: >-
+          Visible-word floor for a listed page. Empty uses the checker's 150.
+        required: false
+        type: string
+        default: ""
+      privacy-date-config:
+        description: >-
+          Path to the site's privacy-date config (JSON). Opts the site in to
+          check-privacy-date (V78): the privacy page's shown date moves with its
+          policy text and only then. Empty skips it.
+        required: false
+        type: string
+        default: ""
+      require-ai-use-spec:
+        description: >-
+          "true" fails the AI Use Levels version check when it finds no vendored
+          spec. For a repository known to carry one, so a copy that is renamed
+          or put under a fixtures directory cannot read as "none". Default "false".
+        required: false
+        type: string
+        default: "false"
+      footer-align-config:
+        description: >-
+          Path to the site's footer-align config (JSON). Opts the site in to
+          check-footer-alignment (plan row 1.215): the footer's items share a
+          baseline, size and right edge at 1440, 1024, 768, 414, 375 and 320 px.
+          Needs a built publish root (or a preview) and playwright-core with a
+          Chromium in the calling repository. The config's mode is "enforce"
+          or "warn" (warn needs a planRow). Empty skips it.
+        required: false
+        type: string
+        default: ""
 jobs:
   check:
-    runs-on: ${{ fromJSON(inputs.runs-on != '' && inputs.runs-on || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -181,6 +256,13 @@ jobs:
         run: ${{ inputs.lint-command }}
       - name: Build
         run: ${{ inputs.build-command }}
+      - name: Build left tracked files unchanged
+        if: ${{ inputs.fail-on-build-edits == 'true' }}
+        run: |
+          if ! git diff --exit-code; then
+            echo "::error::The build changed tracked files (diff above). Commit the regenerated output or make the build write nowhere tracked."
+            exit 1
+          fi
       - name: Extra verify
         if: inputs.extra-verify-command != ''
         run: ${{ inputs.extra-verify-command }}
@@ -209,3 +291,11 @@ jobs:
           error-page-root: ${{ inputs.error-page-root }}
           error-page-markers: ${{ inputs.error-page-markers }}
           allow-machine-paths: ${{ inputs.allow-machine-paths }}
+          og-content-addressed: ${{ inputs.og-content-addressed }}
+          sitemap-origin: ${{ inputs.sitemap-origin }}
+          sitemap-files: ${{ inputs.sitemap-files }}
+          sitemap-allow-thin: ${{ inputs.sitemap-allow-thin }}
+          sitemap-min-words: ${{ inputs.sitemap-min-words }}
+          privacy-date-config: ${{ inputs.privacy-date-config }}
+          require-ai-use-spec: ${{ inputs.require-ai-use-spec }}
+          footer-align-config: ${{ inputs.footer-align-config }}

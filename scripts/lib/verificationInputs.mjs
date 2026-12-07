@@ -114,6 +114,15 @@ export const VERIFICATION_INPUTS = {
         type: string
         default: "300000"`,
 
+  'og-content-addressed': `      og-content-addressed:
+        description: >-
+          When "true", the social card's file name must carry a content hash
+          (og-card-<hash12>.png). The host serves images immutable for a year, so
+          a card replaced at a fixed name reaches nobody.
+        required: false
+        type: string
+        default: "false"`,
+
   'require-jsonld': `      require-jsonld:
         description: >-
           When "true", every checked page must carry a JSON-LD block. Off by
@@ -140,6 +149,68 @@ export const VERIFICATION_INPUTS = {
         required: false
         type: string
         default: ""`,
+
+  'sitemap-origin': `      sitemap-origin:
+        description: >-
+          Production base URL the sitemap lists, no trailing slash. Opts the
+          site in to check-sitemap-pages (V77) against publish-root. Empty
+          skips it; turn it on per site once the site is clean.
+        required: false
+        type: string
+        default: ""`,
+
+  'sitemap-files': `      sitemap-files:
+        description: >-
+          Space-separated sitemap files under publish-root (repeated
+          --sitemap). Empty uses sitemap.xml.
+        required: false
+        type: string
+        default: ""`,
+
+  'sitemap-allow-thin': `      sitemap-allow-thin:
+        description: >-
+          Space-separated URL paths allowed to be shorter than the word floor
+          (repeated --allow-thin). Write the reason beside the value.
+        required: false
+        type: string
+        default: ""`,
+
+  'sitemap-min-words': `      sitemap-min-words:
+        description: >-
+          Visible-word floor for a listed page. Empty uses the checker's 150.
+        required: false
+        type: string
+        default: ""`,
+
+  'privacy-date-config': `      privacy-date-config:
+        description: >-
+          Path to the site's privacy-date config (JSON). Opts the site in to
+          check-privacy-date (V78): the privacy page's shown date moves with its
+          policy text and only then. Empty skips it.
+        required: false
+        type: string
+        default: ""`,
+
+  'footer-align-config': `      footer-align-config:
+        description: >-
+          Path to the site's footer-align config (JSON). Opts the site in to
+          check-footer-alignment (plan row 1.215): the footer's items share a
+          baseline, size and right edge at 1440, 1024, 768, 414, 375 and 320 px.
+          Needs a built publish root (or a preview) and playwright-core with a
+          Chromium in the calling repository. The config's mode is "enforce"
+          or "warn" (warn needs a planRow). Empty skips it.
+        required: false
+        type: string
+        default: ""`,
+
+  'require-ai-use-spec': `      require-ai-use-spec:
+        description: >-
+          "true" fails the AI Use Levels version check when it finds no vendored
+          spec. For a repository known to carry one, so a copy that is renamed
+          or put under a fixtures directory cannot read as "none". Default "false".
+        required: false
+        type: string
+        default: "false"`,
 
   'allow-machine-paths': `      allow-machine-paths:
         description: >-
@@ -170,9 +241,17 @@ export const GATE_ARGUMENTS = {
   'metadata-pages': 'metadata-pages',
   'publish-root': 'publish-root',
   'og-max-bytes': 'og-max-bytes',
+  'og-content-addressed': 'og-content-addressed',
   'require-jsonld': 'require-jsonld',
   'error-page-root': 'error-page-root',
   'error-page-markers': 'error-page-markers',
+  'sitemap-origin': 'sitemap-origin',
+  'sitemap-files': 'sitemap-files',
+  'sitemap-allow-thin': 'sitemap-allow-thin',
+  'sitemap-min-words': 'sitemap-min-words',
+  'privacy-date-config': 'privacy-date-config',
+  'footer-align-config': 'footer-align-config',
+  'require-ai-use-spec': 'require-ai-use-spec',
   'allow-machine-paths': 'allow-machine-paths',
 }
 
