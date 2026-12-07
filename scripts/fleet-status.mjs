@@ -66,14 +66,23 @@ export function nextItem(body) {
   return null
 }
 
+// Events whose runs record the default branch head, not the commit that triggered them.
+const FOREIGN_HEAD_EVENTS = new Set(['issue_comment', 'workflow_run'])
+
 /**
  * green, red, pending or none for one commit, from the REST results a fine-grained token can read:
  * `runs` is the `workflow_runs` array of `actions/runs?head_sha=` and `status` the combined commit status.
  * Only the latest run of each workflow counts, so a re-run replaces the attempt it superseded.
+ * Comment-triggered runs (`issue_comment`, the review caller) and `workflow_run` runs (a workflow chained off another
+ * run) are dropped before the latest run per workflow is picked: both record the default branch head as head_sha
+ * whatever commit triggered them, so they don't speak for that commit. A failed review run leaves the PR's review at
+ * not-run. Cost: a gate chained by `workflow_run` on main would be ignored here too (none in the fleet, 6 Dec 2026),
+ * and fleet-report.mjs still reads such runs on main (row 1.266, .github 381).
  */
 export function ciState(runs, status = null) {
   const latest = new Map()
   for (const run of Array.isArray(runs) ? runs : []) {
+    if (FOREIGN_HEAD_EVENTS.has(run.event)) continue
     const key = run.workflow_id ?? run.name ?? run.id
     const seen = latest.get(key)
     if (!seen || (run.run_number ?? 0) > (seen.run_number ?? 0) || ((run.run_number ?? 0) === (seen.run_number ?? 0) && (run.run_attempt ?? 1) > (seen.run_attempt ?? 1))) latest.set(key, run)
@@ -574,7 +583,9 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
   try {
     kitPin = resolveKitPin(readKitPin(workflows, (path) => fileText(slug, path, json), { tier }), json, pinCache)
     // A repository that runs its own vendored kit is held to its vendored manifest, as before.
-    if (kitPin.vendored) kitPin = kitVersion === null ? { error: 'vendored kit has no manifest' } : { vendored: true, version: kitVersion }
+    // A tier-0 repository is not a kit consumer: one kit script copied into its CI (MoonMan's check-ai-use-version) with no
+    // MANIFEST.json is no kit to hold to a version, so it reads none. At tier 1 and above a missing manifest stays an error.
+    if (kitPin.vendored) kitPin = kitVersion !== null ? { vendored: true, version: kitVersion } : tier === 0 ? { none: true } : { error: 'vendored kit has no manifest' }
   } catch (cause) {
     if (/rate limit/i.test(String(cause.stderr || cause.message))) throw cause
     kitPin = { error: 'workflow files unreadable' }

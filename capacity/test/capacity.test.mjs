@@ -3,18 +3,25 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { errorRecord, classify, parseTmutil, parseTopIdle, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
+import { THRESHOLDS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
 
 const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
 
-test('headroom: low load, memory, few sessions; slots capped at 2 builders', () => {
-  assert.deepEqual(classify(base), { state: 'headroom', freeSlots: 2 })
-  assert.equal(classify({ ...base, working: 4 }).freeSlots, 1)
+test('headroom: low load, memory, few sessions; slots capped at 3 builders', () => {
+  assert.deepEqual(classify(base), { state: 'headroom', freeSlots: 3 })
+  assert.equal(classify({ ...base, working: 10 }).freeSlots, 2)
+  assert.equal(classify({ ...base, working: 11 }).freeSlots, 1)
 })
 test('steady between thresholds', () => {
   assert.equal(classify({ ...base, load1: 8 }).state, 'steady')
-  assert.equal(classify({ ...base, working: 5 }).state, 'steady')
+  assert.equal(classify({ ...base, working: 12 }).state, 'steady')
   assert.equal(classify({ ...base, load1: 7 }).state, 'steady') // 0.7 x cores is not headroom
+})
+test('Desk ceiling of 12 working sessions (row 1.291): 11 still has headroom, 12 has none, 5 is no longer a limit', () => {
+  assert.equal(THRESHOLDS.maxWorking, 12)
+  assert.equal(classify({ ...base, working: 5 }).state, 'headroom')
+  assert.equal(classify({ ...base, working: 11 }).state, 'headroom')
+  assert.equal(classify({ ...base, working: 12 }).state, 'steady')
 })
 test('hold on load over cores or under 4 GB', () => {
   assert.equal(classify({ ...base, load1: 10.5 }).state, 'hold')
@@ -59,7 +66,7 @@ function harness(prevState, inputs) {
 test('pushes on a state change only', async () => {
   const h = harness('steady', base)
   await run(h.deps)
-  assert.deepEqual(h.pushes, ['headroom for 2, 3 queued'])
+  assert.deepEqual(h.pushes, ['headroom for 3, 3 queued'])
   assert.equal(h.written.state, 'headroom')
   const same = harness('headroom', base)
   await run(same.deps)
@@ -111,10 +118,10 @@ test('unknown session count never reports headroom', () => {
 // A backup's disk waits inflate the load average (16 November 2026: load 25 to 38 on 10 cores, CPU 56% idle).
 const backingUp = { ...base, load1: 30, backup: 'Time Machine', idlePct: 56, freeGb: 35 }
 test('backup, high load, idle CPU: headroom (load is ignored)', () => {
-  assert.deepEqual(classify(backingUp), { state: 'headroom', freeSlots: 2 })
+  assert.deepEqual(classify(backingUp), { state: 'headroom', freeSlots: 3 })
   assert.equal(classify({ ...backingUp, backup: 'Backblaze' }).state, 'headroom')
   assert.equal(classify({ ...backingUp, idlePct: 40 }).state, 'headroom') // 40% is the floor, as in builder-ok
-  assert.equal(classify({ ...backingUp, working: 5 }).state, 'steady') // slots still cap it
+  assert.equal(classify({ ...backingUp, working: 12 }).state, 'steady') // slots still cap it
   assert.equal(classify({ ...backingUp, working: null }).state, 'steady')
 })
 test('backup, busy CPU or low memory: hold', () => {
@@ -141,11 +148,53 @@ test('tmutil status: Running = 1 only', () => {
   assert.equal(parseTmutil(''), false)
   assert.equal(parseTmutil(undefined), false)
 })
-test('top: idle from the second CPU usage line', () => {
-  const t = 'Processes: 1\nCPU usage: 10.0% user, 5.0% sys, 85.0% idle\nPhysMem: 1G\nProcesses: 1\nCPU usage: 30.2% user, 13.8% sys, 56.0% idle\n'
-  assert.equal(parseTopIdle(t), 56)
+const cpu = (...idle) => idle.map((i) => `Processes: 1\nCPU usage: ${100 - i}% user, 0.0% sys, ${i}% idle\nPhysMem: 1G\n`).join('')
+test('top: median of the samples after the first (the since-boot one)', () => {
+  assert.equal(parseTopIdle(cpu(10, 70, 80, 75)), 75)
+  assert.equal(parseTopIdle(cpu(10, 70, 80, 75, 90)), 77.5)
   assert.equal(parseTopIdle('nothing here'), null)
   assert.equal(parseTopIdle(''), null)
+})
+test('top: one spike among calm samples reads calm (2 December 2026: 9.4 then 71 to 83)', () => {
+  assert.equal(parseTopIdle(cpu(50, 78, 9.4, 83, 71, 80)), 78)
+  assert.equal(parseTopIdle(cpu(50, 9.4, 78, 83, 71, 80)), 78) // wherever the spike falls
+  assert.equal(classify({ ...backingUp, idlePct: parseTopIdle(cpu(50, 78, 83, 71, 80, 9.4)) }).state, 'headroom')
+})
+test('top: a comma-decimal sample is unknown, never its fraction (9,71% idle is not 71)', () => {
+  const comma = 'CPU usage: 1,0% user, 0,0% sys, 9,71% idle\n'
+  assert.equal(parseTopIdle(cpu(50, 80, 80, 80) + comma), null)
+  assert.equal(parseTopIdle(cpu(50, 80, 80) + comma), null) // would read 80 (3 usable) on the old regex
+})
+test('top: a sustained load still holds', () => {
+  assert.equal(parseTopIdle(cpu(50, 20, 15, 9, 30, 25)), 20)
+  assert.equal(classify({ ...backingUp, idlePct: parseTopIdle(cpu(50, 20, 15, 9, 30, 25)) }).state, 'hold')
+  assert.equal(classify({ ...backingUp, idlePct: parseTopIdle(cpu(50, 78, 20, 15, 30, 25)) }).state, 'hold') // 3 of 5 low: median low
+})
+test('top: too few or garbled samples are unknown, so the load rule holds a high load', () => {
+  assert.equal(parseTopIdle(cpu(50, 80, 80)), null) // 2 usable
+  assert.equal(parseTopIdle(cpu(50)), null)
+  assert.equal(parseTopIdle(cpu(50, 80, 80, 80) + 'CPU usage: garbled\n'), null)
+  assert.equal(classify({ ...backingUp, load1: 41, idlePct: parseTopIdle(cpu(50, 80)) }).state, 'hold')
+})
+test('Herdr working: Claude Code terminals with status working; unreadable is unknown', () => {
+  const hc = JSON.stringify({ terminals: [
+    { agent: 'zsh', state: 'live', status: 'working' },
+    { agent: 'claude-code', state: 'live', status: 'working' }, { agent: 'claude-code', state: 'live', status: 'working' },
+    { agent: 'claude-code', state: 'live', status: 'done' }, { agent: 'claude-code', state: 'live' },
+  ] })
+  assert.equal(parseHerdrWorking(hc), 2)
+  assert.equal(parseHerdrWorking('{"terminals":[]}'), 0)
+  assert.equal(parseHerdrWorking(''), null)
+  assert.equal(parseHerdrWorking('{"nope":1}'), null)
+  assert.equal(parseHerdrWorking('not json'), null)
+})
+test('working total adds Herdr to the app count; either unknown is unknown', () => {
+  assert.equal(addWorking(1, 7), 8)
+  assert.equal(classify({ ...base, working: addWorking(1, 7) }).state, 'headroom') // 8 working: 4 slots, capped at 3
+  assert.equal(addWorking(0, 0), 0)
+  assert.equal(addWorking(null, 3), null)
+  assert.equal(addWorking(3, null), null)
+  assert.equal(classify({ ...base, working: addWorking(1, 11) }).state, 'steady') // 12 working: no slots
 })
 test('detectBackup: Time Machine, then Backblaze; any failed probe is not a backup', () => {
   const run = (tm, bz) => detectBackup((cmd) => {
@@ -293,4 +342,105 @@ test('loadHelpers: the installed lib/ copy first, the repository path otherwise,
   const r = await afterRun({ helpers: installed.usage ? installed : { heartbeat: null, usage: null }, home: homeWith(95), pushOps: async () => {}, log: (l) => logs.push(l) })
   assert.deepEqual(r, { usage: null, drift: null, ping: null })
   assert.equal(logs.length, 3)
+})
+
+// Production wiring (row 1.232): the real command path, with a stub in place of hc (the HC env override) and a recording exec for top.
+import fsMod from 'node:fs'
+import osMod from 'node:os'
+import pathMod from 'node:path'
+import { productionDeps, backupInputs } from '../capacity.mjs'
+function stubHome(script) {
+  const home = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-hc-'))
+  const hc = pathMod.join(home, 'hc-stub')
+  fsMod.writeFileSync(hc, `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  return { home, hc }
+}
+const sessionsJson = JSON.stringify({ terminals: [
+  { agent: 'claude-code', state: 'live', status: 'working' }, { agent: 'claude-code', state: 'live', status: 'working' },
+  { agent: 'claude-code', state: 'live', status: 'done' }, { agent: 'claude-code', state: 'dead', status: 'working' }, { agent: 'zsh', state: 'live' },
+] })
+test('Herdr working: every entry needs a string agent, and only live terminals count', () => {
+  assert.equal(parseHerdrWorking(sessionsJson), 2) // the dead one is not counted
+  assert.equal(parseHerdrWorking('{"terminals":[{"agent":"claude-code","state":"live","status":"working"},null]}'), null)
+  assert.equal(parseHerdrWorking('{"terminals":[{"agent":"claude-code","state":"live","status":"working"},"t3"]}'), null)
+  assert.equal(parseHerdrWorking('{"terminals":[{"agent":"claude-code","state":"live","status":"working"},{"state":"live"}]}'), null) // no agent
+  assert.equal(parseHerdrWorking('{"terminals":[{"agent":7,"state":"live"}]}'), null)
+})
+test('production wiring: workingHerdr runs the HC command and parses its JSON', () => {
+  const { home, hc } = stubHome(`[ "$1" = ls ] || exit 2\ncat <<'EOF2'\n${sessionsJson}\nEOF2`)
+  try {
+    const d = productionDeps({ home, pushOps: async () => {}, env: { HC: hc } })
+    assert.equal(d.workingHerdr(), 2)
+  } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
+})
+test('production wiring: an HC stub that prints a non-JSON table, fails, or is missing reads unknown', () => {
+  for (const script of ['echo "ADDRESS AGENT STATUS"; echo "t1 claude-code working"', 'exit 3']) {
+    const { home, hc } = stubHome(script)
+    try { assert.equal(productionDeps({ home, pushOps: async () => {}, env: { HC: hc } }).workingHerdr(), null) } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
+  }
+  assert.equal(productionDeps({ home: '/nonexistent-home', pushOps: async () => {}, env: { HC: '/nonexistent/hc' } }).workingHerdr(), null)
+})
+test('production wiring: a non-JSON hc makes working unknown, so the state is at most steady', async () => {
+  const { home, hc } = stubHome('echo "t1 claude-code working"')
+  try {
+    const d = productionDeps({ home, pushOps: async () => {}, env: { HC: hc } })
+    d.workingApp = () => 1
+    assert.equal(d.workingHerdr(), null)
+    const h = harness(null, { ...base, working: 0 })
+    h.deps.workingApp = d.workingApp
+    h.deps.workingHerdr = d.workingHerdr
+    const out = await run(h.deps)
+    assert.equal(out.working, null)
+    assert.equal(out.sessionsKnown, false)
+    assert.equal(out.state, 'steady')
+    assert.equal(out.workingApp, 1)
+    assert.equal(out.workingHerdr, null)
+  } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
+})
+test('run records workingApp and workingHerdr beside working', async () => {
+  const h = harness(null, base)
+  h.deps.workingApp = () => 1
+  h.deps.workingHerdr = () => 7
+  const out = await run(h.deps)
+  assert.equal(out.working, 8)
+  assert.equal(out.workingApp, 1)
+  assert.equal(out.workingHerdr, 7)
+})
+test('production wiring: the top call is 6 samples 5 seconds apart with a timeout that covers them', () => {
+  const calls = []
+  const exec = (cmd, args, timeout) => {
+    calls.push({ cmd, args, timeout })
+    if (cmd === 'tmutil') return 'Running = 1;'
+    return cpu(50, 78, 9.4, 83, 71, 80)
+  }
+  const out = backupInputs(exec)
+  const top = calls.find((c) => c.cmd === 'top')
+  assert.deepEqual(top.args, ['-l', '6', '-n', '0', '-s', '5'])
+  assert.ok(top.timeout >= 6 * 5 * 1000, 'timeout must cover the 25 s the samples take')
+  assert.deepEqual(out, { backup: 'Time Machine', idlePct: 78 })
+})
+
+test('the default exec runs every probe under LC_ALL=C, so a comma-decimal locale cannot print 9,71% idle', () => {
+  const dir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-path-'))
+  const stub = (name, body) => fsMod.writeFileSync(pathMod.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  stub('tmutil', 'echo "Running = 1;"')
+  stub('top', 'if [ "$LC_ALL" = C ]; then v=5.71; else v=5,71; fi\nfor i in 1 2 3 4 5 6; do echo "CPU usage: 20% user, 5% sys, $v% idle"; done')
+  const saved = { PATH: process.env.PATH, LC_ALL: process.env.LC_ALL }
+  process.env.PATH = `${dir}:${saved.PATH}`; process.env.LC_ALL = 'de_DE.UTF-8'
+  try { assert.deepEqual(backupInputs(), { backup: 'Time Machine', idlePct: 5.71 }) } finally {
+    process.env.PATH = saved.PATH
+    if (saved.LC_ALL === undefined) delete process.env.LC_ALL; else process.env.LC_ALL = saved.LC_ALL
+  }
+})
+
+test('limits (row 1.300): the four ceilings come from THRESHOLDS and nowhere else', () => {
+  assert.deepEqual(limits(), { maxWorking: 12, maxBuilders: 3, atMacCeiling: 10, perPassStarts: 3 })
+  assert.deepEqual(limits({ ...THRESHOLDS, maxWorking: 7 }).maxWorking, 7)
+  assert.ok(limits().atMacCeiling < limits().maxWorking)
+})
+
+test('errorRecord keeps limits (row 1.300): a failed run must not make every ceiling unknown', () => {
+  const r = errorRecord('headroom', new Error('boom'), Date.now())
+  assert.equal(r.state, 'unknown')
+  assert.deepEqual(r.limits, limits())
 })

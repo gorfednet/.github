@@ -1134,6 +1134,44 @@ the base branch itself. Limits: it compares visible text, so a changed link targ
 or attribute with identical words is not seen, and a policy that lives in several
 files needs one entry per file.
 
+**V79. A footer's items are measured, not eyeballed.**
+
+The AI Use item sat lower or larger than its neighbours on 4thcltr.com, gorfed.net,
+MoonMan and anal0g.org within four days (plan rows 2.29, 2.34, 2.35, 2.42), each
+found by eye. The footer is hand-copied into nine sites, and a flex button takes
+its baseline from its icon, so a copy that looks right at one width is not right at
+another. Nothing measured it, so each fix was a screenshot and a guess.
+
+1. A footer is measured in a real browser at 1440, 1024, 768, 414, 375 and 320 px.
+   Items that share a line share a text bottom edge, within 1px. Items in a row
+   have one computed font-size and line-height. No item overlaps another or runs
+   outside its footer or the viewport. Items a site lists as flush right share a
+   right edge, within 1px.
+2. It fails closed. A configured selector that matches nothing is an error, a
+   hidden item is an error unless the config says where it hides, and a run that
+   measured fewer items than the config implies is an error (rule 1).
+3. An item the row wrapped onto its own line has no baseline to share, so it is
+   not compared. The size and line-height rules still apply.
+4. The site owns `verification-kit/footer-align.json`. A site that passes runs it
+   in `"enforce"` mode. A site that fails runs it in `"warn"` mode with the plan
+   row that fixes it, so a finding is visible and never silent.
+5. It reads the page this pull request builds. It needs no network beyond a
+   preview the pull request starts, so rule 5 allows the fail level.
+6. The job's browser is pinned. It installs `playwright-core@<x.y.z>` or uses the
+   repository's locked `@playwright/test` through the shared `setup-playwright`
+   action, and never a floating `npm install playwright-core`, which takes the
+   newest release that day and turns the check red under a pull request that
+   touched nothing (rule 5). `check-playwright-pinned.mjs` fails a workflow that
+   does. Next to it, a site sets `--ai-use-color`, `--ai-use-color-hover` and
+   `--ai-use-focus` together: a ring left at the text colour is not a chosen one.
+
+Checked by `check-footer-alignment.mjs` (and, for item 6,
+`check-playwright-pinned.mjs`, wired in the site's own workflow), run from the kit at the ref the caller
+pinned when the caller sets `footer-align-config`. Needs `playwright-core` and a
+Chromium in the calling repository; without them an enforced site fails and says so.
+Limits: it measures text boxes, so a button's hit area or a background is not seen,
+and a font that has not loaded when the page settles can read as a drift.
+
 ## Provenance
 
 Every rule above was first written in
@@ -1236,7 +1274,7 @@ defect.
 | Error pages ship with the site | Failed on a missing or placeholder 404.html or 500.html | `::warning`, job passes | The warning; the live probe in `production-healthcheck.yml` for the server half (V66), which is the stronger check |
 | Sitemap lists only pages worth indexing (V77) | Did not exist in the gate; added 2026-11 as an opt-in step | Fails the job, only for a caller that sets a sitemap input (decided). One of two steps in this table that are not softened, with the AI Use Levels row below: the sitemap is build output the pull request changes, so rule 5 allows it. A site that sets `sitemap-origin` without `publish-root` fails too | The step's own log; `production-healthcheck.yml`'s live sitemap step for what the server answers, which a pull request cannot see |
 | Privacy date moves with the policy text (V78) | Did not exist in the gate; added 2026-11 as an opt-in step | `::warning`, exit 0, only for a caller that sets `privacy-date-config`, unless `PRIVACY_DATE_ENFORCE=1` is set, which fails the job. Like V77 it reads what the pull request changes (its own diff), so rule 5 allows the fail level it is meant to reach | The step's own log; the config names the page, region and date pattern |
-| AI Use Levels copy is the published version (plan row 2.18) | Did not exist in the gate; added 2026-12 as a warning, enforced once the stale copies had rolled to 1.3 | Fails the job (`AI_USE_VERSION_ENFORCE=1` is set on the step): a vendored spec older than the kit's pin, or the pinned version with other content. Not softened: the copy is a file the pull request changes, so rule 5 allows it. The pin is a file in the kit, never the network. A caller that sets `require-ai-use-spec` also fails when no copy is found | The step's own log; `ai-use-levels` publishes the spec and its own checks. Roll order is in the pin's `$comment`: a new minor goes consumers first and pin last, a corrected release goes pin first with both hashes listed |
+| AI Use Levels copy is the published version (plan row 2.18) | Did not exist in the gate; added 2026-12 as a warning, enforced once the stale copies had rolled to 1.3 | Fails the job (`AI_USE_VERSION_ENFORCE=1` is set on the step): a vendored spec older than the kit's pin, or the pinned version with other content. Not softened: the copy is a file the pull request changes, so rule 5 allows it. The pin is a file in the kit, never the network. A caller that sets `require-ai-use-spec` also fails when no copy is found | The step's own log; `ai-use-levels` publishes the spec and its own checks. Roll order is in the pin's `$comment`: a new minor goes consumers first and pin last, a corrected release goes pin first with both hashes listed, and a patch release (1.3.1) goes pin first with both hashes listed or consumers first like a minor, because a listed hash reads current whatever its version says and an unlisted newer copy only warns |
 | Paths are derived, not named | Failed on a tracked absolute machine path; failed everywhere on 2026-10-15 if the consumer's vendored kit lacked the checker | `::warning`, job passes. The grace date and its test seam are deleted | The warning; this repository applies the same checker to itself (`selfAppliedCheckers`), enforced. The date logic is gone because a date is not something a pull request can change |
 | No generated files tracked in git | Failed on tracked build output | `::warning`, job passes | The warning; this repository applies the same checker to itself, enforced |
 | Backlog describes reality | Failed on a malformed or lapsed backlog entry, including a `reviewBy` date in the past on a landed entry | `::warning`, job passes | The warning; this repository's own backlog shape is still enforced in `verification-kit.yml`, including `--verify-prs`; `fleet-audit.yml` lists lapsed `reviewBy` dates per repository on its schedule. Since 2026-10-16 `check-backlog.mjs` itself prints a lapsed date as a warning and never fails on one (below) |

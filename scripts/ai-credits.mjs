@@ -18,7 +18,7 @@
  * classifies, a conflicting AI-Use line, an empty page group). `--order` also fails an order the ledger doesn't give.
  * `--order` enforces whatever order the ledger gives: the 1.2 biggest-hand order, which contradicts shipping.md 1.3, unless
  * the config sets `spec` and `modelsFile`, which gives the 1.3 capability order. Wire it into a site's CI only for such a ledger. Transcript-only tools (Haiku subagents) are graded recorded,
- * neither credited nor open; crediting one needs the owner's knowing yes (`transcriptCredit` in the config).
+ * neither credited nor open; crediting one needs the owner's knowing yes (`transcriptCredit` in the config). `acknowledged.transcriptOnlyTools` records a no.
  * A rebuild keeps the larger transcript count from the ledger it replaces, since transcripts get cleaned up.
  *
  * Reads git and local files. Makes no network call. Exit 0 ok, 1 problems found, 2 bad argument, 3 `--strict` and the ledger has open items.
@@ -234,7 +234,7 @@ async function main(argv) {
     console.log(`${ledger.repo}: ${ledger.counts.commits} commits from ${ledger.firstCommit?.date} to ${ledger.head.slice(0, 10)}; credits: ${ledger.tagTools.join(' + ')} -> ${out}`)
     const openItems = openProblems(ledger)
     for (const p of openItems) console.error(p)
-    if (ledger.transcriptOnlyTools.length > 0) console.error(`transcript-only, not credited without a decision: ${ledger.tools.filter((t) => t.credited === false).map((t) => t.tool).join(', ') || 'none'}`)
+    if (ledger.transcriptOnlyTools.length > 0) console.error(`transcript-only, not credited without a decision: ${ledger.tools.filter((t) => t.credited === false && !ledger.settled.transcriptOnlyTools?.names.includes(t.tool)).map((t) => t.tool).join(', ') || 'none'}`)
     return o.strict && openItems.length > 0 ? 3 : 0
   }
   if (o.cmd === 'check-tags') {

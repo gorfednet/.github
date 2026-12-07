@@ -425,12 +425,53 @@ export function parseReviewStatus(result, prNumber) {
  */
 export function isTriaged(thread, allowedAuthors) {
   if (thread.isResolved === true) return true
+  return repliedAfterReviewer(thread, allowedAuthors)
+}
+
+/** An allowlisted login replied in the thread after the reviewer's latest comment in it. Resolving is not a reply. */
+export function repliedAfterReviewer(thread, allowedAuthors) {
   const comments = Array.isArray(thread.comments) ? thread.comments : []
   const reviewerTimes = comments.filter((c) => isReviewerUser(c.author)).map((c) => c.createdAt)
   // Without a timestamp for every reviewer comment there is nothing to compare a reply to.
   if (reviewerTimes.length === 0 || reviewerTimes.some((t) => !t)) return false
   const latestReviewer = reviewerTimes.sort().pop()
   return comments.some((c) => allowedAuthors.includes(c.author) && c.createdAt && c.createdAt > latestReviewer)
+}
+
+/**
+ * Prose for rule 1.350 (e): Markdown, by extension. That takes in Markdown agents load as instructions (REVIEW.md, CLAUDE.md,
+ * SKILL.md, rules under claude-home), which the rule names as prose; a Low there is answered in its thread. Anything else, a
+ * path-less thread included, is code (fail closed).
+ */
+export const isProsePath = (path) => typeof path === 'string' && /\.(?:md|markdown)$/i.test(path)
+
+/**
+ * Rule 1.350 (e), plan row 1.352: on a Low-strict control-plane PR a Low on a prose file is answered in its thread. The
+ * thread opens with Low, sits on a Markdown file, and has an allowlisted reply after the reviewer's latest comment.
+ * A Low on code, a Medium or High anywhere, or an unanswered prose Low still needs a clean review of a new head.
+ */
+export const isAnsweredProseLow = (thread, allowedAuthors) => opensWithLow(thread.body) && isProsePath(thread.path) && repliedAfterReviewer(thread, allowedAuthors)
+
+/**
+ * The tokens review-status prints after a verdict on the head (scripts/lib/reviewVerdict.mjs gateTokens):
+ * `[blocking=<m> verdicts=<k> headBlocking=<x>]`. A missing or `?` value reads null.
+ */
+export function gateTokensOf(detail) {
+  const m = /\[blocking=(\d+|\?) verdicts=(\d+|\?) headBlocking=(\d+|\?)\]/.exec(String(detail ?? ''))
+  const n = (v) => (v === undefined || v === '?' ? null : Number(v))
+  return { blocking: n(m?.[1]), verdicts: n(m?.[2]), headBlocking: n(m?.[3]) }
+}
+
+/** The reviewer's threads raised on the commit a verdict read: the head itself, or the older head named in `detail`. */
+function threadsOnReviewed(threads, sha, detail) {
+  const reviewed = /Claude reviewed ([0-9a-f]{7,40})\b/.exec(detail ?? '')?.[1] ?? sha
+  return {
+    reviewed,
+    onHead: threads.filter((t) => {
+      const c = t.comments?.[0]?.commit
+      return typeof c === 'string' && (c === sha || c.startsWith(reviewed))
+    }),
+  }
 }
 
 /**
@@ -450,17 +491,44 @@ export function isTriaged(thread, allowedAuthors) {
 /** The local clone review-status judges merges of main in: a deploy row's sourceDir, else the one under sourceRoot. */
 const cloneDir = (ctx, repo) => repo.sourceDir ?? (ctx.config.sourceRoot && repo.dir ? join(ctx.config.sourceRoot, repo.dir) : null)
 
-export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draft = false, requireClean = false, controlPlane = null, seen = null }) {
+async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, requireClean = false, controlPlane = null, seen = null }) {
   const now = ctx.clock.now()
   // --clone lets review-status accept a head that only adds clean merges of main to a clean-reviewed head.
   const script = await gate(ctx, ctx.config.scripts.reviewStatus, ['--pr', String(pr.number), '--repo', repo.slug, ...(cloneDir(ctx, repo) ? ['--clone', cloneDir(ctx, repo)] : [])], {}, memo)
   const status = parseReviewStatus(script, pr.number)
+  if (seen) seen.reviewStatus = status
   // For the board only (lib/board.mjs): review-status's own verdict on this head.
   if (seen) seen.review = status.state
   if (status.state === 'undetermined') {
     return { blocks: [{ key: 'review-undetermined', kind: 'wait', reason: `Claude review state unknown: ${ctx.redactor.apply(status.detail)}` }] }
   }
-  if (status.state === 'clean') return { blocks: [] }
+  if (status.state === 'clean') {
+    // A forced re-review (`claude review force`) can read the SAME head clean while the reviewer's threads from its first review of
+    // that head still stand. On a strict pull request those threads were raised on this commit, so a clean verdict doesn't lift them
+    // (plan row 1.305). A merge of main reads clean with every thread on an earlier commit, and passes.
+    if (requireClean || controlPlane) {
+      const threads = (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author))
+      // The commit the clean verdict READ, which review-status prints: the head itself, or the older head whose clean review a
+      // head of clean merges of main inherits. Comparing to the PR head would let a merge of main shed a forced-clean head's threads.
+      // Unreadable: fall back to the head, as before.
+      const { reviewed, onHead } = threadsOnReviewed(threads, sha, status.detail)
+      // Row 1.352: a control-plane PR's answered prose Lows on that commit don't hold it. A bot-readied PR in a deploying repo still does.
+      // Every verdict on this head must carry blocking=0: a Medium or High one review left only in its verdict comment has no thread here.
+      const answeredProse = !requireClean && gateTokensOf(status.detail).headBlocking === 0 && onHead.every((t) => isAnsweredProseLow(t, ctx.config.allowedAuthors))
+      if (onHead.length > 0 && !answeredProse && (requireClean || (threads.some((t) => !opensWithLow(t.body)) && (await controlPlane())))) {
+        return {
+          blocks: [
+            {
+              key: 'review-not-clean',
+              kind: 'fail',
+              reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}), and this pull request merges only on a clean review of a new head (a control-plane pull request that ever had a Medium or High, or one the bot readied itself in a deploying repository). A forced re-review of the same head doesn't lift them: push a fix, even for a Low, and get a clean review of the new commit.${requireClean ? '' : ' A reply answers a Low on a Markdown file only when every verdict on that commit read blocking=0 and the clean verdict is its own, not one inherited through merges of main.'}`,
+            },
+          ],
+        }
+      }
+    }
+    return { blocks: [] }
+  }
 
   if (status.state === 'not-run') {
     // A draft gets no automatic review, so the bot asks for one (bot.mjs
@@ -493,14 +561,39 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
   // that changes control-plane paths while a Medium or High reviewer thread stands: .github 164 merged
   // at 19:08 ET on 13 November 2026 with 5 threads open, each "answered" by the session that wrote it.
   let strict = requireClean
+  let proseWhy = null
   if (!strict && controlPlane) {
-    // A resolve is the same as a reply, so a thread opened on this head's commit counts resolved or not.
-    // One from before this head (a fixed High on an earlier commit, resolved) must not deadlock the pull request.
-    // A Low-only relief round past the cap is not skipped: a reply never lifts a Medium or High here.
-    const all = (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter(
-      (t) => isReviewerUser(t.author) && (!t.isResolved || t.comments?.[0]?.commit === sha),
-    )
-    if (all.some((t) => !opensWithLow(t.body)) && (await controlPlane())) strict = true
+    // Low-strict (shipping.md, "Review in the inner loop"; plan row 1.305): a control-plane PR that EVER had a Medium or High
+    // merges only on a clean review, every Low on it fixed with a push. So a resolved Medium or High counts, even one fixed on an
+    // earlier commit: the head's findings are then Lows or Mediums, and only a clean review of a new head lifts them.
+    // (A clean head returned above, so a resolved earlier Medium never blocks a clean review of a new head.)
+    const all = (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author))
+    if (all.some((t) => !opensWithLow(t.body)) && (await controlPlane())) {
+      strict = true
+      // Rule 1.350 (e), plan row 1.352: Low-strict covers code. When every finding this head's review raised is a Low on a
+      // Markdown file answered in its thread, the PR merges on those replies. Fail closed, in this order:
+      // - this head has exactly one verdict, with blocking=0, so no Medium or High sits only in a verdict comment (two reviews of
+      //   one head could pair an old Low thread with a new thread-less finding). Accepted gap: a run that died before its verdict
+      //   can leave threads, so a retry's thread-less Low (never a Medium or High) can still pair with them;
+      // - its finding count is readable and no more than the threads raised on the reviewed commit (a finding only in the verdict
+      //   comment, or one added to an older thread, has no thread here to judge);
+      // - each of those threads is an answered Markdown Low, and every reviewer thread on the PR is resolved or answered.
+      const { onHead } = threadsOnReviewed(all, sha, status.detail)
+      const tokens = gateTokensOf(status.detail)
+      const count = /(\d+)\s+(?:Low\s+)?finding\(s\)/.exec(status.detail ?? '')?.[1]
+      const why =
+        tokens.blocking !== 0 || tokens.verdicts !== 1
+          ? `the verdict must be this head's only one and read blocking=0 (read blocking=${tokens.blocking ?? '?'}, verdicts=${tokens.verdicts ?? '?'})`
+          : count === undefined || Number(count) === 0 || Number(count) > onHead.length
+            ? `the verdict's ${count ?? '?'} finding(s) don't all have a thread raised on the reviewed commit (${onHead.length})`
+            : !onHead.every((t) => isAnsweredProseLow(t, ctx.config.allowedAuthors))
+              ? 'a finding on this head is a Medium, a High, a Low on code, or a Markdown Low with no reply after the reviewer\'s latest comment'
+              : !all.every((t) => isTriaged(t, ctx.config.allowedAuthors))
+                ? 'a reviewer thread from an earlier commit has no reply after the reviewer\'s latest comment and is not resolved'
+                : null
+      if (why === null) return { blocks: [] }
+      proseWhy = why
+    }
   }
   if (strict) {
     return {
@@ -508,7 +601,7 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
         {
           key: 'review-not-clean',
           kind: 'fail',
-          reason: `The Claude reviewer reported findings on this head (${ctx.redactor.apply(status.detail)}). ${requireClean ? 'The bot readies or readied this pull request itself and the repo deploys' : 'This pull request changes control-plane paths and a Medium or High thread was raised on it (a thread that does not open with Low counts as Medium; fix whatever this head still has, then get a clean review)'}, so it merges only on a clean review: push a fix and get a clean review of the new commit. ${requireClean ? 'A reply or resolving a thread does not lift this.' : "A reply does not lift this, nor does resolving a thread opened on this head's commit. A Medium or High from an earlier commit that has been fixed can be resolved, and then no longer counts."} A change that must merge with its findings goes in a fresh pull request that a session labels after reading them.`,
+          reason: `The Claude reviewer reported findings on this head (${ctx.redactor.apply(status.detail)}). ${requireClean ? 'The bot readies or readied this pull request itself and the repo deploys' : 'This pull request changes control-plane paths and a Medium or High thread was raised on it at some point (a thread that does not open with Low counts as Medium, resolved or not; fix whatever this head still has, Lows on code included, then get a clean review; a Low on a Markdown file is answered by a reply in its thread)'}, so it merges only on a clean review: push a fix and get a clean review of the new commit. ${requireClean ? 'A reply or resolving a thread does not lift this.' : `A reply does not lift a Medium, a High or a Low on code, nor does resolving a thread. Fix each with a push; a Medium or High raised on any earlier commit still counts. When this head's only findings are Lows on Markdown files, a reply in each thread answers them${proseWhy ? `, but not here: ${proseWhy}` : ''}.`} A change that must merge with its findings goes in a fresh pull request that a session labels after reading them.`,
         },
       ],
     }
@@ -544,6 +637,152 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
     }
   }
   return { blocks: [] }
+}
+
+/**
+ * The comment Desk posts on a pull request when it starts the fresh session after a 3-head stop (rule 1.350, plan row 1.373):
+ * the whole body is this line, from an allowlisted login. Heads count again from the first head reviewed after it.
+ *
+ * Trust: every session posts as the owner's login, so ship-bot can't tell Desk's comment from the stopped session's. The rule
+ * gives the line to Desk alone; it is honoured only once the count it closes is stopped, so it can't be used to dodge the
+ * stop beforehand.
+ */
+export const FRESH_SESSION_LINE = '3-head stop: fresh session'
+const isFreshSessionLine = (c, allowedAuthors) => allowedAuthors.includes(c?.user?.login) && String(c.body ?? '').trim() === FRESH_SESSION_LINE
+/** A copy of scripts/lib/reviewVerdict.mjs's MARKER; test/threeHeadStop.test.mjs pins the two together. */
+export const VERDICT_RE = /<!--\s*claude-review\s+head=([0-9a-f]{40})\s+findings=(\d+)(?:\s+blocking=(\d+))?\s*-->/
+/** The reviewer's verdict comments come from the job's GITHUB_TOKEN (scripts/lib/reviewVerdict.mjs REVIEW_BOT_LOGIN). */
+const isVerdictComment = (c) => c?.user?.login === 'github-actions[bot]'
+
+/**
+ * A head can't merge past its findings when any verdict on it was blocking (High or Medium; a verdict line with no blocking
+ * count counts as blocking), or, on a Low-strict pull request, when any verdict on it had findings. The worst verdict counts:
+ * a forced clean re-review doesn't undo the stop.
+ */
+const cantMergePast = (h, strict) => h.worst.blocking || (strict && h.worst.findings)
+
+/**
+ * Rule 1.350's 3-head stop, read from the pull request's comments (plan row 1.373). Pure: no GitHub reads.
+ *
+ * A count runs from the pull request's opening, and again from each fresh-session line posted while the count before it was
+ * stopped (a line posted earlier is ignored). Its heads are the distinct heads whose FIRST verdict ever lands in it, in order,
+ * so a forced re-review of an older head after the line doesn't start a new count. H3 is the count's third head.
+ *
+ *   current count      | current head | H3 (worst verdict)       | state
+ *   -------------------|--------------|--------------------------|--------------------------------------------
+ *   1 or 2 heads       | any          | n/a                      | null
+ *   0 heads, after a line | any       | n/a                      | 'waiting' (no fresh head reviewed yet)
+ *   0 heads, no line   | any          | n/a                      | null
+ *   3 or more heads    | H3           | any                      | 'atThird' (the caller reads this head's gate)
+ *   3 or more heads    | not H3       | can't merge past         | 'stopped'
+ *   3 or more heads    | not H3       | can merge past           | null
+ *
+ * Returns `{ state, third, heads, distinct }`: `heads` in the current count, `distinct` heads ever reviewed.
+ */
+export function threeHeadStop(comments, sha, allowedAuthors, { strict = false } = {}) {
+  const at = (c) => String(c?.created_at ?? '')
+  const list = [...(Array.isArray(comments) ? comments : [])].sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0))
+  const epochs = [[]]
+  const seenHeads = new Set()
+  for (const c of list) {
+    const epoch = epochs[epochs.length - 1]
+    if (isFreshSessionLine(c, allowedAuthors)) {
+      if (epoch.length >= 3 && cantMergePast(epoch[2], strict)) epochs.push([])
+      continue
+    }
+    if (!isVerdictComment(c)) continue
+    const m = VERDICT_RE.exec(c.body ?? '')
+    if (!m) continue
+    // Each verdict is judged on its own: it has findings, and it is blocking when it has findings and its blocking count is above 0
+    // or missing. A clean verdict is never blocking, token or not.
+    const findings = Number(m[2]) > 0
+    const blocking = findings && (m[3] === undefined || Number(m[3]) > 0)
+    if (!seenHeads.has(m[1])) {
+      seenHeads.add(m[1])
+      epoch.push({ head: m[1], worst: { findings, blocking } })
+      continue
+    }
+    // A later verdict on a head of this count can only worsen it; one on a head from an earlier count doesn't count here.
+    const own = epoch.find((h) => h.head === m[1])
+    if (own) {
+      own.worst.findings ||= findings
+      own.worst.blocking ||= blocking
+    }
+  }
+  const cur = epochs[epochs.length - 1]
+  const base = { heads: cur.length, distinct: seenHeads.size, third: cur[2] ?? null }
+  if (cur.length < 3) return { ...base, state: cur.length === 0 && epochs.length > 1 ? 'waiting' : null }
+  if (cur[2].head === sha) return { ...base, state: 'atThird' }
+  return { ...base, state: cantMergePast(cur[2], strict) ? 'stopped' : null }
+}
+
+/** How many distinct heads review-status says were reviewed, or null when its line doesn't tell (then the comments are read). */
+export function headsReviewedFrom(status) {
+  const round = /\(round (\d+) of \d+\)/.exec(status.detail ?? '')?.[1]
+  if (round !== undefined) return Number(round)
+  if (status.state === 'not-run') {
+    const earlier = /reviewed earlier heads: ([0-9a-f, ]+)\)/.exec(status.detail ?? '')?.[1]
+    return earlier ? earlier.split(',').filter((h) => h.trim()).length : 0
+  }
+  return null
+}
+
+const stopBlock = (sha, found, why) => ({
+  key: 'three-head-stop',
+  kind: 'fail',
+  noStall: true, // a push can't lift it: Desk's design read and a fresh session do
+  reason: `3-head stop (rule 1.350): ${why} This pull request is held, and no label lifts it. Its session writes the \`## Next\` line \`Stopped: 3-head\` and ends. Desk runs one Opus or Fable design read of the whole diff, writes a fresh brief by hand, starts the fresh session and comments \`${FRESH_SESSION_LINE}\` here as the whole comment. Heads count again from the first head reviewed after that comment. Nobody waives it. (Head ${sha.slice(0, 7)}, ${found.heads} head(s) reviewed in this count.)`,
+})
+
+/**
+ * Gate (d), with rule 1.350's 3-head stop over it (plan row 1.373; ops 446 reached 14 heads and 449 13 while "no round 4" was
+ * written and waived). A pull request whose third reviewed head still has a finding it can't merge past (cantMergePast, or the
+ * Low-strict gate refusing it for anything but an unanswered Markdown Low a reply lifts) is held, and so is every later head of
+ * the same count, until a head reviewed after Desk's fresh-session line. See threeHeadStop for the table.
+ */
+export async function evaluateReview(ctx, repo, pr, sha, opts) {
+  const inner = { review: null, reviewStatus: null }
+  const result = await reviewGate(ctx, repo, pr, sha, { ...opts, seen: inner })
+  if (opts.seen) opts.seen.review = inner.review
+  const status = inner.reviewStatus
+  if (!status || status.state === 'undetermined') return result
+  // Under 3 heads ever reviewed nothing can be stopped: skip the comments read (the GitHub quota is shared).
+  const known = headsReviewedFrom(status)
+  if (known !== null && known < 3) return result
+  const comments = await ctx.github.listIssueComments(repo.slug, pr.number)
+  let found = threeHeadStop(comments, sha, ctx.config.allowedAuthors)
+  // review-status counted 3 or more heads but the comments show fewer: the two readers of the verdict line disagree. Fail closed.
+  if (known !== null && found.distinct < known) {
+    return { blocks: [{ key: 'three-head-undetermined', kind: 'wait', reason: `review-status counts ${known} reviewed heads but the verdict comments show ${found.distinct}; the 3-head stop can't be read` }] }
+  }
+  if (found.distinct < 3) return result
+  // Low-strict (requireClean, or a control-plane PR that ever had a Medium or High) widens "can't merge past" to any finding.
+  let threads = null
+  const reviewerThreads = async () => (threads ??= (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author)))
+  const strict = opts.requireClean || Boolean(opts.controlPlane && (await reviewerThreads()).some((t) => !opensWithLow(t.body)) && (await opts.controlPlane()))
+  if (strict) found = threeHeadStop(comments, sha, ctx.config.allowedAuthors, { strict })
+  if (found.state === 'waiting') {
+    // A draft's unreviewed head keeps the bot's `claude review` request: that review is what releases the hold.
+    if (status.state === 'not-run' && result.blocks.some((b) => b.kind === 'request')) return result
+    return { blocks: [stopBlock(sha, found, 'the count before the fresh-session comment was stopped, and no head has been reviewed since it.')] }
+  }
+  if (found.state === 'stopped') {
+    return { blocks: [stopBlock(sha, found, `the third reviewed head (${found.third.head.slice(0, 7)}) had a finding it couldn't merge past (a review of it ${found.third.worst.blocking ? 'had a blocking finding' : 'had findings, and this pull request is Low-strict'}), and a later head doesn't restart the count.`)] }
+  }
+  if (found.state === 'atThird') {
+    const blocking = found.third.worst.blocking
+    // review-not-clean is the Low-strict gate refusing the head. An unanswered Markdown Low on a control-plane PR is lifted by a
+    // reply on the next pass (row 1.352), so it alone doesn't stop the PR; on a bot-readied PR in a deploying repo every Low does.
+    let strictRefusal = result.blocks.some((b) => b.key === 'review-not-clean')
+    if (strictRefusal && !opts.requireClean) {
+      const { onHead } = threadsOnReviewed(await reviewerThreads(), sha, status.detail)
+      if (onHead.length > 0 && onHead.every((t) => opensWithLow(t.body) && isProsePath(t.path))) strictRefusal = false
+    }
+    if (blocking || strictRefusal) {
+      return { blocks: [stopBlock(sha, found, `the third reviewed head still has a finding it can't merge past (${[blocking && 'a review of it had a blocking finding', strictRefusal && 'the Low-strict gate refuses it'].filter(Boolean).join('; ')}).`)] }
+    }
+  }
+  return result
 }
 
 /**

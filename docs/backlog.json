@@ -273,14 +273,15 @@
     {
       "id": "publish-the-server-never-saw",
       "title": "Every deploy to the ten NAS sites reached the filesystem and not the visitor",
-      "status": "confirmed-bug",
+      "status": "landed",
       "assignee": "main-model",
       "userSymptom": "I deployed the fix, every check passed, the file on the server is right - and the live page is still the old one, or the whole site returns 500.",
       "evidence": "2026-09-14. Confirmed on SIX sites, not one. The container does not mount the CIFS share: /proc/mounts inside it shows `/run/host_mark/mnt/<nas> ... fakeowner ro`, Synology's ownership-remapping layer over the host mount. That layer caches an existing inode's metadata and never revalidates - measured stable across 30s, observed three days stale. The host mounts the share cache=loose,actimeo=1 and sees writes at once, so host-side checks cannot see the defect. ssatcy served 3967 of a 5134-byte index.html, cut mid-JSON-LD, bundle tags never sent, app unable to boot. Then five more deploys, every script reporting `Live check ok (200)`, every one serving the PREVIOUS release: subrythm 8212 vs 7311, gorfmusic 6132 vs 5065, gorfed.net 19816 vs 18579, promptboi 5054 vs 4374, rowanmcarthur 6010 vs 5750. One `docker restart nginx` made all six agree, and all six then verified publicly with correct bytes and branded 404s. `nginx -s reload` does NOT clear it and `sendfile off` does NOT either - both tried, neither changed a byte. New FILENAMES resolve correctly, which is why hashed assets and content-addressed cards looked healthy and hid this for days. Renaming over the target instead returned 500 on 400 of 400 requests until a restart, so both publish strategies fail in opposite directions. V71.",
-      "reviewBy": "2026-10-15",
-      "note": "TWO fixes, and they are independent. (1) DETECTION, no permission needed and worth doing regardless: five of five deploy scripts assert only a status code, so they printed a green tick over the exact failure they exist to catch. They must compare the artefact against what the URL returns - ssatcy's bundle diff is the pattern, and it is the only check that caught this. (2) ROOT CAUSE, needs the owner: either stop routing the container's webroot through Synology's fakeowner layer (bind the CIFS mount directly, or serve from local disk), or restart the nginx container as the last step of every deploy - proven to work, ~7s, but bindercurve shares that container. Until one is chosen, no deploy to these sites is trustworthy without a public content check afterwards.",
+      "pr": 21,
+      "reviewBy": "2026-12-01",
+      "note": "Both fixes landed in scripts/nas-ssh-deploy.sh. (1) Detection: nas_ssh_verify_live compares the served index.html bytes (sha-256) with the published file and fails on a 200 that serves the previous release (PR 21); test-nas-ssh-deploy.sh pins the stale-200 case. (2) Root cause: nas_ssh_refresh_origin restarts the nginx container on the origin host before the check, ordered and tested, and a failed restart fails the deploy. site-deploy.sh (releases on local disk behind a symlink) removes the CIFS path for sites that have moved. Marked landed 2026-11-09 after reading the code and running the suite (exit 0); the entry had still read confirmed-bug.",
       "created": "2026-09-14",
-      "updated": "2026-09-14"
+      "updated": "2026-12-07"
     },
     {
       "id": "build-rewrites-tracked-files",
@@ -626,13 +627,15 @@
     {
       "id": "assess-1112-c1-moonman-main-red-and-repo-clutter",
       "title": "C1: heal-drift root-cause fix, backlog sync, CLAUDE.md, gitignore, move renders, check the gate pin",
-      "status": "confirmed-bug",
+      "status": "landed",
       "assignee": "main-model",
+      "pr": 325,
+      "note": "Read 6 Dec 2026: no change needed here, the work landed in MoonMan (PRs 321 and 325). heal-drift root cause: 00f251c3 (resume-timeout test on virtual time). MoonMan main CI green on 6 Dec (run 47671254198). CLAUDE.md is 58 lines. .gitignore holds .claude/* with settings.json and launch.json kept. icon-review/ and root PNGs are gone; the two marketing PNGs sit in assets/brand/marketing/. Not re-checked, split out if still wanted: backlog-pr-claims as a kit script, MoonMan gate pin on the current kit (its workflows use gorfednet/.github@main).",
       "userSymptom": "MoonMan main is red, backlog statuses are wrong, no CLAUDE.md, 6.4 GB untracked .claude and loose renders at the root",
       "evidence": "MoonMan audit 12 Nov 2026. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: Sonnet builder; main session for CLAUDE.md and gitignore.",
       "reviewBy": "2026-12-01",
       "created": "2026-11-12",
-      "updated": "2026-11-12"
+      "updated": "2026-12-06"
     },
     {
       "id": "assess-1112-c2-wall-clock-in-tests",

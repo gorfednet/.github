@@ -148,7 +148,82 @@ describe('check-ai-use-version', () => {
   it('compares versions numerically, so 1.10 is newer than 1.9', () => {
     assert.ok(compareVersions(versionParts('1.10'), versionParts('1.9')) > 0)
     assert.equal(versionParts('v1.3'), null)
-    assert.deepEqual(versionParts('1.3.0'), [1, 3])
+    assert.deepEqual(versionParts('1.3.0'), [1, 3, 0])
+    assert.deepEqual(versionParts('1.3.1'), [1, 3, 1])
+  })
+
+  it('keeps the patch number: 1.3.1 against pin 1.3 is ahead, not edited', () => {
+    const pin = { version: '1.3', sha256: 'a'.repeat(64) }
+    const doc = (version) => JSON.stringify({ name: 'AI Use Levels', version })
+    assert.equal(classify(doc('1.3.1'), pin).status, 'ahead')
+    assert.equal(classify(doc('1.3.0'), pin).status, 'edited')
+    assert.equal(classify(doc('1.3'), pin).status, 'edited')
+    assert.equal(classify(doc('1.2.9'), pin).status, 'stale')
+    assert.equal(classify(doc('1.4.0'), pin).status, 'ahead')
+    assert.equal(classify(doc('1.3.1.2'), pin).status, 'unreadable')
+  })
+
+  it('a copy whose hash the pin lists is current whatever its version says', () => {
+    const pin = { version: '1.3', sha256: [canonicalHash(spec('1.3')), canonicalHash(spec('1.3.1'))] }
+    assert.equal(classify(JSON.stringify(spec('1.3.1')), pin).status, 'current')
+    assert.equal(classify(JSON.stringify(spec('1.3')), pin).status, 'current')
+  })
+
+  it('a 1.3.1 copy whose hash the pin does not list is ahead; pin 1.3.1 against a 1.3 copy is stale', () => {
+    const pin = { version: '1.3', sha256: canonicalHash(spec('1.3')) }
+    assert.equal(classify(JSON.stringify(spec('1.3.1', { licence: 'other' })), pin).status, 'ahead')
+    const pin131 = { version: '1.3.1', sha256: canonicalHash(spec('1.3.1')) }
+    assert.equal(classify(JSON.stringify(spec('1.3')), pin131).status, 'stale')
+    assert.equal(classify(JSON.stringify(spec('1.3.1', { licence: 'other' })), pin131).status, 'edited')
+  })
+
+  it('archive rule with patch editions: ed/1.3 beside ed/1.3.1', () => {
+    const files = { 'ed/1.3/spec.json': spec('1.3'), 'ed/1.3.1/spec.json': spec('1.3.1') }
+    // Pin 1.3.1: 1.3 is an archived older edition, 1.3.1 is current.
+    const archived = run(repo(files), [], pinFile(mkdtempSync(join(tmpdir(), 'aiuse-pin-')), '1.3.1'))
+    assert.equal(archived.status, 0, archived.stdout + archived.stderr)
+    assert.match(archived.stdout, /archive\s+ed\/1\.3\/spec/)
+    assert.match(archived.stdout, /current\s+ed\/1\.3\.1/)
+    // Pin 1.3: 1.3 is current, 1.3.1 is ahead and only warns.
+    const ahead = run(repo(files))
+    assert.equal(ahead.status, 0, ahead.stdout + ahead.stderr)
+    assert.match(ahead.stdout, /current\s+ed\/1\.3\/spec/)
+    assert.match(ahead.stdout, /ahead\s+ed\/1\.3\.1/)
+  })
+
+  it('pin-first patch roll: pin 1.3.1 listing both hashes keeps 1.2 + 1.3 editions green', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aiuse-pin-'))
+    workspaces.push(dir)
+    const pin = join(dir, 'pin.json')
+    writeFileSync(pin, JSON.stringify({ version: '1.3.1', release: 'v1.3.1', sha256: [canonicalHash(spec('1.3')), canonicalHash(spec('1.3.1'))] }))
+    const files = { 'content/papers/ai-use-levels/1.2/spec.json': spec('1.2'), 'content/papers/ai-use-levels/1.3/spec.json': spec('1.3') }
+    const result = run(repo(files), [], pin)
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.match(result.stdout, /archive\s+content\/papers\/ai-use-levels\/1\.2\/spec/)
+    // The old rule still bites: a stale copy with no current edition beside it, and a folder that lies.
+    assert.equal(run(repo({ 'content/papers/ai-use-levels/1.2/spec.json': spec('1.2') }), [], pin).status, 1)
+    assert.equal(run(repo({ 'ed/1.3/spec.json': spec('1.3'), 'ed/1.1/spec.json': spec('1.2') }), [], pin).status, 1)
+    assert.equal(run(repo({ 'ed/1.3/spec.json': spec('1.3'), 'site/spec.json': spec('1.2') }), [], pin).status, 1)
+  })
+
+  it('a current edition elsewhere does not archive a stale one: only a sibling folder counts', () => {
+    const apart = run(repo({ 'a/1.2/spec.json': spec('1.2'), 'b/1.3/spec.json': spec('1.3') }))
+    assert.equal(apart.status, 1, apart.stdout)
+    assert.match(apart.stdout, /stale\s+a\/1\.2\/spec/)
+    const deeper = run(repo({ 'ed/1.2/spec.json': spec('1.2'), 'ed/x/1.3/spec.json': spec('1.3') }))
+    assert.equal(deeper.status, 1, deeper.stdout)
+    assert.match(deeper.stdout, /stale\s+ed\/1\.2\/spec/)
+  })
+
+  it('CLI: a 1.3.1 copy against pin 1.3 warns and exits 0; with a pin of 1.3.1 and a 1.3 copy it fails', () => {
+    const ahead = run(repo({ 'docs/spec.json': spec('1.3.1') }))
+    assert.equal(ahead.status, 0, ahead.stdout + ahead.stderr)
+    assert.match(ahead.stdout, /::warning title=AI Use Levels ahead of the kit pin/)
+    assert.doesNotMatch(ahead.stdout, /edited/)
+    const dir = repo({ 'docs/spec.json': spec('1.3') })
+    const stale = run(dir, [], pinFile(mkdtempSync(join(tmpdir(), 'aiuse-pin-')), '1.3.1'))
+    assert.equal(stale.status, 1)
+    assert.match(stale.stdout, /stale/)
   })
 
   it('classify returns null for a document that is not the spec', () => {
@@ -204,6 +279,6 @@ describe('check-ai-use-version', () => {
   it('the shipped pin is well-formed and at 1.3', async () => {
     const pin = JSON.parse((await import('node:fs')).readFileSync(new URL('../lib/ai-use-levels-pin.json', import.meta.url), 'utf8'))
     assert.ok(pinHashes(pin), 'every hash is 64 hex')
-    assert.deepEqual(versionParts(pin.version), [1, 3])
+    assert.deepEqual(versionParts(pin.version), [1, 3, 0])
   })
 })

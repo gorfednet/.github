@@ -10,8 +10,8 @@ export const REVIEW_BOT_LOGIN = 'github-actions[bot]'
 const MARKER = /<!--\s*claude-review\s+head=([0-9a-f]{40})\s+findings=(\d+)(?:\s+blocking=(\d+))?\s*-->/
 
 /**
- * A pull request's 4th review round is its last for Low findings (plan row 5.8: .github 148 took
- * 10 rounds, 138 took 4). From round 5 on, a round whose findings are all Low (`blocking=0`) reads
+ * Backstop for a PR carried past round 4 (plan row 5.8: .github 148 took 10 rounds, 138 took 4); a
+ * builder hands back at a 4th review and a Low never causes a push (shipping.md). From round 5 on, a round whose findings are all Low (`blocking=0`) reads
  * clean and its Lows are triaged by reply. `blocking` counts High and Medium inline comments; a
  * verdict line without it (an older review) never gets the relief.
  */
@@ -28,6 +28,8 @@ export function claudeReviewVerdict(comments, head) {
   const stamps = []
   const heads = []
   const all = []
+  // `blocking` of every verdict on this head, in order (null where a verdict line had none).
+  const onHead = []
   for (const comment of comments) {
     if (comment?.user?.login !== REVIEW_BOT_LOGIN) continue
     const match = MARKER.exec(comment.body ?? '')
@@ -37,6 +39,7 @@ export function claudeReviewVerdict(comments, head) {
     heads.push(match[1])
     all.push({ head: match[1], findings: Number(match[2]), at: String(comment.created_at ?? '') })
     if (match[1] !== head) continue
+    onHead.push(match[3] === undefined ? null : Number(match[3]))
     if (!latest || String(comment.created_at ?? '') >= String(latest.created_at ?? '')) {
       latest = { ...comment, findings: Number(match[2]), blocking: match[3] === undefined ? null : Number(match[3]) }
     }
@@ -58,5 +61,18 @@ export function claudeReviewVerdict(comments, head) {
     url: latest.html_url ?? null,
     reviewedHeads,
     lastReview,
+    blocking: latest.blocking,
+    headVerdicts: onHead.length,
+    headBlocking: onHead.some((b) => b === null) ? null : Math.max(...onHead),
   }
+}
+
+/**
+ * The tokens review-status prints after a verdict on this head, for ship-bot's prose-Low gate (plan row 1.352):
+ * `blocking` of the newest verdict, how many verdicts this head has, and the highest `blocking` across them
+ * (`?` when a verdict line carried none). ship-bot reads them with one regex (lib/gates.mjs gateTokensOf); its test pins the two together.
+ */
+export function gateTokens(verdict) {
+  const n = (v) => (v === null || v === undefined ? '?' : String(v))
+  return `[blocking=${n(verdict.blocking)} verdicts=${n(verdict.headVerdicts)} headBlocking=${n(verdict.headBlocking)}]`
 }

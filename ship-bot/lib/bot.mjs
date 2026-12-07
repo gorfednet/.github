@@ -537,6 +537,12 @@ async function syncNeedsFix(ctx, repo, pr, result) {
   const labels = (pr.labels ?? []).map((l) => l.name)
   const wants = result.blocks.some((b) => ['review-threads', 'review-not-clean', 'review-findings-no-threads'].includes(b.key))
   const tag = `${repo.slug}#${pr.number}`
+  // A PR at the 3-head stop (row 1.373) keeps no needs-fix: a continue-this-PR job is the push loop the stop ends.
+  if (result.blocks.some((b) => b.key === 'three-head-stop')) {
+    if (!labels.includes(NEEDS_FIX_LABEL)) return
+    if (ctx.dry) return ctx.say('info', `${tag}: would remove ${NEEDS_FIX_LABEL} (3-head stop)`)
+    return ctx.github.removeLabel(repo.slug, pr.number, NEEDS_FIX_LABEL)
+  }
   // Gates stop at the first block, so an earlier block hides the review gate:
   // the label only comes off once every gate has passed.
   if (wants ? labels.includes(NEEDS_FIX_LABEL) : !result.ready || !labels.includes(NEEDS_FIX_LABEL)) return
@@ -972,6 +978,8 @@ async function takeDraft(ctx, repo, listed, defaultBranch) {
       // Once per head: the review request is a plain `claude review` line (the
       // trigger matches a whole line), followed only by the hidden marker.
       if (block.kind === 'request') await postOnce(ctx, repo, pr.number, sha, block.key, 'claude review')
+      // A draft at the 3-head stop (row 1.373) gets the hold reason once per head, as a labelled PR does.
+      if (block.key === 'three-head-stop') await postOnce(ctx, repo, pr.number, sha, block.key, block.reason)
     }
     return
   }
@@ -1955,6 +1963,16 @@ export function tailscaleApprovalLink(text) {
   return /https:\/\/login\.tailscale\.com\/\S+/.exec(text)?.[0] ?? null
 }
 
+/** Why the Mac banner failed: stderr and the spawn error when they have text, always the exit code, signal and timeout. */
+export function bannerFailure(result) {
+  const parts = [`exit ${result.code ?? 'none'}`]
+  if (result.signal) parts.push(`signal ${result.signal}`)
+  if (result.timedOut) parts.push('timed out')
+  const text = [result.stderr, result.error].map((t) => (t ?? '').trim()).filter(Boolean).join(' / ')
+  if (text) parts.push(text)
+  return parts.join(', ')
+}
+
 /**
  * @param {{mac?: boolean}} [opts] mac=false skips the Mac notification (a queued message already shown there)
  * @returns {Promise<boolean>} whether ntfy accepted the message; false when ntfy is not configured or notify is off
@@ -1965,7 +1983,7 @@ async function notify(ctx, message, loud = false, { mac = true } = {}) {
   if (mac) {
     const script = `display notification "${escapeAppleScript(text)}" with title "ship bot"${loud ? ' sound name "Basso"' : ''}`
     const result = await ctx.runner.run({ kind: 'notify', cmd: 'osascript', args: ['-e', script], env: ctx.baseEnv, timeoutMs: 15_000 })
-    if (result.code !== 0) ctx.say('warn', `notification failed: ${result.stderr ?? result.error ?? ''}`)
+    if (result.code !== 0) ctx.say('warn', `notification failed: ${bannerFailure(result)}`)
   }
   return notifyNtfy(ctx, text, loud)
 }

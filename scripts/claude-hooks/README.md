@@ -134,6 +134,18 @@ A hook on `Stop`, `StopFailure`, `Notification` and `PermissionRequest`. It appe
 - Settings entry: `desk-event.settings.json`, merged into the `hooks` block of `~/.claude/settings.json`. Install the file the same way as gh-poll-guard.py.
 - Tests: `test/deskEvent.test.mjs`.
 
+## desk-reminders.py (plan row 1.263)
+
+A hook on `UserPromptSubmit` and `SessionStart`. In the Desk session only, it prints the owner's open items as additional context, so Desk opens its reply with what is waiting on him.
+
+- Desk session: the input's `session_id` equals `session` in `~/.desk/desk-session.json`. A missing, unreadable or non-matching file prints nothing.
+- Items: the `- [ ]` lines under `YOU:` in the Desk checklist (`control/desk/checklist.md` on the `desk-log` worktree of the private ops repository), up to the first blank line, in file order. At most 8, each cut to 300 characters (a cut line ends with an ellipsis), then a last line `+N more in the checklist` when more are open, under the line `Owner open items (open the reply with these):`. Ticked `- [x]` lines never print. Nothing open prints nothing.
+- Never blocks, never changes a tool call, always exits 0. No network, no `gh`, no model call.
+- Install: copy the file to `~/.claude/hooks/desk-reminders.py` and merge `desk-reminders.settings.json` into the `hooks` block of `~/.claude/settings.json`, through an ops PR under `control/claude-home/`.
+- Test overrides: `DESK_SESSION_FILE`, `DESK_CHECKLIST_FILE`.
+- Limit: the hook is silent until the successor Desk arms `desk-waker --wait`, which writes `desk-session.json`. A stale file keeps feeding the retired Desk until then.
+- Tests: `test/deskReminders.test.mjs`. The truncation, line-cut and session-match tests were watched failing against a broken hook.
+
 ## desk-message-guard.py (plan row 1.62)
 
 A `PreToolUse` hook on the session-message tools. It refuses a message to Desk from a turn the owner didn't start. The refusal tells the session to put the result in the PR's `## Next` and end the turn.
@@ -157,3 +169,17 @@ A `PreToolUse` hook on the session-message tools. It refuses a message to Desk f
 - Install: copy this file at origin/main to `~/.claude/hooks/`, the same way as gh-poll-guard.py. Then merge `desk-message-guard.settings.json` into the `hooks` block of `~/.claude/settings.json`. Settings before the file lets every call through.
 - Tests: `test/deskMessageGuard.test.mjs`. Test overrides: `DESK_MESSAGE_GUARD_SESSIONS_DIR`, `DESK_MESSAGE_GUARD_DESK_FILE`, `DESK_MESSAGE_GUARD_LOG`.
 - Not covered: a message typed into a session's terminal from a shell (`hc send`), a session in a cloud or on another machine, and a Desk whose title was changed. Text typed into a session by `hc send` records as his, so that session's next send to Desk passes. So does any send in a turn he started, whatever he asked for, and a scheduled task a session creates to do the sending. A target nested inside an object isn't read. A transcript that restarts in a new file makes the owner's next message read as a first prompt, and it's refused once.
+
+## start-session-gate.py (plan row 1.322)
+
+A `PreToolUse` hook on `start_session` (and any `mcp__*__start_session`). It runs the row gate on the call's `prompt` and refuses a start on a plan row that is done, dropped, landed, blocked or parked, with the gate's own line. `desk-start` already ran the gate. Desk's `start_session` skipped it, and on 5 December 2026 six sessions started on finished rows.
+
+- The gate is the `row-gate` beside the real `desk-start` script: the hook follows the `~/.local/bin/desk-start` link and takes its sibling. It isn't on `PATH`.
+- It runs the gate only when the prompt names a row outright, in the forms the gate reads: a `# Brief:` title, a `Row:` or `Plan row:` line, or a queue marker. Any other prompt passes with no gate run, because the gate fetches before it reads. A row id in prose doesn't count.
+- The prompt is written to a temporary file with a random name, since the gate also reads row ids from a brief's file name. Line ends of any kind (`\r`, U+2028) are folded before the trigger is tested, as the gate's own reader does.
+- Exit 0 from the gate starts the session. Exit 65 with a line refuses with that line. The gate also refuses when every PR a row lists has merged, and when its fetch of the plan fails, so an offline start with a row id is refused with a fetch error. `start_session` has no override: a meant start goes through `desk-start <brief> --allow-done`, and the refusal says so.
+- **It fails open** on a missing link, no gate beside the script, no `node`, a gate that times out (25 seconds), any other exit code, exit 65 with no line, and any internal error. A missing helper must not stop every session start, and `desk-start` still gates the scripted route. When the gate itself can't read the plan rows it fails closed and says so (exit 65), and that line is relayed as is.
+- A refusal is exit 2 with the reason on stderr. The settings command starts with `[ -r ~/.claude/hooks/start-session-gate.py ] || exit 0`, because `python3` also exits 2 on a missing script.
+- Install: copy this file at origin/main to `~/.claude/hooks/`, the same way as gh-poll-guard.py. Then merge `start-session-gate.settings.json` into the `hooks` block of `~/.claude/settings.json`. Settings before the file lets every start through.
+- Tests: `test/startSessionGate.test.mjs`, with a stand-in gate. Test overrides: `START_SESSION_GATE_BIN`, `START_SESSION_GATE_LINK`.
+- Not covered: a start that goes another way than the `start_session` tool, a brief that names its row only in prose, and a row id in a file the prompt points to.
