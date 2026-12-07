@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { evaluateReview, gateTokensOf, isAnsweredProseLow, isProsePath, opensWithLow, parseReviewStatus } from '../lib/gates.mjs'
 import { gateTokens } from '../../scripts/lib/reviewVerdict.mjs'
-import { FakeGitHub, HEAD, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
+import { FakeGitHub, HEAD, makePr, makeRunner, pastCapVerdicts, repoEntry, scenario } from './fakes.mjs'
 
 const merges = (gh) => gh.writes.filter((w) => w.name === 'mergePull')
 const findings = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 1, stdout: '#7  findings  Claude reviewed aaaaaaaaa: 1 finding(s)\n' } : undefined)
@@ -20,7 +20,7 @@ const run = async (files, body, { resolved = false, handle = findings, onHead = 
   if (commit) thread.comments[0].commit = commit
   // A head in another repository is a fork and never merges, so the pull's head follows the slug.
   const pulls = slug ? { pulls: [makePr({ head: { sha: HEAD, repo: { full_name: slug } } })] } : {}
-  const gh = new FakeGitHub({ threads: [{ ...thread, isResolved: resolved }], files, ...pulls })
+  const gh = new FakeGitHub({ threads: [{ ...thread, isResolved: resolved }], files, comments: pastCapVerdicts(), ...pulls })
   const s = scenario({ repos: [repoEntry({ ...(slug ? { slug } : {}), claudeReview: true, mode: 'merge-only', reason: 'r', envFiles: undefined, setup: undefined, deploy: undefined })].map(({ envFiles, setup, deploy, ...r }) => r), github: gh, runner: makeRunner({ handle }) })
   await s.run()
   return { gh, s }
@@ -58,10 +58,10 @@ describe('control-plane PRs need a clean review for Medium and High threads (row
     }
     assert.equal(merges((await run(['docs/readme.md'], 'This loop never ends.')).gh).length, 1, 'ordinary paths keep triage by reply')
   })
-  it('ops 94 as it stood: scripts/lib/ in ops, a replied Medium from an earlier commit, head review blocking=0 with one Low, round 3', async () => {
+  it('ops 94 as it stood: scripts/lib/ in ops, a replied Medium from an earlier commit, head review blocking=0 with one Low, round 3 (read here as round 2: the 3-head stop, row 1.373, is tested in threeHeadStop.test.mjs)', async () => {
     const EARLIER = 'd'.repeat(40)
     const at = (commit, body) => ({ ...answered(body), path: 'scripts/lib/x.mjs', comments: [{ author: 'github-actions', createdAt: '2026-11-14T20:00:00Z', commit }, { author: 'gorfednet', createdAt: '2026-11-14T20:30:00Z', commit }] })
-    const round3 = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 1, stdout: '#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s), blocking=0\n' } : undefined)
+    const round3 = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 1, stdout: '#7  findings  Claude reviewed aaaaaaaaa (round 2 of 4): 1 finding(s), blocking=0\n' } : undefined)
     const ops = (threads) => {
       const gh = new FakeGitHub({ threads, files: ['scripts/lib/x.mjs'], pulls: [makePr({ head: { sha: HEAD, repo: { full_name: 'gorfednet/ops' } } })] })
       const { envFiles, setup, deploy, ...row } = repoEntry({ slug: 'gorfednet/ops', dir: 'ops', claudeReview: true, mode: 'merge-only', reason: 'r' })
@@ -153,9 +153,9 @@ describe('a Low on a Markdown file is answered in its thread on a Low-strict con
   const medium = () => thread(EARLIER, 'Medium: the lock is read before it is taken', 'scripts/lib/x.mjs')
   const verdict = (stdout, code = 1) => (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code, stdout } : undefined)
   const T = ' [blocking=0 verdicts=1 headBlocking=0]'
-  const oneFinding = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
+  const oneFinding = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 2 of 4): 1 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
   const ops = async (threads, handle = oneFinding) => {
-    const gh = new FakeGitHub({ threads, files: ['scripts/lib/x.mjs', 'README.md'], pulls: [makePr({ head: { sha: HEAD, repo: { full_name: 'gorfednet/ops' } } })] })
+    const gh = new FakeGitHub({ threads, files: ['scripts/lib/x.mjs', 'README.md'], comments: pastCapVerdicts(), pulls: [makePr({ head: { sha: HEAD, repo: { full_name: 'gorfednet/ops' } } })] })
     const { envFiles, setup, deploy, ...row } = repoEntry({ slug: 'gorfednet/ops', dir: 'ops', claudeReview: true, mode: 'merge-only', reason: 'r' })
     const s = scenario({ repos: [row], github: gh, runner: makeRunner({ handle }) })
     await s.run()
@@ -188,9 +188,9 @@ describe('a Low on a Markdown file is answered in its thread on a Low-strict con
     assert.equal((await ops([medium(), stale])).merged, 0, 'reviewer spoke last')
   })
   it('fails closed on the count: a finding with no thread on the reviewed commit holds', async () => {
-    const two = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 2 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
+    const two = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 2 of 4): 2 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
     assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md')], two)).merged, 0, 'verdict counts 2, one thread')
-    const unread = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4) [blocking=0 verdicts=1 headBlocking=0]\n')
+    const unread = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 2 of 4) [blocking=0 verdicts=1 headBlocking=0]\n')
     assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md')], unread)).merged, 0, 'count unreadable')
     // A prose Low raised on an earlier commit is not this head's finding: the head's finding has no thread to judge.
     assert.equal((await ops([medium(), thread(EARLIER, 'Low: x', 'README.md')])).merged, 0, 'Low on an earlier commit only')
@@ -200,10 +200,10 @@ describe('a Low on a Markdown file is answered in its thread on a Low-strict con
     assert.equal(r.merged, 0)
   })
   it('two prose Lows and one code Low on the same head: the code Low holds', async () => {
-    const three = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 3 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
+    const three = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 2 of 4): 3 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
     const lows = [thread(HEAD, 'Low: a', 'README.md'), thread(HEAD, 'Low: b', 'docs/x.md')]
     assert.equal((await ops([medium(), ...lows, thread(HEAD, 'Low: c', 'scripts/lib/x.mjs')], three)).merged, 0)
-    const two = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 2 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
+    const two = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 2 of 4): 2 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
     assert.equal((await ops([medium(), ...lows], two)).merged, 1)
   })
   it('a relief round past the cap reads the same way', async () => {
@@ -222,7 +222,7 @@ describe('a Low on a Markdown file is answered in its thread on a Low-strict con
   })
   it('fails closed on the verdict tokens: a second verdict on this head, blocking above 0, or no tokens holds', async () => {
     const low = () => [medium(), thread(HEAD, 'Low: x', 'README.md')]
-    const at = (tokens) => verdict(`#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s)${tokens}\n`)
+    const at = (tokens) => verdict(`#7  findings  Claude reviewed aaaaaaaaa (round 2 of 4): 1 finding(s)${tokens}\n`)
     // Review 1 raised the README Low; a forced review 2 of the same head kept a Medium only in its verdict comment.
     const second = await ops(low(), at(' [blocking=1 verdicts=2 headBlocking=1]'))
     assert.equal(second.merged, 0)
@@ -242,17 +242,17 @@ describe('a Low on a Markdown file is answered in its thread on a Low-strict con
   })
   it('the gate reads what review-status prints (gateTokens and gateTokensOf change together)', () => {
     const v = { blocking: 0, headVerdicts: 1, headBlocking: 0 }
-    assert.deepEqual(gateTokensOf(`Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s) ${gateTokens(v)}  https://x/1`), { blocking: 0, verdicts: 1, headBlocking: 0 })
+    assert.deepEqual(gateTokensOf(`Claude reviewed aaaaaaaaa (round 2 of 4): 1 finding(s) ${gateTokens(v)}  https://x/1`), { blocking: 0, verdicts: 1, headBlocking: 0 })
     assert.deepEqual(gateTokensOf(gateTokens({ blocking: null, headVerdicts: 2, headBlocking: null })), { blocking: null, verdicts: 2, headBlocking: null })
     assert.deepEqual(gateTokensOf('no tokens'), { blocking: null, verdicts: null, headBlocking: null })
-    const parsed = parseReviewStatus({ code: 1, stdout: `#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s) ${gateTokens(v)}  https://x/1\n` }, 7)
+    const parsed = parseReviewStatus({ code: 1, stdout: `#7  findings  Claude reviewed aaaaaaaaa (round 2 of 4): 1 finding(s) ${gateTokens(v)}  https://x/1\n` }, 7)
     assert.equal(parsed.state, 'findings')
     assert.equal(gateTokensOf(parsed.detail).blocking, 0)
   })
   it('a PR the bot readied in a deploying repo stays strict: an answered prose Low on its head holds under findings, relief and a forced clean', async () => {
     const t = { ...thread(HEAD, 'Low: x', 'README.md') }
     const lines = {
-      findings: { code: 1, stdout: `#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s)${T}\n` },
+      findings: { code: 1, stdout: `#7  findings  Claude reviewed aaaaaaaaa (round 2 of 4): 1 finding(s)${T}\n` },
       relief: { code: 0, stdout: `#7  clean  Claude reviewed aaaaaaaaa (round 5 of 4): 1 Low finding(s), triage by reply${T}\n` },
       clean: { code: 0, stdout: '#7  clean  Claude reviewed aaaaaaaaa: no findings [blocking=0 verdicts=2 headBlocking=0]\n' },
     }
@@ -260,7 +260,8 @@ describe('a Low on a Markdown file is answered in its thread on a Low-strict con
       const ctx = {
         clock: { now: () => new Date('2026-12-06T21:00:00Z') },
         config: { scripts: { reviewStatus: '/x/review-status.mjs' }, allowedAuthors: ['gorfednet'], gateTimeoutSeconds: 60, reviewGraceMinutes: 10 },
-        github: { listReviewThreads: async () => [structuredClone(t)] },
+        // Past the cap with a clean third head, so the 3-head stop (row 1.373) doesn't apply here.
+        github: { listReviewThreads: async () => [structuredClone(t)], listIssueComments: async () => pastCapVerdicts() },
         redactor: { apply: (x) => x },
         runner: { run: async () => result },
         baseEnv: {},
