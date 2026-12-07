@@ -35,7 +35,7 @@ describe('threeHeadStop reads the count from the comments (plan row 1.373)', () 
   })
   it('the worst verdict on the third head counts: a forced clean re-review does not undo the stop', () => {
     const c = [...stoppedAtThird(), verdict(H3, 0)]
-    assert.equal(threeHeadStop(c, H3, AUTHORS).third.worst.blocking, 1)
+    assert.equal(threeHeadStop(c, H3, AUTHORS).third.worst.blocking, true)
     assert.equal(threeHeadStop([...c, verdict(H4, 0)], H4, AUTHORS).state, 'stopped')
   })
   it('a third head with only Lows stops later heads only on a Low-strict PR', () => {
@@ -47,6 +47,13 @@ describe('threeHeadStop reads the count from the comments (plan row 1.373)', () 
   it('a verdict line with no blocking count counts as blocking', () => {
     const old = { ...verdict(H3, 1), body: `<!-- claude-review head=${H3} findings=1 -->` }
     assert.equal(threeHeadStop([verdict(H1, 2), verdict(H2, 1), old], H4, AUTHORS).state, 'stopped')
+  })
+  it('a clean verdict with no blocking count is never blocking, alone or beside a Low-only one', () => {
+    const bare = (head, findings) => ({ ...verdict(head, findings), body: `<!-- claude-review head=${head} findings=${findings} -->` })
+    const c = [verdict(H1, 2), verdict(H2, 1), bare(H3, 0)]
+    assert.equal(threeHeadStop(c, H3, AUTHORS).third.worst.blocking, false)
+    assert.equal(threeHeadStop(c, H4, AUTHORS).state, null)
+    assert.equal(threeHeadStop([...c, verdict(H3, 1, 0)], H4, AUTHORS).state, null, 'clean bare verdict plus a Low-only one')
   })
   it('repeat reviews of one head are one head', () => {
     assert.equal(threeHeadStop([verdict(H1, 2), verdict(H1, 1), verdict(H2, 1), verdict(H2, 1)], H2, AUTHORS).heads, 2)

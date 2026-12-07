@@ -659,7 +659,7 @@ const isVerdictComment = (c) => c?.user?.login === 'github-actions[bot]'
  * count counts as blocking), or, on a Low-strict pull request, when any verdict on it had findings. The worst verdict counts:
  * a forced clean re-review doesn't undo the stop.
  */
-const cantMergePast = (h, strict) => h.worst.blocking !== 0 || (strict && h.worst.findings > 0)
+const cantMergePast = (h, strict) => h.worst.blocking || (strict && h.worst.findings)
 
 /**
  * Rule 1.350's 3-head stop, read from the pull request's comments (plan row 1.373). Pure: no GitHub reads.
@@ -693,8 +693,10 @@ export function threeHeadStop(comments, sha, allowedAuthors, { strict = false } 
     if (!isVerdictComment(c)) continue
     const m = VERDICT_RE.exec(c.body ?? '')
     if (!m) continue
-    const findings = Number(m[2])
-    const blocking = m[3] === undefined ? null : Number(m[3])
+    // Each verdict is judged on its own: it has findings, and it is blocking when it has findings and its blocking count is above 0
+    // or missing. A clean verdict is never blocking, token or not.
+    const findings = Number(m[2]) > 0
+    const blocking = findings && (m[3] === undefined || Number(m[3]) > 0)
     if (!seenHeads.has(m[1])) {
       seenHeads.add(m[1])
       epoch.push({ head: m[1], worst: { findings, blocking } })
@@ -703,8 +705,8 @@ export function threeHeadStop(comments, sha, allowedAuthors, { strict = false } 
     // A later verdict on a head of this count can only worsen it; one on a head from an earlier count doesn't count here.
     const own = epoch.find((h) => h.head === m[1])
     if (own) {
-      own.worst.findings = Math.max(own.worst.findings, findings)
-      own.worst.blocking = own.worst.blocking === null || blocking === null ? null : Math.max(own.worst.blocking, blocking)
+      own.worst.findings ||= findings
+      own.worst.blocking ||= blocking
     }
   }
   const cur = epochs[epochs.length - 1]
@@ -765,10 +767,10 @@ export async function evaluateReview(ctx, repo, pr, sha, opts) {
     return { blocks: [stopBlock(sha, found, 'the count before the fresh-session comment was stopped, and no head has been reviewed since it.')] }
   }
   if (found.state === 'stopped') {
-    return { blocks: [stopBlock(sha, found, `the third reviewed head (${found.third.head.slice(0, 7)}) had a finding it couldn't merge past (worst review: ${found.third.worst.findings} finding(s), blocking=${found.third.worst.blocking ?? '?'}), and a later head doesn't restart the count.`)] }
+    return { blocks: [stopBlock(sha, found, `the third reviewed head (${found.third.head.slice(0, 7)}) had a finding it couldn't merge past (a review of it ${found.third.worst.blocking ? 'had a blocking finding' : 'had findings, and this pull request is Low-strict'}), and a later head doesn't restart the count.`)] }
   }
   if (found.state === 'atThird') {
-    const blocking = found.third.worst.blocking !== 0
+    const blocking = found.third.worst.blocking
     // review-not-clean is the Low-strict gate refusing the head. An unanswered Markdown Low on a control-plane PR is lifted by a
     // reply on the next pass (row 1.352), so it alone doesn't stop the PR; on a bot-readied PR in a deploying repo every Low does.
     let strictRefusal = result.blocks.some((b) => b.key === 'review-not-clean')
@@ -777,7 +779,7 @@ export async function evaluateReview(ctx, repo, pr, sha, opts) {
       if (onHead.length > 0 && onHead.every((t) => opensWithLow(t.body) && isProsePath(t.path))) strictRefusal = false
     }
     if (blocking || strictRefusal) {
-      return { blocks: [stopBlock(sha, found, `the third reviewed head still has a finding it can't merge past (worst review: blocking=${found.third.worst.blocking ?? '?'}${strictRefusal ? '; the Low-strict gate refuses it' : ''}).`)] }
+      return { blocks: [stopBlock(sha, found, `the third reviewed head still has a finding it can't merge past (${[blocking && 'a review of it had a blocking finding', strictRefusal && 'the Low-strict gate refuses it'].filter(Boolean).join('; ')}).`)] }
     }
   }
   return result
