@@ -19,7 +19,7 @@ pull request, asks:
 3. Did the **Claude reviewer review the latest commit**, and either find
    nothing or have **every one of its comments answered**, with a reply
    written after the comment or by resolving it? (Exception: a pull request that changes control-plane paths and has a Medium or High thread merges only on a clean review of a new head; a reply or a resolve never lifts it, even for a Medium or High fixed on an earlier commit, and every Low on code is fixed with a push: only a clean review of a new head does. A Low on a Markdown file is the one thing a reply lifts there: when every finding the head's review raised is such a Low, answered in its thread after the reviewer's latest comment, it merges; rule 1.350 (e), plan row 1.352.) It reads this with
-   `review-status.mjs`. A latest commit the reviewer has not reviewed
+   `review-status.mjs`. **The 3-head stop** (rule 1.350, plan row 1.373, `threeHeadStop` in `lib/gates.mjs`): when the third distinct head the reviewer read still has a finding it can't merge past (blocking above 0 or unknown, or one the Low-strict gate refuses), the pull request is held with a `three-head-stop` refusal, and so is every later head of that count, clean or not, until Desk comments the whole line `3-head stop: fresh session` and a head pushed after it is reviewed. No label lifts it. Before the third head a replied Medium still merges where it did. A latest commit the reviewer has not reviewed
    waits, however many earlier commits it reviewed, unless it only adds clean
    merges of `main` (redone with `git merge-tree`, no conflict, same tree) to a
    head whose newest review is clean: `review-status.mjs --clone` reads that as clean. The bot never asks for a

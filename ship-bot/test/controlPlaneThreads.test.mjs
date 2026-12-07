@@ -260,7 +260,8 @@ describe('a Low on a Markdown file is answered in its thread on a Low-strict con
       const ctx = {
         clock: { now: () => new Date('2026-12-06T21:00:00Z') },
         config: { scripts: { reviewStatus: '/x/review-status.mjs' }, allowedAuthors: ['gorfednet'], gateTimeoutSeconds: 60, reviewGraceMinutes: 10 },
-        github: { listReviewThreads: async () => [structuredClone(t)] },
+        // No verdict comments: the 3-head stop (row 1.373) reads them when review-status prints no round, and finds no count.
+        github: { listReviewThreads: async () => [structuredClone(t)], listIssueComments: async () => [] },
         redactor: { apply: (x) => x },
         runner: { run: async () => result },
         baseEnv: {},
