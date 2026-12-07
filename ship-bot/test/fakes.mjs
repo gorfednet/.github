@@ -26,6 +26,7 @@ export function makePr(overrides = {}) {
   const number = overrides.number ?? 7
   return {
     number,
+    title: 'Fix the thing',
     state: 'open',
     draft: false,
     labels: [{ name: 'ready-to-merge' }],
@@ -72,6 +73,8 @@ export class FakeGitHub {
     this.compare = 'ahead'
     /** Compare statuses by `base...head`, for --record-deployed; a pair not listed falls back to `compare` against main. */
     this.compares = {}
+    /** Changed paths by `base...head`, for compareFiles (--record-deployed on a pausedIfChanged row); null means GitHub's list is partial, an Error is thrown. */
+    this.compareFileLists = {}
     /** Called on each getPull; lets a test move the head between reads. */
     this.onGetPull = null
   }
@@ -132,10 +135,36 @@ export class FakeGitHub {
     return this.compare
   }
 
-  async listMergedPulls(slug, limit, label) {
+  async listRulesets(slug) {
+    this.log('listRulesets', slug)
+    if (this.rulesets instanceof Error) throw this.rulesets
+    return structuredClone(this.rulesets ?? [])
+  }
+
+  /** Every file path at a ref (the check of a literal pausedIfChanged list, plan row 1.173); null is a list GitHub cut short. */
+  async listTreePaths(slug, ref) {
+    this.log('listTreePaths', slug, ref)
+    if (this.treePaths instanceof Error) throw this.treePaths
+    return this.treePaths ?? null
+  }
+
+  async compareFiles(slug, base, head) {
+    this.log('compareFiles', slug, base, head)
+    const list = this.compareFileLists[`${base}...${head}`]
+    if (list instanceof Error) throw list
+    if (list === undefined) throw new Error(`the fake has no file list for ${base}...${head}`)
+    return list
+  }
+
+  async getMergedPullAtHead(slug, branch) {
+    this.log('getMergedPullAtHead', slug, branch)
+    return this.headPull ? structuredClone(this.headPull) : null
+  }
+
+  async listMergedPulls(slug, limit, label, base) {
     this.log('listMergedPulls', slug, ...(label ? [limit, label] : [limit]))
     const all = this.mergedPullsBySlug?.[slug] ?? this.mergedPulls
-    const kept = label ? all.filter((p) => p.labels?.some((l) => l.name === label)) : all
+    const kept = all.filter((p) => (!label || p.labels?.some((l) => l.name === label)) && (!base || !p.base || p.base.ref === base))
     return structuredClone(kept.slice(0, limit))
   }
 
@@ -147,6 +176,24 @@ export class FakeGitHub {
   async listReviews(slug, n) {
     this.log('listReviews', slug, n)
     return structuredClone(this.reviews)
+  }
+
+  /** `versionFile` is the text at every ref, or a function of the ref; null is a missing file, an Error is thrown. */
+  async getFileText(slug, path, ref) {
+    this.log('getFileText', slug, path, ref)
+    const text = typeof this.versionFile === 'function' ? this.versionFile(ref) : (this.versionFile ?? null)
+    if (text instanceof Error) throw text
+    return text
+  }
+
+  async getWorkflowRun(slug, runId) {
+    this.log('getWorkflowRun', slug, runId)
+    return structuredClone(this.workflowRun ?? null)
+  }
+
+  async listRunJobs(slug, runId) {
+    this.log('listRunJobs', slug, runId)
+    return structuredClone(this.runJobs ?? [])
   }
 
   async listTags(slug) {
@@ -258,7 +305,7 @@ export function makeRunner({ handle, changed = ['index.html'] } = {}) {
         if (sub === 'checkout') runner.head = cmd.args.at(-1)
         if (sub === 'rev-parse' && cmd.args[3] === 'HEAD') return ok(`${runner.head}\n`)
         if (sub === 'rev-parse' && cmd.args[3].endsWith('^1')) return ok(`${PARENT}\n`)
-        if (sub === 'diff' || sub === 'ls-tree') return ok(`${changed.join('\n')}\n`)
+        if (sub === 'diff' || sub === 'ls-tree') return ok(changed.map((f) => `${f}\0`).join(''))
       }
       return ok()
     },

@@ -87,7 +87,7 @@ Each task goes to the cheapest tier that does it properly. A cheaper tier is wro
 
 - Each plan item names its agent and model
 - Push, tag and anything irreversible run only in the main session
-- A builder on its 4th review round stops and hands back
+- A builder whose PR reaches a 4th review hands back; round 3 is its last. A Low never causes a push, except on a Low-strict PR (`shipping.md`)
 
 ## Pull requests and the reviewer
 

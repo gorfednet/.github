@@ -13,9 +13,10 @@ const answered = (body) => ({
   body,
   comments: [{ author: 'github-actions', createdAt: '2026-10-09T10:00:00Z' }, { author: 'gorfednet', createdAt: '2026-10-09T10:30:00Z' }],
 })
-const run = async (files, body, { resolved = false, handle = findings, onHead = false, slug } = {}) => {
+const run = async (files, body, { resolved = false, handle = findings, onHead = false, commit = null, slug } = {}) => {
   const thread = answered(body)
   if (onHead) thread.comments[0].commit = HEAD
+  if (commit) thread.comments[0].commit = commit
   // A head in another repository is a fork and never merges, so the pull's head follows the slug.
   const pulls = slug ? { pulls: [makePr({ head: { sha: HEAD, repo: { full_name: slug } } })] } : {}
   const gh = new FakeGitHub({ threads: [{ ...thread, isResolved: resolved }], files, ...pulls })
@@ -35,9 +36,11 @@ describe('control-plane PRs need a clean review for Medium and High threads (row
   // Changed 14 November 2026: this test used to assert that a Low-only relief round merged a replied High.
   // The rule says a reply never lifts a Medium or High on a control-plane change, in any round.
   const relief = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 0, stdout: '#7  clean  Claude reviewed aaaaaaaaa (round 5 of 4): 1 Low finding(s), triage by reply\n' } : undefined)
-  it('a High thread that was fixed and resolved does not deadlock, in a relief round too', async () => {
-    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true })).gh).length, 1)
-    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true, handle: relief })).gh).length, 1)
+  // Changed 5 December 2026 (row 1.305): a resolved High used to merge when the head's findings were answered. shipping.md's
+  // Low-strict rule says a control-plane PR that ever had a Medium or High merges only on a clean review, so a resolved one holds too.
+  it('a High thread that was fixed and resolved holds findings on the head, in a relief round too', async () => {
+    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true })).gh).length, 0)
+    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true, handle: relief })).gh).length, 0)
   })
   it('a Low-only relief round past the cap lifts a replied Low, never a replied Medium or High', async () => {
     assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'Low: x', { handle: relief })).gh).length, 1)
@@ -67,10 +70,45 @@ describe('control-plane PRs need a clean review for Medium and High threads (row
     await planted.s.run()
     assert.equal(merges(planted.gh).length, 0, planted.s.logs.join('\n'))
     assert.match(planted.gh.commentsPosted()[0].body, /control-plane paths and a Medium or High thread was raised/)
-    // The same pull request with the Medium resolved (opened on an earlier commit) merges on the replied Low.
+    // Row 1.305: resolving the earlier Medium doesn't lift it. The replied Low still holds; every Low on it is fixed with a push.
+    // (Before 5 December 2026 this merged, against shipping.md's Low-strict rule.)
     const fixed = ops([{ ...at(EARLIER, 'Medium: the lock is read before it is taken'), isResolved: true }, at(HEAD, 'Low: a stale comment')])
     await fixed.s.run()
-    assert.equal(merges(fixed.gh).length, 1, fixed.s.logs.join('\n'))
+    assert.equal(merges(fixed.gh).length, 0, fixed.s.logs.join('\n'))
+    assert.match(fixed.gh.commentsPosted()[0].body, /control-plane paths and a Medium or High thread was raised/)
+    // A clean review of a new head merges despite the resolved earlier Medium: no deadlock.
+    const clean = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 0, stdout: '#7  clean  Claude reviewed aaaaaaaaa: no findings\n' } : undefined)
+    const gh2 = new FakeGitHub({ threads: [{ ...at(EARLIER, 'Medium: x'), isResolved: true }], files: ['scripts/lib/x.mjs'], pulls: [makePr({ head: { sha: HEAD, repo: { full_name: 'gorfednet/ops' } } })] })
+    const { envFiles: e2, setup: u2, deploy: d2, ...row2 } = repoEntry({ slug: 'gorfednet/ops', dir: 'ops', claudeReview: true, mode: 'merge-only', reason: 'r' })
+    await scenario({ repos: [row2], github: gh2, runner: makeRunner({ handle: clean }) }).run()
+    assert.equal(merges(gh2).length, 1)
+    // Near miss: the same pull request that never had a Medium or High merges on the replied Low.
+    const never = ops([at(HEAD, 'Low: a stale comment')])
+    await never.s.run()
+    assert.equal(merges(never.gh).length, 1, never.s.logs.join('\n'))
+  })
+  it('a clean verdict does not lift a thread raised on this same commit (forced re-review), but a thread on an earlier commit passes', async () => {
+    const clean = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 0, stdout: '#7  clean  Claude reviewed aaaaaaaaa: no findings\n' } : undefined)
+    for (const body of ['Medium: x', 'High: x']) {
+      const { gh } = await run(['ship-bot/lib/bot.mjs'], body, { handle: clean, onHead: true })
+      assert.equal(merges(gh).length, 0, body)
+      assert.match(gh.commentsPosted()[0].body, /raised on the commit it reviewed/)
+    }
+    // Medium on an earlier commit, clean head (merge of main or a fixed push): merges.
+    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'Medium: x', { handle: clean })).gh).length, 1)
+    // Near miss: a Low on this commit on a control-plane PR that never had a Medium or High still merges.
+    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'Low: x', { handle: clean, onHead: true })).gh).length, 1)
+  })
+  it('a merge of main on top of a forced-clean head keeps that head\'s threads (reviewed commit, not the PR head)', async () => {
+    const H1 = 'd'.repeat(40)
+    const E = 'e'.repeat(40)
+    const inherited = (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code: 0, stdout: '#7  clean  Claude reviewed ddddddddd (clean); 1 later commit(s) up to aaaaaaaaa are clean merges of main\n' } : undefined)
+    // Medium on H1, forced clean on H1, merge of main H2: still no merge.
+    const held = await run(['ship-bot/lib/bot.mjs'], 'Medium: x', { handle: inherited, commit: H1 })
+    assert.equal(merges(held.gh).length, 0)
+    assert.match(held.gh.commentsPosted()[0].body, /raised on the commit it reviewed \(ddddddd\)/)
+    // Medium on an earlier commit than the reviewed one: merges.
+    assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'Medium: x', { handle: inherited, commit: E })).gh).length, 1)
   })
   it('resolving a High thread this head\'s review opened is a reply, not a triage: still no merge', async () => {
     assert.equal(merges((await run(['ship-bot/lib/bot.mjs'], 'High: x', { resolved: true, onHead: true })).gh).length, 0)

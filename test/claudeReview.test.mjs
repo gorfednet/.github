@@ -17,7 +17,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { buildReviewInput } from '../.github/actions/review-input/review-input.mjs'
+import { CONTROL_PLANE_BASENAMES, CONTROL_PLANE_PATHS, touchesControlPlane } from '../ship-bot/lib/drafts.mjs'
 import { claudeReviewVerdict, REVIEW_BOT_LOGIN } from '../scripts/lib/reviewVerdict.mjs'
+import { opensWithLow } from '../ship-bot/lib/gates.mjs'
 
 const workflow = readFileSync('.github/workflows/claude-review.yml', 'utf8')
 const action = readFileSync('.github/actions/review-input/action.yml', 'utf8')
@@ -251,7 +253,7 @@ describe('one finished review per head', () => {
         writeFileSync(join(dir, 'comments.json'), JSON.stringify(pages.flat().map((c, i) => ({ user: { login: c.login }, body: c.body, html_url: `https://x/c${i}` }))))
         writeFileSync(
           join(dir, 'gh'),
-          '#!/bin/sh\nif [ "$1" = pr ]; then printf \'%s\\n\' "$*" >> "$(dirname "$0")/posted"; exit 0; fi\ncase "$*" in *--paginate*) ;; *) echo "stub gh needs --paginate" >&2; exit 9 ;; esac\nwhile [ $# -gt 0 ]; do [ "$1" = --jq ] && filter="$2"; shift; done\n[ -n "$filter" ] || exit 8\njq -r "$filter" "$(dirname "$0")/comments.json"\n',
+          '#!/bin/sh\nif [ "$1" = pr ]; then case "$*" in *"--repo o/r"*) ;; *) echo "fatal: not a git repository (gh pr needs --repo before checkout)" >&2; exit 128 ;; esac; printf \'%s\\n\' "$*" >> "$(dirname "$0")/posted"; exit 0; fi\ncase "$*" in *--paginate*) ;; *) echo "stub gh needs --paginate" >&2; exit 9 ;; esac\nwhile [ $# -gt 0 ]; do [ "$1" = --jq ] && filter="$2"; shift; done\n[ -n "$filter" ] || exit 8\njq -r "$filter" "$(dirname "$0")/comments.json"\n',
           { mode: 0o755 },
         )
         writeFileSync(join(dir, 'step.sh'), script)
@@ -289,7 +291,7 @@ describe('one finished review per head', () => {
     it('says why on a skipped comment request: names the verdict and force, carries no marker and no bare trigger line', () => {
       const { skip: result, posted } = run([[bot('Intro.'), bot(line(HEAD))]])
       assert.equal(result, 'true')
-      assert.match(posted, /^pr comment 1 --body /)
+      assert.match(posted, /^pr comment 1 --repo o\/r --body /)
       assert.match(posted, /https:\/\/x\/c1/)
       assert.match(posted, /claude review force/)
       assert.doesNotMatch(posted, /claude-review head=/)
@@ -302,10 +304,27 @@ describe('one finished review per head', () => {
       assert.equal(leftDraft.skip, 'true')
       assert.equal(leftDraft.posted, '')
     })
+    it('finds the marker after a ranked list of findings (plan row 1.351)', () => {
+      const ranked = (head) => bot(`Reviewed the diff.\n- High: a.mjs:1, x\n- Medium: b.mjs:2, y\n- Low: c.md:3, z\n<!-- claude-review head=${head} findings=3 blocking=2 -->`)
+      assert.equal(skip([[ranked(HEAD)]]), 'true')
+      assert.equal(skip([[ranked(OTHER)]]), 'false')
+    })
     it('finds a verdict that sits after a large comment', () => {
       assert.equal(skip([[bot('x'.repeat(200000)), bot(line(HEAD))]]), 'true')
       assert.equal(skip([[bot(line(HEAD)), bot('y'.repeat(200000))]]), 'true')
     })
+  })
+
+  it('every gh call before the checkout names its repository, because no git repository exists there yet', () => {
+    // 4thcltr.com run 44933695692 (21 Nov 2026): a duplicate request ran `gh pr comment` with no
+    // --repo, before actions/checkout, and the job failed with "fatal: not a git repository".
+    const early = workflow.slice(workflow.indexOf('  trigger:\n'), workflow.indexOf('- uses: actions/checkout@'))
+    const calls = [...early.matchAll(/\bgh (?:pr|api|issue)\b[^\n]*/g)].map((m) => m[0])
+    assert.ok(calls.length >= 4, `found ${calls.length} gh calls`)
+    for (const call of calls) {
+      // A paginated read puts its path on the same line; `gh pr`/`gh issue` need --repo.
+      assert.match(call, /--repo "\$GITHUB_REPOSITORY"|"repos\/\$\{(GITHUB_REPOSITORY|BASE_REPO)\}\//, call)
+    }
   })
 
   it('skips every step after it, so a duplicate runs no checkout, no credential read and no review', () => {
@@ -342,6 +361,71 @@ describe('the verdict and the tools', () => {
     const verdict = claudeReviewVerdict([{ body: `Reviewed.\n${rendered}`, user: { login: REVIEW_BOT_LOGIN } }], head)
     assert.equal(verdict.state, 'findings')
     assert.equal(verdict.findings, 2)
+  })
+})
+
+describe('every defect in one round (plan row 1.351)', () => {
+  const prompt = step(workflow, 'Review')
+
+  it('asks for every defect in the whole diff, ranked, and not only the first', () => {
+    assert.match(prompt, /report every one you can find in this\s+single pass/)
+    assert.match(prompt, /Report every defect in one round, not the first one you find/)
+    assert.match(prompt, /every file to its last hunk, before you\s+leave any comment\. Do not stop at the first defect/)
+    assert.match(prompt, /Lows included, even beside a High or a Medium/)
+    assert.match(prompt, /every\s+High first, then every Medium, then every Low/)
+  })
+
+  it('weighs a finding that is not real against one held back', () => {
+    assert.match(prompt, /A finding that is not real costs the same/)
+    assert.match(prompt, /Do not pad the list/)
+  })
+
+  it('defines N as the findings listed: 0 with "No findings.", and an unposted inline comment still counts', () => {
+    assert.match(prompt, /N is the number of findings in the ranked list, and 0\s+with "No findings\."/)
+    assert.match(prompt, /could not be posted stays in the\s+list and in N/)
+  })
+
+  it('pins the inline opening to a form ship-bot reads as its severity', () => {
+    assert.match(prompt, /Start it with exactly\s+`High:`, `Medium:` or `Low:`/)
+    // The form the prompt asks for is the one opensWithLow accepts; the near misses it would read as Medium.
+    assert.equal(opensWithLow('Low: README.md:3 names the old flag'), true)
+    assert.equal(opensWithLow('Medium: the exit code is ignored'), false)
+    assert.equal(opensWithLow('High: a clean verdict on an older head reads clean'), false)
+    for (const near of ['Low, README.md:3, old flag', 'Low (README.md:3): old flag', '[Low] old flag', 'Low severity: old flag']) {
+      assert.equal(opensWithLow(near), false, near)
+    }
+  })
+
+  // A verdict comment written to the new prompt: a ranked list of five findings whose lines open with
+  // the severity words, then the marker. The marker here disagrees with the list on purpose, so the
+  // counts read can only have come from the marker.
+  const head = 'd'.repeat(40)
+  const list = [
+    'Reviewed the whole diff of the ship-bot gate change and found five defects.',
+    '- High: ship-bot/lib/gates.mjs:12, a clean verdict on an older head is read as clean',
+    '- High: ship-bot/lib/gates.mjs:40, the exit code is ignored',
+    '- Medium: scripts/review-status.mjs:7, findings=0 is read before blocking',
+    '- Low: README.md:3, the help text names the old flag',
+    '- Low: test/x.test.mjs:9, the new case never runs on CI',
+  ].join('\n')
+  const verdictAt = (sha, findings, blocking, created_at) => ({ body: `${list}\n<!-- claude-review head=${sha} findings=${findings} blocking=${blocking} -->`, user: { login: REVIEW_BOT_LOGIN }, created_at })
+
+  it('a multi-finding verdict still parses: counts come from the marker, not the list', () => {
+    const verdict = claudeReviewVerdict([verdictAt(head, 7, 4, '2026-12-06T23:00:00Z')], head)
+    assert.equal(verdict.state, 'findings')
+    assert.equal(verdict.findings, 7)
+    assert.equal(verdict.round, 1)
+  })
+
+  it('reads blocking from the marker: past the cap, blocking=0 is triage by reply and blocking=3 is findings', () => {
+    const earlier = ['1', '2', '3', '4'].map((c, i) => verdictAt(c.repeat(40), 1, 1, `2026-12-06T2${i}:00:00Z`))
+    const lowOnly = claudeReviewVerdict([...earlier, verdictAt(head, 5, 0, '2026-12-06T23:00:00Z')], head)
+    assert.equal(lowOnly.round, 5)
+    assert.equal(lowOnly.triageOnly, true)
+    assert.equal(lowOnly.state, 'clean')
+    const blocking = claudeReviewVerdict([...earlier, verdictAt(head, 5, 3, '2026-12-06T23:00:00Z')], head)
+    assert.equal(blocking.triageOnly, false)
+    assert.equal(blocking.state, 'findings')
   })
 })
 
@@ -539,10 +623,10 @@ describe('the review trigger', () => {
   })
 })
 
-const EXPR = "fromJSON(github.event.repository.visibility == 'public' && '\"ubuntu-latest\"' || inputs.runs-on == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON)"
+const EXPR = "fromJSON(github.event.repository.visibility == 'public' && '\"ubuntu-latest\"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON)"
 
 describe('where the shared reviewer runs', () => {
-  it('runs every job on the caller pool, with no hosted fallback and no startup failure when it is unset', () => {
+  it('runs every job on the caller pool (LIGHT_RUNS_ON, else HEAVY_RUNS_ON), with no hosted fallback and no startup failure when it is unset', () => {
     const jobs = workflow.slice(workflow.indexOf('\njobs:'))
     const runsOn = [...jobs.matchAll(/^\s{4}runs-on: (.+)$/gm)].map((match) => match[1])
     assert.ok(runsOn.length >= 2, 'found a runs-on line for both jobs')
@@ -651,11 +735,33 @@ describe('claude-review model choice', () => {
   const script = /run: \|\n([\s\S]*)$/.exec(pick)[1].replace(/^ {10}/gm, '')
 
   /** The model the step selects for a repository and requested model. */
-  function choose(repo, requested) {
+  function choose(repo, requested, input) {
     const dir = mkdtempSync(join(tmpdir(), 'pick-model-'))
     const out = join(dir, 'out')
     writeFileSync(out, '')
-    execFileSync('bash', ['-c', script], { env: { PATH: process.env.PATH, REPO: repo, REQUESTED: requested, GITHUB_OUTPUT: out } })
+    let cwd = dir
+    const env = { PATH: process.env.PATH, REPO: repo, REQUESTED: requested, GITHUB_OUTPUT: out }
+    if (input) {
+      mkdirSync(join(dir, 'in'))
+      if (input.files !== undefined) writeFileSync(join(dir, 'in', 'files.txt'), input.files.map((p) => `1\t0\t${p}`).join('\n') + (input.files.length && !input.noFinalNewline ? '\n' : ''))
+      if (input.diff !== undefined) writeFileSync(join(dir, 'in', 'full.diff'), input.diff)
+      env.REVIEW_INPUT = join(dir, 'in')
+    }
+    if (input?.pkg) {
+      const repoDir = join(dir, 'repo')
+      mkdirSync(repoDir)
+      const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: repoDir, encoding: 'utf8' }).trim()
+      git('init', '-q', '-b', 'main')
+      writeFileSync(join(repoDir, 'package.json'), JSON.stringify(input.pkg.before, null, 2) + '\n')
+      git('add', '-A')
+      git('commit', '-q', '-m', 'base')
+      env.BASE = git('rev-parse', 'HEAD')
+      writeFileSync(join(repoDir, 'package.json'), JSON.stringify(input.pkg.after, null, 2) + '\n')
+      git('commit', '-q', '-am', 'head')
+      env.HEAD = git('rev-parse', 'HEAD')
+      cwd = repoDir
+    }
+    execFileSync('bash', ['-c', script], { env, cwd })
     const model = /^model=(.*)$/m.exec(readFileSync(out, 'utf8'))[1]
     rmSync(dir, { recursive: true, force: true })
     return model
@@ -689,5 +795,124 @@ describe('claude-review model choice', () => {
   it('treats an empty input as auto', () => {
     assert.equal(choose('gorfednet/promptboi.com', ''), 'claude-sonnet-5-5')
     assert.equal(choose('gorfednet/assess', ''), 'claude-opus-5-5')
+  })
+
+  describe('R0-only diffs', () => {
+    const opus = 'claude-opus-5-5'
+    const sonnet = 'claude-sonnet-5-5'
+    const pick = (files, pkg) => choose('gorfednet/ops', 'auto', { files, pkg })
+    const pkgOf = (deps, extra = {}) => ({ name: 'x', version: '1.0.0', ...extra, ...deps })
+    const dep = (v, section = 'dependencies') => ({ [section]: { 'left-pad': v, other: '^2.0.0' } })
+
+    it('picks Sonnet for lockfiles and generated files in an Opus repository', () => {
+      assert.equal(pick(['package-lock.json', 'pnpm-lock.yaml', 'src/x.generated.ts', 'a/generated/y.ts']), sonnet)
+    })
+    it('keeps Opus for a lockfile or generated file under a control-plane path', () => {
+      for (const p of ['scripts/x.generated.mjs', 'ship-bot/package-lock.json', 'control/claude-home/generated/a.json', '.github/x.generated.yml']) assert.equal(pick([p]), opus, p)
+    })
+    it('picks Sonnet for a patch bump in package.json and its lockfile', () => {
+      assert.equal(pick(['package.json', 'package-lock.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.9')) }), sonnet)
+    })
+    it('keeps Opus when the patch does not rise, and for 0.0.x', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.9')), after: pkgOf(dep('^1.2.3')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('0.0.1')), after: pkgOf(dep('0.0.2')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^0.1.2')), after: pkgOf(dep('^0.1.3')) }), sonnet)
+    })
+    it('keeps Opus for a minor or major bump', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.3.0')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^2.0.0')) }), opus)
+    })
+    it('keeps Opus when only the range prefix changes (not a patch bump)', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('~1.2.3')), after: pkgOf(dep('^1.2.3')) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.4')) }), sonnet)
+    })
+    it('keeps Opus when a dependency moves between sections', () => {
+      const before = pkgOf({ dependencies: { esbuild: '^0.25.1' }, devDependencies: {} })
+      const after = pkgOf({ dependencies: {}, devDependencies: { esbuild: '^0.25.2' } })
+      assert.equal(pick(['package.json'], { before, after }), opus)
+      for (const [a, b] of [['dependencies', 'peerDependencies'], ['devDependencies', 'optionalDependencies'], ['dependencies', 'overrides'], ['dependencies', 'resolutions']]) {
+        assert.equal(pick(['package.json'], { before: pkgOf({ [a]: { x: '1.0.0' }, [b]: {} }), after: pkgOf({ [a]: {}, [b]: { x: '1.0.1' } }) }), opus, `${a} to ${b}`)
+      }
+    })
+    it('keeps Opus for a package.json edit that is not a version bump', () => {
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3'), { scripts: { a: 'x' } }), after: pkgOf(dep('^1.2.4'), { scripts: { a: 'y' } }) }), opus)
+      assert.equal(pick(['package.json'], { before: pkgOf(dep('^1.2.3')), after: pkgOf(dep('^1.2.4'), { version: '1.0.1' }) }), opus)
+    })
+    const REPO_EXTRA = (() => {
+      const source = readFileSync('ship-bot/lib/drafts.mjs', 'utf8')
+      const block = /const REPO_EXTRA = \{([\s\S]*?)\n\}/.exec(source)[1]
+      const out = {}
+      for (const m of block.matchAll(/'(gorfednet\/[^']+)': \[([^\]]*)\]/g)) out[m[1]] = [...m[2].matchAll(/'([^']+)'/g)].map((x) => x[1])
+      return out
+    })()
+    /** A lockfile or generated file inside each control-plane entry (the entry itself when it is a file). */
+    const probes = (entry) => (entry.endsWith('/') ? [`${entry}package-lock.json`, `${entry}generated/x.json`] : [entry])
+
+    it('keeps Opus for every control-plane path ship-bot knows, in the repository it applies to', () => {
+      assert.deepEqual(Object.keys(REPO_EXTRA).sort(), ['gorfednet/.github', 'gorfednet/ops'])
+      for (const repo of ['gorfednet/assess', ...Object.keys(REPO_EXTRA)]) {
+        for (const entry of [...CONTROL_PLANE_PATHS, ...(REPO_EXTRA[repo] ?? [])]) {
+          for (const path of probes(entry)) {
+            assert.equal(touchesControlPlane(path, repo), true, `${repo} ${path}`)
+            assert.equal(choose(repo, 'auto', { files: [path] }), opus, `${repo} ${path}`)
+          }
+        }
+      }
+    })
+    it('names each ops and .github extra by path, with a test per path', () => {
+      for (const [path, repo] of [['infra/generated/nginx.conf', 'ops'], ['hosts/web/package-lock.json', 'ops'], ['inventory-patches/generated/x.json', 'ops'], ['control/ship-bot-patches/generated/a.json', 'ops'], ['scripts/package-lock.json', 'ops'], ['templates/yarn.lock', '.github'], ['docs/claude-home/generated/a.json', '.github'], ['scripts/x.generated.mjs', '.github']]) {
+        assert.equal(choose(`gorfednet/${repo}`, 'auto', { files: [path] }), opus, `${repo} ${path}`)
+      }
+    })
+    it('lets a lockfile through where ship-bot does not call the path control plane', () => {
+      assert.equal(choose('gorfednet/assess', 'auto', { files: ['scripts/package-lock.json', 'hosts/x/package-lock.json'] }), sonnet)
+      assert.equal(choose('gorfednet/ops', 'auto', { files: ['apps/web/package-lock.json'] }), sonnet)
+    })
+    it("carries ship-bot's lists exactly: drift in drafts.mjs fails here", () => {
+      const lists = /cp_paths=\(([^)]*)\)\n\s+cp_basenames=\(([^)]*)\)/.exec(workflow)
+      const words = (text) => text.trim().split(/\s+/).sort()
+      assert.deepEqual(words(lists[1]), [...CONTROL_PLANE_PATHS].sort())
+      assert.deepEqual(words(lists[2]), CONTROL_PLANE_BASENAMES.map((b) => b.toLowerCase()).sort())
+      const extras = /case "\$\(printf[^\n]*\n([\s\S]*?)\n\s+esac/.exec(workflow)[1]
+      for (const [repo, entries] of Object.entries(REPO_EXTRA)) {
+        const line = extras.split('\n').find((l) => l.includes(repo + ')'))
+        assert.deepEqual(words(/\+=\(([^)]*)\)/.exec(line)[1]), [...entries].sort(), repo)
+      }
+    })
+    it('does not let *.generated.* cross a slash in a directory name', () => {
+      assert.equal(pick(['a.generated.d/app.ts']), opus)
+      assert.equal(pick(['a.generated.d/sub/app.ts']), opus)
+      assert.equal(pick(['a/app.generated.ts']), sonnet)
+    })
+    it('keeps the last path of a list with no final newline', () => {
+      assert.equal(choose('gorfednet/ops', 'auto', { files: ['package-lock.json', 'src/app.ts'], noFinalNewline: true }), opus)
+      assert.equal(choose('gorfednet/ops', 'auto', { files: ['package-lock.json', 'x/app.generated.ts'], noFinalNewline: true }), sonnet)
+    })
+    it('reads the heredoc script as a module', () => {
+      assert.match(workflow, /node --input-type=module - "\$mb"/)
+    })
+    it('keeps Opus for a rule basename at any depth, even inside a generated directory', () => {
+      for (const p of ['docs/generated/CLAUDE.md', 'x/generated/canaries.json', 'a/generated/REVIEW.md', 'a/generated/SKILL.md', 'a/generated/AGENTS.md']) assert.equal(pick([p]), opus, p)
+      assert.equal(pick(['x/generated/notes.json']), sonnet)
+    })
+    it('keeps Opus for a mixed list (code beside a lockfile)', () => {
+      assert.equal(pick(['package-lock.json', 'src/app.ts']), opus)
+      assert.equal(pick(['package-lock.json', '.github/workflows/ci.yml']), opus)
+    })
+    it('keeps Opus for every markdown file: docs are not an R0 class', () => {
+      for (const p of ['REVIEW.md', 'CLAUDE.md', 'control/claude-home/rules/x.md', '.claude/agents/a.md', 'README.md', 'ship-bot/README.md', 'docs/verification-rules.md', 'docs/retired-checks.md', 'docs/content-guidelines.md', 'templates/REVIEW.site-footer.md', 'templates/CLAUDE.snippet.md', 'scripts/local-llm/out.md', 'janitor/PROMPT.md', 'janitor/SKILL.md', 'skills/x/SKILL.md', 'docs/skills/a.md', 'a/agents/b.md', 'x/rules/y.md', 'Docs/Verification-Rules.md', 'MEMORY.md', 'ship-bot/lib/notes.md', 'docs/programme-template.md', 'docs/a.md', 'docs/notes/README.md', 'hosts/x/README.md', 'infra/README.md', 'docs/generated/notes.md', 'docs/x.generated.md', 'a/generated/page.mdx', 'a/x.generated.markdown']) assert.equal(pick([p]), opus, p)
+    })
+    it('fails closed: an empty, missing or unreadable list keeps Opus', () => {
+      assert.equal(pick([]), opus)
+      assert.equal(choose('gorfednet/ops', 'auto', {}), opus)
+      assert.equal(choose('gorfednet/ops', 'auto'), opus)
+      // Only the guard stops these: each matches */generated/* and no control-plane prefix sees through the brace or the quote.
+      assert.equal(pick(['{.github/workflows => x}/generated/ci.yml']), opus)
+      assert.equal(pick(['"x/generated/odd\\303\\251.json"']), opus)
+      assert.equal(pick(['x/generated/ok.json']), sonnet)
+    })
+    it('never overrides an explicit model', () => {
+      assert.equal(choose('gorfednet/ops', 'claude-opus-5-5', { files: ['package-lock.json'] }), opus)
+    })
   })
 })

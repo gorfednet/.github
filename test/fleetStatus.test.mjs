@@ -10,9 +10,10 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { behindClones, collectLocal, dirtyClones, duplicatePrs, idlePrs, idleSessions, oldWorktrees } from '../scripts/lib/hygiene.mjs'
-import { aheadCounts, alertsOverdue, carryMap, ciState, collectRepo, mapLimit, dependabotRed, overdueAlerts, alertsUnreadReason, readAlerts, isPrivateRepo, latestDeploy, nextItem, PLAN_SOURCE, readPlanOfRecord, recentLines, redactRepo, repoList, dormantRepos } from '../scripts/fleet-status.mjs'
+import { aheadCounts, alertsOverdue, carryMap, ciState, collectRepo, mapLimit, dependabotRed, overdueAlerts, alertsUnreadReason, readAlerts, isPrivateRepo, latestDeploy, nextItem, PLAN_SOURCE, readPlanOfRecord, readFace, recentLines, redactRepo, repoList, dormantRepos } from '../scripts/fleet-status.mjs'
+import { fourCounts } from '../scripts/lib/fourCounts.mjs'
 import { workflowTriggers } from '../scripts/lib/workflowTriggers.mjs'
-import { digest, etStamp, hygiene, lowerMeridiem, render, summaryLine } from '../scripts/write-status-md.mjs'
+import { digest, etStamp, faceGaps, hygiene, lowerMeridiem, render, renderFace, renderFourCounts, summaryLine } from '../scripts/write-status-md.mjs'
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/status.fixture.json', import.meta.url), 'utf8'))
 const schema = JSON.parse(readFileSync(new URL('../scripts/lib/status.schema.json', import.meta.url), 'utf8'))
@@ -107,6 +108,15 @@ describe('helpers', () => {
     assert.equal(ciState([done('success')], { state: 'pending', statuses: [] }), 'green')
     // A re-run replaces the failed attempt of the same workflow.
     assert.equal(ciState([done('failure'), done('success', { run_number: 2 })]), 'green')
+  })
+  it('ciState ignores comment-triggered runs but not push or pull_request runs', () => {
+    const done = (conclusion, extra = {}) => ({ workflow_id: 1, status: 'completed', conclusion, run_number: 1, ...extra })
+    const cancelledReview = done('cancelled', { workflow_id: 9, event: 'issue_comment', run_number: 5 })
+    assert.equal(ciState([done('success', { event: 'push' }), cancelledReview]), 'green')
+    assert.equal(ciState([done('failure', { event: 'push' }), cancelledReview]), 'red')
+    assert.equal(ciState([done('cancelled', { event: 'pull_request' })]), 'red')
+    assert.equal(ciState([done('success'), done('cancelled', { workflow_id: 9 })]), 'red')
+    assert.equal(ciState([cancelledReview]), 'none')
   })
   it('recentLines counts only lines dated in the last 7 days', () => {
     const text = '2026-11-06 a\n2026-11-01 b\n2026-10-31 c\nundated\n2026-11-09 future'
@@ -337,6 +347,21 @@ describe('Dependabot alerts past target (plan row 3.20l)', () => {
       for (const leak of ['secret-pkg-name', 'GHSA', 'CVE-', 'secret advisory', 'private/path']) assert.ok(!text.includes(leak), `${visibility} row leaked ${leak}`)
       assert.deepEqual(validate({ generatedAt: 'x', renderedAt: 'x', repos: [row] }, schema), [])
     }
+  })
+  it('a private archived repository keeps archived: true on its redacted row; a live one carries no flag (plan row 1.200)', async () => {
+    const full = fixture.repos[0]
+    assert.equal(redactRepo({ ...full, archived: true }).archived, true)
+    assert.ok(!('archived' in redactRepo(full)))
+    const json = (archived) => (args) => {
+      const row = fakeJson('private', () => [[]])(args)
+      return args[args.length - 1] === 'repos/o/p' ? { ...row, archived } : row
+    }
+    const arch = await collectRepo('o/p', now, { json: json(true), log: () => {} })
+    assert.equal(arch.archived, true)
+    assert.equal(arch.redacted, true)
+    assert.deepEqual(validate({ generatedAt: 'x', renderedAt: 'x', repos: [arch] }, schema), [])
+    const live = await collectRepo('o/p', now, { json: json(false), log: () => {} })
+    assert.ok(!('archived' in live))
   })
   it('reads every page of alerts', async () => {
     const asked = []
@@ -695,5 +720,150 @@ describe('the plan of record comes from gorfednet/ops (plan row 1.30)', () => {
     const r = readPlanOfRecord(reader({ [url('desk-log')]: new Error('gh: Bad credentials (HTTP 401)'), [url('main')]: 'main copy' }), (l) => logs.push(l))
     assert.equal(r.ref, 'main')
     assert.match(logs[0], /::warning::inventory: plan of record unreadable at gorfednet\/ops@desk-log: gh: Bad credentials/)
+  })
+})
+
+describe('repository faces (first-release rule, plan row 1.66)', () => {
+  const now = new Date('2026-11-20T12:00:00Z')
+  const repo = { default_branch: 'main', description: 'A tool', homepage: 'https://example.org', topics: ['a'] }
+  const notFound = () => Object.assign(new Error('gh: Not Found (HTTP 404)'), { stderr: 'gh: Not Found (HTTP 404)' })
+  const answer = (release, cmp) => (args) => {
+    const path = args[args.length - 1]
+    if (path.endsWith('/releases/latest')) return release === null ? (() => { throw notFound() })() : release
+    if (path.includes('/compare/')) return cmp
+    throw new Error(`unexpected call ${args.join(' ')}`)
+  }
+  it('reads the fields as set or not, topics as a count, and a release with no later commits as 0 days', () => {
+    const face = readFace('o/p', repo, now, answer({ tag_name: 'v1.0.0' }, { ahead_by: 0, commits: [] }))
+    assert.deepEqual(face, { description: true, homepage: true, topics: 1, release: 'v1.0.0', unreleasedDays: 0 })
+    assert.deepEqual(readFace('o/p', { default_branch: 'main', description: '  ', homepage: '', topics: [] }, now, answer(null)), { description: false, homepage: false, topics: 0, release: null, unreleasedDays: null })
+  })
+  it('ages the oldest commit after the release', () => {
+    const cmp = { ahead_by: 3, commits: [{ commit: { committer: { date: '2026-11-01T12:00:00Z' } } }] }
+    assert.equal(readFace('o/p', repo, now, answer({ tag_name: 'v1.0.0' }, cmp)).unreleasedDays, 19)
+  })
+  it('ages from the first merge commit, not an older branch commit that came in with it', () => {
+    const cmp = { ahead_by: 2, commits: [
+      { parents: [{}], commit: { committer: { date: '2026-10-01T12:00:00Z' } } },
+      { parents: [{}, {}], commit: { committer: { date: '2026-11-19T12:00:00Z' } } },
+    ] }
+    assert.equal(readFace('o/p', repo, now, answer({ tag_name: 'v1.0.0', published_at: '2026-10-20T12:00:00Z' }, cmp)).unreleasedDays, 1)
+  })
+  it('never ages from before the release, even from a merge commit that syncs main into a branch', () => {
+    const cmp = { ahead_by: 2, commits: [
+      { parents: [{}, {}], commit: { committer: { date: '2026-11-05T12:00:00Z' } } },
+      { parents: [{}, {}], commit: { committer: { date: '2026-11-19T12:00:00Z' } } },
+    ] }
+    assert.equal(readFace('o/p', repo, now, answer({ tag_name: 'v1.0.0', published_at: '2026-11-10T12:00:00Z' }, cmp)).unreleasedDays, 10)
+  })
+  it('ages from a direct push after the release when a merge commit lands later', () => {
+    const cmp = { ahead_by: 2, commits: [
+      { parents: [{}], commit: { committer: { date: '2026-11-02T12:00:00Z' } } },
+      { parents: [{}, {}], commit: { committer: { date: '2026-11-19T12:00:00Z' } } },
+    ] }
+    assert.equal(readFace('o/p', repo, now, answer({ tag_name: 'v1.0.0', published_at: '2026-11-01T12:00:00Z' }, cmp)).unreleasedDays, 18)
+  })
+  it('marks a failed release read unread, and still throws on a rate limit', () => {
+    const broken = () => { throw new Error('HTTP 500: boom') }
+    assert.equal(readFace('o/p', repo, now, broken).unread, true)
+    const limited = () => { throw new Error('gh: API rate limit exceeded (HTTP 403)') }
+    assert.throws(() => readFace('o/p', repo, now, limited), /rate limit/)
+  })
+  const row = (slug, face) => ({ slug, ...(face ? { face } : {}), mainRed: false, openPrs: [], branchesAhead: [], lapsedBacklog: [], dependabotRed: 0 })
+  const ok = { description: true, homepage: true, topics: 2, release: 'v1.0.0', unreleasedDays: 3 }
+  it('lists each gap, and the near misses are not gaps', () => {
+    const status = { repos: [
+      row('o/whole', ok),
+      row('o/bare', { description: true, homepage: false, topics: 0, release: null, unreleasedDays: null }),
+      row('o/stale', { ...ok, unreleasedDays: 15 }),
+      row('o/edge', { ...ok, unreleasedDays: 14 }),
+      row('o/unread', { ...ok, release: null, unreleasedDays: null, unread: true }),
+      row('o/nopf'),
+      { slug: 'o/private', redacted: true },
+      { slug: 'o/gone', unavailable: 'x' },
+    ] }
+    const g = faceGaps(status)
+    assert.deepEqual(g.gaps, [
+      { slug: 'o/bare', missing: ['homepage', 'topics', 'release'] },
+      { slug: 'o/stale', missing: ['main ahead of v1.0.0 by 15 days'] },
+    ])
+    assert.deepEqual({ read: g.read, noFace: g.noFace, unread: g.unread }, { read: 5, noFace: 1, unread: ['o/unread'] })
+    const md = renderFace(status)
+    assert.match(md, /Read 5 public repositories.*1 other rows carry no face read/)
+    assert.match(md, /o\/bare\]\(https:\/\/github.com\/o\/bare\): missing homepage, topics, release/)
+    assert.ok(!md.includes('o/private'))
+  })
+  it('says not measured, never "No gaps", when no row carries a face', () => {
+    assert.match(renderFace({ repos: [row('o/a')] }), /Not measured/)
+  })
+  it('accepts a face in the schema and refuses an unknown field', () => {
+    assert.deepEqual(validate({ generatedAt: 'x', renderedAt: 'x', repos: [row('o/a', ok)].map((r) => ({ slug: r.slug, face: r.face })) }, schema), [])
+    assert.equal(validate({ generatedAt: 'x', renderedAt: 'x', repos: [{ slug: 'o/a', face: { ...ok, surprise: 1 } }] }, schema).length, 1)
+  })
+})
+
+describe('the four counts (plan row 1.169)', () => {
+  const now = Date.parse('2026-12-01T12:00:00Z')
+  const row = (n, extra = {}) => ({ repository: 'o/r', number: n, labels: [], state: 'needs-decision', review: null, checks: null, next: '', reason: 'draft left alone', since: '2026-11-28T12:00:00Z', ...extra })
+  const board = (rows) => ({ at: '2026-12-01T11:59:00Z', rows })
+  const run = (rows, extra = {}) => fourCounts({ board: board(rows), shipState: { repos: {} }, repos: [], now, ...extra })
+  it('says not measured with no board, never four empty lists', () => {
+    assert.deepEqual(fourCounts({ board: null, shipState: null, repos: [], now }), { measured: false, why: 'no ship-bot board on this host' })
+  })
+  it('puts a first Next line that names the owner under Needs owner, and a Desk-first line not', () => {
+    const got = run([row(1, { next: 'Owner runs the check on the phone' }), row(2, { next: 'Desk: label it once the owner has read it' }), row(3, { next: 'Michael signs off' })])
+    assert.deepEqual(got.needsOwner.map((x) => x.number).sort(), [1, 3])
+    assert.equal(got.needsOwner.find((x) => x.number === 1).ageDays, 3)
+    assert.equal(got.inReview.some((x) => x.number === 2), true, 'a Desk step is in review, not the owner\'s')
+  })
+  it('lists labelled or ready rows under Ready with the blocking reason', () => {
+    const got = run([row(4, { labels: ['ready-to-merge'], state: 'waiting', reason: 'checks pending' }), row(5, { state: 'ready', reason: '' }), row(6, { labels: ['ready-to-merge', 'hold'], state: 'held', reason: 'labelled hold' })])
+    assert.deepEqual(got.ready.map((x) => [x.number, x.reason]).sort((a, b) => a[0] - b[0]), [[4, 'checks pending'], [5, 'gates pass, not merged yet'], [6, 'hold label: labelled hold']])
+    assert.equal(got.inReview.length, 0)
+  })
+  it('lists unlabelled, unclean rows under In review, not held, own-step, ignored, clean or merged ones', () => {
+    const got = run([
+      row(7, { review: 'not-run', checks: 'passing', reason: 'review not run' }),
+      row(8, { review: 'findings', reason: 'threads open' }),
+      row(9, { review: 'clean' }),
+      row(10, { state: 'held', labels: ['hold'] }),
+      row(11, { state: 'in-progress' }),
+      row(12, { reason: 'ignored (author someone is not allowlisted)' }),
+      row(15, { draft: true, reason: 'draft ignored (author x is not allowlisted)' }),
+      row(16, { reason: 'ignored (no ready-to-merge label)' }),
+      row(17, { reason: 'ignored (no ready-to-merge label)', labels: ['dependencies', 'javascript'] }),
+      row(13, { state: 'merged' }),
+    ])
+    assert.deepEqual(got.inReview.map((x) => x.number).sort((a, b) => a - b), [7, 8, 16])
+    assert.equal(got.inReview.find((x) => x.number === 16).reason, 'ignored (no ready-to-merge label)')
+    assert.match(got.inReview.find((x) => x.number === 7).reason, /^review not-run, checks passing: review not run/)
+  })
+  it('lists a repository whose main is past lastDeployedSha, a tag repository with work since its release, and nothing else', () => {
+    const repos = [
+      { slug: 'o/past', mainSha: 'bbbbbbb1', face: undefined },
+      { slug: 'o/same', mainSha: 'aaaaaaa1' },
+      { slug: 'o/tag', mainSha: 'ccccccc1', face: { release: 'v2.0.0', unreleasedDays: 7 } },
+      { slug: 'o/tagunread', face: { release: 'v2.0.0', unreleasedDays: null, unread: true } },
+      { slug: 'o/new', mainSha: 'ddddddd1' },
+      { slug: 'o/handdeploy', mainSha: 'fffffff1', face: { release: 'v1.0.0', unreleasedDays: 3 } },
+      { slug: 'o/gone', unavailable: 'x', mainSha: 'eeeeeee1' },
+    ]
+    const shipState = { repos: { 'o/past': { lastDeployedSha: 'aaaaaaa1', lastReleasedAt: '2026-11-26T12:00:00Z' }, 'o/same': { lastDeployedSha: 'aaaaaaa1' }, 'o/tag': { lastReleasedAt: '2026-11-20T00:00:00Z' }, 'o/tagunread': { lastReleasedAt: '2026-11-20T00:00:00Z' }, 'o/gone': { lastDeployedSha: 'x' }, 'o/handdeploy': { lastDeployedSha: 'fffffff1', lastReleasedAt: '2026-11-20T00:00:00Z' } } }
+    const got = fourCounts({ board: board([]), shipState, repos, now })
+    assert.deepEqual(got.mergedNotLive.map((x) => [x.repo, x.ageDays]), [['o/tag', 7], ['o/past', null]])
+    assert.match(got.mergedNotLive[1].reason, /^main bbbbbbb differs from the last deployed aaaaaaa$/)
+  })
+  it('names a redacted repository "(private)"', () => {
+    const got = run([row(14, { next: 'Owner decides' })], { repos: [{ slug: 'o/r', redacted: true }] })
+    assert.equal(got.needsOwner[0].repo, '(private)')
+  })
+  it('validates against the schema and renders the lists, or "Not measured" when absent', () => {
+    const counts = run([row(1, { next: 'Owner decides' })])
+    const withCounts = { ...fixture, fourCounts: counts }
+    assert.deepEqual(validate(withCounts, schema), [])
+    assert.deepEqual(validate({ ...fixture, fourCounts: { ...counts, surprise: 1 } }, schema).length, 1)
+    assert.match(renderFourCounts(withCounts), /### Needs owner: 1\n\n- o\/r#1, 3 d: Owner decides/)
+    assert.match(renderFourCounts(fixture), /^## Four counts\n\nNot measured: /)
+    assert.match(renderFourCounts({ fourCounts: { measured: false, why: 'no ship-bot board on this host' } }), /Not measured: no ship-bot board on this host\./)
   })
 })

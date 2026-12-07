@@ -69,7 +69,11 @@ export const pinLabel = (row) => {
   return pin.ref === 'main' ? '@main' : `@${pin.ref.length > 12 ? pin.ref.slice(0, 7) : pin.ref} (kit ${pin.version || 'unreadable'})`
 }
 
-const measured = (r) => !r.unavailable && r.kitPin !== undefined
+// An archived repository can't be changed, so a kit gap there is not one anyone can fix (plan row 1.198).
+// Only an explicit `archived: true` skips a row. A row with no flag counts as live: the flag is written
+// only when GitHub says archived, so absence is the normal live case, and treating it as archived would
+// switch the check off for every repository a failed or older read left unflagged.
+const measured = (r) => !r.unavailable && r.archived !== true && r.kitPin !== undefined
 const FAILING = ['far-behind', 'ahead', 'unknown', 'error']
 
 /** The vendored copy's gap when the row carries one and its pin is not already that copy; null when there is none to hold. */
@@ -79,8 +83,9 @@ export function copyGap(row, canonical) {
 }
 
 /**
- * Rows that must fail: pinned far behind, ahead of canonical, an unreadable version, or a pin that could
- * not be read; and, where the pin passes, a vendored copy far behind, ahead or unreadable (kind `vendored`). A dormant repository (fleet.json monitorClass) is reported but never fails, so a standing
+ * Every row that is off canonical beyond one minor: pinned far behind, ahead of canonical, an unreadable version, or a pin that could
+ * not be read; and, where the pin passes, a vendored copy far behind, ahead or unreadable (kind `vendored`). The fleet-status run fails only
+ * for the rows `splitKitFailures` calls broken: far behind alone is lag, reported and not failed (plan row 1.218). A dormant repository (fleet.json monitorClass) is reported but never fails, so a standing
  * exemption cannot bury a real alert. `projects` is fleet.json's list.
  */
 export function kitFailures(repos, canonical, projects = []) {
@@ -101,12 +106,38 @@ export function kitFailures(repos, canonical, projects = []) {
     .filter((r) => FAILING.includes(r.gap))
 }
 
+/** Lag: a readable pin or copy more than one minor, or any major, behind canonical. Reported, never a red run (plan row 1.218). `ahead` is not lag: it stays in the failures. */
+const LAGGING = ['far-behind']
+
+/**
+ * Splits kitFailures into `lag` (a readable pin or vendored copy far behind or ahead: shown in STATUS.md and the
+ * digest, never failing the run) and `broken` (a pin or version that could not be read: nothing is assumed current,
+ * so the run stays red).
+ */
+export function splitKitFailures(repos, canonical, projects = []) {
+  const rows = kitFailures(repos, canonical, projects)
+  const byslug = new Map(repos.map((r) => [r.slug, r]))
+  // A lagging pin must not hide a vendored copy that is unreadable or ahead of canonical on the same row: that one stays red.
+  const copyBroken = (r) => r.kind === 'ref' && ['unknown', 'ahead'].includes(copyGap(byslug.get(r.slug), canonical))
+  const lag = rows.filter((r) => r.kind !== 'error' && LAGGING.includes(r.gap) && !copyBroken(r))
+  const broken = rows.filter((r) => !lag.includes(r)).map((r) => (copyBroken(r) && LAGGING.includes(r.gap) ? { slug: r.slug, pin: `vendored kit ${byslug.get(r.slug).kitVersion || 'unreadable'}`, gap: copyGap(byslug.get(r.slug), canonical), kind: 'vendored' } : r))
+  return { lag, broken }
+}
+
+/** One digest line naming the lagging repositories; empty when none lag. */
+export function kitLagLine(repos, canonical, projects = []) {
+  const { lag } = splitKitFailures(repos, canonical, projects)
+  return lag.length === 0 ? '' : `Kit lag: ${lag.map((r) => `${r.slug.replace(/^gorfednet\//, '')} ${r.pin} (${r.gap})`).join(', ')}`
+}
+
 /** One line for STATUS.md: the gate's pin, not the vendored copy. */
 export function kitSummary(repos, canonical) {
   const ok = repos.filter(measured)
   const none = ok.filter((r) => pinGap(r, canonical) === 'none')
   // Untiered repositories (not in the public fleet.json) are counted, never named: the status branch is public.
   const untiered = ok.filter((r) => pinGap(r, canonical) === 'untiered').length
+  // Counted, never named, like untiered ones: a silent skip would read as a clean fleet (plan row 1.200).
+  const archived = repos.filter((r) => !r.unavailable && r.archived === true).length
   const vendored = ok.filter((r) => r.kitPin?.vendored === true)
   const pinned = ok.filter((r) => !['none', 'untiered'].includes(pinGap(r, canonical)) && !vendored.includes(r))
   const off = [...pinned, ...vendored].filter((r) => pinGap(r, canonical) !== 'current')
@@ -118,6 +149,7 @@ export function kitSummary(repos, canonical) {
   const stale = ok.filter((r) => FAILING.includes(copyGap(r, canonical)))
   if (stale.length) parts.push(`vendored copy not current: ${stale.map((r) => `${r.slug.replace(/^gorfednet\//, '')} ${r.kitVersion || '(unreadable)'} (${copyGap(r, canonical)})`).join(', ')}`)
   if (untiered) parts.push(`${untiered} untiered repo${untiered === 1 ? '' : 's'} not checked`)
+  if (archived) parts.push(`${archived} archived, not checked`)
   if (none.length) parts.push(`no shared gate: ${none.map((r) => r.slug.replace(/^gorfednet\//, '')).join(', ')}`)
   return `${parts.join('; ')}.`
 }

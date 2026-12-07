@@ -2,8 +2,7 @@
  * Releases for a repository that ships only from a release tag (4thcltr.com:
  * `scripts/require-release-tag.sh` refuses any HEAD that is not on an exact tag).
  *
- * The bot never invents a release. A pull request is a release when its
- * description has a line of its own:
+ * A pull request states its release on a line of its own in the description:
  *
  *   Release: 3.9.7 One sentence for the tag and the GitHub release.
  *
@@ -11,7 +10,15 @@
  * editorial copy, reviewed with the rest of the pull request). The bot checks
  * the version is a real bump over the newest tag, merges, tags the merge
  * commit with an annotated tag carrying that sentence, pushes the tag and
- * deploys it. A pull request with no such line is merged and nothing else.
+ * deploys it.
+ *
+ * On a row where every merge deploys (`deployOn: "merge"`), a pull request
+ * with no such line is tagged too (plan row 1.101): one patch above the
+ * newest tag, with the pull request's title as the sentence. A line is then
+ * needed only to state a minor or major bump, or a sentence that is not the
+ * title. A line that is there always wins, and a wrong one is never replaced
+ * by the automatic tag. On a row that deploys only from a labelled release, a
+ * pull request with no line is merged and nothing else.
  *
  * What the bot does not do: `npm run rates` (a network fetch that rewrites a
  * tracked file; it belongs in the pull request, committed before labelling)
@@ -58,19 +65,164 @@ export function parseRelease(body) {
  * @param {{tagPrefix: string}} release the repo's release config
  * @param {string} body the pull request description
  * @param {string[]} tagNames every tag in the repository
+ * @param {{title?: string|null}} [auto] give `title` (even an empty one) on a row where every merge deploys: a
+ *   description with no line then plans the automatic patch tag, and never comes back as `none`
+ * @returns {{kind: 'none'} | {kind: 'invalid', reason: string, auto?: true} |
+ *   {kind: 'release', version: string, tag: string, message: string, auto?: true}} `auto` marks the automatic tag
  */
-export function planRelease(release, body, tagNames) {
+export function planRelease(release, body, tagNames, auto = {}) {
   const parsed = parseRelease(body)
-  if (parsed.kind !== 'release') return parsed
-  const tag = `${release.tagPrefix}${parsed.version}`
-  if (tagNames.includes(tag)) return { kind: 'invalid', reason: `tag ${tag} already exists` }
-  const versions = tagNames
+  if (parsed.kind === 'invalid') return parsed
+  const newest = tagNames
     .filter((t) => t.startsWith(release.tagPrefix))
     .map((t) => parseSemver(t.slice(release.tagPrefix.length)))
     .filter(Boolean)
-  const newest = versions.sort(compareSemver).at(-1)
+    .sort(compareSemver)
+    .at(-1)
+  if (parsed.kind === 'none') return 'title' in auto ? planPatch(release, auto.title, newest) : parsed
+  const tag = `${release.tagPrefix}${parsed.version}`
+  if (tagNames.includes(tag)) return { kind: 'invalid', reason: `tag ${tag} already exists` }
   if (newest && compareSemver(parseSemver(parsed.version), newest) <= 0) {
     return { kind: 'invalid', reason: `version ${parsed.version} must be higher than the newest tag ${release.tagPrefix}${newest.join('.')}` }
   }
   return { kind: 'release', version: parsed.version, tag, message: parsed.message }
+}
+
+/** A pull request title as a tag's sentence, with a written sentence's limits. Returns `{ message }` or `{ reason }`. */
+function titleSentence(title) {
+  const message = String(title ?? '').replace(/[ \t\r\n]+/g, ' ').trim()
+  if (message === '') return { reason: 'the pull request title is empty' }
+  if (message.length > MAX_MESSAGE) return { reason: `the pull request title is ${message.length} characters; the limit is ${MAX_MESSAGE}` }
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(message)) return { reason: 'the pull request title has a control character' }
+  return { message }
+}
+
+/**
+ * The automatic tag: one patch above the newest X.Y.Z tag, the title as its sentence. The title gets the same
+ * limits as a written sentence. Anything it cannot plan from is refused, never guessed: a first tag, or a title
+ * that cannot be the sentence, takes a `Release:` line.
+ */
+function planPatch(release, title, newest) {
+  const refuse = (reason) => ({ kind: 'invalid', auto: true, reason })
+  if (!newest) return refuse(`there is no ${release.tagPrefix}X.Y.Z tag to bump`)
+  const { message, reason } = titleSentence(title)
+  if (reason) return refuse(reason)
+  const version = `${newest[0]}.${newest[1]}.${newest[2] + 1}`
+  return { kind: 'release', version, tag: `${release.tagPrefix}${version}`, message, auto: true }
+}
+
+const FOUR = /^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$/
+const parseFour = (text, parts) => {
+  const m = FOUR.exec(text)
+  return m && (m[4] !== undefined || parts === 3) ? [1, 2, 3, 4].map((i) => Number(m[i] ?? 0)) : null
+}
+const compareFour = (a, b) => compareSemver(a, b) || a[3] - b[3]
+
+/**
+ * The tag for a row whose version file is its release line (`release.parts: 4`, plan row 1.109): the tag is the
+ * version. `versionText` is the version file at the merge commit, `X.Y.Z.W`.
+ *   - the file is above the newest tag: the tag is the file's version (a new line opens)
+ *   - the file is on the newest tag's line: the newest tag with its fourth part plus 1
+ *   - the file's line is below the newest tag's: refused, a tag never goes back a line
+ * A tag that starts with the prefix and a digit must be X.Y.Z.W, or a legacy X.Y.Z (read as X.Y.Z.0): anything
+ * else is a tag list the bot will not guess over. Tags that do not start that way belong to something else.
+ * @returns {{kind: 'invalid', auto: true, reason: string} | {kind: 'release', version: string, tag: string, message: string, auto: true}}
+ */
+export function planVersionFileTag(release, versionText, tagNames, title) {
+  const refuse = (reason) => ({ kind: 'invalid', auto: true, reason })
+  const file = parseFour(String(versionText ?? '').trim(), 4)
+  if (!file) return refuse(`${release.versionFile} does not hold a bare X.Y.Z.W version`)
+  const versions = []
+  for (const name of tagNames) {
+    if (!name.startsWith(release.tagPrefix) || !/^\d/.test(name.slice(release.tagPrefix.length))) continue
+    const v = parseFour(name.slice(release.tagPrefix.length), 3)
+    if (!v) return refuse(`the tag ${name} is not ${release.tagPrefix}X.Y.Z.W, so the newest tag cannot be read from the tag list`)
+    versions.push(v)
+  }
+  const newest = versions.sort(compareFour).at(-1)
+  let next = file
+  if (newest && compareFour(file, newest) <= 0) {
+    if (compareSemver(file, newest) < 0) return refuse(`${release.versionFile} (${file.join('.')}) is on a lower line than the newest tag ${release.tagPrefix}${newest.join('.')}`)
+    next = [newest[0], newest[1], newest[2], newest[3] + 1]
+  }
+  const { message, reason } = titleSentence(title)
+  if (reason) return refuse(reason)
+  const version = next.join('.')
+  return { kind: 'release', version, tag: `${release.tagPrefix}${version}`, message, auto: true }
+}
+
+/**
+ * How a tag-triggered deploy workflow ended (`release.workflow`), read from its finished run's jobs. The
+ * workflow's own rollback job is the only rollback: once it ran, its result is the answer.
+ * @param {{name: string, conclusion: string|null}[]} jobs the run's latest attempt
+ * @returns {'deployed'|'rolled-back'|'rollback-failed'|'failed-not-rolled-back'}
+ */
+export function tagDeployStatus(jobs, { smokeJob, rollbackJob }) {
+  const conclusion = (name) => jobs.find((j) => j.name === name)?.conclusion ?? 'skipped'
+  const rollback = conclusion(rollbackJob)
+  if (rollback === 'success') return 'rolled-back'
+  if (rollback !== 'skipped') return 'rollback-failed'
+  return conclusion(smokeJob) === 'success' ? 'deployed' : 'failed-not-rolled-back'
+}
+
+/** Is this workflow run a push of the row's `release.workflow`? Its `path` reads `.github/workflows/<file>@<ref>` for a run on a tag or branch. */
+export const isTagRunOf = (run, workflow) => run.event === 'push' && String(run.path).split('@')[0].endsWith(`/${workflow}`)
+
+/** The ref patterns that cover every `<prefix>X.Y.Z.W` tag (`~ALL` is GitHub's own name for every ref). */
+const tagPatterns = (prefix) => new Set([`refs/tags/${prefix}*.*.*.*`, `refs/tags/${prefix}*`, `refs/tags/*`, 'refs/tags/**', '~ALL'])
+/** GitHub's role ids for a ruleset bypass: 5 is Admin, the owner. Any lower role is a writer, and a writer's tag push deploys. */
+const ADMIN_ROLE = 5
+
+/** Does a ruleset ref pattern match this full ref? `*` stays inside a path part, `**` crosses them, `~ALL` is every ref. */
+const refGlobMatches = (pattern, ref) => {
+  if (pattern === '~ALL') return true
+  const re = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*').replace(/\?/g, '[^/]')
+  return new RegExp(`^${re}$`).test(ref)
+}
+
+/**
+ * Does the repository have a tag ruleset that stops a writer's push of `<prefix>X.Y.Z.W` (plan row 1.109/1.173)? Its
+ * tag push starts the deploy workflow unattended, so who may create such a tag is who may deploy. Reads rulesets as
+ * GitHub returns them (each fetched singly, so `conditions` and `rules` are there). Pure: no rulesets is a problem.
+ * @param {object[]} rulesets every ruleset that applies to the repository, organisation ones included
+ * @returns {string[]} problems; empty means the ruleset is in place
+ */
+export function tagRulesetProblems(rulesets, { tagPrefix }, appId) {
+  const covering = []
+  for (const r of Array.isArray(rulesets) ? rulesets : []) {
+    if (r?.target !== 'tag' || r.enforcement !== 'active') continue
+    const include = r.conditions?.ref_name?.include
+    const exclude = r.conditions?.ref_name?.exclude ?? []
+    if (!Array.isArray(include) || !include.some((p) => tagPatterns(tagPrefix).has(p))) continue
+    if (!Array.isArray(exclude) || exclude.length > 0) continue
+    covering.push(r)
+  }
+  if (covering.length === 0) return [`no active tag ruleset covers refs/tags/${tagPrefix}*.*.*.* (target "tag", enforcement "active", that pattern included, nothing excluded)`]
+  const problems = []
+  const types = new Set(covering.flatMap((r) => (Array.isArray(r.rules) ? r.rules.map((x) => x?.type) : [])))
+  for (const need of ['creation', 'update', 'deletion']) if (!types.has(need)) problems.push(`no covering tag ruleset has the "${need}" rule`)
+  const bypass = covering.flatMap((r) => (Array.isArray(r.bypass_actors) ? r.bypass_actors : []))
+  for (const b of bypass) {
+    const ok = (b?.actor_type === 'Integration' && b.actor_id === appId) || b?.actor_type === 'OrganizationAdmin' || (b?.actor_type === 'RepositoryRole' && b.actor_id === ADMIN_ROLE)
+    if (!ok) problems.push(`the ruleset lets ${b?.actor_type ?? 'an unknown actor'} ${b?.actor_id ?? ''} bypass it: only ship-bot's App (${appId}), the organisation's admins and the Admin role may`.replace('  ', ' '))
+    else if (b.bypass_mode && b.bypass_mode !== 'always') problems.push(`a bypass for ${b.actor_type} ${b.actor_id ?? ''} is "${b.bypass_mode}", so it cannot create the tag by itself`.replace('  ', ' '))
+  }
+  // GitHub enforces each ruleset on its own, so the App must bypass every covering ruleset that restricts creation, not just one.
+  // A ruleset with exclusions or an odd pattern is not "covering", but it still binds the tag when it matches a sample one.
+  const sample = `refs/tags/${tagPrefix}1.2.3.4`
+  const binding = new Set(covering)
+  for (const r of Array.isArray(rulesets) ? rulesets : []) {
+    if (r?.target !== 'tag' || r.enforcement !== 'active' || binding.has(r)) continue
+    const inc = r.conditions?.ref_name?.include
+    const exc = r.conditions?.ref_name?.exclude ?? []
+    if (!Array.isArray(inc) || !Array.isArray(exc)) continue
+    if (inc.some((p) => refGlobMatches(p, sample)) && !exc.some((p) => refGlobMatches(p, sample))) binding.add(r)
+  }
+  for (const r of binding) {
+    if (!(Array.isArray(r.rules) && r.rules.some((x) => x?.type === 'creation'))) continue
+    const ok = (Array.isArray(r.bypass_actors) ? r.bypass_actors : []).some((b) => b?.actor_type === 'Integration' && b.actor_id === appId && b.bypass_mode === 'always')
+    if (!ok) problems.push(`ship-bot's App (${appId}) is not allowed to bypass ruleset "${r.name ?? r.id}", which restricts creating the tag: it pushes the tag as that App, so its tag push would be refused`)
+  }
+  return problems
 }

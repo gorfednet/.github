@@ -144,6 +144,14 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     /** The core quota is under minRemaining: the next request would throw RateLimitError. */
     lowQuota,
     getRepo: (slug) => request('GET', `/repos/${slug}`),
+    /** Every ruleset that applies to the repository, organisation ones included, each fetched singly so its conditions, rules and bypass list are there (plan row 1.173). */
+    listRulesets: async (slug) => {
+      const list = await paginate(`/repos/${slug}/rulesets?includes_parents=true`)
+      return Promise.all(list.map((r) => request('GET', `/repos/${slug}/rulesets/${r.id}?includes_parents=true`)))
+    },
+    /** Every file path at a ref, or null when GitHub says the list is cut short (a check that needs all of them must refuse then). */
+    listTreePaths: (slug, ref) =>
+      request('GET', `/repos/${slug}/git/trees/${encodeURIComponent(ref)}?recursive=1`).then((d) => (d && Array.isArray(d.tree) && !d.truncated ? d.tree.filter((t) => t.type === 'blob').map((t) => t.path) : null)),
     listOpenPulls: (slug) => paginate(`/repos/${slug}/pulls?state=open&sort=created&direction=asc`),
     getPull: (slug, n) => request('GET', `/repos/${slug}/pulls/${n}`),
     /** The branch's head commit right now, for a hotfix's "main is still what was deployed" check (lib/deploy-plan.mjs). */
@@ -151,15 +159,41 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     /** GitHub's compare of base...head: 'ahead', 'identical', 'behind' or 'diverged'. A release head must contain main (lib/deploy-plan.mjs). */
     compareStatus: (slug, base, head) => request('GET', `/repos/${slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`).then((r) => r?.status ?? null),
     /** The `limit` most recently merged pull requests (closed-but-unmerged ones are skipped), only those carrying `label` when given. Used by --validate only. */
-    async listMergedPulls(slug, limit = 3, label) {
+    /**
+     * Every path that changed between base and head (a rename counts as both names), for the --record-deployed
+     * paused-path proof. Returns null when the list may be partial: GitHub caps a compare at 300 files, so a list
+     * that reaches the cap is unusable and the caller refuses.
+     */
+    async compareFiles(slug, base, head) {
+      // The changed-file list is on the first page only and holds at most 300 files for the whole comparison.
+      const data = await request('GET', `/repos/${slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`)
+      const files = data?.files
+      if (!Array.isArray(files) || files.length >= 300) return null
+      const names = new Set()
+      for (const f of files) {
+        if (f?.filename) names.add(f.filename)
+        if (f?.previous_filename) names.add(f.previous_filename)
+      }
+      return [...names]
+    },
+
+    async listMergedPulls(slug, limit = 3, label, base) {
       const out = []
       for (let page = 1; page <= 5 && out.length < limit; page += 1) {
         const batch = await request('GET', `/repos/${slug}/pulls?state=closed&sort=updated&direction=desc&per_page=50&page=${page}`)
         if (!Array.isArray(batch)) throw new GitHubError('GET', `/repos/${slug}/pulls`, 'bad-shape', 'expected an array')
-        out.push(...batch.filter((p) => p.merged_at && (!label || p.labels?.some((l) => l.name === label))))
+        out.push(...batch.filter((p) => p.merged_at && (!base || p.base?.ref === base) && (!label || p.labels?.some((l) => l.name === label))))
         if (batch.length < 50) break
       }
       return out.slice(0, limit)
+    },
+    /** The pull request merged into `branch` behind its head commit (one call), or null when the head is no PR merge (row 1.192). */
+    async getMergedPullAtHead(slug, branch) {
+      const data = await request('GET', `/repos/${slug}/commits/${encodeURIComponent(branch)}/pulls?per_page=10`)
+      if (!Array.isArray(data)) throw new GitHubError('GET', `/repos/${slug}/commits/${branch}/pulls`, 'bad-shape', 'expected an array')
+      const merged = data.filter((p) => p.merged_at && p.base?.ref === branch)
+      merged.sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at) || b.number - a.number)
+      return merged[0] ?? null
     },
     listPullFiles: (slug, n) => paginate(`/repos/${slug}/pulls/${n}/files`, (d) => d, 3000),
     listCheckRuns: (slug, sha) =>
@@ -167,6 +201,18 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     listWorkflowRuns: (slug, sha) => paginate(`/repos/${slug}/actions/runs?head_sha=${sha}`, (d) => d?.workflow_runs),
     listStatuses: (slug, sha) => paginate(`/repos/${slug}/commits/${sha}/status`, (d) => d?.statuses),
     listReviews: (slug, n) => paginate(`/repos/${slug}/pulls/${n}/reviews`),
+    /** One workflow run, and the jobs of its latest attempt: how a tag-triggered deploy ended (lib/release.mjs `tagDeployStatus`). */
+    getWorkflowRun: (slug, runId) => request('GET', `/repos/${slug}/actions/runs/${runId}`),
+    listRunJobs: (slug, runId) => paginate(`/repos/${slug}/actions/runs/${runId}/jobs?filter=latest`, (d) => d?.jobs),
+    /** A file's text at a commit, or null when the commit has no such file (a version-file row's version, lib/release.mjs). */
+    getFileText: (slug, path, ref) =>
+      request('GET', `/repos/${slug}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`).then(
+        (d) => (typeof d?.content === 'string' ? Buffer.from(d.content, 'base64').toString('utf8') : null),
+        (cause) => {
+          if (cause.status === 404) return null
+          throw cause
+        },
+      ),
     /** Every tag name, for a release's "higher than the newest tag" check. */
     listTags: (slug) => paginate(`/repos/${slug}/tags`, (d) => d, 5000).then((tags) => tags.map((t) => t.name)),
     listIssueComments: (slug, n) => paginate(`/repos/${slug}/issues/${n}/comments`),

@@ -13,7 +13,24 @@ import { isMain } from '../templates/verification-kit/lib/isMain.mjs'
 import { showInstalled } from './lib/installed-tools.mjs'
 import { renderInventory } from './lib/inventory.mjs'
 import { digestLine, isWeeklyDay, renderDotgithub } from './dotgithub-hygiene.mjs'
-import { kitSummary } from './lib/kit-version.mjs'
+import { kitLagLine, kitSummary } from './lib/kit-version.mjs'
+
+/** The roll-order clause for a patch tag, from the new spec's own version string (plan row 2.18g); neutral when it can't be read. */
+function patchHint(p) {
+  if (p.specKind === 'patch') return 'a patch: the spec carries the patch, so consumers first, pin last'
+  if (p.specKind === 'same') return p.hashDiffers ? 'the spec still says the pin\'s version but its hash differs: list both hashes in the pin and move it first' : 'the spec is unchanged: no copy to move'
+  return 'a patch: read the new spec\'s version string and hash before choosing the roll order'
+}
+
+/** One line when the kit's AI Use Levels pin lags upstream or could not be compared; empty when current (plan row 2.18e). */
+export function aiUsePinLine(p) {
+  if (!p) return ''
+  if (p.error) return `AI Use Levels pin: not compared (${p.error}).`
+  return p.behind ? `AI Use Levels pin lags: kit pins ${p.pin}, latest release is ${p.latest}${p.newMinor ? ' (a new minor: consumers first, pin last)' : ` (${patchHint(p)})`}.` : ''
+}
+
+/** fleet.json's projects, so a dormant repository's lag stays out of the digest as it stays out of the check. */
+const kitProjects = () => JSON.parse(readFileSync(new URL('../fleet.json', import.meta.url), 'utf8')).projects ?? []
 
 /** The canonical kit version: this repository's own manifest, which is what a refresh pulls. */
 export const canonicalKitVersion = () =>
@@ -169,6 +186,56 @@ export const alertsPhrase = (s) => {
   return `${s.alertsOverdue} Dependabot alerts past target`
 }
 
+/** A release this old with commits after it is a gap (first-release rule, plan row 1.66; the 14-day rule in shipping.md). */
+export const RELEASE_LAG_DAYS = 14
+
+/**
+ * Public repositories' faces: what is missing, and how many were read. A row with no `face` (private, archived,
+ * unreadable, or a snapshot from before this field) is not read, and says so rather than counting as complete.
+ */
+export function faceGaps(status) {
+  const rows = status.repos.filter((r) => !r.unavailable && !r.redacted)
+  const read = rows.filter((r) => r.face)
+  const gaps = []
+  for (const r of read) {
+    const f = r.face
+    const missing = []
+    if (!f.description) missing.push('description')
+    if (!f.homepage) missing.push('homepage')
+    if (f.topics === 0) missing.push('topics')
+    if (!f.unread && f.release === null) missing.push('release')
+    else if (!f.unread && Number.isInteger(f.unreleasedDays) && f.unreleasedDays > RELEASE_LAG_DAYS) missing.push(`main ahead of ${f.release} by ${f.unreleasedDays} days`)
+    if (missing.length > 0) gaps.push({ slug: r.slug, missing })
+  }
+  return { read: read.length, unread: read.filter((r) => r.face.unread).map((r) => r.slug), noFace: rows.length - read.length, gaps }
+}
+
+export function renderFace(status) {
+  const g = faceGaps(status)
+  const out = ['## Repository faces', '']
+  if (g.read === 0) return [...out, 'Not measured: no public repository row carries a face read.', ''].join('\n')
+  out.push(`Read ${g.read} public repositories (a description, homepage, topics and a release each, and main no more than ${RELEASE_LAG_DAYS} days ahead of the latest release).${g.noFace > 0 ? ` ${g.noFace} other rows carry no face read (private or archived, or from an older snapshot).` : ''}`, '')
+  if (g.unread.length > 0) out.push(`Release not read, so no release gap claimed: ${g.unread.join(', ')}.`, '')
+  if (g.gaps.length === 0) out.push('No gaps.', '')
+  else out.push(...g.gaps.map((x) => `- [${x.slug}](https://github.com/${x.slug}): missing ${x.missing.join(', ')}`), '')
+  return out.join('\n')
+}
+
+/** The four counts (plan row 1.169). Absent from a hosted run: the board is on the Mac, so it says so rather than print four zeros. */
+export function renderFourCounts(status) {
+  const f = status.fourCounts
+  const out = ['## Four counts', '']
+  if (!f || f.measured !== true) return [...out, `Not measured: ${f?.why ?? "ship-bot's board is on the Mac, and this run did not read it"}.`, ''].join('\n')
+  out.push(`From ship-bot's board of ${etStamp(f.at)}. Owner-only plan rows are not read here.`, '')
+  const sections = [['Needs owner', f.needsOwner], ['In review', f.inReview], ['Ready, not merging', f.ready], ['Merged, not live', f.mergedNotLive]]
+  for (const [title, list] of sections) {
+    out.push(`### ${title}: ${list.length}`, '')
+    for (const x of list) out.push(`- ${x.number === null ? x.repo : `${x.repo}#${x.number}`}, ${x.ageDays === null ? 'age not read' : `${x.ageDays} d`}: ${cell(x.reason)}`)
+    if (list.length > 0) out.push('')
+  }
+  return out.join('\n')
+}
+
 export function summaryLine(status) {
   const s = summarize(status)
   const oldest = s.oldest ? `oldest ${s.oldest.ageDays} days (${short(s.oldest.slug)} #${s.oldest.number})` : 'none open'
@@ -178,6 +245,7 @@ export function summaryLine(status) {
 
 export function render(status) {
   const out = ['<!-- Generated by scripts/write-status-md.mjs from status.json. Do not edit by hand. -->', '# Fleet status', '', `Data from ${etStamp(status.generatedAt)}, rendered ${etStamp(status.renderedAt ?? status.generatedAt)}.${status.carried && status.branchesReadAt ? ` Branches with no PR are as of ${etStamp(status.branchesReadAt)}.` : ''}`, '', summaryLine(status), '', kitSummary(status.repos, canonicalKitVersion()), '']
+  if (aiUsePinLine(status.aiUsePin)) out.push(aiUsePinLine(status.aiUsePin), '')
   if (status.dormant?.length) out.push(`Dormant, not tracked: ${status.dormant.map(short).join(', ')}.`, '')
   out.push('## Hygiene', '', '| Row | Count |', '|---|---|')
   for (const h of hygiene(status)) out.push(`| ${h.row} | ${h.count === null ? 'not measured' : h.count} |`)
@@ -237,6 +305,8 @@ export function render(status) {
       out.push(`${name}: ${r.count === null ? 'not measured' : `${r.count}${r.measuredAt ? ` (measured ${etStamp(r.measuredAt)})` : ''}`}`, '')
     }
   }
+  out.push(renderFourCounts(status))
+  out.push(renderFace(status))
   if (status.prCost !== undefined) out.push(...renderPrCost(status.prCost, status.prCostUnread))
   if (status.inventory) out.push(renderInventory(inventoryWithCounts(status), etStamp))
   if (status.dotgithub) out.push(renderDotgithub(status.dotgithub, etStamp))
@@ -262,6 +332,9 @@ export function digest(status) {
   if (counts.length > 0 || unmeasured > 0) lines.push(`Hygiene:${unmeasured > 0 ? ` ${unmeasured} rows not measured;` : ''} ${counts.join('; ') || 'nothing found'}`)
   for (const slug of s.redMains) lines.push(`Red main: ${short(slug)}`)
   for (const slug of s.unavailable) lines.push(`Unreadable: ${short(slug)}`)
+  const kitLag = kitLagLine(status.repos, canonicalKitVersion(), kitProjects())
+  if (kitLag) lines.push(kitLag)
+  if (aiUsePinLine(status.aiUsePin)) lines.push(aiUsePinLine(status.aiUsePin))
   for (const p of s.prs.filter(waitingOnOwner).slice(0, 4)) lines.push(`Owner: ${short(p.slug)} #${p.number} ${p.title}`.slice(0, 120))
   // Weekly (plan row 1.30 d): the Monday digest carries the public repository's upkeep line.
   if (status.dotgithub && isWeeklyDay(new Date(status.generatedAt))) lines.splice(1, 0, digestLine(status.dotgithub))

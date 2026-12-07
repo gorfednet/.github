@@ -17,7 +17,79 @@ export function pathMatches(file, pattern) {
   return file === pattern || file.startsWith(`${pattern}/`)
 }
 
+/** Git's `-z` output: NUL-terminated paths, never C-quoted, so a non-ASCII, quote or backslash path matches as written. */
+export const splitNul = (out) => out.split('\0').filter(Boolean)
+
 export const matchingFiles = (changed, patterns) => changed.filter((f) => patterns.some((p) => pathMatches(f, p)))
+
+/**
+ * A Dockerfile, Containerfile, compose file or swarm stack file by name (plan row 1.178): `Dockerfile`, `api.Dockerfile`,
+ * `Dockerfile.dev`, `Dockerfile-api`, `Dockerfile_prod`, `Dockerfile.txt`, `Containerfile`, `docker-compose.yml`,
+ * `docker_compose.yml`, `compose.prod.yaml`, `dev.compose.yml`, `stack.yml`. Narrow on purpose: a doc or source file that
+ * only mentions one (`Dockerfile.md`, `docs/compose.md`, `container.ts`, `composer.yml`) is no deploy file.
+ */
+export const isImageOrComposeFile = (path) => {
+  if (path.startsWith('.github/')) return false
+  const base = path.split('/').pop()
+  // By basename. An image file starts with Dockerfile or Containerfile and then ends or runs on in any `.`, `-` or `_`
+  // segments (`Dockerfile.prod.arm64`, `Dockerfile.base-image`), or ends in `.Dockerfile` (`api.Dockerfile`, with an
+  // optional suffix). build_dockerfile.py, test_dockerfile.py and dockerfile_test.go never start that way. A doc
+  // extension rules a name out (`Dockerfile.md`). A source or script extension does too, unless the name starts with a
+  // capital `Dockerfile` or `Containerfile` (plan row 1.182): `Dockerfile.go` and `Dockerfile.sh` are images named by
+  // language, `dockerfile.sh` and `lint-dockerfile.py` are scripts. A false pause is cheap (`notDeployFiles` clears it).
+  const doc = /\.md$/i.test(base)
+  const code = /\.(?:ts|tsx|js|mjs|cjs|json|py|sh|go|rb|rs|java)$/i.test(base)
+  const capital = /^(?:Dockerfile|Containerfile)/.test(base)
+  const image = /^(?:Dockerfile|Containerfile)(?:[._-][^/]*)?$/i.test(base) || /^[^/]+\.(?:Dockerfile|Containerfile)(?:[._-][^/]*)?$/i.test(base)
+  // Compose and stack files may end in a template extension (`compose.yml.j2`, `stack.yml.tmpl`).
+  const tmpl = '(?:\\.(?:j2|jinja2?|tmpl|tpl|template))?'
+  const compose = new RegExp(`^(?:[^/]*[._-])?compose(?:[._-][^/]*)?\\.ya?ml${tmpl}$`, 'i').test(base)
+  const stack = new RegExp(`^(?:docker-stack(?:[._-][^/]*)?|(?:[^/]*[._-])?stack(?:[._-][^/]*)?)\\.ya?ml${tmpl}$`, 'i').test(base)
+  // Files that change what an image holds without being one: the build context filter and the bake file.
+  const buildInput = /^[^/]*\.dockerignore$/i.test(base) || /^docker-bake(?:[._-][^/]*)?\.(?:hcl|json)$/i.test(base)
+  return (image && !doc && (!code || capital)) || compose || stack || buildInput
+}
+
+/**
+ * Does the literal `pausedIfChanged` list still match the repository (plan row 1.173)? A version-file row lists its
+ * Dockerfiles and compose files by name, never a prefix, because a new one has to be a decision. So every such file
+ * in the tree must be matched by an entry, and every entry must name something in the tree (a renamed or mistyped
+ * entry would match nothing and never pause).
+ * `notDeployFiles` (plan row 1.182) names the files that look like deploy files and are not: they need no entry, and an entry that
+ * matches nothing is dead too.
+ * @returns {{unlisted: string[], dead: string[], deadNot: string[]}}
+ */
+export function pausedPathsDrift(paths, pausedIfChanged, notDeployFiles = []) {
+  return {
+    unlisted: paths.filter((f) => isImageOrComposeFile(f) && !pausedIfChanged.some((p) => pathMatches(f, p)) && !notDeployFiles.includes(f)).sort(),
+    dead: pausedIfChanged.filter((p) => !paths.some((f) => pathMatches(f, p))),
+    deadNot: notDeployFiles.filter((p) => !paths.includes(p)),
+  }
+}
+
+/**
+ * The files in `changed` that pause a deploy (plan row 1.175): those `pausedIfChanged` lists, plus, on a version-file
+ * row (`release.parts` 4, whose list is a literal Dockerfile and compose list), any Dockerfile or compose file the list
+ * does not name. A new one added after the flip would otherwise deploy unpaused until someone ran `--check-paused-paths`
+ * by hand; here it pauses at merge time and the list gets a decision.
+ */
+export function pausingFiles(repo, changed) {
+  const listed = matchingFiles(changed, repo.pausedIfChanged ?? [])
+  if (repo.release?.parts !== 4 || !repo.pausedIfChanged?.length) return listed
+  const known = repo.notDeployFiles ?? []
+  return [...listed, ...changed.filter((f) => isImageOrComposeFile(f) && !listed.includes(f) && !known.includes(f))]
+}
+
+/**
+ * Why each of `paused` pauses, for the notice (plan row 1.178): a file the list names is "pausedIfChanged"; an image or
+ * compose file it does not name needs an entry, so the text says that instead of pointing at a list that lacks it.
+ */
+export function pauseReason(repo, paused) {
+  const unlisted = paused.filter((f) => matchingFiles([f], repo.pausedIfChanged ?? []).length === 0)
+  if (unlisted.length === 0) return 'pausedIfChanged'
+  const need = `${unlisted.slice(0, 5).join(', ')}${unlisted.length > 5 ? ` and ${unlisted.length - 5} more` : ''} not in pausedIfChanged: the list needs an entry, or notDeployFiles if it deploys nothing`
+  return unlisted.length === paused.length ? need : `pausedIfChanged; ${need}`
+}
 
 export function selectSteps(steps, changed) {
   return steps.filter((s) => !s.onlyIfChanged || matchingFiles(changed, s.onlyIfChanged).length > 0)
@@ -76,7 +148,9 @@ function gitEnv(ctx) {
 async function exec(ctx, log, { label, kind, cmd, args = [], cwd, env, timeoutMs }) {
   log.write(`\n$ ${[cmd, ...args].join(' ')}${cwd ? `   (in ${cwd})` : ''}\n`)
   const result = await ctx.runner.run({ kind, cmd, args, cwd, env: env ?? ctx.baseEnv, timeoutMs: timeoutMs ?? 10 * 60 * 1000 })
-  if (result.stdout) log.write(result.stdout.endsWith('\n') ? result.stdout : `${result.stdout}\n`)
+  // `-z` git output is NUL-separated: a NUL in the log would reach comment bodies. The returned stdout stays raw.
+  const out = result.stdout?.replaceAll('\0', '\n')
+  if (out) log.write(out.endsWith('\n') ? out : `${out}\n`)
   if (result.stderr) log.write(result.stderr.endsWith('\n') ? result.stderr : `${result.stderr}\n`)
   if (result.timedOut) log.write(`[ship-bot] ${label}: timed out after ${Math.round((timeoutMs ?? 0) / 60000)} min\n`)
   else if (!succeeded(result)) log.write(`[ship-bot] ${label}: exit ${result.code}${result.error ? ` (${result.error})` : ''}\n`)
@@ -325,10 +399,28 @@ async function isAncestor(ctx, log, path, a, b) {
 async function tagRelease(ctx, log, repo, mergeSha, release, onPushing = () => {}) {
   const path = repo.workDir
   log.write(`\n[ship-bot] tagging ${mergeSha.slice(0, 7)} as ${release.tag}\n`)
-  await git(ctx, log, path, `tag ${release.tag}`, ['-c', 'user.name=ship-bot', '-c', 'user.email=ship-bot@gorfed.net', 'tag', '-f', '-a', release.tag, '-m', release.message, mergeSha])
+  // --cleanup=whitespace: git's default strips a message line that starts with "#", even with -m, so a sentence or a
+  // pull request title such as "#412 follow-up" would make a tag with an empty message.
+  await git(ctx, log, path, `tag ${release.tag}`, ['-c', 'user.name=ship-bot', '-c', 'user.email=ship-bot@gorfed.net', 'tag', '--cleanup=whitespace', '-f', '-a', release.tag, '-m', release.message, mergeSha])
   onPushing()
   await git(ctx, log, path, `push ${release.tag}`, ['push', 'origin', `refs/tags/${release.tag}`])
   await git(ctx, log, path, `${release.tag} is on HEAD`, ['describe', '--tags', '--exact-match', 'HEAD'])
+}
+
+/**
+ * Paths changed between two commits. `--no-renames` lists a rename as a delete of the old path and an add of the
+ * new one: by default only the new name shows, so a file moved out of a pausedIfChanged or onlyIfChanged path
+ * would look unchanged.
+ */
+export async function changedSince(ctx, log, workDir, base, head) {
+  const diff = await git(ctx, log, workDir, 'list changed paths', ['diff', '--name-only', '-z', '--no-renames', base, head])
+  return splitNul(diff.stdout)
+}
+
+/** Every tracked path at `sha`, NUL-split so a non-ASCII, quoted or newline-bearing name stays whole. */
+export async function trackedPaths(ctx, log, workDir, sha) {
+  const all = await git(ctx, log, workDir, 'list every tracked path', ['ls-tree', '-r', '--name-only', '-z', sha])
+  return splitNul(all.stdout)
 }
 
 /**
@@ -355,19 +447,17 @@ export async function deployMerged(ctx, repo, { mergeSha, log, release = null, s
     // changed paths, pausedIfChanged and onlyIfChanged count from there.
     base = since && /^[0-9a-f]{40}$/.test(since) && (await isAncestor(ctx, log, repo.workDir, since, mergeSha)) ? since : null
     if (base) {
-      const diff = await git(ctx, log, repo.workDir, 'list changed paths', ['diff', '--name-only', base, mergeSha])
-      changed = diff.stdout.split('\n').map((l) => l.trim()).filter(Boolean)
+      changed = await changedSince(ctx, log, repo.workDir, base, mergeSha)
     } else {
       // No known deployed commit: every tracked path counts as changed, so no pause and no conditional step is skipped by not knowing.
-      const all = await git(ctx, log, repo.workDir, 'list every tracked path', ['ls-tree', '-r', '--name-only', mergeSha])
-      changed = all.stdout.split('\n').map((l) => l.trim()).filter(Boolean)
+      changed = await trackedPaths(ctx, log, repo.workDir, mergeSha)
     }
   } catch (cause) {
     return { status: 'not-started', error: `preparing the workspace failed: ${cause.message}` }
   }
   log.write(base ? `\n[ship-bot] ${changed.length} path(s) changed since the last deploy ${base.slice(0, 7)}\n` : `\n[ship-bot] no known last deploy${since ? ` (${since.slice(0, 7)} is not an ancestor of ${mergeSha.slice(0, 7)})` : ''}: treating all ${changed.length} tracked path(s) as changed\n`)
 
-  const paused = matchingFiles(changed, repo.pausedIfChanged)
+  const paused = pausingFiles(repo, changed)
   if (paused.length > 0) return { status: 'paused', paused }
 
   let tagged = 'no'

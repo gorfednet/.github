@@ -85,12 +85,27 @@ A `PostToolUse` hook on Bash. After a commit or push on a feature branch it remi
 Keeps private detail (private addresses, session ids, tailnet and internal host names, private repository names, owner quotes) out of pushes to public repositories. It replaces the shell-text parser of .github 216, which refused everyday commands.
 
 - Git runs it, so the shell spelling of the push doesn't matter. It reads the remote URL and the refs and shas git is about to send: branches, tags, `--all`, `--mirror`, a push from a worktree.
-- Outgoing commits are those reachable from the sent shas and not from anything the remote holds now. The hook asks the remote with `git ls-remote` (tracking refs go stale, or point at another repository after a `set-url`) and refuses the push when it can't. `scripts/privacy-guard.mjs` reads them (messages, every commit's diff, the net diff). The hook itself reads ref names and annotated tag messages. A delete sends no commits and passes.
+- Outgoing commits are those reachable from the sent shas and not from anything the remote holds now. The hook asks the remote with `git ls-remote` (tracking refs go stale, or point at another repository after a `set-url`) and refuses the push when it can't. `scripts/privacy-guard.mjs` reads them (messages, every commit's diff, the net diff). The hook itself reads ref names and each annotated tag in a chain: its own `tag` name, its tagger line and its message (below). A delete sends no commits and passes.
 - A repository on the local private list passes untouched. A remote that is a path on this machine (or `file://`) publishes nothing and passes. Any other remote, including one it has never heard of, counts as public. For a `gorfednet/` repository that isn't on the list yet, the hook asks `gh` for the whole list once more first: a repository made since the list was cut (`gh repo create --private --push`) is on it by then. Other owners are never looked up.
 - The target repository's `.github/privacy-guard-allow.txt` is read from the remote's default branch tip, as `git ls-remote` reports it now (fetched when this clone is behind), never from the working tree, the push's own base or any commit the pusher sent. A change in the push can't clear itself (a single new `site` line is the exception: it counts for the push that adds it), and a branch cut before an exemption landed still sees it. The file goes to `privacy-guard.mjs` with `--allow`. A name a `repo` line clears isn't flagged in ref names or tag messages.
+- The public sites `fleet.json` lists (each project whose repository name is a web domain, unless it sets `"publicSite": false`) count as said in every repository, as a `site` allowlist line does. The hook reads the copy `install-git-hooks.sh` puts beside the guard, never one a push carries, so reinstall after the fleet gains a site. A broken copy refuses the push; a missing one (an older install) adds no sites.
 - The list is `~/.claude/git-hooks/private-repos.txt`, one `owner/name` a line. It is refreshed from `gh repo list gorfednet` at install, at most once a day by the first push after it goes stale, and by the one extra ask above. A failed refresh is ignored (the list stands, retry in an hour). `gh` is only ever asked for the whole list, never about one repository. The list can't live in this public repository because it names private ones.
 - Known limitation: the first push to an empty remote that is public, or not on the list after the extra ask, is refused whatever it holds. An empty remote has no published commit to diff against, so the hook can't tell outgoing commits from published ones, and it fails closed. Create the repository with its first commit by hand (the web UI or `gh repo create --add-readme`), then push. A private repository made since the list was cut is not caught by this: the extra ask puts it on the list first.
-- Once the remote is public it fails closed: a missing or empty list, a missing guard script, a root commit with no published ancestor or a crash all refuse. Exit 1 blocks the push.
+- Once the remote is public it fails closed: a missing or empty list, a missing guard script, a root commit with no published ancestor or a crash all refuse. So do a chain of more than 20 tags, a tag object with no `tag` or `object` line, and an object whose type git can't read. Exit 1 blocks the push.
+
+### How names are read in refs and tags (plan rows 1.30h and 1.30i)
+
+- A ref name and a tag's own name are read three ways for a private repository name. As path parts with any extension (`notes/<name>.bak`). As words, which also split on `_`, `@`, `+`, `=` and `,` (`notes/<name>_v2`). As words again with every dot read as a slash, except a dotted private name's own dots (`v2.<name>`, `<site>.migration`, `v2.<name>_x`, `private.<name>`). The third reading finds everything the first two do. They stay as a second stop.
+- A name the target's default branch already says counts only on a line that says `private` or `visibility`, as in the CI guard. So `private/<name>` is refused on such a repository and `notes/<name>` passes.
+- A tag message is read as words, with the owner-quote rule too.
+- The tagger line is read for addresses, session ids and host names, since a default git identity is built from the machine's host name. Private repository names aren't read there, because an everyday address can sit at a domain that shares one.
+
+### Known gaps
+
+- A hyphen join passes by design: `fix-<name>`, `<name>-v2`, `<name>-v1.2.3`. In every reading a hyphen makes a longer name, as in the CI guard. Refusing it would refuse every public repository whose name extends a private one.
+- Commit author and committer lines aren't read, here or in the CI guard. A commit made under a default identity publishes the host name.
+- A private name that is also a common word is refused in a ref on a public repository that has never said it, for example `docs/<word>_notes`, `<word>.test.mjs` or `<word>.md-fix`. A session that hits this renames its branch, or the repository gets a `repo` line in its allowlist.
+- The guard's own check for a tag with no `tag` line is a second stop. Git can't peel such a tag, so the outgoing-commit step refuses it first.
 
 Install it (copies from origin/main, never a working tree):
 
@@ -118,3 +133,53 @@ A hook on `Stop`, `StopFailure`, `Notification` and `PermissionRequest`. It appe
 - Limits: nothing marks a prompt answered (the next `turn-ended` or later line from that session does), a user interrupt fires no `Stop`, a session started from another session's shell inherits `DESK_SESSION_NAME`, and the file has no rotation yet.
 - Settings entry: `desk-event.settings.json`, merged into the `hooks` block of `~/.claude/settings.json`. Install the file the same way as gh-poll-guard.py.
 - Tests: `test/deskEvent.test.mjs`.
+
+## desk-reminders.py (plan row 1.263)
+
+A hook on `UserPromptSubmit` and `SessionStart`. In the Desk session only, it prints the owner's open items as additional context, so Desk opens its reply with what is waiting on him.
+
+- Desk session: the input's `session_id` equals `session` in `~/.desk/desk-session.json`. A missing, unreadable or non-matching file prints nothing.
+- Items: the `- [ ]` lines under `YOU:` in the Desk checklist (`control/desk/checklist.md` on the `desk-log` worktree of the private ops repository), up to the first blank line, in file order. At most 8, each cut to 300 characters (a cut line ends with an ellipsis), then a last line `+N more in the checklist` when more are open, under the line `Owner open items (open the reply with these):`. Ticked `- [x]` lines never print. Nothing open prints nothing.
+- Never blocks, never changes a tool call, always exits 0. No network, no `gh`, no model call.
+- Install: copy the file to `~/.claude/hooks/desk-reminders.py` and merge `desk-reminders.settings.json` into the `hooks` block of `~/.claude/settings.json`, through an ops PR under `control/claude-home/`.
+- Test overrides: `DESK_SESSION_FILE`, `DESK_CHECKLIST_FILE`.
+- Limit: the hook is silent until the successor Desk arms `desk-waker --wait`, which writes `desk-session.json`. A stale file keeps feeding the retired Desk until then.
+- Tests: `test/deskReminders.test.mjs`. The truncation, line-cut and session-match tests were watched failing against a broken hook.
+
+## desk-message-guard.py (plan row 1.62)
+
+A `PreToolUse` hook on the session-message tools. It refuses a message to Desk from a turn the owner didn't start. The refusal tells the session to put the result in the PR's `## Next` and end the turn.
+
+- Why: every message to Desk starts a turn that re-reads its whole context. Turns the owner didn't start cost Desk 1,270M processed tokens in the week of 13 to 19 November 2026, 46% of its total. On 20 November 33 of its 170 turns were messages from other sessions. The rule already sent results to `## Next`. Nothing enforced it.
+- Tools read: `SendMessage`, `send_message` and any `mcp__*__send_message`. No other tool is read.
+- The target is every top-level string in the call, or list of strings, except the message's own text (`message`, `summary`, `body`, `subject` and the like).
+- A target is Desk when it's a title that starts `Active Remote Control [Desk`, with no letter, digit, hyphen or underscore straight after. `[Desk (28 Nov)]` is Desk. `[Desktop sync]` and `[Desk2]` aren't. The match is at the start and case-sensitive.
+- A target is also Desk when it's an app session id (`local_…`) whose record carries that title. The desktop app keeps 1 record a session under `~/Library/Application Support/Claude/claude-code-sessions/`, with `title`, `sessionId` and `cliSessionId`. That store isn't documented, so a release can move it. Then a send by id passes and a send by title is still refused.
+- An id listed in `~/.desk/context-cap-exempt` is Desk too, as a target and as a sender. It's the file `context-cap.py` reads.
+- Desk's own sends pass, so a handover to its successor works. The sender is Desk when its id is in that file, or when the record whose `cliSessionId` is the hook's `session_id` carries the Desk title. `Retiring Desk` counts as a sender too: `/desk-rotate` gives the outgoing Desk that name while it finishes the handover. `Retired Desk` doesn't. That file doesn't exist until `context-cap.py`'s install writes it, so today the records decide.
+- The owner's turn passes. The hook reads the newest prompt in the transcript: a main-chain `user` line with an `origin`, a `promptSource` or a `turnOrigin`. `origin.kind` `human` is the owner, typed at the Mac or sent from another device.
+- A session's first prompt never counts as the owner's turn. It's the session's brief. A brief typed into a new session records as `human` whoever typed it, and 151 of the 1,408 `human` prompts measured were first prompts. So a session he opens with "tell Desk X" is refused once, and the message says a later turn of his passes.
+- A scheduled task's turn passes (`origin.subkind` `scheduled-trigger`). The Desk timer and the owner's reminders are scheduled-task sessions, and each exists to send Desk 1 message. A session's own scheduled wake has no such origin and is refused.
+- Refused: a turn started by a background-task notice, by another session's message, by a starter session's brief (`turnOrigin` `host_synthetic`) or by the session's own scheduled wake. A subagent's send is held like its session's.
+- Only those shapes are refused. They were measured over 400 transcripts on 28 November 2026. A turn start of any other shape passes, so a renamed field stops the guard and never the Desk timer or the owner.
+- Each refusal appends 1 line to `~/.desk/desk-message-guard.jsonl`: `ts`, `tool` and `start` (what began the turn). It holds no id and no message text. That count is the row's measure.
+- Known false refusals. A notice or another session's message that lands in the middle of his turn becomes the newest prompt (13 of 1,571 notices and 102 of 712 session messages landed mid-turn). His answer to a question dialog inside a turn he didn't start isn't a prompt. A reply to a question Desk itself sent is another session's message. A scheduled task that waits on a background job before it sends is woken by a notice. Each gets the refusal and its `## Next` route.
+- It fails open. Bad input, another event, no string target, a missing or unreadable transcript, a transcript with no prompt in it, a missing or corrupt session record, an internal error and a 4-second alarm all let the call run.
+- A refusal is exit 2 with the reason on stderr, the only non-zero exit. The settings command starts with `[ -r ~/.claude/hooks/desk-message-guard.py ] || exit 0`, because `python3` also exits 2 on a missing script.
+- Install: copy this file at origin/main to `~/.claude/hooks/`, the same way as gh-poll-guard.py. Then merge `desk-message-guard.settings.json` into the `hooks` block of `~/.claude/settings.json`. Settings before the file lets every call through.
+- Tests: `test/deskMessageGuard.test.mjs`. Test overrides: `DESK_MESSAGE_GUARD_SESSIONS_DIR`, `DESK_MESSAGE_GUARD_DESK_FILE`, `DESK_MESSAGE_GUARD_LOG`.
+- Not covered: a message typed into a session's terminal from a shell (`hc send`), a session in a cloud or on another machine, and a Desk whose title was changed. Text typed into a session by `hc send` records as his, so that session's next send to Desk passes. So does any send in a turn he started, whatever he asked for, and a scheduled task a session creates to do the sending. A target nested inside an object isn't read. A transcript that restarts in a new file makes the owner's next message read as a first prompt, and it's refused once.
+
+## start-session-gate.py (plan row 1.322)
+
+A `PreToolUse` hook on `start_session` (and any `mcp__*__start_session`). It runs the row gate on the call's `prompt` and refuses a start on a plan row that is done, dropped, landed, blocked or parked, with the gate's own line. `desk-start` already ran the gate. Desk's `start_session` skipped it, and on 5 December 2026 six sessions started on finished rows.
+
+- The gate is the `row-gate` beside the real `desk-start` script: the hook follows the `~/.local/bin/desk-start` link and takes its sibling. It isn't on `PATH`.
+- It runs the gate only when the prompt names a row outright, in the forms the gate reads: a `# Brief:` title, a `Row:` or `Plan row:` line, or a queue marker. Any other prompt passes with no gate run, because the gate fetches before it reads. A row id in prose doesn't count.
+- The prompt is written to a temporary file with a random name, since the gate also reads row ids from a brief's file name. Line ends of any kind (`\r`, U+2028) are folded before the trigger is tested, as the gate's own reader does.
+- Exit 0 from the gate starts the session. Exit 65 with a line refuses with that line. The gate also refuses when every PR a row lists has merged, and when its fetch of the plan fails, so an offline start with a row id is refused with a fetch error. `start_session` has no override: a meant start goes through `desk-start <brief> --allow-done`, and the refusal says so.
+- **It fails open** on a missing link, no gate beside the script, no `node`, a gate that times out (25 seconds), any other exit code, exit 65 with no line, and any internal error. A missing helper must not stop every session start, and `desk-start` still gates the scripted route. When the gate itself can't read the plan rows it fails closed and says so (exit 65), and that line is relayed as is.
+- A refusal is exit 2 with the reason on stderr. The settings command starts with `[ -r ~/.claude/hooks/start-session-gate.py ] || exit 0`, because `python3` also exits 2 on a missing script.
+- Install: copy this file at origin/main to `~/.claude/hooks/`, the same way as gh-poll-guard.py. Then merge `start-session-gate.settings.json` into the `hooks` block of `~/.claude/settings.json`. Settings before the file lets every start through.
+- Tests: `test/startSessionGate.test.mjs`, with a stand-in gate. Test overrides: `START_SESSION_GATE_BIN`, `START_SESSION_GATE_LINK`.
+- Not covered: a start that goes another way than the `start_session` tool, a brief that names its row only in prose, and a row id in a file the prompt points to.

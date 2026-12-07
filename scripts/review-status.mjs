@@ -13,8 +13,9 @@
  * Exit 0 only for `clean` (reviewed this head, no findings). Exit 1 for `findings` (read the
  * inline comments and triage them on the pull request) or `not-run` (comment "claude review" on
  * the pull request and wait). Exit 2 when GitHub cannot be read. This is the merge gate's review
- * check. A pull request's 4th review round is its last for Low findings (scripts/lib/reviewVerdict.mjs):
- * from round 5 a Low-only round reads `clean` and the Lows are triaged by reply. Cursor Bugbot and its gate were retired on 2026-10-16.
+ * check. A builder never goes past round 3; as a backstop for a PR carried further
+ * (scripts/lib/reviewVerdict.mjs), from round 5 a Low-only round reads `clean` and the Lows are triaged by reply.
+ * A Low-strict PR still fixes every Low (shipping.md); this script can't tell one. Cursor Bugbot and its gate were retired on 2026-10-16.
  */
 import { execFileSync } from 'node:child_process'
 import { onlyCleanMergesOfMain } from './lib/mergeOfMain.mjs'
@@ -46,7 +47,7 @@ try {
   if (verdict.state === 'clean') {
     if (verdict.triageOnly) {
       console.log(`#${pr}  clean  Claude reviewed ${short} (${rounds}): ${verdict.findings} Low finding(s), triage by reply  ${verdict.url ?? ''}`.trimEnd())
-      console.log(`  Past the round cap only High or Medium forces a fix. Reply to each Low on the pull request with fix, defer or decline.`)
+      console.log(`  Past the round cap only High or Medium forces a fix. Reply to each Low on the pull request with defer or decline (a Low-strict PR fixes every Low).`)
       process.exit(0)
     }
     console.log(`#${pr}  clean  Claude reviewed ${short} (${rounds}): no findings  ${verdict.url ?? ''}`.trimEnd())

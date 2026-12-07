@@ -138,6 +138,14 @@ describe('command runner', () => {
     assert.ok(Date.now() - started < 15000)
   })
 
+  it('a multibyte character split across two chunks comes out whole, on stdout and stderr', async () => {
+    // \u00e9 is 0xC3 0xA9: write the halves 50 ms apart so they arrive as separate chunks.
+    const script = "const s=(w,b)=>w.write(Buffer.from(b));s(process.stdout,[0x61,0xc3]);s(process.stderr,[0xe2,0x82]);setTimeout(()=>{s(process.stdout,[0xa9,0x62]);s(process.stderr,[0xac])},50)"
+    const result = await run({ cmd: process.execPath, args: ['-e', script], kind: 'gate' })
+    assert.equal(result.stdout, 'a\u00e9b')
+    assert.equal(result.stderr, '\u20ac')
+  })
+
   it('reports a command that cannot start', async () => {
     const result = await run({ cmd: '/nonexistent/ship-bot-test-binary', kind: 'deploy' })
     assert.ok(result.error)
@@ -181,6 +189,20 @@ describe('gate helpers', () => {
   it('an expected check satisfied only by a commit status still counts', () => {
     const blocks = evaluateChecks({ runs: [], statuses: [{ context: 'ci/build', state: 'success' }], expectedChecks: ['ci/build'], graceOver: true })
     assert.deepEqual(blocks, [])
+  })
+
+  it('a check whose workflow cannot re-run on the label does not wait for a post-label run (row 1.187)', () => {
+    const label = '2026-12-01T12:00:00Z'
+    const run = (name, started_at) => ({ name, status: 'completed', conclusion: 'success', started_at, id: 1 })
+    const base = { statuses: [], graceOver: true, requireAfterLabel: true, labeledAt: label }
+    // The stuck case: trailers ran before the label and never again.
+    assert.deepEqual(evaluateChecks({ ...base, runs: [run('trailers / trailers', '2026-12-01T11:00:00Z')], expectedChecks: ['trailers / trailers'] }), [])
+    // A failed one still fails.
+    const red = { ...run('trailers / trailers', '2026-12-01T11:00:00Z'), conclusion: 'failure' }
+    assert.ok(evaluateChecks({ ...base, runs: [red], expectedChecks: ['trailers / trailers'] }).some((b) => b.kind === 'fail'))
+    // Near miss: any other check from before the label still waits.
+    const blocks = evaluateChecks({ ...base, runs: [run('test', '2026-12-01T11:00:00Z')], expectedChecks: ['test'] })
+    assert.equal(blocks[0].key, 'checks-before-label')
   })
 
   it('unreadable check data is not a pass', () => {
