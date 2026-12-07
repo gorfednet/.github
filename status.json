@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-07T18:33:44.322Z",
-  "renderedAt": "2026-12-07T18:33:44.322Z",
+  "generatedAt": "2026-12-07T20:32:11.761Z",
+  "renderedAt": "2026-12-07T20:32:11.761Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -38,8 +38,8 @@
     {
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 4,
+      "mainRed": false,
+      "openPrCount": 3,
       "lapsedBacklogCount": 10,
       "noPrCount": 7,
       "idlePrCount": 1,
@@ -55,7 +55,7 @@
       "slug": "gorfednet/subrythm.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 0,
@@ -71,7 +71,7 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 3,
       "noPrCount": 3,
       "idlePrCount": 1,
@@ -87,7 +87,7 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 8,
       "idlePrCount": 0,
@@ -103,7 +103,7 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 2,
@@ -119,7 +119,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 2,
       "lapsedBacklogCount": 2,
       "noPrCount": 8,
       "idlePrCount": 1,
@@ -166,8 +166,8 @@
     {
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 3,
+      "mainRed": false,
+      "openPrCount": 2,
       "lapsedBacklogCount": 1,
       "noPrCount": 8,
       "idlePrCount": 1,
@@ -801,7 +801,7 @@
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 11,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
@@ -851,13 +851,13 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 4,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -1011,7 +1011,7 @@
         {
           "number": 9,
           "title": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
-          "ageDays": 15,
+          "ageDays": 16,
           "labels": [],
           "draft": false,
           "review": "clean",
@@ -1065,7 +1065,7 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 28,
       "noPrCount": 9,
       "idlePrCount": 1,
@@ -1081,7 +1081,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 15,
+      "openPrCount": 14,
       "lapsedBacklogCount": 0,
       "noPrCount": 24,
       "idlePrCount": 0,
@@ -1148,11 +1148,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-07T18:33:44.322Z",
+    "measuredAt": "2026-12-07T20:32:11.761Z",
     "counts": {
       "pr": {
-        "total": 139,
-        "orphans": 63
+        "total": 124,
+        "orphans": 59
       },
       "session": null,
       "worktree": null,
@@ -1404,12 +1404,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 57,
+    "hiddenPrivate": 53,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-07T18:35:18.261Z",
+    "measuredAt": "2026-12-07T20:33:16.791Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
