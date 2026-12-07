@@ -28,6 +28,8 @@ export function claudeReviewVerdict(comments, head) {
   const stamps = []
   const heads = []
   const all = []
+  // `blocking` of every verdict on this head, in order (null where a verdict line had none).
+  const onHead = []
   for (const comment of comments) {
     if (comment?.user?.login !== REVIEW_BOT_LOGIN) continue
     const match = MARKER.exec(comment.body ?? '')
@@ -37,6 +39,7 @@ export function claudeReviewVerdict(comments, head) {
     heads.push(match[1])
     all.push({ head: match[1], findings: Number(match[2]), at: String(comment.created_at ?? '') })
     if (match[1] !== head) continue
+    onHead.push(match[3] === undefined ? null : Number(match[3]))
     if (!latest || String(comment.created_at ?? '') >= String(latest.created_at ?? '')) {
       latest = { ...comment, findings: Number(match[2]), blocking: match[3] === undefined ? null : Number(match[3]) }
     }
@@ -58,5 +61,18 @@ export function claudeReviewVerdict(comments, head) {
     url: latest.html_url ?? null,
     reviewedHeads,
     lastReview,
+    blocking: latest.blocking,
+    headVerdicts: onHead.length,
+    headBlocking: onHead.some((b) => b === null) ? null : Math.max(...onHead),
   }
+}
+
+/**
+ * The tokens review-status prints after a verdict on this head, for ship-bot's prose-Low gate (plan row 1.352):
+ * `blocking` of the newest verdict, how many verdicts this head has, and the highest `blocking` across them
+ * (`?` when a verdict line carried none). ship-bot reads them with one regex (lib/gates.mjs gateTokensOf); its test pins the two together.
+ */
+export function gateTokens(verdict) {
+  const n = (v) => (v === null || v === undefined ? '?' : String(v))
+  return `[blocking=${n(verdict.blocking)} verdicts=${n(verdict.headVerdicts)} headBlocking=${n(verdict.headBlocking)}]`
 }

@@ -425,12 +425,53 @@ export function parseReviewStatus(result, prNumber) {
  */
 export function isTriaged(thread, allowedAuthors) {
   if (thread.isResolved === true) return true
+  return repliedAfterReviewer(thread, allowedAuthors)
+}
+
+/** An allowlisted login replied in the thread after the reviewer's latest comment in it. Resolving is not a reply. */
+export function repliedAfterReviewer(thread, allowedAuthors) {
   const comments = Array.isArray(thread.comments) ? thread.comments : []
   const reviewerTimes = comments.filter((c) => isReviewerUser(c.author)).map((c) => c.createdAt)
   // Without a timestamp for every reviewer comment there is nothing to compare a reply to.
   if (reviewerTimes.length === 0 || reviewerTimes.some((t) => !t)) return false
   const latestReviewer = reviewerTimes.sort().pop()
   return comments.some((c) => allowedAuthors.includes(c.author) && c.createdAt && c.createdAt > latestReviewer)
+}
+
+/**
+ * Prose for rule 1.350 (e): Markdown, by extension. That takes in Markdown agents load as instructions (REVIEW.md, CLAUDE.md,
+ * SKILL.md, rules under claude-home), which the rule names as prose; a Low there is answered in its thread. Anything else, a
+ * path-less thread included, is code (fail closed).
+ */
+export const isProsePath = (path) => typeof path === 'string' && /\.(?:md|markdown)$/i.test(path)
+
+/**
+ * Rule 1.350 (e), plan row 1.352: on a Low-strict control-plane PR a Low on a prose file is answered in its thread. The
+ * thread opens with Low, sits on a Markdown file, and has an allowlisted reply after the reviewer's latest comment.
+ * A Low on code, a Medium or High anywhere, or an unanswered prose Low still needs a clean review of a new head.
+ */
+export const isAnsweredProseLow = (thread, allowedAuthors) => opensWithLow(thread.body) && isProsePath(thread.path) && repliedAfterReviewer(thread, allowedAuthors)
+
+/**
+ * The tokens review-status prints after a verdict on the head (scripts/lib/reviewVerdict.mjs gateTokens):
+ * `[blocking=<m> verdicts=<k> headBlocking=<x>]`. A missing or `?` value reads null.
+ */
+export function gateTokensOf(detail) {
+  const m = /\[blocking=(\d+|\?) verdicts=(\d+|\?) headBlocking=(\d+|\?)\]/.exec(String(detail ?? ''))
+  const n = (v) => (v === undefined || v === '?' ? null : Number(v))
+  return { blocking: n(m?.[1]), verdicts: n(m?.[2]), headBlocking: n(m?.[3]) }
+}
+
+/** The reviewer's threads raised on the commit a verdict read: the head itself, or the older head named in `detail`. */
+function threadsOnReviewed(threads, sha, detail) {
+  const reviewed = /Claude reviewed ([0-9a-f]{7,40})\b/.exec(detail ?? '')?.[1] ?? sha
+  return {
+    reviewed,
+    onHead: threads.filter((t) => {
+      const c = t.comments?.[0]?.commit
+      return typeof c === 'string' && (c === sha || c.startsWith(reviewed))
+    }),
+  }
 }
 
 /**
@@ -469,18 +510,17 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
       // The commit the clean verdict READ, which review-status prints: the head itself, or the older head whose clean review a
       // head of clean merges of main inherits. Comparing to the PR head would let a merge of main shed a forced-clean head's threads.
       // Unreadable: fall back to the head, as before.
-      const reviewed = /Claude reviewed ([0-9a-f]{7,40})\b/.exec(status.detail ?? '')?.[1] ?? sha
-      const onHead = threads.filter((t) => {
-        const c = t.comments?.[0]?.commit
-        return typeof c === 'string' && (c === sha || c.startsWith(reviewed))
-      })
-      if (onHead.length > 0 && (requireClean || (threads.some((t) => !opensWithLow(t.body)) && (await controlPlane())))) {
+      const { reviewed, onHead } = threadsOnReviewed(threads, sha, status.detail)
+      // Row 1.352: a control-plane PR's answered prose Lows on that commit don't hold it. A bot-readied PR in a deploying repo still does.
+      // Every verdict on this head must carry blocking=0: a Medium or High one review left only in its verdict comment has no thread here.
+      const answeredProse = !requireClean && gateTokensOf(status.detail).headBlocking === 0 && onHead.every((t) => isAnsweredProseLow(t, ctx.config.allowedAuthors))
+      if (onHead.length > 0 && !answeredProse && (requireClean || (threads.some((t) => !opensWithLow(t.body)) && (await controlPlane())))) {
         return {
           blocks: [
             {
               key: 'review-not-clean',
               kind: 'fail',
-              reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}), and this pull request merges only on a clean review of a new head (a control-plane pull request that ever had a Medium or High, or one the bot readied itself in a deploying repository). A forced re-review of the same head doesn't lift them: push a fix, even for a Low, and get a clean review of the new commit.`,
+              reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}), and this pull request merges only on a clean review of a new head (a control-plane pull request that ever had a Medium or High, or one the bot readied itself in a deploying repository). A forced re-review of the same head doesn't lift them: push a fix, even for a Low, and get a clean review of the new commit.${requireClean ? '' : ' A reply answers a Low on a Markdown file only when every verdict on that commit read blocking=0 and the clean verdict is its own, not one inherited through merges of main.'}`,
             },
           ],
         }
@@ -520,13 +560,39 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
   // that changes control-plane paths while a Medium or High reviewer thread stands: .github 164 merged
   // at 19:08 ET on 13 November 2026 with 5 threads open, each "answered" by the session that wrote it.
   let strict = requireClean
+  let proseWhy = null
   if (!strict && controlPlane) {
     // Low-strict (shipping.md, "Review in the inner loop"; plan row 1.305): a control-plane PR that EVER had a Medium or High
     // merges only on a clean review, every Low on it fixed with a push. So a resolved Medium or High counts, even one fixed on an
     // earlier commit: the head's findings are then Lows or Mediums, and only a clean review of a new head lifts them.
     // (A clean head returned above, so a resolved earlier Medium never blocks a clean review of a new head.)
     const all = (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author))
-    if (all.some((t) => !opensWithLow(t.body)) && (await controlPlane())) strict = true
+    if (all.some((t) => !opensWithLow(t.body)) && (await controlPlane())) {
+      strict = true
+      // Rule 1.350 (e), plan row 1.352: Low-strict covers code. When every finding this head's review raised is a Low on a
+      // Markdown file answered in its thread, the PR merges on those replies. Fail closed, in this order:
+      // - this head has exactly one verdict, with blocking=0, so no Medium or High sits only in a verdict comment (two reviews of
+      //   one head could pair an old Low thread with a new thread-less finding). Accepted gap: a run that died before its verdict
+      //   can leave threads, so a retry's thread-less Low (never a Medium or High) can still pair with them;
+      // - its finding count is readable and no more than the threads raised on the reviewed commit (a finding only in the verdict
+      //   comment, or one added to an older thread, has no thread here to judge);
+      // - each of those threads is an answered Markdown Low, and every reviewer thread on the PR is resolved or answered.
+      const { onHead } = threadsOnReviewed(all, sha, status.detail)
+      const tokens = gateTokensOf(status.detail)
+      const count = /(\d+)\s+(?:Low\s+)?finding\(s\)/.exec(status.detail ?? '')?.[1]
+      const why =
+        tokens.blocking !== 0 || tokens.verdicts !== 1
+          ? `the verdict must be this head's only one and read blocking=0 (read blocking=${tokens.blocking ?? '?'}, verdicts=${tokens.verdicts ?? '?'})`
+          : count === undefined || Number(count) === 0 || Number(count) > onHead.length
+            ? `the verdict's ${count ?? '?'} finding(s) don't all have a thread raised on the reviewed commit (${onHead.length})`
+            : !onHead.every((t) => isAnsweredProseLow(t, ctx.config.allowedAuthors))
+              ? 'a finding on this head is a Medium, a High, a Low on code, or a Markdown Low with no reply after the reviewer\'s latest comment'
+              : !all.every((t) => isTriaged(t, ctx.config.allowedAuthors))
+                ? 'a reviewer thread from an earlier commit has no reply after the reviewer\'s latest comment and is not resolved'
+                : null
+      if (why === null) return { blocks: [] }
+      proseWhy = why
+    }
   }
   if (strict) {
     return {
@@ -534,7 +600,7 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
         {
           key: 'review-not-clean',
           kind: 'fail',
-          reason: `The Claude reviewer reported findings on this head (${ctx.redactor.apply(status.detail)}). ${requireClean ? 'The bot readies or readied this pull request itself and the repo deploys' : 'This pull request changes control-plane paths and a Medium or High thread was raised on it at some point (a thread that does not open with Low counts as Medium, resolved or not; fix whatever this head still has, Lows included, then get a clean review)'}, so it merges only on a clean review: push a fix and get a clean review of the new commit. ${requireClean ? 'A reply or resolving a thread does not lift this.' : "A reply does not lift this, nor does resolving a thread. Fix every finding, Lows included, with a push; a Medium or High raised on any earlier commit still counts."} A change that must merge with its findings goes in a fresh pull request that a session labels after reading them.`,
+          reason: `The Claude reviewer reported findings on this head (${ctx.redactor.apply(status.detail)}). ${requireClean ? 'The bot readies or readied this pull request itself and the repo deploys' : 'This pull request changes control-plane paths and a Medium or High thread was raised on it at some point (a thread that does not open with Low counts as Medium, resolved or not; fix whatever this head still has, Lows on code included, then get a clean review; a Low on a Markdown file is answered by a reply in its thread)'}, so it merges only on a clean review: push a fix and get a clean review of the new commit. ${requireClean ? 'A reply or resolving a thread does not lift this.' : `A reply does not lift a Medium, a High or a Low on code, nor does resolving a thread. Fix each with a push; a Medium or High raised on any earlier commit still counts. When this head's only findings are Lows on Markdown files, a reply in each thread answers them${proseWhy ? `, but not here: ${proseWhy}` : ''}.`} A change that must merge with its findings goes in a fresh pull request that a session labels after reading them.`,
         },
       ],
     }

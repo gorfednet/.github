@@ -488,6 +488,36 @@ describe('review round cap (plan row 5.8)', () => {
     assert.match(out, /clean/)
     assert.match(out, /round 5 of 4/)
     assert.match(out, /triage by reply/)
+    // Plan row 1.352: ship-bot reads these tokens; review-status prints them on every verdict line for this head.
+    assert.match(out, /triage by reply \[blocking=0 verdicts=1 headBlocking=0\]/)
+  })
+
+  it('review-status.mjs prints the gate tokens on a findings line and a clean line, from two verdicts on one head (row 1.352)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rs-'))
+    after(() => rmSync(dir, { recursive: true, force: true }))
+    const gh = join(dir, 'gh')
+    const run = (comments) => {
+      writeFileSync(gh, `#!/bin/sh\ncase "$*" in\n  *pulls/*) echo ${HEAD} ;;\n  *comments*) cat <<'EOF'\n${JSON.stringify([comments])}\nEOF\n ;;\nesac\n`, { mode: 0o755 })
+      try {
+        return execFileSync('node', ['scripts/review-status.mjs', '--pr', '9', '--repo', 'o/r'], { encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } })
+      } catch (e) {
+        return String(e.stdout)
+      }
+    }
+    const v = (f, b, at) => bot(`Reviewed.\n<!-- claude-review head=${HEAD} findings=${f} blocking=${b} -->`, at)
+    assert.match(run([v(1, 1, '2026-12-06T10:00:00Z'), v(1, 0, '2026-12-06T10:05:00Z')]), /1 finding\(s\) \[blocking=0 verdicts=2 headBlocking=1\]/)
+    assert.match(run([v(1, 1, '2026-12-06T10:00:00Z'), v(0, 0, '2026-12-06T10:05:00Z')]), /no findings \[blocking=0 verdicts=2 headBlocking=1\]/)
+    assert.match(run([v(1, 0, '2026-12-06T10:00:00Z')]), /1 finding\(s\) \[blocking=0 verdicts=1 headBlocking=0\]/)
+  })
+
+  it('counts the verdicts on this head and takes the highest blocking among them; a line with no blocking reads null (row 1.352)', () => {
+    const v = (head, f, b, at) => bot(`Reviewed.\n<!-- claude-review head=${head} findings=${f}${b === null ? '' : ` blocking=${b}`} -->`, at)
+    const two = claudeReviewVerdict([v(sha(1), 1, 2, '2026-12-06T09:00:00Z'), v(HEAD, 1, 1, '2026-12-06T10:00:00Z'), v(HEAD, 1, 0, '2026-12-06T10:05:00Z')], HEAD)
+    assert.deepEqual([two.blocking, two.headVerdicts, two.headBlocking], [0, 2, 1])
+    const missing = claudeReviewVerdict([v(HEAD, 1, null, '2026-12-06T10:00:00Z'), v(HEAD, 1, 0, '2026-12-06T10:05:00Z')], HEAD)
+    assert.deepEqual([missing.blocking, missing.headVerdicts, missing.headBlocking], [0, 2, null])
+    const none = claudeReviewVerdict([v(HEAD, 1, null, '2026-12-06T10:00:00Z')], HEAD)
+    assert.deepEqual([none.blocking, none.headVerdicts, none.headBlocking], [null, 1, null])
   })
 })
 

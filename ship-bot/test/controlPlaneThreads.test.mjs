@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { opensWithLow } from '../lib/gates.mjs'
+import { evaluateReview, gateTokensOf, isAnsweredProseLow, isProsePath, opensWithLow, parseReviewStatus } from '../lib/gates.mjs'
+import { gateTokens } from '../../scripts/lib/reviewVerdict.mjs'
 import { FakeGitHub, HEAD, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
 
 const merges = (gh) => gh.writes.filter((w) => w.name === 'mergePull')
@@ -134,5 +135,149 @@ describe('control-plane PRs need a clean review for Medium and High threads (row
       assert.equal(merges((await run([file], 'High: x', { slug: 'gorfednet/ops' })).gh).length, 1, file)
     }
     assert.equal(merges((await run(['hosts/installs.json'], 'High: x')).gh).length, 1, 'only in ops')
+  })
+})
+
+describe('a Low on a Markdown file is answered in its thread on a Low-strict control-plane PR (rule 1.350 (e), plan row 1.352)', () => {
+  const EARLIER = 'd'.repeat(40)
+  const thread = (commit, body, path, { replied = true, resolved = false } = {}) => ({
+    isResolved: resolved,
+    author: 'github-actions',
+    path,
+    line: 3,
+    url: 'u',
+    body,
+    comments: [{ author: 'github-actions', createdAt: '2026-12-06T20:00:00Z', commit }, ...(replied ? [{ author: 'gorfednet', createdAt: '2026-12-06T20:30:00Z', commit }] : [])],
+  })
+  // The earlier Medium makes the PR Low-strict; it was fixed with a push and replied to.
+  const medium = () => thread(EARLIER, 'Medium: the lock is read before it is taken', 'scripts/lib/x.mjs')
+  const verdict = (stdout, code = 1) => (cmd) => (cmd.args?.[0]?.endsWith('/review-status.mjs') ? { code, stdout } : undefined)
+  const T = ' [blocking=0 verdicts=1 headBlocking=0]'
+  const oneFinding = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
+  const ops = async (threads, handle = oneFinding) => {
+    const gh = new FakeGitHub({ threads, files: ['scripts/lib/x.mjs', 'README.md'], pulls: [makePr({ head: { sha: HEAD, repo: { full_name: 'gorfednet/ops' } } })] })
+    const { envFiles, setup, deploy, ...row } = repoEntry({ slug: 'gorfednet/ops', dir: 'ops', claudeReview: true, mode: 'merge-only', reason: 'r' })
+    const s = scenario({ repos: [row], github: gh, runner: makeRunner({ handle }) })
+    await s.run()
+    return { gh, s, merged: merges(gh).length }
+  }
+
+  it('a replied Low on a README merges: the reply answers it', async () => {
+    for (const path of ['README.md', 'control/claude-home/rules/shipping.md', 'docs/x.MARKDOWN']) {
+      const r = await ops([medium(), thread(HEAD, 'Low: the README names the old flag', path)])
+      assert.equal(r.merged, 1, `${path}\n${r.s.logs.join('\n')}`)
+    }
+  })
+  it('a replied Low on code still holds: Low-strict covers code', async () => {
+    for (const path of ['scripts/lib/x.mjs', 'install.sh', 'x.md.mjs', 'config.json', null]) {
+      const r = await ops([medium(), thread(HEAD, 'Low: a stale comment', path)])
+      assert.equal(r.merged, 0, String(path))
+      assert.match(r.gh.commentsPosted()[0].body, /control-plane paths and a Medium or High thread was raised/)
+    }
+  })
+  it('a replied Medium or High on a README still holds', async () => {
+    for (const body of ['Medium: the README tells the owner to run the wrong command', 'High: x', 'Low/Medium: x']) {
+      assert.equal((await ops([medium(), thread(HEAD, body, 'README.md')])).merged, 0, body)
+    }
+  })
+  it('a prose Low with no reply, a reply before the reviewer\'s latest comment, or only a resolve, still holds', async () => {
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md', { replied: false })])).merged, 0, 'no reply')
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md', { replied: false, resolved: true })])).merged, 0, 'resolved only')
+    const stale = thread(HEAD, 'Low: x', 'README.md')
+    stale.comments.push({ author: 'github-actions', createdAt: '2026-12-06T20:45:00Z', commit: HEAD })
+    assert.equal((await ops([medium(), stale])).merged, 0, 'reviewer spoke last')
+  })
+  it('fails closed on the count: a finding with no thread on the reviewed commit holds', async () => {
+    const two = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 2 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md')], two)).merged, 0, 'verdict counts 2, one thread')
+    const unread = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4) [blocking=0 verdicts=1 headBlocking=0]\n')
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md')], unread)).merged, 0, 'count unreadable')
+    // A prose Low raised on an earlier commit is not this head's finding: the head's finding has no thread to judge.
+    assert.equal((await ops([medium(), thread(EARLIER, 'Low: x', 'README.md')])).merged, 0, 'Low on an earlier commit only')
+  })
+  it('an earlier thread left unanswered still holds', async () => {
+    const r = await ops([thread(EARLIER, 'Medium: x', 'scripts/lib/x.mjs', { replied: false }), thread(HEAD, 'Low: x', 'README.md')])
+    assert.equal(r.merged, 0)
+  })
+  it('two prose Lows and one code Low on the same head: the code Low holds', async () => {
+    const three = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 3 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
+    const lows = [thread(HEAD, 'Low: a', 'README.md'), thread(HEAD, 'Low: b', 'docs/x.md')]
+    assert.equal((await ops([medium(), ...lows, thread(HEAD, 'Low: c', 'scripts/lib/x.mjs')], three)).merged, 0)
+    const two = verdict('#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 2 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n')
+    assert.equal((await ops([medium(), ...lows], two)).merged, 1)
+  })
+  it('a relief round past the cap reads the same way', async () => {
+    const relief = verdict('#7  clean  Claude reviewed aaaaaaaaa (round 5 of 4): 1 Low finding(s), triage by reply [blocking=0 verdicts=1 headBlocking=0]\n', 0)
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md')], relief)).merged, 1)
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'scripts/lib/x.mjs')], relief)).merged, 0)
+  })
+  it('a forced clean re-review of the same head: answered prose Lows on it pass, a code Low or a Medium on it holds', async () => {
+    const clean = verdict('#7  clean  Claude reviewed aaaaaaaaa: no findings [blocking=0 verdicts=2 headBlocking=0]\n', 0)
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md')], clean)).merged, 1)
+    const code = await ops([medium(), thread(HEAD, 'Low: x', 'scripts/lib/x.mjs')], clean)
+    assert.equal(code.merged, 0)
+    assert.match(code.gh.commentsPosted()[0].body, /raised on the commit it reviewed/)
+    assert.equal((await ops([medium(), thread(HEAD, 'Medium: x', 'README.md')], clean)).merged, 0)
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md', { replied: false })], clean)).merged, 0, 'unanswered prose Low')
+  })
+  it('fails closed on the verdict tokens: a second verdict on this head, blocking above 0, or no tokens holds', async () => {
+    const low = () => [medium(), thread(HEAD, 'Low: x', 'README.md')]
+    const at = (tokens) => verdict(`#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s)${tokens}\n`)
+    // Review 1 raised the README Low; a forced review 2 of the same head kept a Medium only in its verdict comment.
+    const second = await ops(low(), at(' [blocking=1 verdicts=2 headBlocking=1]'))
+    assert.equal(second.merged, 0)
+    assert.match(second.gh.commentsPosted()[0].body, /but not here: the verdict must be this head's only one and read blocking=0/)
+    assert.equal((await ops(low(), at(' [blocking=0 verdicts=2 headBlocking=0]'))).merged, 0, 'two verdicts on one head, both blocking=0')
+    assert.equal((await ops(low(), at(' [blocking=1 verdicts=1 headBlocking=1]'))).merged, 0, 'blocking=1')
+    assert.equal((await ops(low(), at(' [blocking=? verdicts=1 headBlocking=?]'))).merged, 0, 'a verdict line with no blocking')
+    assert.equal((await ops(low(), at(''))).merged, 0, 'no tokens (an older review-status)')
+  })
+  it('a forced clean of the same head holds the answered prose Low when an earlier verdict on it had blocking above 0, or no tokens', async () => {
+    const clean = (tokens) => verdict(`#7  clean  Claude reviewed aaaaaaaaa: no findings${tokens}\n`, 0)
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md')], clean(' [blocking=0 verdicts=2 headBlocking=1]'))).merged, 0)
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md')], clean(''))).merged, 0)
+    // A clean inherited through merges of main prints no tokens: an answered prose Low on the reviewed commit holds, as before.
+    const inherited = verdict('#7  clean  Claude reviewed aaaaaaaaa (clean); 1 later commit(s) up to bbbbbbbbb are clean merges of main\n', 0)
+    assert.equal((await ops([medium(), thread(HEAD, 'Low: x', 'README.md')], inherited)).merged, 0)
+  })
+  it('the gate reads what review-status prints (gateTokens and gateTokensOf change together)', () => {
+    const v = { blocking: 0, headVerdicts: 1, headBlocking: 0 }
+    assert.deepEqual(gateTokensOf(`Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s) ${gateTokens(v)}  https://x/1`), { blocking: 0, verdicts: 1, headBlocking: 0 })
+    assert.deepEqual(gateTokensOf(gateTokens({ blocking: null, headVerdicts: 2, headBlocking: null })), { blocking: null, verdicts: 2, headBlocking: null })
+    assert.deepEqual(gateTokensOf('no tokens'), { blocking: null, verdicts: null, headBlocking: null })
+    const parsed = parseReviewStatus({ code: 1, stdout: `#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s) ${gateTokens(v)}  https://x/1\n` }, 7)
+    assert.equal(parsed.state, 'findings')
+    assert.equal(gateTokensOf(parsed.detail).blocking, 0)
+  })
+  it('a PR the bot readied in a deploying repo stays strict: an answered prose Low on its head holds under findings, relief and a forced clean', async () => {
+    const t = { ...thread(HEAD, 'Low: x', 'README.md') }
+    const lines = {
+      findings: { code: 1, stdout: `#7  findings  Claude reviewed aaaaaaaaa (round 3 of 4): 1 finding(s)${T}\n` },
+      relief: { code: 0, stdout: `#7  clean  Claude reviewed aaaaaaaaa (round 5 of 4): 1 Low finding(s), triage by reply${T}\n` },
+      clean: { code: 0, stdout: '#7  clean  Claude reviewed aaaaaaaaa: no findings [blocking=0 verdicts=2 headBlocking=0]\n' },
+    }
+    for (const [name, result] of Object.entries(lines)) {
+      const ctx = {
+        clock: { now: () => new Date('2026-12-06T21:00:00Z') },
+        config: { scripts: { reviewStatus: '/x/review-status.mjs' }, allowedAuthors: ['gorfednet'], gateTimeoutSeconds: 60, reviewGraceMinutes: 10 },
+        github: { listReviewThreads: async () => [structuredClone(t)] },
+        redactor: { apply: (x) => x },
+        runner: { run: async () => result },
+        baseEnv: {},
+        nodePath: 'node',
+      }
+      const strict = await evaluateReview(ctx, { slug: 'gorfednet/site' }, { number: 7 }, HEAD, { headSince: new Date(0), memo: null, requireClean: true, controlPlane: async () => true })
+      assert.equal(strict.blocks.length, 1, name)
+      // Near miss: the same verdict on a control-plane PR that is not bot-readied, with an earlier Medium, merges.
+      ctx.github.listReviewThreads = async () => [medium(), structuredClone(t)]
+      const cp = await evaluateReview(ctx, { slug: 'gorfednet/ops' }, { number: 7 }, HEAD, { headSince: new Date(0), memo: null, requireClean: false, controlPlane: async () => true })
+      assert.equal(cp.blocks.length, 0, `${name}: ${JSON.stringify(cp.blocks)}`)
+    }
+  })
+  it('isProsePath and isAnsweredProseLow read fail closed', () => {
+    for (const p of ['README.md', 'a/b.MD', 'x.markdown']) assert.equal(isProsePath(p), true, p)
+    for (const p of ['x.mjs', 'x.md.sh', 'md', '', null, undefined, 'x.mdx']) assert.equal(isProsePath(p), false, String(p))
+    assert.equal(isAnsweredProseLow(thread(HEAD, 'Low: x', 'README.md'), ['gorfednet']), true)
+    assert.equal(isAnsweredProseLow(thread(HEAD, 'Low: x', 'README.md'), ['someone-else']), false)
   })
 })
