@@ -283,6 +283,11 @@ allowlist never goes in this public repository: the guard fails the pull request
 Its patch lives in the private ops repository (`control/ship-bot-patches/`) and the same
 command takes it from there.
 
+A patch's `"remove": [slug, ...]` drops rows for repositories that left the fleet. A missing
+slug is refused and nothing is written. A remove patch for a repository whose name the
+public-push guard refuses lives in ops `control/ship-bot-patches/` too. The archived scratch
+repository's row comes out through `2026-11-21-drop-archived-scratch-repo.json` there.
+
 ## Rollout schedule
 
 Owner-compressed schedule (9 November 2026), extended 11 November 2026 ("deploy automation for all"):
