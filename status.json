@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-06T22:31:42.877Z",
-  "renderedAt": "2026-12-06T22:31:42.877Z",
+  "generatedAt": "2026-12-07T00:48:19.287Z",
+  "renderedAt": "2026-12-07T00:48:19.287Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 23,
+      "openPrCount": 25,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
       "idlePrCount": 17,
@@ -26,7 +26,7 @@
       "openPrCount": 14,
       "lapsedBacklogCount": 57,
       "noPrCount": 37,
-      "idlePrCount": 7,
+      "idlePrCount": 8,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.88.0",
@@ -103,10 +103,10 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 3,
-      "idlePrCount": 4,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.87.0",
@@ -138,7 +138,7 @@
       "openPrCount": 7,
       "lapsedBacklogCount": 5,
       "noPrCount": 22,
-      "idlePrCount": 6,
+      "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.87.0",
@@ -213,7 +213,7 @@
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -855,6 +855,10 @@
       ],
       "idlePrs": [
         {
+          "number": 368,
+          "idleDays": 3
+        },
+        {
           "number": 348,
           "idleDays": 4
         },
@@ -877,7 +881,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "4d584664b117cc46eb171cabf35b683d2623947e",
+      "mainSha": "73a9b8ff21f16a0525e9f1337a54da9589bf1574",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.88.0",
@@ -918,7 +922,7 @@
         {
           "number": 9,
           "title": "README: replace the last em dash",
-          "ageDays": 15,
+          "ageDays": 16,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -951,7 +955,7 @@
       "idlePrs": [
         {
           "number": 9,
-          "idleDays": 15
+          "idleDays": 16
         },
         {
           "number": 8,
@@ -983,7 +987,7 @@
       "openPrCount": 8,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
-      "idlePrCount": 4,
+      "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.85.0",
@@ -1012,7 +1016,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 5,
       "noPrCount": 10,
       "idlePrCount": 1,
@@ -1051,7 +1055,7 @@
           "title": "Design note: AI Use Levels 1.4, parts by medium and the footer (row 1.248)",
           "ageDays": 0,
           "labels": [],
-          "draft": true,
+          "draft": false,
           "review": "clean",
           "headSha": "17c9246115ec84cdc2f0552dcf2ee8d0babfbde4",
           "ci": "green",
@@ -1165,7 +1169,7 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 28,
       "noPrCount": 8,
       "idlePrCount": 2,
@@ -1181,7 +1185,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 36,
+      "openPrCount": 35,
       "lapsedBacklogCount": 0,
       "noPrCount": 18,
       "idlePrCount": 23,
@@ -1248,10 +1252,10 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-06T22:31:42.877Z",
+    "measuredAt": "2026-12-07T00:48:19.287Z",
     "counts": {
       "pr": {
-        "total": 172,
+        "total": 176,
         "orphans": 96
       },
       "session": null,
@@ -1549,7 +1553,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-06T22:32:45.776Z",
+    "measuredAt": "2026-12-07T00:49:43.782Z",
     "branches": 51,
     "merged": 3,
     "exposedFiles": 54,
