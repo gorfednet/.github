@@ -65,13 +65,15 @@ export function classifyCoAuthor({ name, email = '' }, humans = new Set()) {
 export function parseTrailers(body) {
   const coAuthors = []
   const aiUse = []
-  for (const line of String(body ?? '').split(/\r?\n/)) {
+  const lines = String(body ?? '').split(/\r?\n/)
+  for (const [i, line] of lines.entries()) {
     const co = /^co-authored-by:\s*(.*?)\s*(?:<([^>]*)>)?\s*$/i.exec(line)
     if (co) {
       coAuthors.push({ name: co[1], email: co[2] ?? '' })
       continue
     }
-    const ai = /^ai-use:\s*(.+?)\s*$/i.exec(line)
+    // A first line with a blank one after it is the subject, never a trailer: `ai-use: restate the tag (row 2.21)` names no tool.
+    const ai = !(i === 0 && lines[1] === '') && /^ai-use:\s*(.+?)\s*$/i.exec(line)
     if (ai) {
       const open = ai[1].indexOf('(')
       const close = ai[1].lastIndexOf(')')
@@ -224,7 +226,7 @@ export function capabilityOrder(tools, models) {
  *   commits      from `parseGitLog`, oldest first.
  *   meta         `{ repo, ref, head, command, script }`.
  *   config       the repository's `credits.config.json`:
- *                `{ humans?, groups?, pages?, stated?, transcriptCredit? }`. `stated` entries that carry a `tool` must
+ *                `{ humans?, groups?, pages?, stated?, transcriptCredit?, acknowledged? }`. `stated` entries that carry a `tool` must
  *                name that tool in their quote. `transcriptCredit` is `{ "<tool>": { by, date, why } }`: a decision to credit a
  *                model that has transcripts and no trailer. A transcript can't show whether a model wrote anything, so none is
  *                credited without one.
@@ -426,6 +428,12 @@ export function buildLedger({ commits: all, meta, config = {}, transcripts = nul
     if (!open[key] && key !== 'transcriptOnlyTools') throw new Error(`acknowledged: ${key} is not an open list`)
     if (!decision.by || !decision.date || !decision.why) throw new Error(`acknowledged ${key}: by, date and why are required`)
     if (key === 'transcriptOnlyTools') {
+      if (!Array.isArray(decision.names) || decision.names.length === 0) throw new Error('acknowledged transcriptOnlyTools: names must be a non-empty list')
+      // Checked against commits and the config, not transcripts: `verify` rebuilds without them.
+      for (const name of decision.names) {
+        const credited = tools.some((t) => t.tool === name && t.credited) || Boolean(config.transcriptCredit?.[name]) || stated.some((e) => e.tool === name)
+        if (credited) throw new Error(`acknowledged transcriptOnlyTools: ${name} is credited, so it can't also be declined`)
+      }
       settled[key] = { ...decision }
       continue
     }

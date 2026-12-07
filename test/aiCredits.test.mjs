@@ -202,11 +202,28 @@ describe('what the reviewer found', () => {
     assert.deepEqual(l.open.conflictingTrailers, {})
     assert.deepEqual(l.settled.conflictingTrailers.counts, { 'Claude Sonnet 5.5': 1 })
     assert.throws(() => buildLedger({ commits, meta, config: { acknowledged: { conflictingTrailers: { names: [] } } } }), /by, date and why/)
-    const declined = { names: ['Claude Haiku 5.5'], by: 'Desk', date: '2026-12-07', why: 'no commit evidence' }
-    assert.deepEqual(buildLedger({ commits, meta, config: { acknowledged: { transcriptOnlyTools: declined } } }).settled.transcriptOnlyTools, declined)
+    assert.deepEqual(l.tagTools, ['Claude Opus 5.5'], 'settling it does not add a credit')
+  })
+
+  it('records a declined transcript credit only for a tool nothing credits', () => {
+    const decision = { names: ['Claude Haiku 5.5'], by: 'Desk', date: '2026-12-07', why: 'no commit evidence' }
+    const build = (names, extra = {}) => buildLedger({ commits: [], meta: { repo: 'x', ref: 'x', head: 'x' }, config: { ...extra, acknowledged: { transcriptOnlyTools: { ...decision, names } } } })
+    assert.deepEqual(build(decision.names).settled.transcriptOnlyTools, decision)
+    assert.deepEqual(build(decision.names).tagTools, [])
+    assert.throws(() => build([]), /non-empty/)
+    assert.throws(() => build('Claude Haiku 5.5'), /non-empty/)
+    assert.throws(() => build(decision.names, { transcriptCredit: { 'Claude Haiku 5.5': decision } }), /also be declined/)
+    assert.throws(() => build(['Cursor'], { stated: [{ tool: 'Cursor', scope: 'site', quote: 'Cursor' }] }), /also be declined/)
+    assert.throws(() => buildLedger({ commits: [], meta: { repo: 'x', ref: 'x', head: 'x' }, config: { acknowledged: { somethingElse: decision } } }), /not an open list/)
+  })
+
+  it('credits Google Translate by name, and reads no trailer from a subject line', () => {
     assert.deepEqual(classifyCoAuthor({ name: 'Google Translate' }), { kind: 'tool', tool: 'Google Translate' })
     assert.equal(classifyCoAuthor({ name: 'Google Translate API notes' }).kind, 'unclassified')
-    assert.deepEqual(l.tagTools, ['Claude Opus 5.5'], 'settling it does not add a credit')
+    const wide = commitTools(`x\n\n${CLAUDE('Sonnet 5.5')}\nAI-Use: L2 translated copy (Claude Sonnet 5.5, Google Translate)`, new Set())
+    assert.deepEqual(wide.tools, ['Claude Sonnet 5.5', 'Google Translate'])
+    const subject = commitTools('ai-use: restate the tag (Cursor)\n', new Set())
+    assert.deepEqual([subject.tools, subject.unclassified], [[], []])
   })
 
   it('reads an AI-Use tool list split on a comma as well as a plus', () => {
