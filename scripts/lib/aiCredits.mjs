@@ -38,6 +38,7 @@ const PRODUCTS = [
   [/^chatgpt$/i, 'ChatGPT'],
   [/^gemini(?: cli)?$/i, 'Gemini'],
   [/^claude code$/i, 'Claude Code'],
+  [/^google translate$/i, 'Google Translate'],
 ]
 
 /** A tool name as git or a tag writes it, cleaned: spaces collapsed, a context-size note dropped. */
@@ -420,9 +421,14 @@ export function buildLedger({ commits: all, meta, config = {}, transcripts = nul
   // A person can settle an open item in the config: `acknowledged: { conflictingTrailers: { names: [...], by, date, why } }`.
   // The item moves to `settled`, with who decided, so a tag can be written from the ledger and the decision stays visible.
   const settled = {}
+  // `transcriptOnlyTools` is not an open list: naming a model there records the decision not to credit it. It stays uncredited either way.
   for (const [key, decision] of Object.entries(config.acknowledged ?? {})) {
-    if (!open[key]) throw new Error(`acknowledged: ${key} is not an open list`)
+    if (!open[key] && key !== 'transcriptOnlyTools') throw new Error(`acknowledged: ${key} is not an open list`)
     if (!decision.by || !decision.date || !decision.why) throw new Error(`acknowledged ${key}: by, date and why are required`)
+    if (key === 'transcriptOnlyTools') {
+      settled[key] = { ...decision }
+      continue
+    }
     settled[key] = { ...decision, counts: {} }
     for (const name of decision.names ?? []) {
       if (open[key][name] === undefined) continue

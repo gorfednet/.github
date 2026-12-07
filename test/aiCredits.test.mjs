@@ -202,13 +202,18 @@ describe('what the reviewer found', () => {
     assert.deepEqual(l.open.conflictingTrailers, {})
     assert.deepEqual(l.settled.conflictingTrailers.counts, { 'Claude Sonnet 5.5': 1 })
     assert.throws(() => buildLedger({ commits, meta, config: { acknowledged: { conflictingTrailers: { names: [] } } } }), /by, date and why/)
+    const declined = { names: ['Claude Haiku 5.5'], by: 'Desk', date: '2026-12-07', why: 'no commit evidence' }
+    assert.deepEqual(buildLedger({ commits, meta, config: { acknowledged: { transcriptOnlyTools: declined } } }).settled.transcriptOnlyTools, declined)
+    assert.deepEqual(classifyCoAuthor({ name: 'Google Translate' }), { kind: 'tool', tool: 'Google Translate' })
+    assert.equal(classifyCoAuthor({ name: 'Google Translate API notes' }).kind, 'unclassified')
     assert.deepEqual(l.tagTools, ['Claude Opus 5.5'], 'settling it does not add a credit')
   })
 
   it('reads an AI-Use tool list split on a comma as well as a plus', () => {
-    const t = commitTools('x\nAI-Use: L3 made undo (Claude Sonnet 5.5, Google Translate)', new Set())
+    const t = commitTools('x\nAI-Use: L3 made undo (Claude Sonnet 5.5, Some Translator)', new Set())
     assert.deepEqual(t.tools, ['Claude Sonnet 5.5'])
-    assert.deepEqual(t.unclassified, ['Google Translate'])
+    assert.deepEqual(t.unclassified, ['Some Translator'])
+    assert.deepEqual(commitTools('x\nAI-Use: L2 translated copy (Claude Sonnet 5.5, Google Translate)', new Set()).tools, ['Claude Sonnet 5.5', 'Google Translate'])
     assert.deepEqual(commitTools('x\nAI-Use: L3 made undo (Claude Sonnet 5.5 + Claude Fable 5.2)', new Set()).tools, ['Claude Sonnet 5.5', 'Claude Fable 5.2'])
   })
 
