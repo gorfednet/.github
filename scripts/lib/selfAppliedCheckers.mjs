@@ -56,6 +56,8 @@ export const NOT_APPLICABLE = {
     'Wants a publish root containing 404.html and 500.html. This repository publishes no site.',
   'check-footer-alignment.mjs':
     'Measures a site\u2019s footer in a browser at six widths. This repository publishes no site and has no footer.',
+  'check-design-tells.mjs':
+    'Reads the style and markup a PR changed on a site. This repository publishes no site and ships no stylesheet of its own.',
   'check-kit-drift.mjs':
     'Compares a vendored copy against upstream. Here the kit IS upstream, so it would compare the canonical copy with itself.',
   'check-live-og-image.mjs':
