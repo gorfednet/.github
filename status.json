@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-07T06:50:07.748Z",
-  "renderedAt": "2026-12-07T06:50:07.748Z",
+  "generatedAt": "2026-12-07T08:35:16.170Z",
+  "renderedAt": "2026-12-07T08:35:16.170Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,12 +23,12 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 26,
+      "openPrCount": 27,
       "lapsedBacklogCount": 57,
       "noPrCount": 37,
-      "idlePrCount": 9,
+      "idlePrCount": 6,
       "duplicatePrCount": 1,
-      "dependabotRedCount": 2,
+      "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 10,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 1,
@@ -119,7 +119,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 8,
       "lapsedBacklogCount": 2,
       "noPrCount": 8,
       "idlePrCount": 2,
@@ -973,9 +973,9 @@
       "openPrCount": 20,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
-      "idlePrCount": 9,
+      "idlePrCount": 8,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 2,
+      "dependabotRedCount": 1,
       "kitVersion": "0.87.0",
       "kitPin": {
         "version": "0.87.0",
@@ -1386,11 +1386,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-07T06:50:07.748Z",
+    "measuredAt": "2026-12-07T08:35:16.170Z",
     "counts": {
       "pr": {
-        "total": 253,
-        "orphans": 170
+        "total": 258,
+        "orphans": 171
       },
       "session": null,
       "worktree": null,
@@ -1738,12 +1738,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 153,
+    "hiddenPrivate": 154,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-07T06:51:38.417Z",
+    "measuredAt": "2026-12-07T08:36:29.567Z",
     "branches": 60,
     "merged": 3,
     "exposedFiles": 53,
