@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-07T00:48:19.287Z",
-  "renderedAt": "2026-12-07T00:48:19.287Z",
+  "generatedAt": "2026-12-07T02:33:58.960Z",
+  "renderedAt": "2026-12-07T02:33:58.960Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 25,
+      "openPrCount": 26,
       "lapsedBacklogCount": 26,
       "noPrCount": 82,
       "idlePrCount": 17,
@@ -23,11 +23,11 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 14,
+      "openPrCount": 25,
       "lapsedBacklogCount": 57,
       "noPrCount": 37,
-      "idlePrCount": 8,
-      "duplicatePrCount": 0,
+      "idlePrCount": 9,
+      "duplicatePrCount": 1,
       "dependabotRedCount": 2,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 5,
       "lapsedBacklogCount": 11,
       "noPrCount": 7,
       "idlePrCount": 1,
@@ -55,7 +55,7 @@
       "slug": "gorfednet/subrythm.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 1,
       "noPrCount": 3,
       "idlePrCount": 2,
@@ -71,7 +71,7 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 7,
       "lapsedBacklogCount": 2,
       "noPrCount": 3,
       "idlePrCount": 3,
@@ -87,7 +87,7 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 8,
       "idlePrCount": 1,
@@ -103,13 +103,13 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
-      "noPrCount": 3,
+      "noPrCount": 4,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.87.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -119,13 +119,13 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 2,
       "noPrCount": 8,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.87.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -137,11 +137,11 @@
       "mainRed": false,
       "openPrCount": 7,
       "lapsedBacklogCount": 5,
-      "noPrCount": 22,
+      "noPrCount": 23,
       "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "kitVersion": "0.87.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -151,13 +151,13 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 2,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -167,13 +167,13 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 6,
       "lapsedBacklogCount": 1,
       "noPrCount": 8,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.87.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -184,6 +184,114 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 393,
+          "title": "Drain: purrfect-sparking-milner (worktree-purrfect-sparking-milner)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "7bc0b4cf41c2748c35a74baf0ee94162eea48fa2",
+          "ci": "red",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 392,
+          "title": "Drain: mutable-jumping-toast (worktree-mutable-jumping-toast)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "6856eb92fdae413171f0b9062a90c2b69b44c73a",
+          "ci": "red",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 391,
+          "title": "Drain: expressive-conjuring-puzzle (worktree-expressive-conjuring-puzzle)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "d70c74e3bf70c00207a2a848ed171aa1dca70080",
+          "ci": "none",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 390,
+          "title": "Drain: wt-1-242 (row-1-242-dependabot-red)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "e0844ae4090010c1b3febf01cd770a47fa1c60d8",
+          "ci": "green",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 389,
+          "title": "Drain: agent-af2ca4b2a01174765 (train-heads-gate-r6)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "32b3b0364c3406529eadf78ea71ab2a2dadf5615",
+          "ci": "none",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 388,
+          "title": "Drain: agent-ab0f5208b79a2aa91 (cut258)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "fc80e15d2bfaedf615781f1d41a0e423dbb82266",
+          "ci": "none",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 387,
+          "title": "Drain: gh-117-fix (claude/gh117-fix)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "756d990b0665c2ff7c0ec6fbe2caec16bf0c1d28",
+          "ci": "red",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 386,
+          "title": "Drain: gh-assessment (docs/system-assessment-2026-10)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "884bc36e491066b30d2f0b922787e5d883a210e2",
+          "ci": "red",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 384,
+          "title": "Drain: fleet-close-out (docs/fleet-close-out-2026-11-11)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "1dce30bb95b8d4b8fad016875ccb31f0b2452c28",
+          "ci": "red",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
@@ -199,27 +307,17 @@
           "author": "gorfednet"
         },
         {
-          "number": 381,
-          "title": "fleet-status: ignore workflow_run runs in a commit's CI (row 1.266)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "1c3404fc5b8bd9cac3e5e9314e47837d70dcca1d",
-          "ci": "green",
-          "next": "merge: Desk labels (control-plane path, R2: Fable read)",
-          "author": "gorfednet"
-        },
-        {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
           "ageDays": 3,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
+          "labels": [
+            "hold"
+          ],
+          "draft": false,
+          "review": "findings",
           "headSha": "f57bf56fc95cfc70d93d305672b2da9439865526",
           "ci": "green",
-          "next": "Desk: send this R2 diff to a Fable `reviewer`, then label if clean.",
+          "next": "Desk: start a fresh Opus builder (control-plane: a CI-enforced kit check) from this section to fix M1 to M5 and every Low, and re-measure or mark the audit (M7). Recovery session row 1.360 stopped here at its token cap rather than run a builder round.",
           "author": "gorfednet"
         },
         {
@@ -251,42 +349,6 @@
           "ci": "red",
           "next": null,
           "author": "app/dependabot"
-        },
-        {
-          "number": 306,
-          "title": ".github: B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
-          "ageDays": 9,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "628dd8def31c01317e89593011b5437261b83347",
-          "ci": "green",
-          "next": "Push and open the PR, then set the entry to `in-review` with its `pr`.",
-          "author": "gorfednet"
-        },
-        {
-          "number": 297,
-          "title": "Register gorfednet/gorfednet (profile) with the fleet and ship-bot (plan row 1.81)",
-          "ageDays": 15,
-          "labels": [],
-          "draft": false,
-          "review": "findings",
-          "headSha": "8da1e243a19ee9207801f69fada0fe1031d2a0df",
-          "ci": "green",
-          "next": "Desk labels after a clean review of the head (ship-bot, fleet.json and config paths are control-plane). Comment `claude review` once the head is non-draft",
-          "author": "gorfednet"
-        },
-        {
-          "number": 270,
-          "title": ".github: A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
-          "ageDays": 16,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "8e1abf84a7b732c4e4fc03309c6ead7167a6395d",
-          "ci": "green",
-          "next": "Review the diff (`reviewer`), then `claude review` on the PR",
-          "author": "gorfednet"
         }
       ],
       "branchesAhead": [
@@ -431,6 +493,10 @@
           "ahead": 1
         },
         {
+          "branch": "worktree-foamy-beaming-galaxy",
+          "ahead": 1
+        },
+        {
           "branch": "worktree-harmonic-marinating-harp",
           "ahead": 1
         },
@@ -441,6 +507,10 @@
         {
           "branch": "worktree-synthetic-orbiting-blossom",
           "ahead": 1
+        },
+        {
+          "branch": "worktree-toasty-yawning-marshmallow",
+          "ahead": 2
         }
       ],
       "lapsedBacklog": [
@@ -853,35 +923,10 @@
           "reviewBy": "2026-11-27"
         }
       ],
-      "idlePrs": [
-        {
-          "number": 368,
-          "idleDays": 3
-        },
-        {
-          "number": 348,
-          "idleDays": 4
-        },
-        {
-          "number": 338,
-          "idleDays": 4
-        },
-        {
-          "number": 306,
-          "idleDays": 9
-        },
-        {
-          "number": 297,
-          "idleDays": 9
-        },
-        {
-          "number": 270,
-          "idleDays": 16
-        }
-      ],
+      "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "73a9b8ff21f16a0525e9f1337a54da9589bf1574",
+      "mainSha": "a361839c5c3321784fe6aa0d6420627f19555208",
       "incidents7d": 0,
       "dependabotRed": 2,
       "kitVersion": "0.88.0",
@@ -901,7 +946,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 13,
+      "openPrCount": 20,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
       "idlePrCount": 9,
@@ -977,7 +1022,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 47
+        "unreleasedDays": 48
       }
     },
     {
@@ -1000,7 +1045,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 12,
       "lapsedBacklogCount": 45,
       "noPrCount": 11,
       "idlePrCount": 4,
@@ -1016,52 +1061,23 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 5,
       "noPrCount": 10,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
       "alertsOverdue": 0
     },
     {
-      "slug": "gorfednet/scratch-bootstrap-5-6",
-      "redacted": true,
-      "mainRed": false,
-      "openPrCount": 1,
-      "lapsedBacklogCount": 0,
-      "noPrCount": 0,
-      "idlePrCount": 1,
-      "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
-      "kitVersion": "0.62.0",
-      "archived": true,
-      "kitPin": {
-        "ref": "main"
-      },
-      "alertsOverdue": null
-    },
-    {
       "slug": "gorfednet/ai-use-levels",
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 43,
-          "title": "Design note: AI Use Levels 1.4, parts by medium and the footer (row 1.248)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "17c9246115ec84cdc2f0552dcf2ee8d0babfbde4",
-          "ci": "green",
-          "next": "Merge once review reads clean",
-          "author": "gorfednet"
-        },
         {
           "number": 3,
           "title": "Verification kit 0.48.0: the content guidelines and check-voice",
@@ -1103,7 +1119,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "e4c078d56c577871db712760d6a792b0f71034fd",
+      "mainSha": "0aed21c8ef13afd8e701d8308da98b39d526f277",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -1127,7 +1143,7 @@
         {
           "number": 4,
           "title": "fix: --help exit code, drop arbitrary ratingKey length cap",
-          "ageDays": 15,
+          "ageDays": 16,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1166,16 +1182,110 @@
       "alertsUnread": "alerts-off"
     },
     {
+      "slug": "gorfednet/gorfednet",
+      "defaultBranch": "main",
+      "mainRed": false,
+      "openPrs": [
+        {
+          "number": 12,
+          "title": "Drain: profile-buyer (docs/profile-buyer-work)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "cd367b98914333f2b6cfad9316ea71646b86add9",
+          "ci": "none",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 11,
+          "title": "Drain: music-site (docs/profile-music-site)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "52edaba43af09612160bc4c27bdc08ac24a24370",
+          "ci": "none",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 10,
+          "title": "Drain: gorfednet-music (music-site-link)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "4154eb86d7a03ecd6e9b4062fa8670dda20c793b",
+          "ci": "none",
+          "next": "hold: owner or Desk decides keep or close. Nothing here is meant to merge as is.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 9,
+          "title": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
+          "ageDays": 15,
+          "labels": [],
+          "draft": false,
+          "review": "clean",
+          "headSha": "dd8a385df090f53fc5f7550987874dfea6e15ab2",
+          "ci": "green",
+          "next": "Owner sets CLAUDE_CODE_OAUTH_TOKEN on gorfednet/gorfednet (Desk gives him the command). Until then the review job can't authenticate",
+          "author": "gorfednet"
+        },
+        {
+          "number": 8,
+          "title": "README: link how the fleet runs",
+          "ageDays": 15,
+          "labels": [],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "5eff19380244e2aaa4257ae01d84591ba926e857",
+          "ci": "none",
+          "next": "Waits on gorfednet 9 merging (it puts the review caller on main here). Then Desk comments `claude review` on this head once.",
+          "author": "gorfednet"
+        }
+      ],
+      "branchesAhead": [
+        {
+          "branch": "chore/profile-drop-public-repo-links",
+          "ahead": 1
+        }
+      ],
+      "lapsedBacklog": [],
+      "backlogOpen": [],
+      "idlePrs": [],
+      "duplicatePrs": [],
+      "lastDeploy": null,
+      "mainSha": "7a9fca08f2798c370af674e9f761d8d438eab3af",
+      "incidents7d": 0,
+      "dependabotRed": 0,
+      "kitVersion": null,
+      "kitPin": {
+        "none": true
+      },
+      "alertsOverdue": null,
+      "face": {
+        "description": true,
+        "homepage": false,
+        "topics": 9,
+        "release": null,
+        "unreleasedDays": null
+      },
+      "alertsUnread": "alerts-off"
+    },
+    {
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 28,
-      "noPrCount": 8,
+      "noPrCount": 9,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
-      "kitVersion": "0.85.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -1187,8 +1297,8 @@
       "mainRed": false,
       "openPrCount": 35,
       "lapsedBacklogCount": 0,
-      "noPrCount": 18,
-      "idlePrCount": 23,
+      "noPrCount": 24,
+      "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1203,8 +1313,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-06T02:32:48.267Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-07T02:33:58.960Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1252,50 +1362,98 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-07T00:48:19.287Z",
+    "measuredAt": "2026-12-07T02:33:58.960Z",
     "counts": {
       "pr": {
-        "total": 176,
-        "orphans": 96
+        "total": 219,
+        "orphans": 130
       },
       "session": null,
       "worktree": null,
       "job": null,
       "backlog": {
         "total": 31,
-        "orphans": 26
+        "orphans": 25
       }
     },
     "orphans": [
       {
         "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#381",
-        "label": "fleet-status: ignore workflow_run runs in a commit's CI (row 1.266)",
+        "repo": "gorfednet/gorfednet",
+        "ref": "#12",
+        "label": "Drain: profile-buyer (docs/profile-buyer-work)",
         "private": false,
         "lapsed": false
       },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#368",
-        "label": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
+        "ref": "#392",
+        "label": "Drain: mutable-jumping-toast (worktree-mutable-jumping-toast)",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/gorfednet",
+        "ref": "#11",
+        "label": "Drain: music-site (docs/profile-music-site)",
         "private": false,
         "lapsed": false
       },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#306",
-        "label": ".github: B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
+        "ref": "#389",
+        "label": "Drain: agent-af2ca4b2a01174765 (train-heads-gate-r6)",
         "private": false,
         "lapsed": false
       },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#297",
-        "label": "Register gorfednet/gorfednet (profile) with the fleet and ship-bot (plan row 1.81)",
+        "ref": "#390",
+        "label": "Drain: wt-1-242 (row-1-242-dependabot-red)",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#388",
+        "label": "Drain: agent-ab0f5208b79a2aa91 (cut258)",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#387",
+        "label": "Drain: gh-117-fix (claude/gh117-fix)",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/gorfednet",
+        "ref": "#10",
+        "label": "Drain: gorfednet-music (music-site-link)",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#386",
+        "label": "Drain: gh-assessment (docs/system-assessment-2026-10)",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#384",
+        "label": "Drain: fleet-close-out (docs/fleet-close-out-2026-11-11)",
         "private": false,
         "lapsed": false
       },
@@ -1342,24 +1500,8 @@
       {
         "kind": "backlog",
         "repo": "gorfednet/.github",
-        "ref": "html-min-bytes-applied-to-assets",
-        "label": "The live healthcheck applied the HTML size floor to sitemaps and robots.txt",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
         "ref": "cards-at-overwritable-urls",
         "label": "Most sites still declare a social card at a URL that cannot be replaced",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "publish-the-server-never-saw",
-        "label": "Every deploy to the ten NAS sites reached the filesystem and not the visitor",
         "private": false,
         "lapsed": true
       },
@@ -1384,6 +1526,14 @@
         "repo": "gorfednet/.github",
         "ref": "assess-1112-a2-skills-and-agents-still-name-cursor",
         "label": "A2: Rewrite the five files, move 4thcltr .cursor skills, add skill evals",
+        "private": false,
+        "lapsed": true
+      },
+      {
+        "kind": "backlog",
+        "repo": "gorfednet/.github",
+        "ref": "assess-1112-a4-must-rules-live-in-prose",
+        "label": "A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
         "private": false,
         "lapsed": true
       },
@@ -1548,15 +1698,15 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 87,
-    "privateReposNotItemised": 18,
+    "hiddenPrivate": 115,
+    "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-07T00:49:43.782Z",
-    "branches": 51,
+    "measuredAt": "2026-12-07T02:35:23.399Z",
+    "branches": 58,
     "merged": 3,
-    "exposedFiles": 54,
+    "exposedFiles": 53,
     "rulesNotChecked": [],
     "readmeMissing": [
       ".claude",
