@@ -1,7 +1,7 @@
 {
-  "version": "0.88.0",
+  "version": "0.89.0",
   "files": {
-    "README.md": "acf7273e7f4b7bec78f31f7c5f1993f99729de0bedd1e11d5d31f58b17560a1c",
+    "README.md": "45ecb0d3301b7ca1e212d40c4a6c758b258a502d4c53800f044e9907c9b1086a",
     "assets/ai-use-item/README.md": "d514cf528b8db7804f686ecbf196efcbf471463d6085b1ccf0cde4d35952328c",
     "assets/ai-use-item/ai-use-item.css": "18d07c9915d2a5a12c7faf431fe5de459cb408b3f13a2b1a54e7e4fefd90d474",
     "assets/ai-use-item/ai-use-item.html": "42c4224604590b01f97a2626dcfc3a7f80c38528ceed5b3fbdf9c90379a6cc41",
@@ -10,6 +10,7 @@
     "bin/check-ai-use-version.mjs": "d17f9e1f948fb36e0335848956c8b7545f1ddfbf82e63e314bc21938ec4ac6c8",
     "bin/check-backlog.mjs": "573acfa446504f8b086451dec165b71f1a53fe5df0c936f5dc820f4eba436fab",
     "bin/check-ci-headroom.mjs": "3897b4e27aad99ba537aeafaaef3dec2021eda0fb80b367c49612c39df7a5833",
+    "bin/check-design-tells.mjs": "c9d9d0b4dd6d28602fe2240007d5ec79bdc0a91e2d2264ac883afb1a344b9707",
     "bin/check-error-pages.mjs": "0d0a169f775b4c9cdec1895e115134fb4fce388ca4dcb01a7ebd86ab3e41b6d5",
     "bin/check-footer-alignment.mjs": "5532d2de035cc201172d0efc563363cfb6288901caf6612101dcae4519e1b430",
     "bin/check-html.mjs": "fae4d89de186f9171a699e476cad89cd58c2737ac410d268b56d820242a3ba0d",
@@ -46,6 +47,7 @@
     "test/checksStarted.test.mjs": "2119717207e22438afe7107b74f0f9d5b60641fa66ef54856b473bb9f0a7828e",
     "test/ciHeadroom.test.mjs": "0de9f0e90cdc1fa1a79dcae28f68689502e52acd0aed7bd5cef1d064b6aca96b",
     "test/cli.test.mjs": "0dfeba37b8e86bc8e59aa77353352d9ce10b5be806958deaee8eb55cad9a961b",
+    "test/designTells.test.mjs": "9ab33cf1032c4f3b6b97399c9bf99099c1b5c26009f053219f7ea1ce58f4933c",
     "test/errorPages.test.mjs": "b5e4c8771e43a0c6c2af7340ee2d2b2b0814f5c6f082a4b1bfb5ec7148be2a92",
     "test/fixtures/ai-use-item/page.html": "d94bf9fa2fdd84b7b360676c30aaf279881efc22aab1d1c590a5613d3f44858b",
     "test/fixtures/footer-align/bigger.html": "9406194146315e57a64c67f976718abdf39241e5a16cd426aeb65b317fb672ce",

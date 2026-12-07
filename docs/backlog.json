@@ -599,7 +599,8 @@
       "evidence": "Reviewer reads code only; frontend-design calibration list names the tells. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: main session writes checklist; runner wires.",
       "reviewBy": "2026-12-01",
       "created": "2026-11-12",
-      "updated": "2026-11-12"
+      "updated": "2026-12-06",
+      "note": "Lint half built on branch worktree-valiant-nibbling-pike, no PR yet: templates/verification-kit/bin/check-design-tells.mjs (kit 0.89.0) with test/designTells.test.mjs, watched failing on an added arrow link and green on the restore; reads only the PR's changed lines. Still open: the design-reviewer agent (lives in ~/.claude/agents, so an ops control/claude-home PR, Fable, needs the B2 direction document) and wiring the lint into the verification-gate action per property with its design PR. Status stays confirmed-bug until both land."
     },
     {
       "id": "assess-1112-b4-heroes-are-text-on-flat-background",
