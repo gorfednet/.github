@@ -520,7 +520,7 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
             {
               key: 'review-not-clean',
               kind: 'fail',
-              reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}), and this pull request merges only on a clean review of a new head (a control-plane pull request that ever had a Medium or High, or one the bot readied itself in a deploying repository). A forced re-review of the same head doesn't lift them: push a fix, even for a Low, and get a clean review of the new commit.${requireClean ? '' : ' (A Low on a Markdown file is the exception: a reply in its thread after the reviewer\'s latest comment answers it.)'}`,
+              reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}), and this pull request merges only on a clean review of a new head (a control-plane pull request that ever had a Medium or High, or one the bot readied itself in a deploying repository). A forced re-review of the same head doesn't lift them: push a fix, even for a Low, and get a clean review of the new commit.${requireClean ? '' : ' A reply answers a Low on a Markdown file only when every verdict on that commit read blocking=0 and the clean verdict is its own, not one inherited through merges of main.'}`,
             },
           ],
         }
@@ -571,8 +571,9 @@ export async function evaluateReview(ctx, repo, pr, sha, { headSince, memo, draf
       strict = true
       // Rule 1.350 (e), plan row 1.352: Low-strict covers code. When every finding this head's review raised is a Low on a
       // Markdown file answered in its thread, the PR merges on those replies. Fail closed, in this order:
-      // - this head has exactly one verdict, with blocking=0, so every thread raised on the commit belongs to it and no Medium
-      //   or High sits only in a verdict comment (two reviews of one head could pair an old Low thread with a new thread-less finding);
+      // - this head has exactly one verdict, with blocking=0, so no Medium or High sits only in a verdict comment (two reviews of
+      //   one head could pair an old Low thread with a new thread-less finding). Accepted gap: a run that died before its verdict
+      //   can leave threads, so a retry's thread-less Low (never a Medium or High) can still pair with them;
       // - its finding count is readable and no more than the threads raised on the reviewed commit (a finding only in the verdict
       //   comment, or one added to an older thread, has no thread here to judge);
       // - each of those threads is an answered Markdown Low, and every reviewer thread on the PR is resolved or answered.

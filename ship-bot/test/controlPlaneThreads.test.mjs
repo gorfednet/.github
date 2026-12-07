@@ -266,7 +266,7 @@ describe('a Low on a Markdown file is answered in its thread on a Low-strict con
         baseEnv: {},
         nodePath: 'node',
       }
-      const strict = await evaluateReview(ctx, { slug: 'gorfednet/site' }, { number: 7 }, HEAD, { headSince: new Date(0), memo: null, requireClean: true, controlPlane: null })
+      const strict = await evaluateReview(ctx, { slug: 'gorfednet/site' }, { number: 7 }, HEAD, { headSince: new Date(0), memo: null, requireClean: true, controlPlane: async () => true })
       assert.equal(strict.blocks.length, 1, name)
       // Near miss: the same verdict on a control-plane PR that is not bot-readied, with an earlier Medium, merges.
       ctx.github.listReviewThreads = async () => [medium(), structuredClone(t)]
