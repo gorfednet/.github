@@ -81,6 +81,22 @@ function fetchText(url) {
 
 const { kit, dryRun } = parseArgs(process.argv.slice(2))
 
+/*
+ * Served copies (plan row 1.216a) live in lib/kitCopies.mjs. It is loaded only when the project
+ * has a kit-copies.json: a refresh from a kit that predates the module can't have it yet, and a
+ * project with no list needs nothing. A list with no module is an error, never a skip.
+ */
+async function loadKitCopies(manifestFiles) {
+  const ships = Object.keys(manifestFiles ?? {}).some((f) => f.startsWith('assets/ai-use-item/'))
+  if (!existsSync(join(kit, '..', 'kit-copies.json')) && !ships) return null
+  try {
+    return await import(new URL('../lib/kitCopies.mjs', import.meta.url).href)
+  } catch (cause) {
+    console.error(`\n✗ refresh-kit: kit-copies.json is present but lib/kitCopies.mjs could not load (${cause.message}).\n`)
+    process.exit(1)
+  }
+}
+
 let manifest
 try {
   manifest = JSON.parse(fetchText(`${RAW}/MANIFEST.json`))
@@ -126,6 +142,13 @@ if (dryRun) {
   for (const rel of files) console.log(`  write   ${kit}/${rel}`)
   for (const rel of Object.keys(manifest.companions ?? {})) console.log(`  write   ${rel}`)
   for (const rel of wouldRemove) console.log(`  REMOVE  ${kit}/${rel}`)
+  try {
+    if (!existsSync(join(kit, '..', 'kit-copies.json')) && files.some((f) => f.startsWith('assets/ai-use-item/'))) console.log('  write   kit-copies.json (explicit opt-out)')
+    for (const { from, to } of (await loadKitCopies(manifest.files))?.readKitCopies(kit, manifest.files) ?? []) console.log(`  copy    ${kit}/${from} -> ${to}`)
+  } catch (cause) {
+    console.error(`\n✗ refresh-kit: ${cause.message}\n`)
+    process.exit(1)
+  }
   process.exit(0)
 }
 
@@ -181,9 +204,29 @@ if (!process.env[SUPERSEDED] && readFileSync(SELF_PATH, 'utf8') !== SELF_AT_STAR
   process.exit(again.status ?? 1)
 }
 
+/*
+ * Served copies (plan row 1.216a): a project that lists kit files in kit-copies.json gets each one
+ * written to its served path. `check-kit-drift` compares them, so a refresh that skipped this would
+ * leave the printed remedy unable to reach green. An invalid list is an error, never a skip.
+ * It runs after the self-supersede handoff, so the logic that writes copies is the new script's.
+ */
+let copied = []
+let optedOut = false
+try {
+  const copies = await loadKitCopies(manifest.files)
+  // A kit that ships the item must not leave a consumer red that has no list: write the explicit opt-out once.
+  if (copies && Object.keys(manifest.files).some((f) => f.startsWith('assets/ai-use-item/'))) optedOut = copies.writeDefaultOptOut(kit)
+  copied = copies?.writeKitCopies(kit, manifest.files) ?? []
+} catch (cause) {
+  console.error(`\n✗ refresh-kit: ${cause.message}\n`)
+  process.exit(1)
+}
+
 console.log(
   `✓ refresh-kit: ${files.length} file(s) written to ${kit}/` +
     (companions.length > 0 ? ` and ${companions.length} shared document(s)` : '') +
+    (copied.length > 0 ? `, ${copied.length} served copy(ies)` : '') +
+    (optedOut ? '\n  wrote kit-copies.json with an explicit opt-out; replace it with your copies when this site adopts the AI Use item.' : '') +
     `, v${before} → v${manifest.version}` +
     (removed.length > 0 ? `\n  removed ${removed.length} file(s) upstream no longer ships:` : '') +
     removed.map((rel) => `\n    ${kit}/${rel}`).join('') +

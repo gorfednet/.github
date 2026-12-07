@@ -31,6 +31,12 @@
 # set, or with a hosted runner name (ubuntu-, macos-, windows-), fails at once with a message that
 # names the fix: a job that waited for a label no runner carries would sit queued for a day and
 # alert nobody. Paid minutes are never used.
+# Both jobs are light (row 1.276f): the `runs-on` input, else the caller's LIGHT_RUNS_ON, else HEAVY_RUNS_ON.
+# A caller that passes `runs-on` (the shipped template passes `${{ vars.HEAVY_RUNS_ON }}`) never uses
+# LIGHT_RUNS_ON, so an adopting caller drops that `with: runs-on` block. Set LIGHT_RUNS_ON only after the
+# repository's `classes` row is installed on the pool: a job asking for a class with no row is never picked
+# up and queues until GitHub cancels it at 24 hours, and the heartbeat stays fresh, so no pool-down test fires.
+# The pr-check-* and browser-compat workflows stay on heavy.
 #
 # A pull request whose head is in another repository (a fork) is never reviewed here, on either
 # trigger: the review job holds the token and runs on the pool, and a fork's head must not reach it.
@@ -46,8 +52,8 @@ on:
       runs-on:
         description: >-
           Where every job runs, as JSON: a label string or an array of labels, e.g.
-          '["self-hosted","linux","4c-heavy"]'. Optional: left empty, the caller's HEAVY_RUNS_ON
-          variable is used, so no caller has to pass it. A public caller always runs
+          '["self-hosted","linux","4c-heavy"]'. Optional: left empty, the caller's LIGHT_RUNS_ON
+          variable, else its HEAVY_RUNS_ON, is used, so no caller has to pass it. A public caller always runs
           GitHub-hosted, which is free (owner, 2026-11-20: free runners only), whatever this input
           or the variable say: the pool serves no public repository. A scheduled run's event carries no
           repository, so that rule can't see one: a public caller on a schedule passes a hosted runs-on
@@ -59,7 +65,9 @@ on:
         description: >-
           Claude model that reviews. "auto" (the default) means Opus, except that the "Pick the
           model" step reviews the small sites (the repositories it lists) with Sonnet, so one
-          place sets the model for 19 callers (owner, 2026-10-30, token efficiency). Any other
+          place sets the model for 19 callers (owner, 2026-10-30, token efficiency). A diff of
+          only lockfiles, generated files or package.json patch bumps (outside ship-bot's
+          control-plane paths) gets Sonnet in any repository. Any other
           value, claude-opus-5-5 included, is used exactly as passed.
         required: false
         type: string
@@ -87,7 +95,7 @@ jobs:
        ((github.event.comment.user.type != 'Bot' &&
          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
         (vars.SHIP_BOT_LOGIN != '' && github.event.comment.user.login == vars.SHIP_BOT_LOGIN)))
-    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON) }}
+    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON) }}
     timeout-minutes: 2
     permissions:
       pull-requests: read
@@ -154,7 +162,7 @@ jobs:
   review:
     needs: trigger
     if: needs.trigger.outputs.go == 'true'
-    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.HEAVY_RUNS_ON) }}
+    runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON) }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -244,14 +252,117 @@ jobs:
       # One place for the model. The small sites get Sonnet; 4thcltr.com, heuristics, papers,
       # gorfed.net, bindercurve.com, assess and ops keep Opus under "auto". Matching is by
       # repository name, case-insensitive (ACID2REAPER's remote is spelled in capitals).
+      # A diff whose every changed path is a mechanical R0 class (lockfiles, generated files, a
+      # patch bump in package.json) gets Sonnet in an Opus repository too. Docs are not a class:
+      # a deny-list over *.md leaked rule files four times, so a docs diff keeps the repository's
+      # normal reviewer. Fails closed: a missing or empty file list, a rename, a quoted path or any
+      # path outside those classes keeps Opus.
       - name: Pick the model
         if: steps.dup.outputs.skip != 'true'
         id: model
         env:
           REPO: ${{ github.repository }}
           REQUESTED: ${{ inputs.model }}
+          REVIEW_INPUT: review-input
+          BASE: ${{ steps.pr.outputs.base }}
+          HEAD: ${{ steps.pr.outputs.head }}
         run: |
           set -euo pipefail
+          # The lists of ship-bot/lib/drafts.mjs: CONTROL_PLANE_PATHS, CONTROL_PLANE_BASENAMES and
+          # REPO_EXTRA. test/claudeReview.test.mjs fails when they drift apart.
+          cp_paths=(.github/ .claude/ ship-bot/ scripts/gates/ scripts/lib/ scripts/review-status.mjs janitor/ capacity/ verification-kit/)
+          cp_basenames=(review.md claude.md agents.md skill.md canaries.json)
+          case "$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" in
+            gorfednet/.github) cp_paths+=(scripts/ fleet.json templates/ docs/claude-home/) ;;
+            gorfednet/ops) cp_paths+=(control/claude-home/ control/ship-bot-patches/ hosts/ infra/ scripts/ inventory-patches/ credentials.json rotations.json crawler-policy.json cta-sites.json) ;;
+          esac
+          # 0 when the lowercased path is control plane.
+          control_plane() {
+            local p="${1#./}" x
+            for x in "${cp_paths[@]}"; do
+              if [[ "$x" == */ ]]; then
+                [[ "$p" == "$x"* || "$p" == "${x%/}" ]] && return 0
+              else
+                [[ "$p" == "$x" ]] && return 0
+              fi
+            done
+            for x in "${cp_basenames[@]}"; do [[ "${p##*/}" == "$x" ]] && return 0; done
+            return 1
+          }
+          # 0 when the path is a lockfile, a generated file or a patch-bumped package.json.
+          r0_class() {
+            case "$1" in
+              *.md|*.mdx|*.markdown) return 1 ;;
+              package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock|bun.lock|*/bun.lock|bun.lockb|*/bun.lockb|cargo.lock|*/cargo.lock|poetry.lock|*/poetry.lock|gemfile.lock|*/gemfile.lock) return 0 ;;
+              */generated/*) return 0 ;;
+              package.json|*/package.json) patch_bump_only "$2"; return ;;
+            esac
+            # *.generated.* on the file name only: a pattern over the whole path would cross slashes.
+            case "${1##*/}" in
+              *.generated.*) return 0 ;;
+            esac
+            return 1
+          }
+          # 0 only when every changed path is R0. Matching is on the lowercased path, as ship-bot's
+          # touchesControlPlane does (a case-insensitive disk lands Docs/x on docs/x).
+          r0_only() {
+            local list="${REVIEW_INPUT:-review-input}/files.txt" added deleted path lower found=0
+            [[ -s "$list" ]] || return 1
+            while IFS=$'\t' read -r added deleted path || [[ -n "$path" ]]; do
+              [[ -n "$path" ]] || return 1
+              found=1
+              lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
+              case "$lower" in
+                *'=>'*|\"*) return 1 ;;
+                # Control plane (ship-bot's touchesControlPlane, ship-bot/lib/drafts.mjs): never R0.
+                *) control_plane "$lower" && return 1
+                   r0_class "$lower" "$path" || return 1 ;;
+              esac
+            done < "$list"
+            [[ "$found" == 1 ]]
+          }
+          # 0 only when this package.json changed nothing but dependency versions that stay within
+          # the same range prefix, major and minor, inside the same section (dependencies,
+          # devDependencies, peerDependencies, optionalDependencies, overrides, resolutions). Read
+          # from git, so a line's section is known. Fails closed on any error.
+          patch_bump_only() {
+            [[ -n "${BASE:-}" && -n "${HEAD:-}" ]] || return 1
+            local mb
+            mb="$(git merge-base "$BASE" "$HEAD")" || return 1
+            node --input-type=module - "$mb" "$HEAD" "$1" <<'JS' || return 1
+          import { execFileSync } from 'node:child_process'
+          import { isDeepStrictEqual } from 'node:util'
+          const [, , base, head, path] = process.argv
+          const read = (rev) => JSON.parse(execFileSync('git', ['show', `${rev}:${path}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }))
+          const before = read(base)
+          const after = read(head)
+          const SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'overrides', 'resolutions']
+          const VERSION = /^([\^~]?)(\d+)\.(\d+)\.(\d+)$/
+          const sameBump = (x, y) => {
+            if (x === y) return true
+            if (typeof x !== 'string' || typeof y !== 'string') return false
+            const a = VERSION.exec(x)
+            const b = VERSION.exec(y)
+            // Same prefix, major and minor; the patch must rise; 0.0.x moves every patch, so it is no patch bump.
+            return Boolean(a && b && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] && !(a[2] === '0' && a[3] === '0') && Number(b[4]) > Number(a[4]))
+          }
+          const ok = (() => {
+            const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+            for (const key of keys) {
+              if (!SECTIONS.includes(key)) {
+                if (!isDeepStrictEqual(before[key], after[key])) return false
+                continue
+              }
+              const x = before[key] ?? {}
+              const y = after[key] ?? {}
+              if (!isDeepStrictEqual(Object.keys(x).sort(), Object.keys(y).sort())) return false
+              for (const name of Object.keys(x)) if (!sameBump(x[name], y[name])) return false
+            }
+            return true
+          })()
+          process.exit(ok ? 0 : 1)
+          JS
+          }
           model="${REQUESTED:-auto}"
           if [[ "$model" == auto ]]; then
             model=claude-opus-5-5
@@ -259,6 +370,10 @@ jobs:
             case "$repo" in
               promptboi.com|denseware.com|ssatcy.com|gorfmusic.com|subrythm.com|blackpixelrecords.com|anal0g.org|rowanmcarthur.com|acid2reaper) model=claude-sonnet-5-5 ;;
             esac
+            if [[ "$model" == claude-opus-5-5 ]] && r0_only; then
+              model=claude-sonnet-5-5
+              echo "every changed path is R0: Sonnet reads it"
+            fi
           fi
           echo "model=${model}" >> "$GITHUB_OUTPUT"
           echo "reviewing ${REPO} with ${model}"
@@ -291,13 +406,17 @@ jobs:
           # The trigger job above decides which events reach this step; this only lets the
           # action's own actor check agree with it.
           allowed_bots: gorfednet-ship-bot
+          # The prompt asks for every defect in one round, ranked (plan row 1.351): on ops from
+          # 1 December 2026, 174 of 219 verdicts with findings carried exactly one, so each defect
+          # cost a push and a round. The verdict marker at the end is unchanged.
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ steps.pr.outputs.number }}
             HEAD SHA: ${{ steps.pr.outputs.head }}
 
-            Review this pull request for real defects. House rules are in REVIEW.md and CLAUDE.md
-            at the repository root, where they exist; hold the change to them.
+            Review this pull request for real defects and report every one you can find in this
+            single pass. House rules are in REVIEW.md and CLAUDE.md at the repository root, where
+            they exist; hold the change to them.
 
             Do not use `gh pr diff`: GitHub refuses it past 300 files. The diff is already built in
             `review-input/`. Read `review-input/README.txt` first; its first line says
@@ -336,14 +455,34 @@ jobs:
             Read whatever surrounding code you need to be sure a finding is real; a finding you
             have not traced to a concrete failure is not a finding.
 
-            Leave one inline comment per finding on the changed line, starting with High, Medium or
-            Low, saying what goes wrong, for whom, and how to see it. Name the fix only when it is
-            clear.
+            Report every defect in one round, not the first one you find. The author fixes all of
+            a round's findings in one push, and each defect held back costs another push and
+            another round, which are capped. A finding that is not real costs the same: it forces
+            a push and a re-review, so drop one you are not sure of. So:
+            - Read all of what you were told to review, every file to its last hunk, before you
+              leave any comment. Do not stop at the first defect, or after a High.
+            - Note each candidate defect as you go. When you reach the end, trace each one through
+              the surrounding code and drop any that does not lead to a concrete failure.
+            - Then check the diff briefly for any kind of defect listed above that you have not
+              yet looked for. This is a check, not a second full review.
+            - Report every finding that survives, Lows included, even beside a High or a Medium.
+              One defect per comment: do not merge two defects into one, or split one across
+              several.
+            - Do not pad the list. Zero findings is the right answer for a correct change.
+
+            Leave one inline comment per finding on the changed line. Start it with exactly
+            `High:`, `Medium:` or `Low:` (that word, then a colon), then say what goes wrong, for
+            whom, and how to see it. Name the fix only when it is clear. Leave them ranked: every
+            High first, then every Medium, then every Low.
 
             Finish with exactly one top-level comment on the pull request (`gh pr comment`), whether
-            or not you found anything: one or two sentences saying what you reviewed and what you
-            found, then this line exactly, with the number of inline comments you left (N) and how
-            many of them start with High or Medium (M; Low-only gives 0):
+            or not you found anything: one or two sentences saying what you reviewed; then the
+            findings ranked the same way, one line each, opening with the same `High:`, `Medium:`
+            or `Low:` and then the file and line and a few words, or the words "No findings.";
+            then this line exactly, with the number of findings (N) and how many of them are High
+            or Medium (M; Low-only gives 0). N is the number of findings in the ranked list, and 0
+            with "No findings.". A finding whose inline comment could not be posted stays in the
+            list and in N:
             <!-- claude-review head=${{ steps.pr.outputs.head }} findings=N blocking=M -->
           claude_args: |
             --model ${{ steps.model.outputs.model }}

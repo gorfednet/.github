@@ -10,6 +10,10 @@ import { fileURLToPath } from 'node:url'
 import { describe, it } from 'node:test'
 import { main, parseArgs } from '../ship-bot.mjs'
 import { normalizeConfig } from '../lib/config.mjs'
+
+// main() reads `--config` as ~/.ship-bot/config.json when a test names none, and a rollback now loads that file with
+// the version it goes back to. Keep that off this Mac's real config: HOME names an empty directory for this file's process.
+process.env.HOME = mkdtempSync(join(tmpdir(), 'ship-bot-home-'))
 import { GATES_REPO } from '../lib/gates-worktree.mjs'
 import { RateLimitError } from '../lib/github.mjs'
 import { PROBATION_LIMIT, UNSETTLED_START_LIMIT, buildVersion, commitVersion, currentVersion, installLockPath, readMarker, swapLink, versionPath, writeMarker } from '../lib/install.mjs'

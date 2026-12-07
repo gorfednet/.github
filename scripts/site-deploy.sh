@@ -12,6 +12,8 @@
 #
 #   $SITE_ROOT/$SITE/releases/<UTC-stamp>-<gitsha>/   immutable, one per deploy
 #   $SITE_ROOT/$SITE/current -> releases/<id>          relative symlink
+#   $SITE_ROOT/$SITE/verified/<id>                     empty marker: this release finished a
+#                                                      deploy whose live check passed
 #
 # nginx serves $SITE_ROOT/$SITE/current read-only. Switching the symlink is a
 # rename on local disk, so no nginx restart is needed. This replaces the
@@ -23,7 +25,9 @@
 #   SITE            required. The folder name, a single path segment (4thcltr.com).
 #   SITE_HOST       default sitedeploy@dapyllil
 #   SITE_ROOT       default /srv/sites
-#   SITE_KEEP       releases kept after a deploy, default 5, minimum 2
+#   SITE_KEEP       newest releases kept after a deploy, default 5, minimum 2. The
+#                   release current before the deploy is kept too, so up to
+#                   SITE_KEEP+1 stay on disk.
 #   SITE_LIVE_URL   URL whose index.html must equal the deployed one. Default
 #                   https://$SITE/ when $SITE is a fleet.json slug; otherwise
 #                   the live check is skipped, loudly.
@@ -111,9 +115,9 @@
 #
 # A deploy uploads to releases/<id>.partial (hard-linking unchanged files from
 # the current release), refuses an empty release or one with no index.html,
-# renames it into place, switches `current`, prunes old releases, then fetches
-# the live site and compares index.html byte for byte. On a mismatch it
-# switches `current` back to the previous release and exits non-zero.
+# renames it into place, switches `current`, fetches the live site and compares
+# index.html byte for byte, then prunes old releases. On a mismatch it switches
+# `current` back to the previous release and exits non-zero, with no prune.
 #
 # Atomic switch: `ln -s releases/<id> current.new` then a rename over `current`.
 # GNU `mv -T` does that on Linux; BSD mv (macOS, where the tests run) has no -T,
@@ -161,6 +165,25 @@ require_clean_upload() {
     return 1
   fi
   return 0
+}
+
+# Run a command, killing it after MERGED_TIP_GIT_BOUND seconds when that is set (warn
+# mode only; refuse mode leaves it unset and runs unbounded, as before). Exit 124 on a
+# stall. Uses `timeout` where it exists (the pool hosts and this Mac have it), else a
+# background watchdog. Row 1.188: a stalled GitHub must not hold the rollback's exit code.
+bounded_git() {
+  local secs="${MERGED_TIP_GIT_BOUND:-}"
+  if [[ -z "${secs}" ]]; then "$@"; return; fi
+  if command -v timeout >/dev/null 2>&1; then timeout -k 2 "${secs}" "$@"; return; fi
+  local pid wd rc
+  "$@" &
+  pid=$!
+  ( sleep "${secs}"; pkill -P "${pid}" 2>/dev/null; kill "${pid}" 2>/dev/null ) >/dev/null 2>&1 &
+  wd=$!
+  wait "${pid}"; rc=$?
+  kill "${wd}" 2>/dev/null; wait "${wd}" 2>/dev/null
+  [[ "${rc}" -ge 128 ]] && rc=124
+  return "${rc}"
 }
 
 # Refuse to publish anything but the merged tip of the repository's default
@@ -218,12 +241,12 @@ require_merged_tip() {
     head="$(git -C "${top}" rev-parse HEAD 2>/dev/null)" || head=""
     # The remote names its own default branch; do not assume it is main.
     local symref
-    symref="$(GIT_TERMINAL_PROMPT=0 git -C "${top}" ls-remote --symref origin HEAD 2>/dev/null |
+    symref="$(GIT_TERMINAL_PROMPT=0 bounded_git git -C "${top}" ls-remote --symref origin HEAD 2>/dev/null |
       sed -n 's|^ref: refs/heads/\(.*\)[[:space:]]HEAD$|\1|p' | head -1)" || symref=""
     branch="${symref}"
     if [[ -z "${branch}" ]]; then
       problems+=("could not read the default branch of origin (is the network up and origin set?). A deploy cannot tell whether this is the latest code.")
-    elif ! GIT_TERMINAL_PROMPT=0 git -C "${top}" fetch --quiet origin \
+    elif ! GIT_TERMINAL_PROMPT=0 bounded_git git -C "${top}" fetch --quiet origin \
       "+refs/heads/${branch}:refs/remotes/origin/${branch}" 2>/dev/null; then
       problems+=("could not fetch origin/${branch}. A deploy cannot tell whether this is the latest code.")
     else
@@ -511,12 +534,20 @@ else
 fi"
 }
 
+# remote_prune [<release-id>]: the optional id is kept whatever SITE_KEEP says. A
+# deploy passes the release that was current before it, the one a failed verify step
+# (the live check here, or the calling repository's own after this script exits)
+# rolls back to. Failed deploys are kept for inspection and count toward SITE_KEEP,
+# so after enough of them the previous good release would otherwise be pruned by the
+# next deploy that passes its live check (row 1.174).
 remote_prune() {
+  local keep="${1:-}"
   remote "set -eu
 cd '${SITE_DIR}/releases'
 cur=''
 if [ -L ../current ]; then cur=\$(readlink ../current); fi
 cur=\${cur#releases/}
+keep='${keep}'
 n=0
 for r in \$(ls -1 | sed '/\\.partial\$/d' | sort -r); do
   case \"\$r\" in
@@ -527,10 +558,79 @@ for r in \$(ls -1 | sed '/\\.partial\$/d' | sort -r); do
   n=\$((n + 1))
   if [ \"\$n\" -le '${SITE_KEEP}' ]; then continue; fi
   if [ \"\$r\" = \"\$cur\" ]; then continue; fi
+  if [ -n \"\$keep\" ] && [ \"\$r\" = \"\$keep\" ]; then continue; fi
   echo \"pruned release \$r\"
-  rm -rf -- \"\$r\"
+  rm -rf -- \"\$r\" \"../verified/\$r\"
 done
 find . -maxdepth 1 -type d -name '*.partial' -mmin +60 -print -exec rm -rf {} +"
+}
+
+# remote_mark_ok <release-id>: record that this release finished a deploy whose live
+# check passed (or that had none to run). The marker lives outside the release, in
+# <site>/verified/<id>, because a release directory is served and immutable. A
+# rollback with no id steps back only to a marked release (row 1.177): failed
+# deploys are kept for inspection and sit between current and the last good one.
+remote_mark_ok() {
+  local id="$1"
+  remote "set -eu
+mkdir -p '${SITE_DIR}/verified'
+: > '${SITE_DIR}/verified/${id}'"
+}
+
+# remote_backfill_marker <release-id>: a site deployed before markers existed has no
+# verified/ directory. The release that is current when the first marking deploy runs
+# was live and serving, so it is marked once, or a rollback with no id right after
+# that deploy would find nothing to step back to. Never touches a site that already
+# has markers.
+remote_backfill_marker() {
+  local id="$1"
+  [[ -n "${id}" ]] || return 0
+  remote "set -eu
+d='${SITE_DIR}'
+if [ ! -d \"\$d/verified\" ] && [ -d \"\$d/releases/${id}\" ]; then
+  mkdir -p \"\$d/verified\"
+  : > \"\$d/verified/${id}\"
+fi"
+}
+
+# remote_land <release-id>: one ssh call that switches current to the release, marks
+# it and unmarks every marked release newer than it (row 1.179). After any rollback to
+# T the releases above T are ones the site has moved away from, so none may stay a
+# target: a no-id rollback after a later deploy must land on what was live before that
+# deploy, never on a newer marker left by a by-id step back. One script, so a dropped
+# connection cannot leave current switched with the markers stale. The ids are compared
+# in the C locale, the order the release ids sort in.
+remote_land() {
+  local id="$1"
+  remote "set -eu
+export LC_ALL=C
+d='${SITE_DIR}'
+t='releases/${id}'
+if [ ! -d \"\$d/\$t\" ]; then echo \"no such release: ${id}\" >&2; exit 6; fi
+rm -f \"\$d/current.new\"
+ln -s \"\$t\" \"\$d/current.new\"
+if mv --version 2>/dev/null | grep -q GNU; then
+  mv -T \"\$d/current.new\" \"\$d/current\"
+elif command -v python3 >/dev/null 2>&1; then
+  python3 -c 'import os,sys; os.rename(sys.argv[1], sys.argv[2])' \"\$d/current.new\" \"\$d/current\"
+else
+  rm -f \"\$d/current.new\"
+  echo 'neither GNU mv -T nor python3 is available; refusing a non-atomic switch' >&2
+  exit 7
+fi
+mkdir -p \"\$d/verified\"
+: > \"\$d/verified/${id}\"
+for m in \$(ls -1 \"\$d/verified\"); do
+  if [ \"\$m\" != '${id}' ] && [ \"\$(printf '%s\\n%s\\n' '${id}' \"\$m\" | sort | tail -n 1)\" = \"\$m\" ]; then
+    rm -f \"\$d/verified/\$m\"
+  fi
+done"
+}
+
+# Names of marked releases, one per line.
+remote_verified() {
+  remote "set -eu
+if [ -d '${SITE_DIR}/verified' ]; then ls -1 '${SITE_DIR}/verified'; fi"
 }
 
 # Names of releases, newest first, one per line (partials excluded).
@@ -1121,6 +1221,34 @@ publish_pages() {
 
 # ---- commands --------------------------------------------------------------
 
+# The helper's own clone must be the merged tip of its repository, for every command
+# that reaches the host (row 1.179): a stale clone runs an old copy of this script, with
+# old checks or none (2026-10-20: the clone was 4 commits behind and its site-deploy.sh
+# had no require_merged_tip at all).
+# With "warn" a failure is printed and the command goes on: the no-id rollback is the
+# automatic recovery from a failed live check, and a network blip or a merge to this
+# repository since the deploy must never leave the bad release serving.
+require_helper_tip() {
+  local mode="${1:-refuse}"
+  local bound=""
+  [[ "${mode}" == warn ]] && bound="${SITE_DEPLOY_WARN_GIT_TIMEOUT:-20}"
+  if ! MERGED_TIP_GIT_BOUND="${bound}" require_merged_tip "${SCRIPT_DIR}" "" 2>"${TMPDIR:-/tmp}/site-deploy-self.$$"; then
+    {
+      echo "[site-deploy] The deploy helper itself is not the merged tip of its repository (${SCRIPT_DIR%/scripts}):"
+      sed 's/^/  /' "${TMPDIR:-/tmp}/site-deploy-self.$$"
+      echo "[site-deploy] Fix: git -C '${SCRIPT_DIR%/scripts}' pull --ff-only, then run it again."
+    } >&2
+    rm -f "${TMPDIR:-/tmp}/site-deploy-self.$$"
+    if [[ "${mode}" == warn ]]; then
+      echo "[site-deploy] Going on: a rollback with no id is the recovery path and is never blocked by this check." >&2
+      return 0
+    fi
+    exit 1
+  fi
+  if [[ -s "${TMPDIR:-/tmp}/site-deploy-self.$$" ]]; then cat "${TMPDIR:-/tmp}/site-deploy-self.$$" >&2; fi
+  rm -f "${TMPDIR:-/tmp}/site-deploy-self.$$"
+}
+
 cmd_deploy() {
   local dry=0 src=""
   while [[ $# -gt 0 ]]; do
@@ -1137,20 +1265,7 @@ cmd_deploy() {
   # before anything is staged or uploaded. It judges the caller's repository,
   # which is the current directory; see require_merged_tip.
   require_merged_tip "${PWD}" "${src}" || exit 1
-  # The helper's own clone must be current too: a stale gorfednet.github clone runs an old
-  # copy of this script, with old checks or none (2026-10-20: the clone was 4 commits behind
-  # and its site-deploy.sh had no require_merged_tip at all).
-  if ! require_merged_tip "${SCRIPT_DIR}" "" 2>"${TMPDIR:-/tmp}/site-deploy-self.$$"; then
-    {
-      echo "[site-deploy] The deploy helper itself is not the merged tip of its repository (${SCRIPT_DIR%/scripts}):"
-      sed 's/^/  /' "${TMPDIR:-/tmp}/site-deploy-self.$$"
-      echo "[site-deploy] Fix: git -C '${SCRIPT_DIR%/scripts}' pull --ff-only, then deploy again."
-    } >&2
-    rm -f "${TMPDIR:-/tmp}/site-deploy-self.$$"
-    exit 1
-  fi
-  if [[ -s "${TMPDIR:-/tmp}/site-deploy-self.$$" ]]; then cat "${TMPDIR:-/tmp}/site-deploy-self.$$" >&2; fi
-  rm -f "${TMPDIR:-/tmp}/site-deploy-self.$$"
+  require_helper_tip
   load_config
   # After load_config: it needs SITE to find the site's fleet.json entry. Still before any upload.
   require_fresh_build "${PWD}" "${src}" "${SITE}" "${SITE_FLEET_FILE:-${SCRIPT_DIR}/../fleet.json}" || exit 1
@@ -1236,16 +1351,18 @@ publish_dapyllil() {
     die "release refused (exit ${check}); nothing was published and current is unchanged"
   fi
 
+  remote_backfill_marker "${prev}"
   remote_promote "${id}"
   remote_switch "${id}"
   echo "current -> releases/${id}"
   if ((serving == 0)); then
     echo "dapyllil NOT CHECKED: the domain is served by Pages (\"live\": \"pages\"), so no request can show what nginx serves. No live check, no rollback."
-    remote_prune
+    remote_mark_ok "${id}"
+    remote_prune "${prev}"
     return 0
   fi
 
-  # Prune only once the release is known good. Pruning before the live check could
+  # Prune only once the release is known good, and keep ${prev} whatever SITE_KEEP says. Pruning before the live check could
   # delete the release a failed check must roll back to: after a rollback to an old
   # id, that id is outside the newest SITE_KEEP and was pruned, leaving the bad
   # release live (Claude review finding on .github#66).
@@ -1253,12 +1370,14 @@ publish_dapyllil() {
   url="$(live_url)"
   if [[ -z "${url}" ]]; then
     echo "Live check skipped: no SITE_LIVE_URL and ${SITE} is not a fleet.json slug."
-    remote_prune
+    remote_mark_ok "${id}"
+    remote_prune "${prev}"
     return 0
   fi
   [[ "${SITE_NO_INDEX}" == 1 ]] || artefact="${src%/}/index.html"
   if verify_live "${url}" "${artefact}"; then
-    remote_prune
+    remote_mark_ok "${id}"
+    remote_prune "${prev}"
     return 0
   fi
   if [[ -n "${prev}" ]]; then
@@ -1327,6 +1446,7 @@ cmd_pages_init() {
 }
 
 cmd_list() {
+  require_helper_tip
   load_config
   approve_ssh
   local cur name
@@ -1339,6 +1459,7 @@ cmd_list() {
 }
 
 cmd_prune() {
+  require_helper_tip
   load_config
   approve_ssh
   remote_prune
@@ -1346,6 +1467,10 @@ cmd_prune() {
 
 cmd_rollback() {
   local want="${1:-}"
+  # A rollback by id is an operator move and refuses a stale helper. The no-id rollback is
+  # the automatic recovery, so its check runs only after the switch (below): the check
+  # fetches from origin with no timeout, and nothing may delay taking the bad release off.
+  if [[ -n "${want}" ]]; then require_helper_tip; fi
   load_config
   approve_ssh
   local cur name target=""
@@ -1357,14 +1482,36 @@ cmd_rollback() {
       die "'${want}' is not a release id"
     target="${want}"
   else
+    # Only a release that finished a successful deploy counts. A failed deploy is
+    # kept on disk and sits between current and the last good release (row 1.177).
+    local marked
+    marked="$(remote_verified)"
     while IFS= read -r name; do
-      if [[ "${name}" < "${cur}" ]]; then target="${name}"; break; fi
+      if [[ "${name}" < "${cur}" ]] && grep -qxF -- "${name}" <<<"${marked}"; then target="${name}"; break; fi
     done < <(remote_releases)
-    [[ -n "${target}" ]] || die "no release older than ${cur} to roll back to"
+    [[ -n "${target}" ]] || die "no release older than ${cur} is marked as a successful deploy, so there is nothing safe to step back to; run 'rollback <id>' with an id from 'list'"
   fi
   [[ "${target}" != "${cur}" ]] || die "${target} is already current"
-  remote_switch "${target}"
+  # One remote script switches, marks the target (it is live and serving now) and
+  # unmarks every release newer than it, so the caller's failed-live-check path and an
+  # operator's step back by id leave the same state: the newest marker is current.
+  remote_land "${target}"
   echo "current -> releases/${target} (was ${cur})"
+  # The no-id rollback's stale-helper check fetches from origin with no timeout, so it
+  # runs last: after the switch and the live check, with their exit code kept (row 1.186).
+  # A subshell with its own set -e keeps the old fail-fast behaviour while the exit
+  # code is read without ending this shell.
+  local rc=0
+  set +e
+  ( set -e; rollback_verify )
+  rc=$?
+  set -e
+  if [[ -z "${want}" ]]; then require_helper_tip warn; fi
+  return "${rc}"
+}
+
+# The part of a rollback after the switch: the Pages notice, then the live check.
+rollback_verify() {
   # When Pages serves the domain, switching nginx changes nothing a visitor sees and
   # the domain cannot show what nginx serves. A registry that cannot be read here
   # must not stop a rollback, so anything but a clear "pages" takes the usual check.

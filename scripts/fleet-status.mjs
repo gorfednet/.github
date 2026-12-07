@@ -35,6 +35,7 @@ import { lapsedBacklog, pinnedRefs } from './fleet-report.mjs'
 import { backlogIds, collectLocal, duplicatePrs, idlePrs } from './lib/hygiene.mjs'
 import { LOCAL_COUNTS_SOURCE, readLocalCounts } from './lib/localCounts.mjs'
 import { collectPrCost } from './lib/prCost.mjs'
+import { fourCounts } from './lib/fourCounts.mjs'
 import { backlogFromStatus, buildInventory, collectHerdrJobs, collectSessions, collectWorktrees, fetchOpenPrs, planRows, summarizeInventory } from './lib/inventory.mjs'
 import { claudeReviewVerdict } from './lib/reviewVerdict.mjs'
 
@@ -69,10 +70,13 @@ export function nextItem(body) {
  * green, red, pending or none for one commit, from the REST results a fine-grained token can read:
  * `runs` is the `workflow_runs` array of `actions/runs?head_sha=` and `status` the combined commit status.
  * Only the latest run of each workflow counts, so a re-run replaces the attempt it superseded.
+ * Comment-triggered runs (`issue_comment`, the review caller) are ignored: they record the default branch head as head_sha
+ * and concurrency cancels them, so they say nothing about the commit's own CI.
  */
 export function ciState(runs, status = null) {
   const latest = new Map()
   for (const run of Array.isArray(runs) ? runs : []) {
+    if (run.event === 'issue_comment') continue
     const key = run.workflow_id ?? run.name ?? run.id
     const seen = latest.get(key)
     if (!seen || (run.run_number ?? 0) > (seen.run_number ?? 0) || ((run.run_number ?? 0) === (seen.run_number ?? 0) && (run.run_attempt ?? 1) > (seen.run_attempt ?? 1))) latest.set(key, run)
@@ -421,6 +425,9 @@ export function redactRepo(full) {
     dependabotRedCount: full.dependabotRed,
     // A version number is not private; the fleet-wide check needs it from every row.
     kitVersion: full.kitVersion,
+    // A private repository's redacted row keeps `archived: true`, so the flag is published for it too. The slug and the counts
+    // are already public, and the kit check needs the flag to skip a repository nobody can change (plan rows 1.198, 1.200).
+    ...(full.archived === true ? { archived: true } : {}),
     // A ref and a version number name nothing private; the gate's version is what the fleet-wide check reads.
     ...(full.kitPin ? { kitPin: redactPin(full.kitPin) } : {}),
     // A count (or null for UNKNOWN) names no package or advisory.
@@ -455,6 +462,50 @@ export async function collectRepo(slug, now = new Date(), { includePrivate = fal
     log(`::error::fleet-status could not read ${slug}: ${reason}`)
     return { slug, unavailable: reason }
   }
+}
+
+/**
+ * A public repository's face: whether it has a description, homepage and topics, its latest release, and how long
+ * its oldest commit past that release has waited (first-release rule, plan row 1.66). Booleans and counts only.
+ * `unread` is a read that failed, never a pass. A rate limit still throws, so it is never shown as a gap.
+ */
+export function readFace(slug, repo, now, json = ghJson) {
+  const face = {
+    description: typeof repo.description === 'string' && repo.description.trim() !== '',
+    homepage: typeof repo.homepage === 'string' && repo.homepage.trim() !== '',
+    topics: Array.isArray(repo.topics) ? repo.topics.length : 0,
+    release: null,
+    unreleasedDays: null,
+  }
+  try {
+    let latest = null
+    try {
+      latest = json(['api', `repos/${slug}/releases/latest`])
+    } catch (cause) {
+      if (!/HTTP 404/.test(String(cause.stderr || cause.message))) throw cause
+    }
+    if (latest === null || typeof latest.tag_name !== 'string') return face
+    face.release = latest.tag_name
+    const cmp = json(['api', `repos/${slug}/compare/${encodeURIComponent(latest.tag_name)}...${encodeURIComponent(repo.default_branch)}`])
+    const commits = Array.isArray(cmp.commits) ? cmp.commits : []
+    // Nothing missing from the release reached main before the release existed, so a sync merge made earlier cannot date it.
+    const releasedAt = Date.parse(latest.published_at ?? latest.created_at)
+    const floor = Number.isFinite(releasedAt) ? releasedAt : -Infinity
+    // The earliest the work could have reached main: a merge commit, or a commit dated on or after the release (a direct push,
+    // squash or bot commit). A non-merge commit dated before the release is a branch commit that came in through a merge.
+    const times = commits
+      .filter((c) => (Array.isArray(c.parents) && c.parents.length > 1) || Date.parse(c.commit?.committer?.date) >= floor)
+      .map((c) => Date.parse(c.commit?.committer?.date))
+      .filter(Number.isFinite)
+    const oldest = times.length > 0 ? Math.max(Math.min(...times), floor) : null
+    if (cmp.ahead_by === 0) face.unreleasedDays = 0
+    else if (Number.isInteger(cmp.ahead_by) && oldest !== null) face.unreleasedDays = Math.max(0, Math.floor((now - oldest) / DAY))
+    else face.unread = true
+  } catch (cause) {
+    if (/rate limit/i.test(String(cause.stderr || cause.message))) throw cause
+    face.unread = true
+  }
+  return face
 }
 
 /** CI state of a commit from the Actions and commit-status REST endpoints (no Checks permission needed). */
@@ -526,7 +577,9 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
   try {
     kitPin = resolveKitPin(readKitPin(workflows, (path) => fileText(slug, path, json), { tier }), json, pinCache)
     // A repository that runs its own vendored kit is held to its vendored manifest, as before.
-    if (kitPin.vendored) kitPin = kitVersion === null ? { error: 'vendored kit has no manifest' } : { vendored: true, version: kitVersion }
+    // A tier-0 repository is not a kit consumer: one kit script copied into its CI (MoonMan's check-ai-use-version) with no
+    // MANIFEST.json is no kit to hold to a version, so it reads none. At tier 1 and above a missing manifest stays an error.
+    if (kitPin.vendored) kitPin = kitVersion !== null ? { vendored: true, version: kitVersion } : tier === 0 ? { none: true } : { error: 'vendored kit has no manifest' }
   } catch (cause) {
     if (/rate limit/i.test(String(cause.stderr || cause.message))) throw cause
     kitPin = { error: 'workflow files unreadable' }
@@ -545,11 +598,17 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     idlePrs: idlePrs(raw, now),
     duplicatePrs: backlog === null ? [] : duplicatePrs(raw, backlogIds(backlog)),
     lastDeploy: deploy,
+    // The sha is already read for the CI check; the four counts compare it with ship-bot's lastDeployedSha.
+    mainSha,
     incidents7d: incidents,
     dependabotRed: dependabotRed(openPrs),
     kitVersion,
     kitPin,
+    // Additive: set only when GitHub says archived. The kit check ignores such a row (plan row 1.198).
+    ...(repo.archived === true ? { archived: true } : {}),
     alertsOverdue: alerts.count,
+    // Public, unarchived rows only: the report lists what is missing from each repository's face.
+    ...(!isPrivate && repo.archived !== true ? { face: readFace(slug, repo, now, json) } : {}),
     // Public rows only: which private repositories have alerts switched off is not published.
     ...(alerts.why ? { alertsUnread: alerts.why } : {}),
   }
@@ -705,6 +764,12 @@ if (isMain(import.meta.url)) {
     // The `local` object exists only when this run looked at the Mac; its absence means "not measured".
     status.local = collectLocal(join(homedir(), 'Developer', 'gorfednet'), { fetch: !process.argv.includes('--no-fetch') })
     if (status.local.dirtyClones !== null) status.dirtyLocal = status.local.dirtyClones
+  }
+  if (process.argv.includes('--local')) {
+    // Plan row 1.169: the four counts, from ship-bot's board and state on this Mac. No GitHub read. Local only.
+    const bot = join(homedir(), '.ship-bot')
+    const readJson = (f) => { try { return JSON.parse(readFileSync(join(bot, f), 'utf8')) } catch { return null } }
+    status.fourCounts = fourCounts({ board: readJson('board.json'), shipState: readJson('state.json'), repos, now: now.getTime() })
   }
   if (process.argv.includes('--local') && !process.argv.includes('--no-pr-cost')) {
     // Plan row 1.26: token cost of PRs closed in the last 7 days, from this Mac's transcripts and ~/.desk/pr-cost.jsonl.

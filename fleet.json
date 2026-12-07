@@ -156,8 +156,8 @@
       },
       "tierTwoFloor": {
         "workflow": ".github/workflows/verification-kit.yml",
-        "pattern": "-lt 250",
-        "reason": "This repository is the kit rather than a consumer of it, so it has no shared-workflow caller to pass test-report through. Its executed-count floor is the inline comparison on its own kit suite, and the pattern above is verified in the named workflow rather than taken on trust. Raised from 50 to 250 at kit v0.37.0: the suite had grown to 292 executed assertions, so a floor of 50 would have passed with five of sixteen test files deleted. This waiver caught the edit that raised it, which is the behaviour it exists for."
+        "pattern": "ci-tool-tests.sh templates/verification-kit 600",
+        "reason": "This repository is the kit rather than a consumer of it, so it has no shared-workflow caller to pass test-report through. Its executed-count floor is the argument to ci-tool-tests.sh on its own kit suite, read from node:test's TAP summary, and the pattern above is verified in the named workflow rather than taken on trust. Raised from 50 to 250 at kit v0.37.0, then to 476 (5% under the 501 tests a real run reports) at plan row 1.219, to 507 (5% under 534) at plan row 1.215, and to 566 (5 under 571, tightened on the Fable read so the 26 tests row 1.216a added cannot vanish) at plan row 1.216a, and to 600 (5 under the 605 a real run reports) at plan row 1.250. The count of `ok` lines gave way to the TAP summary at plan row 1.219. This waiver caught the edit that raised it, which is the behaviour it exists for."
       }
     },
     {

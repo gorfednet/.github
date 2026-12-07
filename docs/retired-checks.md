@@ -4,6 +4,26 @@ A check taken out on purpose is a recorded decision, not a weakening
 (`~/.claude/rules/shipping.md`, "When CI is red"). Each entry says what the
 check caught, why it went, and what still catches that class. Newest first.
 
+## 2026-12-02: kit lag no longer fails the fleet-status run (plan row 1.218)
+
+**One failure narrowed.** `fleet-kit-versions` no longer exits 1 for a readable gate pin or vendored copy more than one minor, or any major, behind canonical. It prints a `::warning title=Kit lag` line and exits 0.
+
+**What it caught:** a vendored kit or pin over one minor behind. The last 5 scheduled runs (2 Dec 2026) were all red on it, and the report says red since 15 Nov.
+
+**Why it went:** the standing red hid the run's last step, "Every repository was readable", and taught everyone to ignore the run (verification-floor rule 5 in spirit: a scheduled report belongs in a report).
+
+**What catches that class now:** `kitSummary` in STATUS.md (unchanged) and a `Kit lag:` line in the ntfy digest (`kitLagLine`). A pin or copy ahead of canonical is not lag and still fails the step, as does an unreadable pin or version, as does a run that measured nothing, an unreadable repository ("Every repository was readable") and a failed publish. `test/fleetKit.test.mjs` runs a lagging fixture to a warning with exit 0 and an unreadable one to exit 1.
+
+## 2026-12-02: kit check skips archived repositories (plan rows 1.198, 1.200)
+
+**One guarantee narrowed.** `fleet-kit-versions` and `kitSummary` no longer measure a repository GitHub reports archived. `fleet-status.mjs` writes `archived: true` on its row, and a row with no flag still counts as live.
+
+**What it caught:** a vendored kit or gate pin far behind canonical in a repository nobody can change.
+
+**Why it went:** an archived repository is read-only, so the failure could never be fixed and stayed red.
+
+**What catches that class now:** `kitSummary` prints "N archived, not checked", so the skip is visible in STATUS.md. An unarchived repository still fails as before. The redacted row of a private archived repository keeps the flag, and `test/fleetStatus.test.mjs` fails if either producer line drops it.
+
 ## 2026-11-20: hosted runs for the shared reviewer and the production healthcheck
 
 **Two guarantees retired.** On 20 November 2026 the owner moved every paid CI job to local infrastructure. The same day the Actions budget began refusing every hosted job in private repositories.

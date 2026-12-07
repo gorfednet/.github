@@ -6,6 +6,8 @@ import { describe, it } from 'node:test'
 import { childEnv, main, parseArgs } from '../ship-bot.mjs'
 import { ConfigError, normalizeConfig } from '../lib/config.mjs'
 import { StateStore } from '../lib/state.mjs'
+import { createGitHubClient } from '../lib/github.mjs'
+import { checkPatchedNames } from '../lib/validate.mjs'
 import { FakeGitHub, TOKEN, greenRuns, makePr, makeRunner, repoEntry } from './fakes.mjs'
 
 function harness({ live = true, lock, pulls = [], github = new FakeGitHub({ pulls }), configOverrides = {}, handle } = {}) {
@@ -211,6 +213,14 @@ describe('command line', () => {
       return { ...h, read, text: () => h.out.join('\n') }
     }
 
+    it('is refused while a tag deploy is out with its workflow: the bot records that one when the run ends', async () => {
+      const tagDeploy = { pr: 7, mergeSha: OLD, tag: 'v0.22.0.1', pushedAt: '2026-10-09T11:50:00.000Z' }
+      const h = recordHarness({ repoState: { tagDeploy } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+      assert.match(h.text(), /the deploy of v0\.22\.0\.1 is still out with its workflow/)
+      assert.deepEqual(h.read(), { tagDeploy })
+    })
+
     it('records a commit on main for a repo with no deploy on record, and writes nothing to GitHub', async () => {
       const h = recordHarness()
       assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0, h.text())
@@ -307,18 +317,115 @@ describe('command line', () => {
       assert.equal(h.constructed(), 0)
     })
 
-    it('refuses a repo whose row has pausedIfChanged paths or onlyIfChanged steps: a site release id cannot vouch for them', async () => {
-      const rows = [
-        repoEntry({ envFiles: [], pausedIfChanged: ['server/'] }),
-        repoEntry({ envFiles: [], deploy: [{ name: 'site', command: ['make', 'deploy'] }, { name: 'api', command: ['make', 'api'], onlyIfChanged: ['api/'] }] }),
-      ]
-      for (const row of rows) {
-        const h = recordHarness({ configOverrides: { repos: [row] } })
-        assert.equal(await main(['--record-deployed', 'site', NEW, '--live-id', '20261121T150000Z-eeeeeee'], h.deps), 2, h.text())
-        assert.match(h.text(), /pausedIfChanged paths or onlyIfChanged deploy steps.*Nothing was changed/)
-        assert.equal(h.read(), undefined)
-        assert.equal(h.constructed(), 0)
+    it('refuses a repo whose row has onlyIfChanged steps: a site release id cannot vouch for them', async () => {
+      const row = repoEntry({ envFiles: [], deploy: [{ name: 'site', command: ['make', 'deploy'] }, { name: 'api', command: ['make', 'api'], onlyIfChanged: ['api/'] }] })
+      const h = recordHarness({ configOverrides: { repos: [row] } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+      assert.match(h.text(), /onlyIfChanged deploy steps.*Nothing was changed/)
+      assert.equal(h.read(), undefined)
+      assert.equal(h.constructed(), 0)
+    })
+
+    describe('a row with pausedIfChanged paths (plan row 1.113)', () => {
+      const paused = { configOverrides: { repos: [repoEntry({ envFiles: [], pausedIfChanged: ['server/', 'deploy/'] })] } }
+      const pausedHarness = (extra = {}) => recordHarness({ ...paused, repoState: { lastDeployedSha: OLD }, compares: { [`${OLD}...${NEW}`]: 'ahead' }, ...extra })
+
+      it('records when no paused path changed since the recorded deploy (a rename out of one counts)', async () => {
+        const h = pausedHarness()
+        h.github.compareFileLists[`${OLD}...${NEW}`] = ['src/app.js', 'README.md']
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0, h.text())
+        assert.equal(h.read().lastDeployedSha, NEW)
+        assert.deepEqual(h.github.calls.filter((c) => c.name === 'compareFiles').map((c) => c.args), [[SLUG, OLD, NEW]])
+        assert.equal(h.github.writes.length, 0)
+      })
+
+      it('refuses, changing nothing, when a paused path changed since the recorded deploy', async () => {
+        const h = pausedHarness()
+        h.github.compareFileLists[`${OLD}...${NEW}`] = ['src/app.js', 'server/test/x.test.mjs']
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+        assert.match(h.text(), /server\/test\/x\.test\.mjs \(pausedIfChanged\) changed since the recorded deploy ddddddd.*--unblock --deployed.*Nothing was changed/)
+        assert.equal(h.read().lastDeployedSha, OLD)
+      })
+
+      it('refuses when the file list may be partial, and exits 1 when GitHub cannot give it', async () => {
+        const partial = pausedHarness()
+        partial.github.compareFileLists[`${OLD}...${NEW}`] = null
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], partial.deps), 2, partial.text())
+        assert.match(partial.text(), /may be partial.*Nothing was changed/)
+        assert.equal(partial.read().lastDeployedSha, OLD)
+        const failing = pausedHarness()
+        failing.github.compareFileLists[`${OLD}...${NEW}`] = new Error('boom')
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], failing.deps), 1, failing.text())
+        assert.equal(failing.read().lastDeployedSha, OLD)
+      })
+
+      it('refuses when no full-sha deploy is on record: every path counts as changed', async () => {
+        for (const repoState of [undefined, { lastDeployedSha: 'not-a-sha' }]) {
+          const h = recordHarness({ ...paused, repoState })
+          assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+          assert.equal(h.github.calls.filter((c) => c.name === 'compareFiles').length, 0)
+        }
+      })
+    })
+
+    describe('a version-file row (release.parts 4, plan row 1.178): an unlisted Dockerfile or compose file counts as paused too', () => {
+      const REL = { tagPrefix: 'v', parts: 4, versionFile: 'site-version.txt', workflow: 'milestone-release.yml', smokeJob: 'post-deploy-smoke', rollbackJob: 'rollback' }
+      const v4 = { configOverrides: { repos: [repoEntry({ envFiles: [], release: REL, deploy: [], setup: [], pausedIfChanged: ['db/migrations/', 'api/Dockerfile'] })] } }
+      // A deploy on record, and a diff from that base: the fixture's own default has none.
+      const v4Harness = () => recordHarness({ ...v4, repoState: { lastDeployedSha: OLD }, compares: { [`${OLD}...${NEW}`]: 'ahead' } })
+
+      it('refuses when a Dockerfile the list does not name changed since the recorded deploy, and says the list needs an entry', async () => {
+        const h = v4Harness()
+        h.github.compareFileLists[`${OLD}...${NEW}`] = ['src/app.js', 'worker/Dockerfile-worker']
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+        assert.match(h.text(), /worker\/Dockerfile-worker not in pausedIfChanged: the list needs an entry, or notDeployFiles if it deploys nothing\) changed since the recorded deploy ddddddd/)
+        assert.equal(h.read().lastDeployedSha, OLD)
+      })
+
+      it('records when only docs and source files that mention one changed, and refuses a listed one as pausedIfChanged', async () => {
+        const ok = v4Harness()
+        ok.github.compareFileLists[`${OLD}...${NEW}`] = ['docs/compose.md', 'src/container.ts', 'Dockerfile.md']
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], ok.deps), 0, ok.text())
+        assert.equal(ok.read().lastDeployedSha, NEW)
+        const listed = v4Harness()
+        listed.github.compareFileLists[`${OLD}...${NEW}`] = ['api/Dockerfile']
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], listed.deps), 2, listed.text())
+        assert.match(listed.text(), /api\/Dockerfile \(pausedIfChanged\) changed since/)
+      })
+    })
+
+    describe('a pausedIfChanged row through the real GitHub client (a stub answers the compare endpoints)', () => {
+      const paused = { configOverrides: { repos: [repoEntry({ envFiles: [], pausedIfChanged: ['server/'] })] } }
+      /** The real client over a stub fetch: `files` is what GitHub's compare returns for OLD...NEW. */
+      const viaClient = (files) => {
+        const h = recordHarness({ ...paused, repoState: { lastDeployedSha: OLD } })
+        const fetchImpl = async (url) => {
+          const body = url.includes(`${OLD}...${NEW}`) ? { status: 'ahead', files } : url.includes(`main...${NEW}`) ? { status: 'behind' } : { default_branch: 'main' }
+          return { ok: true, status: 200, headers: new Map(), text: async () => JSON.stringify(body) }
+        }
+        h.deps.makeGithub = (token) => createGitHubClient({ token, fetchImpl })
+        return h
       }
+
+      it('refuses a file renamed out of a paused path: GitHub gives the old name as previous_filename', async () => {
+        const h = viaClient([{ filename: 'src/db.sql', previous_filename: 'server/db.sql', status: 'renamed' }])
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+        assert.match(h.text(), /server\/db\.sql \(pausedIfChanged\) changed since the recorded deploy ddddddd.*Nothing was changed/)
+        assert.equal(h.read().lastDeployedSha, OLD)
+      })
+
+      it('records when no paused path changed, including a rename that stays outside them', async () => {
+        const h = viaClient([{ filename: 'src/b.js', previous_filename: 'src/a.js', status: 'renamed' }, { filename: 'README.md', status: 'modified' }])
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0, h.text())
+        assert.equal(h.read().lastDeployedSha, NEW)
+      })
+
+      it('refuses a plain edit inside a paused path', async () => {
+        const h = viaClient([{ filename: 'server/x.js', status: 'modified' }])
+        assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+        assert.match(h.text(), /server\/x\.js \(pausedIfChanged\)/)
+        assert.equal(h.read().lastDeployedSha, OLD)
+      })
     })
 
     it('fails closed, exit 1 or 2, with the record intact: no token, no default branch, a GitHub error, a recorded value that is no sha', async () => {
@@ -830,5 +937,351 @@ describe('--check-preflight', () => {
     const none = harness({ live: false })
     assert.equal(await main(['--check-preflight'], none.deps), 0)
     assert.match(none.out.join('\n'), /no steps configured/)
+  })
+
+  it('--unblock is the exit for a tag deploy that never settles: it names the tag and run, and frees the repository', async () => {
+    const MERGED = 'e'.repeat(40)
+    const tagDeploy = { pr: 7, mergeSha: MERGED, tag: 'v0.22.0.1', pushedAt: '2026-10-09T09:00:00.000Z', runId: 91 }
+    const start = (lock) => {
+      const h = harness({ lock })
+      const statePath = join(h.config.stateDir, 'state.json')
+      const store = new StateStore(statePath)
+      store.repo('gorfednet/site').tagDeploy = { ...tagDeploy }
+      store.save()
+      return { ...h, read: () => JSON.parse(readFileSync(statePath, 'utf8')).repos['gorfednet/site'], text: () => h.out.join('\n') }
+    }
+    // The run never completes (or was deleted): nothing else would ever clear the record.
+    const h = start()
+    assert.equal(await main(['--unblock', 'site'], h.deps), 0, h.text())
+    assert.match(h.text(), /gave up watching the deploy of v0\.22\.0\.1 \(#7, run 91\)/)
+    assert.deepEqual(h.read(), {})
+    // --deployed records the tagged commit and no other; a wrong one changes nothing.
+    const d = start()
+    assert.equal(await main(['--unblock', 'site', '--deployed', 'f'.repeat(40)], d.deps), 2)
+    assert.deepEqual(d.read(), { tagDeploy })
+    assert.equal(await main(['--unblock', 'site', '--deployed', MERGED], d.deps), 0, d.text())
+    assert.equal(d.read().tagDeploy, undefined)
+    assert.equal(d.read().blocked, undefined)
+    assert.equal(d.read().lastDeployedSha, MERGED)
+    // While a pass holds the lock nothing is written, and it says so instead of "is not blocked".
+    const busy = start({ pid: process.pid, startedAt: 'now' })
+    assert.equal(await main(['--unblock', 'site'], busy.deps), 2)
+    assert.match(busy.text(), /v0\.22\.0\.1 is on record; nothing was changed\. Run it again/)
+    assert.deepEqual(busy.read(), { tagDeploy })
+  })
+
+  it('--plan-tag prints the planned tag, or "paused", for one pull request of a version-file row, and writes nothing', async () => {
+    const release = { tagPrefix: 'v', parts: 4, versionFile: 'site-version.txt', workflow: 'milestone-release.yml', smokeJob: 'post-deploy-smoke', rollbackJob: 'rollback' }
+    const start = (files) => {
+      const github = new FakeGitHub({ pulls: [makePr({ labels: [], draft: true, title: 'Fix the binder page' })], files })
+      github.tags = ['v0.22.0.0', 'v0.22.0.1']
+      github.versionFile = '0.22.0.0'
+      return harness({ github, configOverrides: { repos: [{ slug: 'gorfednet/site', dir: 'site', mode: 'merge-only', reason: 'r', claudeReview: false, expectedChecks: ['c'], release, pausedIfChanged: ['db/migrations/'] }] } })
+    }
+    const h = start(['src/app.ts'])
+    assert.equal(await main(['--plan-tag', 'site', '7'], h.deps), 0)
+    assert.deepEqual(h.out, ['gorfednet/site#7: planned tag v0.22.0.2 ("Fix the binder page"); milestone-release.yml would deploy it. Read from this pull request\'s own files: the merge also pauses on a paused path merged since the last recorded deploy, and on any tracked paused path while no deploy is on record'])
+    assert.deepEqual(h.github.writes, [])
+    const p = start(['db/migrations/041.sql'])
+    assert.equal(await main(['--dry-run', '--plan-tag', 'site', '7'], p.deps), 0)
+    assert.match(p.out.join('\n'), /#7: paused: would merge and push no tag, because it changes db\/migrations\/041\.sql/)
+    assert.throws(() => parseArgs(['--live', '--plan-tag', 'site', '7']), /only reads/)
+    assert.throws(() => parseArgs(['--plan-tag', 'site', 'seven']), /pull request number/)
+    const plain = harness()
+    assert.equal(await main(['--plan-tag', 'site', '7'], plain.deps), 2)
+    assert.match(plain.out.join('\n'), /not a version-file row/)
+  })
+})
+
+// Row 1.181: 28 November 2026 a patch set expectedChecks to "ci-runner / test"; the check run is "test".
+describe('--check-patch', () => {
+  const merged = (number, sha) => ({ number, merged_at: '2026-11-07T12:00:00Z', head: { sha } })
+  const three = [merged(5, 's1'), merged(4, 's2'), merged(3, 's3')]
+  const check = async (patch, github) => {
+    const h = harness({ live: false, github })
+    const file = join(h.config.stateDir, '..', 'patch.json')
+    writeFileSync(file, JSON.stringify({ label: 'p', ...patch }))
+    const code = await main(['--check-patch', file], h.deps)
+    return { code, out: h.out.join('\n'), gh: github }
+  }
+  const slug = 'gorfednet/site'
+
+  it('passes a name that a merged pull request carried', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['test', 'check / check']) })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['test', 'check / check'] } } }, gh)
+    assert.equal(code, 0, out)
+    assert.match(out, /check-patch: 1 repo\(s\) name only checks that ran/)
+    assert.equal(gh.writes.length, 0)
+  })
+
+  it('refuses the 28 November value: the job is "test", no check run is "ci-runner / test"', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['test']) })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['ci-runner / test'] } } }, gh)
+    assert.equal(code, 1, out)
+    assert.match(out, /no merged pull request carried "ci-runner \/ test"/)
+  })
+
+  it('near miss: a prefix or the job name alone is refused', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['ci-runner / test']) })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['ci-runner', 'test', 'ci-runner / tes'] } } }, gh)
+    assert.equal(code, 1, out)
+    for (const n of ['ci-runner', 'test', 'ci-runner / tes']) assert.ok(out.includes(`carried "${n}"`), n)
+  })
+
+  it('accepts a name that ran on the newest merged PR only', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runsBySha: { s1: greenRuns(['trailers / trailers']), s2: greenRuns(['a']), s3: greenRuns(['a']) } })
+    const { code } = await check({ repos: { [slug]: { expectedChecks: ['trailers / trailers'] } } }, gh)
+    assert.equal(code, 0)
+  })
+
+  it('row 1.184: refuses a name renamed away on the newest PR, though 2 older ones carried it', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runsBySha: { s1: greenRuns(['new']), s2: greenRuns(['old']), s3: greenRuns(['old']) } })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['old'] } } }, gh)
+    assert.equal(code, 1, out)
+    assert.match(out, /"old" ran on an older sampled PR but not on the newest, #5/)
+    const allowed = await check({ repos: { [slug]: { expectedChecks: ['old'] } }, allowUnseen: { [slug]: ['old'] } }, gh)
+    assert.equal(allowed.code, 0, allowed.out)
+  })
+
+  it('row 1.184: the newest is the latest merge, not the most recently touched PR', async () => {
+    const at = (number, sha, merged_at) => ({ number, merged_at, head: { sha } })
+    // #3 merged first and carries "old", but was touched last, so it is listed first.
+    const pulls = [at(3, 's3', '2026-11-01T12:00:00Z'), at(5, 's1', '2026-11-07T12:00:00Z'), at(4, 's2', '2026-11-05T12:00:00Z')]
+    const gh = new FakeGitHub({ mergedPulls: pulls, runsBySha: { s1: greenRuns(['new']), s2: greenRuns(['old']), s3: greenRuns(['old']) } })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['old'] } } }, gh)
+    assert.equal(code, 1, out)
+    assert.match(out, /not on the newest, #5/)
+    const ok = await check({ repos: { [slug]: { expectedChecks: ['new'] } } }, gh)
+    assert.equal(ok.code, 0, ok.out)
+  })
+
+  it('row 1.184: the latest merge is found though 3 older PRs were touched after it', async () => {
+    const at = (number, sha, merged_at) => ({ number, merged_at, head: { sha } })
+    const pulls = [at(1, 'a', '2026-11-01T12:00:00Z'), at(2, 'b', '2026-11-02T12:00:00Z'), at(3, 'c', '2026-11-03T12:00:00Z'), at(9, 'n', '2026-11-09T12:00:00Z')]
+    const gh = new FakeGitHub({ mergedPulls: pulls, runsBySha: { a: greenRuns(['old']), b: greenRuns(['old']), c: greenRuns(['old']), n: greenRuns(['new']) } })
+    const r = await check({ repos: { [slug]: { expectedChecks: ['old'] } } }, gh)
+    assert.equal(r.code, 1, r.out)
+    assert.match(r.out, /not on the newest, #9/)
+  })
+
+  it('row 1.184: a low quota stops the check before it reads, as an error', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) })
+    gh.lowQuota = () => ({ remaining: 100, resetAt: '2026-10-09T13:00:00Z', resource: 'core' })
+    const { code, out } = await check({ repos: { [slug]: { expectedChecks: ['x'] } } }, gh)
+    assert.equal(code, 1, out)
+    assert.match(out, /could not check: GitHub quota low/)
+    assert.equal(gh.calls.filter((c) => c.name === 'listCheckRuns').length, 0)
+  })
+
+  it('row 1.184: it cannot be combined with --validate, --board, --plan-tag or --check-preflight', () => {
+    for (const other of [['--validate'], ['--board'], ['--plan-tag', 'site', '7'], ['--check-preflight']]) {
+      assert.throws(() => parseArgs(['--check-patch', 'p.json', ...other]), /--check-patch cannot be combined/, other.join(' '))
+    }
+  })
+
+  it('a repository with no merged pull request fails closed, and passes only with an explicit allowance', async () => {
+    const none = () => new FakeGitHub({ mergedPulls: [] })
+    const refused = await check({ repos: { [slug]: { expectedChecks: ['check / check'] } } }, none())
+    assert.equal(refused.code, 1, refused.out)
+    const allowed = await check({ repos: { [slug]: { expectedChecks: ['check / check'] } }, allowUnseen: { [slug]: ['check / check'] } }, none())
+    assert.equal(allowed.code, 0, allowed.out)
+    const other = await check({ repos: { [slug]: { expectedChecks: ['check / check'] } }, allowUnseen: { [slug]: ['other'] } }, none())
+    assert.equal(other.code, 1, other.out)
+  })
+
+  it('checks rows a patch adds, and ignores a patch that sets no expectedChecks', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) })
+    const bad = await check({ add: [{ slug: 'gorfednet/new', expectedChecks: ['y'] }] }, gh)
+    assert.equal(bad.code, 1, bad.out)
+    const none = await check({ repos: { [slug]: { live: true } } }, new FakeGitHub({ mergedPulls: [] }))
+    assert.equal(none.code, 0, none.out)
+  })
+
+  it('a patch that removes requireChecksAfterLabel samples every merged PR, not the labelled ones', async () => {
+    const gh = new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) })
+    const h = harness({ live: false, github: gh, configOverrides: { repos: [repoEntry({ requireChecksAfterLabel: true })] } })
+    const file = join(h.config.stateDir, '..', 'patch.json')
+    writeFileSync(file, JSON.stringify({ label: 'p', repos: { [slug]: { requireChecksAfterLabel: null, expectedChecks: ['x'] } } }))
+    assert.equal(await main(['--check-patch', file], h.deps), 0, h.out.join('\n'))
+    assert.deepEqual(gh.calls.filter((c) => c.name === 'listMergedPulls').map((c) => c.args), [[slug, 30]])
+  })
+
+  it('only reads: it cannot be combined with another action', () => {
+    assert.throws(() => parseArgs(['--check-patch', 'p.json', '--live']), /only reads/)
+  })
+})
+
+describe('--check-patch, round 4 (row 1.181)', () => {
+  const merged = (number, sha) => ({ number, merged_at: '2026-11-07T12:00:00Z', head: { sha } })
+  const three = [merged(5, 's1'), merged(4, 's2'), merged(3, 's3')]
+  const slug = 'gorfednet/site'
+  const run = (name, conclusion) => ({ name, status: 'completed', conclusion, started_at: '2026-10-09T12:00:00Z' })
+  const check = async (patch, github) => {
+    const h = harness({ live: false, github })
+    const file = join(h.config.stateDir, '..', 'patch.json')
+    writeFileSync(file, JSON.stringify({ label: 'p', ...patch }))
+    return { code: await main(['--check-patch', file], h.deps), out: h.out.join('\n') }
+  }
+
+  it('a name carried only by skipped or neutral runs is refused, a success run is accepted', async () => {
+    const skipped = new FakeGitHub({ mergedPulls: three, runs: [run('caller', 'skipped'), run('other', 'neutral')] })
+    const a = await check({ repos: { [slug]: { expectedChecks: ['caller', 'other'] } } }, skipped)
+    assert.equal(a.code, 1, a.out)
+    assert.match(a.out, /carried "caller"/)
+    assert.match(a.out, /carried "other"/)
+    const ok = await check({ repos: { [slug]: { expectedChecks: ['caller'] } } }, new FakeGitHub({ mergedPulls: three, runsBySha: { s1: [run('caller', 'success')], s2: [run('caller', 'skipped')], s3: [run('caller', 'skipped')] } }))
+    assert.equal(ok.code, 0, ok.out)
+    assert.match(ok.out, /"caller" on 1 of 3 sampled PRs/)
+  })
+
+  it('the refusal names allowUnseen and the sample', async () => {
+    const { out } = await check({ repos: { [slug]: { expectedChecks: ['nope'] } } }, new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) }))
+    assert.match(out, /"nope" on 0 of 3 sampled PRs/)
+    assert.match(out, /3 most recently merged PRs/)
+    assert.match(out, /allowUnseen/)
+  })
+
+  it('a non-array allowUnseen is refused cleanly, never thrown', async () => {
+    for (const bad of [{ [slug]: 5 }, { [slug]: 'check' }, { [slug]: [1] }, 'x', null, []]) {
+      const r = await check({ repos: { [slug]: { expectedChecks: ['x'] } }, allowUnseen: bad }, new FakeGitHub({ mergedPulls: three, runs: greenRuns(['x']) }))
+      assert.equal(r.code, 1, JSON.stringify(bad) + r.out)
+      assert.match(r.out, /could not check: allowUnseen must be/)
+    }
+  })
+})
+
+describe('--check-patch, row 1.192', () => {
+  const slug = 'gorfednet/site'
+  const at = (number, sha, merged_at, base = 'main') => ({ number, merged_at, head: { sha }, base: { ref: base } })
+  const check = async (patch, github) => {
+    const h = harness({ live: false, github })
+    const file = join(h.config.stateDir, '..', 'patch.json')
+    writeFileSync(file, JSON.stringify({ label: 'p', ...patch }))
+    return { code: await main(['--check-patch', file], h.deps), out: h.out.join('\n') }
+  }
+  const want = (n) => ({ repos: { [slug]: { expectedChecks: [n] } } })
+
+  it('reads the PR behind the default branch head, though 30 older ones were touched after it', async () => {
+    const old = Array.from({ length: 30 }, (_, i) => at(i + 1, `o${i}`, `2026-11-${String((i % 28) + 1).padStart(2, '0')}T12:00:00Z`))
+    const gh = new FakeGitHub({ mergedPulls: old, runs: greenRuns(['old']) })
+    gh.headPull = at(99, 'n', '2026-11-30T12:00:00Z')
+    gh.runsBySha = { n: greenRuns(['new']) }
+    const r = await check(want('new'), gh)
+    assert.equal(r.code, 0, r.out)
+    assert.match(r.out, /#99/)
+  })
+
+  it('ignores a merge into a non-default branch', async () => {
+    const gh = new FakeGitHub({
+      mergedPulls: [at(9, 'rel', '2026-11-09T12:00:00Z', 'release'), at(5, 'm', '2026-11-05T12:00:00Z')],
+      runsBySha: { rel: greenRuns(['rel-only']), m: greenRuns(['main-check']) },
+    })
+    const r = await check(want('main-check'), gh)
+    assert.equal(r.code, 0, r.out)
+    assert.doesNotMatch(r.out, /#9\b/)
+  })
+
+  it('a merged-date tie goes to the higher number, not the list order', async () => {
+    const t = '2026-11-07T12:00:00Z'
+    const gh = new FakeGitHub({ mergedPulls: [at(3, 's3', t), at(4, 's4', t)], runsBySha: { s3: greenRuns(['old']), s4: greenRuns(['new']) } })
+    const r = await check(want('new'), gh)
+    assert.equal(r.code, 0, r.out)
+  })
+
+  it('the stale line points to the name the newest PR carried, not to allowUnseen', async () => {
+    const t = (n) => at(n, `s${n}`, `2026-11-0${n}T12:00:00Z`)
+    const gh = new FakeGitHub({ mergedPulls: [t(5), t(4)], runsBySha: { s5: greenRuns(['renamed']), s4: greenRuns(['old']) } })
+    const r = await check(want('old'), gh)
+    assert.equal(r.code, 1, r.out)
+    assert.match(r.out, /use the name the newest carried \("renamed"\)/)
+    assert.doesNotMatch(r.out.split('\n').find((l) => l.includes('older sampled PR')) ?? '', /allowUnseen/)
+  })
+
+  it('a low quota stops right after the first call: a fresh client reads low only after a response', async () => {
+    const gh = new FakeGitHub({ mergedPulls: [at(5, 's5', '2026-11-05T12:00:00Z')], runs: greenRuns(['x']) })
+    gh.lowQuota = () => (gh.calls.length > 0 ? { remaining: 10, resetAt: 'soon' } : null)
+    const r = await check(want('x'), gh)
+    assert.match(r.out, /quota low.*stopped after the first call/)
+    assert.deepEqual(gh.calls.map((c) => c.name), ['getRepo'])
+  })
+
+  it('a missing default branch or a client without getMergedPullAtHead is an error, not a silent fallback', async () => {
+    const noBranch = new FakeGitHub({ mergedPulls: [at(5, 's5', '2026-11-05T12:00:00Z')], runs: greenRuns(['x']) })
+    noBranch.getRepo = async () => ({})
+    assert.match((await check(want('x'), noBranch)).out, /could not check: GitHub did not report a default branch/)
+    const old = new FakeGitHub({ mergedPulls: [at(5, 's5', '2026-11-05T12:00:00Z')], runs: greenRuns(['x']) })
+    old.getMergedPullAtHead = undefined
+    assert.match((await check(want('x'), old)).out, /could not check: the GitHub client cannot read the pull request behind the head commit/)
+  })
+
+  it('the head PR that is also in the pool is sampled once', async () => {
+    const head = at(9, 'n', '2026-11-09T12:00:00Z')
+    const gh = new FakeGitHub({ mergedPulls: [at(4, 'a', '2026-11-04T12:00:00Z'), head, at(3, 'b', '2026-11-03T12:00:00Z')], runs: greenRuns(['x']) })
+    gh.headPull = head
+    const r = await check(want('x'), gh)
+    assert.equal(r.code, 0, r.out)
+    assert.match(r.out, /last 3 merged: #9, #4, #3/)
+  })
+
+  it('a label row whose head PR lacks the ready label starts from the newest labelled merge', async () => {
+    const lab = (pr) => ({ ...pr, labels: [{ name: 'ready-to-merge' }] })
+    const gh = new FakeGitHub({ mergedPulls: [lab(at(4, 'a', '2026-11-04T12:00:00Z'))], runsBySha: { n: greenRuns(['unlabelled-only']), a: greenRuns(['gate']) } })
+    gh.headPull = at(9, 'n', '2026-11-09T12:00:00Z')
+    const r = await check({ repos: { [slug]: { expectedChecks: ['gate'], requireChecksAfterLabel: true } } }, gh)
+    assert.equal(r.code, 0, r.out)
+    assert.doesNotMatch(r.out, /#9\b/)
+  })
+})
+
+describe('github client: row 1.192 reads against a stubbed fetch', () => {
+  const slug = 'gorfednet/site'
+  const stub = (routes) => {
+    const urls = []
+    const fetchImpl = async (url) => {
+      urls.push(url.replace('https://api.github.com', ''))
+      const hit = routes.find(([m]) => url.includes(m))
+      return { ok: true, status: 200, headers: new Map(), text: async () => JSON.stringify(hit ? hit[1] : []) }
+    }
+    return { gh: createGitHubClient({ token: TOKEN, fetchImpl }), urls }
+  }
+  const pr = (number, merged_at, base = 'main', extra = {}) => ({ number, merged_at, base: { ref: base }, ...extra })
+
+  it('getMergedPullAtHead asks for the branch, keeps merged PRs into that branch and takes the newest', async () => {
+    const { gh, urls } = stub([['/commits/main/pulls', [pr(7, null), pr(8, '2026-11-08T00:00:00Z', 'release'), pr(5, '2026-11-05T00:00:00Z'), pr(6, '2026-11-06T00:00:00Z')]]])
+    assert.equal((await gh.getMergedPullAtHead(slug, 'main')).number, 6)
+    assert.deepEqual(urls, [`/repos/${slug}/commits/main/pulls?per_page=10`])
+  })
+
+  it('getMergedPullAtHead gives null when the head is no PR merge, and refuses a non-array', async () => {
+    assert.equal(await stub([['/commits/main/pulls', []]]).gh.getMergedPullAtHead(slug, 'main'), null)
+    await assert.rejects(stub([['/commits/main/pulls', { message: 'x' }]]).gh.getMergedPullAtHead(slug, 'main'), /expected an array/)
+  })
+
+  it('listMergedPulls keeps only the base branch, and with a label only labelled ones', async () => {
+    const lab = { labels: [{ name: 'ready-to-merge' }] }
+    const page = [pr(9, '2026-11-09T00:00:00Z', 'release', lab), pr(8, '2026-11-08T00:00:00Z', 'main'), pr(7, '2026-11-07T00:00:00Z', 'main', lab), pr(6, null, 'main', lab)]
+    const all = await stub([['/pulls?state=closed', page]]).gh.listMergedPulls(slug, 30, undefined, 'main')
+    assert.deepEqual(all.map((p) => p.number), [8, 7])
+    const labelled = await stub([['/pulls?state=closed', page]]).gh.listMergedPulls(slug, 30, 'ready-to-merge', 'main')
+    assert.deepEqual(labelled.map((p) => p.number), [7])
+    assert.deepEqual((await stub([['/pulls?state=closed', page]]).gh.listMergedPulls(slug, 30)).map((p) => p.number), [9, 8, 7])
+  })
+
+  it('a real client end to end: the first sampled PR is the one behind the head', async () => {
+    const head = pr(99, '2026-11-30T00:00:00Z', 'main', { head: { sha: 'n' } })
+    const old = pr(1, '2026-11-01T00:00:00Z', 'main', { head: { sha: 'o' } })
+    const runs = (name) => ({ check_runs: [{ name, status: 'completed', conclusion: 'success', started_at: '2026-11-01T00:00:00Z' }] })
+    const { gh } = stub([
+      [`/repos/${slug}/commits/main/pulls`, [head]],
+      [`/repos/${slug}/pulls?state=closed`, [old]],
+      ['/commits/n/check-runs', runs('new')],
+      ['/commits/o/check-runs', runs('old')],
+      ['/commits/n/status', { statuses: [] }],
+      ['/commits/o/status', { statuses: [] }],
+      [`/repos/${slug}`, { default_branch: 'main' }],
+    ])
+    const [r] = await checkPatchedNames({ patch: { repos: { [slug]: { expectedChecks: ['new'] } } }, config: {}, github: gh })
+    assert.deepEqual(r.sampled, [99, 1])
+    assert.equal(r.ok, true, JSON.stringify(r))
   })
 })

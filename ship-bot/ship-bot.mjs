@@ -14,6 +14,9 @@
  *   node ship-bot.mjs --check-preflight    run the config's preflight steps once and print pass or fail per step
  *                                          (preflight-launchd.sh runs this inside a LaunchAgent)
  *   node ship-bot.mjs --repo MoonMan       only this repo (repeatable)
+ *   node ship-bot.mjs --plan-tag <name> <pr>
+ *                                          print the tag a version-file row (release.parts 4) would push for that
+ *                                          pull request's merge, or "paused"; reads only
  *   node ship-bot.mjs --unblock MoonMan    clear a block left by a failed deploy
  *   node ship-bot.mjs --unblock MoonMan --deployed <sha>
  *                                          clear a paused deploy's block once that commit was deployed by hand
@@ -22,7 +25,8 @@
  *                                          when the full sha is on the default branch and not behind the recorded one.
  *                                          --live-id is the current release's id from `site-deploy.sh list`; it must
  *                                          end in that sha or nothing is recorded. A blocked repo stays --unblock;
- *                                          a repo with pausedIfChanged or onlyIfChanged steps is refused.
+ *                                          a repo with onlyIfChanged steps is refused, and one with pausedIfChanged
+ *                                          paths only when none of them changed since its recorded deploy.
  *   node ship-bot.mjs --config <path>      default ~/.ship-bot/config.json
  *   node ship-bot.mjs --verbose            also print why each PR was ignored
  *   node ship-bot.mjs --rotate-log <path>  first move <path> to <path>.1 if it is over 5 MB
@@ -43,7 +47,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BOARD_FILE, formatBoard, readBoard, writeBoard } from './lib/board.mjs'
-import { runOnce, selectRepos } from './lib/bot.mjs'
+import { plannedTag, runOnce, selectRepos } from './lib/bot.mjs'
+import { pauseReason, pausedPathsDrift, pausingFiles } from './lib/deploy.mjs'
 import { ping as heartbeat } from './lib/heartbeat.mjs'
 import { ConfigError, expandHome, loadConfig, validateConfig } from './lib/config.mjs'
 import { mintInstallationToken } from './lib/app-auth.mjs'
@@ -54,13 +59,20 @@ import { Redactor } from './lib/redact.mjs'
 import { realRunner, succeeded } from './lib/runner.mjs'
 import { rotateLog } from './lib/logs.mjs'
 import { STATE_VERSION, StateStore, acquireLock, lockPath } from './lib/state.mjs'
-import { beginProbationPass, currentVersion, findBotHome, judgeHealth, recoverSwapping, settleProbation } from './lib/install.mjs'
+import { beginProbationPass, currentVersion, findBotHome, judgeHealth, recoverSwapping, settleProbation, versionRefusesConfig } from './lib/install.mjs'
 import { isMain } from './lib/isMain.mjs'
-import { formatValidation, validateExpectedChecks } from './lib/validate.mjs'
+import { isTagRunOf, tagDeployStatus, tagRulesetProblems } from './lib/release.mjs'
+import { checkPatchedNames, formatPatchCheck, formatValidation, validateExpectedChecks } from './lib/validate.mjs'
 
 const USAGE =
   'usage: ship-bot.mjs [--dry-run | --live] [--once] [--repo <name>]... [--config <path>] [--verbose] [--unblock <name> [--deployed <sha>]] [--rotate-log <path>] [--summary-json]\n' +
   '       ship-bot.mjs --record-deployed <name> <sha> --live-id <release id>\n' +
+  '       ship-bot.mjs --seed-deployed <name> <sha>      (a tag-deploy row only: first record of what is live)\n' +
+  '       ship-bot.mjs --check-rollback <version sha>    (read-only: would that installed version accept the live config?)\n' +
+  '       ship-bot.mjs --check-paused-paths <name>       (read-only: does the literal pausedIfChanged list match the repository?)\n' +
+  '       ship-bot.mjs --check-patch <patch.json>        (read-only: does every expectedChecks name the patch sets gate on the newest merged PR?)\n' +
+  '       ship-bot.mjs --check-tag-ruleset <name>        (read-only: does a ruleset stop a writer pushing a release tag?)\n' +
+  '       ship-bot.mjs --plan-tag <name> <pull request number>\n' +
   '       ship-bot.mjs --set-live true|false | --set-repo-live <slug> true|false | --validate [--repo <name>]... | --check-preflight | --self-test | --board'
 
 const parseBool = (flag, v) => {
@@ -78,11 +90,17 @@ export function parseArgs(argv) {
     unblock: undefined,
     deployed: undefined,
     recordDeployed: undefined,
+    seedDeployed: undefined,
+    checkRollback: undefined,
+    checkPausedPaths: undefined,
+    checkTagRuleset: undefined,
+    planTag: undefined,
     liveId: undefined,
     rotateLog: undefined,
     setLive: undefined,
     setRepoLive: undefined,
     validate: false,
+    checkPatch: undefined,
     checkPreflight: false,
     selfTest: false,
     board: false,
@@ -110,16 +128,27 @@ export function parseArgs(argv) {
       if (args.recordDeployed) throw new Error('--record-deployed can be given once')
       const name = value()
       args.recordDeployed = { name, sha: value() }
-    } else if (flag === '--live-id') {
+    } else if (flag === '--seed-deployed') {
+      if (args.seedDeployed) throw new Error('--seed-deployed can be given once')
+      const name = value()
+      args.seedDeployed = { name, sha: value() }
+    } else if (flag === '--check-rollback') args.checkRollback = value()
+    else if (flag === '--check-paused-paths') args.checkPausedPaths = value()
+    else if (flag === '--check-tag-ruleset') args.checkTagRuleset = value()
+    else if (flag === '--live-id') {
       if (args.liveId !== undefined) throw new Error('--live-id can be given once')
       args.liveId = value()
     }
-    else if (flag === '--rotate-log') args.rotateLog = value()
+    else if (flag === '--plan-tag') {
+      const name = value()
+      args.planTag = { name, number: Number(value()) }
+    } else if (flag === '--rotate-log') args.rotateLog = value()
     else if (flag === '--set-live') args.setLive = parseBool(flag, value())
     else if (flag === '--set-repo-live') {
       const slug = value()
       args.setRepoLive = { slug, live: parseBool(flag, value()) }
     } else if (flag === '--validate') args.validate = true
+    else if (flag === '--check-patch') args.checkPatch = value()
     else if (flag === '--check-preflight') args.checkPreflight = true
     else if (flag === '--self-test') args.selfTest = true
     else if (flag === '--board') args.board = true
@@ -134,7 +163,14 @@ export function parseArgs(argv) {
   // It writes state whatever the mode, and main() runs these others first and would drop it without a word.
   if (args.recordDeployed && args.mode === 'dry-run') throw new Error('--record-deployed writes the state file; it has no dry run')
   if (args.recordDeployed && (args.setLive !== undefined || args.setRepoLive || args.selfTest)) throw new Error('--record-deployed cannot be combined with --set-live, --set-repo-live or --self-test')
+  if (args.seedDeployed && (args.unblock || args.recordDeployed || args.deployed !== undefined || args.mode === 'dry-run' || args.setLive !== undefined || args.setRepoLive || args.selfTest || args.planTag)) throw new Error('--seed-deployed writes the state file on its own: no --unblock, --record-deployed, --deployed, --dry-run, --set-live, --set-repo-live, --self-test or --plan-tag with it')
+  if (args.checkTagRuleset && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed || args.checkRollback || args.checkPausedPaths)) throw new Error('--check-tag-ruleset only reads; it takes no other action')
+  if (args.checkPausedPaths && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed || args.checkRollback)) throw new Error('--check-paused-paths only reads; it takes no other action')
+  if (args.checkRollback && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed)) throw new Error('--check-rollback only reads; it takes no other action')
+  if (args.checkPatch && (args.setLive !== undefined || args.setRepoLive || args.selfTest || args.mode === 'live' || args.unblock || args.recordDeployed || args.seedDeployed || args.checkRollback || args.checkPausedPaths || args.checkTagRuleset)) throw new Error('--check-patch only reads; it takes no other action')
+  if (args.checkPatch && (args.validate || args.board || args.planTag || args.checkPreflight)) throw new Error('--check-patch cannot be combined with --validate, --board, --plan-tag or --check-preflight')
   if (args.liveId !== undefined && !args.recordDeployed) throw new Error('--live-id is only for --record-deployed')
+  if (args.planTag && (args.mode === 'live' || !Number.isSafeInteger(args.planTag.number) || args.planTag.number <= 0)) throw new Error('--plan-tag takes a repo name and a pull request number, and only reads; it cannot be used with --live')
   args.mode ??= 'dry-run'
   return args
 }
@@ -201,6 +237,7 @@ export async function main(argv, overrides = {}) {
     }
   }
 
+  if (args.checkRollback) return checkRollback(expandHome(args.config), args.checkRollback, deps)
   if (args.selfTest) return selfTest(expandHome(args.config), deps)
   if (args.setLive !== undefined) return setLive(expandHome(args.config), args.setLive, deps)
   if (args.setRepoLive) return setRepoLive(expandHome(args.config), args.setRepoLive, deps)
@@ -215,10 +252,15 @@ export async function main(argv, overrides = {}) {
     }
 
     if (args.unblock) return unblock(config, args.unblock, deps, args.deployed)
+    if (args.checkTagRuleset) return checkTagRuleset(config, args.checkTagRuleset, deps, print)
+    if (args.checkPausedPaths) return checkPausedPaths(config, args.checkPausedPaths, deps, print)
+    if (args.seedDeployed) return seedDeployed(config, args.seedDeployed, deps, print)
     if (args.recordDeployed) return recordDeployed(config, args.recordDeployed, args.liveId, deps, print)
+    if (args.planTag) return planTag(config, args.planTag, deps, print)
     if (args.checkPreflight) return checkPreflight(config, deps)
     if (args.board) return showBoard(config, deps)
     if (args.validate) return validate(config, args, deps, print)
+    if (args.checkPatch) return checkPatch(config, args.checkPatch, deps, print)
 
     // Read again on every pass, so "live": false stops a running bot's merges
     // and deploys at its next pass. --live with "live": false does not refuse:
@@ -279,7 +321,7 @@ async function selfTest(configPath, deps) {
  * version whose passes keep dying is rolled back: `{marker: null, ended: true}`
  * says the link is back at the version before it, and this pass must end.
  */
-function readProbation(home, print, deps, { count = true } = {}) {
+function readProbation(home, print, deps, { count = true, configPath } = {}) {
   let marker
   try {
     const read = recoverSwapping({ home })
@@ -294,7 +336,7 @@ function readProbation(home, print, deps, { count = true } = {}) {
   if (!count) return { marker }
   const who = `self-install ${short(marker.sha)}`
   try {
-    const r = beginProbationPass({ home, sha: marker.sha, now: deps.clock.now() })
+    const r = beginProbationPass({ home, sha: marker.sha, now: deps.clock.now(), configPath })
     if (r.outcome === 'started') return { marker: r.marker }
     if (r.outcome === 'rolled-back') {
       print('error', `${who}: ${r.refused === false ? '' : 'unhealthy: '}${r.reason}; rolled back${r.refused === false ? ' without refusing it' : ''} before this pass did anything, and the next pass runs ${short(marker.from)}`)
@@ -314,11 +356,11 @@ function readProbation(home, print, deps, { count = true } = {}) {
 }
 
 /** The health check of a version on probation: this pass is the evidence, and an unhealthy one puts the link back. */
-function settleHealth(home, marker, pass, deps, print) {
+function settleHealth(home, marker, pass, deps, print, configPath) {
   const who = `self-install ${short(marker.sha)}`
   try {
     const { verdict, reason, newErrors } = judgeHealth(marker, pass)
-    const r = settleProbation({ home, sha: marker.sha, verdict, reason, newErrors, now: deps.clock.now() })
+    const r = settleProbation({ home, sha: marker.sha, verdict, reason, newErrors, now: deps.clock.now(), configPath })
     if (r.outcome === 'healthy') print('info', `${who}: health OK`)
     else if (r.outcome === 'undecided') print('info', `${who}: health undecided: ${r.reason}`)
     else if (r.outcome === 'superseded') print('info', `${who}: ${r.reason}`)
@@ -347,8 +389,8 @@ async function onePass(loaded, args, deps, print) {
       if (lock.ok) {
         try {
           const home = deps.botHome(loaded)
-          const probation = home ? readProbation(home, print, deps).marker : null
-          if (probation) settleHealth(home, probation, { refusedGates: true }, deps, print)
+          const probation = home ? readProbation(home, print, deps, { configPath: args.configPath }).marker : null
+          if (probation) settleHealth(home, probation, { refusedGates: true }, deps, print, args.configPath)
         } finally {
           lock.release()
         }
@@ -370,7 +412,7 @@ async function onePass(loaded, args, deps, print) {
   const home = live ? deps.botHome(config) : null
   // A pass over named repos only is no evidence about the rest, so it settles nothing and counts no start.
   const judged = args.repos.length === 0
-  const { marker: probation, ended } = home ? readProbation(home, print, deps, { count: judged }) : { marker: null }
+  const { marker: probation, ended } = home ? readProbation(home, print, deps, { count: judged, configPath: args.configPath }) : { marker: null }
   if (ended) {
     // The version was rolled back before this pass began: it does no work as the version just judged.
     print('error', 'pass ended: this version was rolled back; nothing is checked, readied or merged by it')
@@ -442,7 +484,7 @@ async function onePass(loaded, args, deps, print) {
   } finally {
     const { summary } = pass
     if (probation && judged) {
-      settleHealth(home, probation, { code: pass.code, authOk: pass.authOk, threw: pass.threw, quota: summary.quota, freshness: summary.freshness, latest: summary.latest, repoErrors: summary.repoErrors }, deps, print)
+      settleHealth(home, probation, { code: pass.code, authOk: pass.authOk, threw: pass.threw, quota: summary.quota, freshness: summary.freshness, latest: summary.latest, repoErrors: summary.repoErrors }, deps, print, args.configPath)
     }
     // `undecided`: the pass stopped short of every repo (a quota pause) or could not read GitHub's main.
     const undecided = summary.quota ? 'a GitHub quota pause' : pass.code === 0 && summary.freshness === 'unknown' ? "the install's freshness could not be read" : null
@@ -679,6 +721,45 @@ async function validate(config, args, deps, print) {
   return results.every((r) => r.ok) ? 0 : 1
 }
 
+/**
+ * `--check-patch <patch.json>` (rows 1.181, 1.184, 1.192): read-only. Every expectedChecks name a patch sets must be carried
+ * by the newest pull request merged into the default branch (the one behind its head commit, else the newest by merge date). patch-config.mjs runs it before it writes anything.
+ */
+async function checkPatch(config, patchPath, deps, print) {
+  let patch
+  try {
+    patch = JSON.parse(readFileSync(expandHome(patchPath), 'utf8'))
+  } catch (cause) {
+    deps.out(`ship-bot: cannot read the patch: ${cause.message}`)
+    return 2
+  }
+  const auth = await readAuth(config, deps, print)
+  if (!auth) return 1
+  const results = await checkPatchedNames({ patch, config, github: guardWrites(deps.makeGithub(auth.token)) })
+  deps.out(new Redactor([auth.token]).apply(formatPatchCheck(results)))
+  return results.every((r) => r.ok) ? 0 : 1
+}
+
+/** `--plan-tag <name> <pr>`: what a version-file row would tag for one real pull request, or "paused". Read-only, whatever the pull request's gates say. */
+async function planTag(config, { name, number }, deps, print) {
+  let repo
+  try {
+    ;[repo] = selectRepos(config.repos, [name])
+  } catch (cause) {
+    deps.out(`ship-bot: ${cause.message}`)
+    return 2
+  }
+  if (repo.release?.parts !== 4) {
+    deps.out(`ship-bot: ${repo.slug} is not a version-file row (release.parts 4), so there is no tag to plan this way`)
+    return 2
+  }
+  const auth = await readAuth(config, deps, print)
+  if (!auth) return 1
+  const github = guardWrites(deps.makeGithub(auth.token))
+  deps.out(`${repo.slug}#${number}: ${await plannedTag(github, repo, await github.getPull(repo.slug, number))}`)
+  return 0
+}
+
 function unblock(config, name, deps, deployed) {
   let repo
   try {
@@ -692,7 +773,13 @@ function unblock(config, name, deps, deployed) {
   // holds the lock: it leaves a request file, which the next pass applies right after loading state.
   const lock = acquireLock(lockPath(config.stateDir))
   if (!lock.ok) {
-    const current = JSON.parse(existsSync(join(config.stateDir, 'state.json')) ? readFileSync(join(config.stateDir, 'state.json'), 'utf8') : '{}').repos?.[repo.slug]?.blocked
+    const onDisk = JSON.parse(existsSync(join(config.stateDir, 'state.json')) ? readFileSync(join(config.stateDir, 'state.json'), 'utf8') : '{}').repos?.[repo.slug]
+    const current = onDisk?.blocked
+    // A recorded tag deploy is given up only under the lock: the running pass may be settling it right now.
+    if (!current && onDisk?.tagDeploy) {
+      deps.out(`${repo.slug}: a pass is running (${lock.holder}) and the deploy of ${onDisk.tagDeploy.tag} is on record; nothing was changed. Run it again when the pass ends.`)
+      return 2
+    }
     if (!current) {
       deps.out(`${repo.slug} is not blocked.`)
       return 0
@@ -710,15 +797,18 @@ function unblock(config, name, deps, deployed) {
   try {
     const state = new StateStore(join(config.stateDir, 'state.json')).load()
     const rs = state.repo(repo.slug)
+    const gaveUp = tagDeployToBlock(rs, deps.clock.now())
     if (!rs.blocked) {
       deps.out(`${repo.slug} is not blocked.`)
       return 0
     }
+    // Nothing is saved on a refusal, so a refused --deployed leaves a recorded tag deploy as it was.
     const refused = pausedRefusal(repo, rs.blocked, deployed)
     if (refused) {
       deps.out(refused)
       return 2
     }
+    if (gaveUp) deps.out(`${repo.slug}: ${gaveUp}`)
     deps.out(`unblocking ${repo.slug} (was: ${rs.blocked.reason})`)
     const recorded = clearBlock(rs, deps.clock.now(), deployed)
     if (recorded) deps.out(`${repo.slug}: recorded ${recorded.slice(0, 7)} as deployed (the commit a person deployed by hand); the next release diffs from there`)
@@ -727,6 +817,21 @@ function unblock(config, name, deps, deployed) {
   } finally {
     lock.release()
   }
+}
+
+/**
+ * The exit for a tag deploy that never settles (a run that was deleted or never ends, a row that lost its
+ * workflow): `--unblock` turns the record into an ordinary block naming the tag and the run, which the same
+ * command then lifts. Nothing is recorded as live unless `--deployed` names the tagged commit. Returns what it
+ * gave up, or null when there was no record or the repository is already blocked.
+ */
+export function tagDeployToBlock(rs, now) {
+  const d = rs.tagDeploy
+  if (!d || rs.blocked) return null
+  const what = `gave up watching the deploy of ${d.tag} (#${d.pr}, ${d.runId ? `run ${d.runId}` : 'no run found'}) on ${short(d.mergeSha)}; its outcome was not read, so check what is live`
+  rs.blocked = { reason: what, at: now.toISOString(), pr: d.pr, failedSha: d.mergeSha }
+  delete rs.tagDeploy
+  return what
 }
 
 const unblockDir = (stateDir) => join(stateDir, 'unblock')
@@ -822,6 +927,198 @@ export async function recordRefusal(github, slug, sha, recorded) {
 }
 
 /**
+ * `--check-rollback <version sha>`: before moving `app` back by hand, would that installed version load the live
+ * config? Read-only. Exit 0 yes, 2 no (and why). A rollback to a build from before plan row 1.109c would refuse the
+ * BinderCurve row's `release` and `pausedIfChanged` and stop every pass.
+ */
+function checkRollback(configPath, sha, deps) {
+  const home = dirname(configPath)
+  if (!/^[0-9a-f]{7,64}$/.test(sha) && !/^[\w.-]+$/.test(sha)) {
+    deps.out(`--check-rollback ${String(sha).slice(0, 40)} is not an installed version name.`)
+    return 2
+  }
+  if (!existsSync(join(home, 'versions', sha))) {
+    deps.out(`no installed version ${sha} under ${join(home, 'versions')}. Nothing was changed.`)
+    return 2
+  }
+  // Nothing to load is no pass: a mistyped --config must not read as "the older build accepts it".
+  if (!existsSync(configPath)) {
+    deps.out(`no config file at ${configPath}, so there is nothing to check the version against. Nothing was changed.`)
+    return 1
+  }
+  const refused = versionRefusesConfig({ home, sha, configPath })
+  deps.out(refused ? `${refused}. Do not move the app link back to it.` : `version ${sha.slice(0, 7)} accepts ${configPath}.`)
+  return refused ? 2 : 0
+}
+
+/**
+ * `--check-tag-ruleset <repo>`: a tag-deploy row deploys on a tag push, so who may create `vX.Y.Z.W` is who may deploy
+ * (plan rows 1.109 and 1.173). Read-only. Exit 0 the ruleset is in place, 2 it is missing or too loose (each problem
+ * named), 1 it could not be read: never a pass. The owner creates the ruleset; the bot only checks.
+ */
+async function checkTagRuleset(config, name, deps, print) {
+  let repo
+  try {
+    ;[repo] = selectRepos(config.repos, [name])
+  } catch (cause) {
+    deps.out(`ship-bot: ${cause.message}`)
+    return 2
+  }
+  if (repo.release?.parts !== 4) {
+    deps.out(`${repo.slug}: is not a tag-deploy row (release.parts 4).`)
+    return 2
+  }
+  const appId = config.githubApp?.appId
+  if (!Number.isInteger(appId)) {
+    deps.out(`${repo.slug}: the config has no githubApp.appId, so the ruleset cannot be checked against ship-bot's App.`)
+    return 1
+  }
+  const auth = await readAuth(config, deps, print)
+  if (!auth) {
+    deps.out(`${repo.slug}: no GitHub token, so nothing was checked.`)
+    return 1
+  }
+  let rulesets
+  try {
+    rulesets = await deps.makeGithub(auth.token).listRulesets(repo.slug)
+  } catch (cause) {
+    deps.out(`${repo.slug}: GitHub would not list the rulesets (${new Redactor([auth.token]).apply(String(cause.message)).slice(0, 300)}). Nothing was checked, and an unread ruleset is not a pass.`)
+    return 1
+  }
+  // GitHub returns `bypass_actors` only to a caller who can administer the ruleset. Without it the list is hidden, not empty: nothing can be verified.
+  const hidden = rulesets.filter((r) => r?.target === 'tag' && r.enforcement === 'active' && !Array.isArray(r.bypass_actors))
+  if (hidden.length) {
+    deps.out(`${repo.slug}: GitHub hid the bypass list of ${hidden.map((r) => `"${r.name ?? r.id}"`).join(', ')}, so who may create the tag cannot be checked. The token needs Administration: read on the repository (ship-bot's App lacks it); nothing was checked, and this is not a pass.`)
+    return 1
+  }
+  const problems = tagRulesetProblems(rulesets, repo.release, appId)
+  for (const p of problems) deps.out(`${repo.slug}: ${p}.`)
+  if (problems.length) return 2
+  deps.out(`${repo.slug}: a tag ruleset covers ${repo.release.tagPrefix}X.Y.Z.W tags, with creation, update and deletion restricted to ship-bot's App (${appId}) and the admins.`)
+  return 0
+}
+
+/**
+ * `--check-paused-paths <repo>`: the literal Dockerfile and compose list a version-file row pauses on, against the
+ * repository's default branch (plan row 1.173). Read-only. Exit 0 matches, 2 drifted (every file named), 1 could not
+ * check, which is never a pass: a tree GitHub cut short or an empty one proves nothing.
+ */
+async function checkPausedPaths(config, name, deps, print) {
+  let repo
+  try {
+    ;[repo] = selectRepos(config.repos, [name])
+  } catch (cause) {
+    deps.out(`ship-bot: ${cause.message}`)
+    return 2
+  }
+  if (repo.release?.parts !== 4 || !repo.pausedIfChanged?.length) {
+    deps.out(`${repo.slug}: has no version-file pausedIfChanged list to check.`)
+    return 2
+  }
+  const auth = await readAuth(config, deps, print)
+  if (!auth) {
+    deps.out(`${repo.slug}: no GitHub token, so nothing was checked.`)
+    return 1
+  }
+  const github = deps.makeGithub(auth.token)
+  let paths
+  try {
+    const branch = (await github.getRepo(repo.slug))?.default_branch
+    paths = branch ? await github.listTreePaths(repo.slug, branch) : null
+  } catch (cause) {
+    deps.out(`${repo.slug}: GitHub could not list the files (${new Redactor([auth.token]).apply(String(cause.message)).slice(0, 300)}). Nothing was checked.`)
+    return 1
+  }
+  if (!paths || paths.length === 0) {
+    deps.out(`${repo.slug}: GitHub's file list is missing, empty or cut short, so the pausedIfChanged list cannot be checked.`)
+    return 1
+  }
+  const { unlisted, dead, deadNot } = pausedPathsDrift(paths, repo.pausedIfChanged, repo.notDeployFiles ?? [])
+  for (const f of unlisted) deps.out(`${repo.slug}: ${f} is a Dockerfile or compose file that neither pausedIfChanged nor notDeployFiles lists: a merge changing it pauses until the list gets an entry.`)
+  for (const p of dead) deps.out(`${repo.slug}: pausedIfChanged lists ${p}, which matches no file: it never pauses.`)
+  for (const p of deadNot) deps.out(`${repo.slug}: notDeployFiles lists ${p}, which matches no file: remove it.`)
+  if (unlisted.length || dead.length || deadNot.length) return 2
+  const nd = repo.notDeployFiles ?? []
+  deps.out(`${repo.slug}: pausedIfChanged matches the repository (${repo.pausedIfChanged.length} entries, ${paths.length} files read${nd.length ? `; notDeployFiles clears ${nd.length}: ${nd.join(', ')}` : ''}).`)
+  return 0
+}
+
+/**
+ * `--seed-deployed <repo> <sha>`: the first record of what is live, for a tag-deploy row (release.parts 4).
+ * `--record-deployed` refuses such a row with no record, and with none every tracked path counts as changed, so the
+ * first flipped merge would pause and push no tag. The proof is the tag's own workflow: a finished run of
+ * `release.workflow` pushed on a `<tagPrefix>X.Y.Z.W` tag at exactly this commit whose jobs read `deployed`
+ * (smoke passed, no rollback), and the commit is on the default branch. Seeds only when nothing is on record, and
+ * only when nothing is blocked or in flight. Exit 0 seeded (or already), 2 refused, 1 could not check.
+ */
+async function seedDeployed(config, { name, sha: given }, deps, print) {
+  let repo
+  try {
+    ;[repo] = selectRepos(config.repos, [name])
+  } catch (cause) {
+    deps.out(`ship-bot: ${cause.message}`)
+    return 2
+  }
+  const refuse = (why, code = 2) => {
+    deps.out(`${repo.slug}: ${why} Nothing was changed.`)
+    return code
+  }
+  if (repo.release?.parts !== 4) return refuse('--seed-deployed is for a tag-deploy row (release.parts 4); other rows use --record-deployed with --live-id.')
+  const sha = fullSha(String(given).toLowerCase())
+  if (!sha) return refuse(`--seed-deployed ${String(given).slice(0, 40)} is not a full 40-character commit sha.`)
+  const lock = acquireLock(lockPath(config.stateDir))
+  if (!lock.ok) return refuse(`a pass is running (${lock.holder}); run this again once it ends.`, 1)
+  try {
+    const state = new StateStore(join(config.stateDir, 'state.json')).load()
+    const rs = state.repo(repo.slug)
+    if (rs.tagDeploy) return refuse(`the deploy of ${rs.tagDeploy.tag} is still out with its workflow; the bot records it when the run ends.`)
+    if (rs.deployInProgress) return refuse('a deploy is on record as in progress; the next live pass settles it.')
+    if (rs.blocked) return refuse(`blocked (${rs.blocked.reason}). A block is lifted, and its deploy recorded, with: ship-bot --unblock ${repo.name} --deployed <sha>.`)
+    if (rs.lastDeployedSha === sha) {
+      deps.out(`${repo.slug}: ${sha.slice(0, 7)} is already the recorded deploy.`)
+      return 0
+    }
+    if (rs.lastDeployedSha) return refuse(`a deploy is already on record (${String(rs.lastDeployedSha).slice(0, 7)}); --seed-deployed only seeds an empty record. Later deploys are recorded by the bot, or by --unblock --deployed.`)
+    const auth = await readAuth(config, deps, print)
+    if (!auth) return refuse('no GitHub token, so the commit could not be checked.', 1)
+    const github = guardWrites(deps.makeGithub(auth.token))
+    const redact = new Redactor([auth.token])
+    let refused
+    try {
+      refused = await recordRefusal(github, repo.slug, sha, undefined)
+      if (!refused) {
+        const proof = await tagDeployProof(github, repo, sha)
+        if (proof.problem) refused = proof.problem
+        else deps.out(`${repo.slug}: ${proof.tag} (run ${proof.runId}) deployed ${sha.slice(0, 7)}: ${repo.release.smokeJob} passed and ${repo.release.rollbackJob} did not run.`)
+      }
+    } catch (cause) {
+      return refuse(`GitHub could not prove ${sha.slice(0, 7)} (${redact.apply(String(cause.message)).slice(0, 300)}).`, 1)
+    }
+    if (refused) return refuse(`${refused}.`)
+    rs.lastDeployedSha = sha
+    state.save()
+    deps.out(`${repo.slug}: seeded ${sha.slice(0, 7)} as the deployed commit; the next merge diffs from there`)
+    return 0
+  } finally {
+    lock.release()
+  }
+}
+
+/** A finished tag-push run of the row's workflow at `sha` that ended `deployed`, or the reason there is none. */
+async function tagDeployProof(github, repo, sha) {
+  const { workflow, tagPrefix } = repo.release
+  const tagName = new RegExp(`^${tagPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d+\\.\\d+\\.\\d+\\.\\d+$`)
+  const runs = (await github.listWorkflowRuns(repo.slug, sha)).filter((r) => isTagRunOf(r, workflow) && tagName.test(String(r.head_branch)) && r.head_sha === sha)
+  if (runs.length === 0) return { problem: `no ${workflow} run was pushed on a ${tagPrefix}X.Y.Z.W tag at ${sha.slice(0, 7)}, so nothing proves that commit was deployed` }
+  const finished = runs.filter((r) => r.status === 'completed')
+  if (finished.length === 0) return { problem: `the ${workflow} run for ${runs[0].head_branch} has not finished` }
+  for (const run of finished.sort((a, b) => b.id - a.id)) {
+    if (tagDeployStatus(await github.listRunJobs(repo.slug, run.id), repo.release) === 'deployed') return { tag: run.head_branch, runId: run.id }
+  }
+  return { problem: `${workflow} on ${finished[0].head_branch} (run ${finished[0].id}) did not end deployed: its ${repo.release.smokeJob} did not pass, or ${repo.release.rollbackJob} ran` }
+}
+
+/**
  * `--record-deployed <repo> <sha>`: record a hand deploy on a repository that
  * is not blocked (plan row 1.34). Until this flag only the bot's own deploy and
  * `--unblock --deployed` wrote lastDeployedSha, so a repository deployed by its
@@ -845,8 +1142,10 @@ async function recordDeployed(config, { name, sha: given }, liveId, deps, print)
   }
   // A site release id cannot vouch for a step that deploys something else. With no record every path counts as
   // changed, so nothing is skipped and a paused path pauses; a record narrows that to the diff since it.
-  if (repo.pausedIfChanged?.length || repo.deploy?.some((step) => step?.onlyIfChanged)) {
-    return refuse('this repo has pausedIfChanged paths or onlyIfChanged deploy steps, and a hand record cannot prove those parts were deployed.')
+  // A pausedIfChanged row may be recorded only when none of its paused paths changed since the recorded deploy
+  // (checked below, inside the lock): then the record skips nothing a pause was waiting for.
+  if (repo.deploy?.some((step) => step?.onlyIfChanged)) {
+    return refuse('this repo has onlyIfChanged deploy steps, and a hand record cannot prove those parts were deployed.')
   }
   const sha = fullSha(String(given).toLowerCase())
   if (!sha) return refuse(`--record-deployed ${String(given).slice(0, 40)} is not a full 40-character commit sha.`)
@@ -860,6 +1159,7 @@ async function recordDeployed(config, { name, sha: given }, liveId, deps, print)
   try {
     const state = new StateStore(join(config.stateDir, 'state.json')).load()
     const rs = state.repo(repo.slug)
+    if (rs.tagDeploy) return refuse(`the deploy of ${rs.tagDeploy.tag} is still out with its workflow; the bot records it when the run ends.`)
     if (rs.deployInProgress) return refuse(`a deploy of ${String(rs.deployInProgress.sha ?? '').slice(0, 7) || 'an unknown commit'} is on record as in progress; the next live pass settles it.`)
     if (rs.blocked) return refuse(`blocked (${rs.blocked.reason}). A block is lifted, and its deploy recorded, with: ship-bot --unblock ${repo.name} --deployed <sha>.`)
     if (rs.lastDeployedSha === sha) {
@@ -876,6 +1176,20 @@ async function recordDeployed(config, { name, sha: given }, liveId, deps, print)
       return refuse(`GitHub could not compare ${sha.slice(0, 7)} (${redact.apply(String(cause.message)).slice(0, 300)}).`, 1)
     }
     if (refused) return refuse(`${refused}.`)
+    if (repo.pausedIfChanged?.length) {
+      if (repo.release?.parts === 4 && !fullSha(rs.lastDeployedSha)) return refuse(`this tag-deploy row has no deploy on record. Seed it with: ship-bot --seed-deployed ${repo.name} <sha of the last tagged deploy>.`)
+      // With no full-sha record every path counts as changed, and so does a record GitHub cannot compare (recordRefusal passed it).
+      if (!fullSha(rs.lastDeployedSha)) return refuse('this repo has pausedIfChanged paths and no deploy on record, so every path counts as changed and a hand record cannot prove those parts were deployed.')
+      let files
+      try {
+        files = await guardWrites(deps.makeGithub(auth.token)).compareFiles(repo.slug, rs.lastDeployedSha, sha)
+      } catch (cause) {
+        return refuse(`GitHub could not list the files changed since ${rs.lastDeployedSha.slice(0, 7)} (${redact.apply(String(cause.message)).slice(0, 300)}).`, 1)
+      }
+      if (!files) return refuse(`GitHub's list of files changed since ${rs.lastDeployedSha.slice(0, 7)} may be partial, so the pausedIfChanged paths cannot be checked.`)
+      const hit = pausingFiles(repo, files)
+      if (hit.length) return refuse(`${hit.slice(0, 5).join(', ')}${hit.length > 5 ? ` and ${hit.length - 5} more` : ''} (${pauseReason(repo, hit)}) changed since the recorded deploy ${rs.lastDeployedSha.slice(0, 7)}, and a hand record cannot prove those parts were deployed. Deploy them by hand and use --unblock --deployed on the paused merge instead.`)
+    }
     const was = rs.lastDeployedSha
     rs.lastDeployedSha = sha
     state.save()

@@ -233,6 +233,87 @@ if ( cd "${c}" && PATH="${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" deploy dist
 fi
 grep -q 'deploy helper itself is not the merged tip' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "self-check: the refusal must name the helper"; }
 [[ ! -s "${tmp_dir}/calls.log" ]] || fail "a stale helper must not reach ssh or rsync"
+# rollback and list reach the host too, so they refuse a stale helper the same way (row 1.179)
+for sub in "rollback some-id" "list" "prune"; do
+  : > "${tmp_dir}/calls.log"
+  # shellcheck disable=SC2086
+  if ( cd "${c}" && PATH="${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" ${sub} ) >"${tmp_dir}/out" 2>&1; then
+    fail "site-deploy.sh ${sub} must refuse when its own clone is behind origin"
+  fi
+  grep -q 'deploy helper itself is not the merged tip' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "${sub}: the refusal must name the helper"; }
+  [[ ! -s "${tmp_dir}/calls.log" ]] || fail "a stale helper must not reach ssh for ${sub}"
+done
+# the no-id rollback is the automatic recovery path: with a stale helper it switches
+# first, then warns, and exits on the rollback's own result (SITE_SSH=local, a real tree)
+rb_root="${tmp_dir}/rb-root"; rb="${rb_root}/example.test"
+mkdir -p "${rb}/releases/20260101T000001Z-aaa" "${rb}/releases/20260101T000002Z-bbb" "${rb}/verified"
+: > "${rb}/verified/20260101T000001Z-aaa"
+ln -s releases/20260101T000002Z-bbb "${rb}/current"
+printf 'SITE=example.test\nSITE_SSH=local\nSITE_ROOT=%s\nSITE_LIVE_URL=https://example.test/\nSITE_NO_INDEX=1\nSITE_CURL=%s/gitshim/curl\n' "${rb_root}" "${tmp_dir}" > "${c}/.deploy-env"
+# A git shim logs each ls-remote (and whether current still pointed at -bbb), and a curl
+# stub logs the live check: the warn check must come after both the switch and the live
+# check (row 1.186).
+real_git="$(command -v git)"
+mkdir -p "${tmp_dir}/gitshim"
+cat > "${tmp_dir}/gitshim/git" <<SHIM
+#!/bin/bash
+for a in "\$@"; do
+  if [[ "\$a" == ls-remote && "\$(readlink "${rb}/current")" == releases/20260101T000002Z-bbb ]]; then
+    echo "before-switch" >> "${tmp_dir}/order.log"
+  fi
+  if [[ "\$a" == ls-remote ]]; then echo "ls-remote" >> "${tmp_dir}/order.log"; fi
+done
+exec "${real_git}" "\$@"
+SHIM
+chmod +x "${tmp_dir}/gitshim/git"
+cat > "${tmp_dir}/gitshim/curl" <<SHIM
+#!/bin/bash
+echo "live-check" >> "${tmp_dir}/order.log"
+printf 200
+SHIM
+chmod +x "${tmp_dir}/gitshim/curl"
+rm -f "${tmp_dir}/order.log"
+if ! ( cd "${c}" && PATH="${tmp_dir}/gitshim:${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1; then
+  cat "${tmp_dir}/out" >&2; fail "rollback with no id must exit 0 when only the helper check warns"
+fi
+! grep -q before-switch "${tmp_dir}/order.log" || fail "the stale-helper check must run after the switch, not before"
+[[ "$(grep -v before-switch "${tmp_dir}/order.log" | head -1)" == live-check ]] || { cat "${tmp_dir}/order.log" >&2; fail "the live check must run before the stale-helper check"; }
+grep -q '^ls-remote$' "${tmp_dir}/order.log" || fail "the stale-helper check did not run"
+[[ "$(readlink "${rb}/current")" == releases/20260101T000001Z-aaa ]] || { cat "${tmp_dir}/out" >&2; fail "rollback with no id must switch despite a stale helper"; }
+grep -q 'never blocked by this check' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "rollback with no id must warn about the stale helper"; }
+# A stalled GitHub (git sleeps past the bound) must not hang warn mode: it warns and
+# returns the rollback's own exit code within the bound (row 1.188).
+ln -sfn releases/20260101T000002Z-bbb "${rb}/current"
+mkdir -p "${tmp_dir}/stallshim"
+cat > "${tmp_dir}/stallshim/git" <<SHIM
+#!/bin/bash
+for a in "\$@"; do
+  if [[ "\$a" == ls-remote || "\$a" == fetch ]]; then sleep 30; exit 0; fi
+done
+exec "${real_git}" "\$@"
+SHIM
+chmod +x "${tmp_dir}/stallshim/git"
+cp "${tmp_dir}/gitshim/curl" "${tmp_dir}/stallshim/curl"
+stall_start=$SECONDS
+if ! ( cd "${c}" && SITE_DEPLOY_WARN_GIT_TIMEOUT=2 PATH="${tmp_dir}/stallshim:${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1; then
+  cat "${tmp_dir}/out" >&2; fail "stalled git: rollback with no id must still exit 0"
+fi
+(( SECONDS - stall_start < 15 )) || fail "stalled git: warn mode must return within the bound, took $((SECONDS - stall_start))s"
+grep -q 'never blocked by this check' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "stalled git: rollback must warn"; }
+[[ "$(readlink "${rb}/current")" == releases/20260101T000001Z-aaa ]] || fail "stalled git: rollback must still switch"
+# the shell fallback (no timeout command) is bounded too
+mkdir -p "${tmp_dir}/notimeout"
+for d in /usr/bin /bin /usr/local/bin /opt/homebrew/bin; do
+  [[ -d "${d}" ]] || continue
+  for f in "${d}"/*; do
+    n="${f##*/}"; [[ "${n}" == timeout || "${n}" == gtimeout || "${n}" == git ]] && continue
+    [[ -e "${tmp_dir}/notimeout/${n}" ]] || ln -s "${f}" "${tmp_dir}/notimeout/${n}" 2>/dev/null || true
+  done
+done
+ln -sfn releases/20260101T000002Z-bbb "${rb}/current"
+stall_start=$SECONDS
+( cd "${c}" && SITE_DEPLOY_WARN_GIT_TIMEOUT=2 PATH="${tmp_dir}/stallshim:${tmp_dir}/notimeout" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1 || { cat "${tmp_dir}/out" >&2; fail "fallback: rollback must exit 0"; }
+(( SECONDS - stall_start < 15 )) || fail "fallback: warn mode must return within the bound"
 git -C "${helper_repo}" pull -q --ff-only
 
 echo "site-deploy fresh-tree guard tests passed."

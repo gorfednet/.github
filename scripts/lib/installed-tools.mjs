@@ -49,7 +49,7 @@ export const COPIES = [
   { tool: '~/.claude mirror', mirrorDir: '.claude', clone: 'ops', sourceDir: 'control/claude-home', include: ['rules', 'agents', 'skills', 'CLAUDE.md', 'settings.json'] },
   // The fleet-janitor scheduled task is a copy of janitor/SKILL.md (plan row 3.20f). A live file that matches no committed version is reported ahead ("matches no committed version"), not behind.
   { tool: 'fleet-janitor task', copy: '.claude/scheduled-tasks/fleet-janitor/SKILL.md', clone: 'gorfednet.github', source: 'janitor/SKILL.md' },
-  { tool: '~/.claude hooks', mirrorDir: '.claude/hooks', clone: 'gorfednet.github', sourceDir: 'scripts/claude-hooks', include: ['gh-poll-guard.py', 'always-pr-remind.py', 'argv-guard.py', 'desk-event.py', 'context-cap.py'] },
+  { tool: '~/.claude hooks', mirrorDir: '.claude/hooks', clone: 'gorfednet.github', sourceDir: 'scripts/claude-hooks', include: ['gh-poll-guard.py', 'always-pr-remind.py', 'argv-guard.py', 'desk-event.py', 'context-cap.py', 'desk-message-guard.py', 'start-session-gate.py'] },
 ]
 
 /**
@@ -75,6 +75,14 @@ const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encodi
 const tryGit = (dir, ...args) => {
   try {
     return git(dir, ...args)
+  } catch {
+    return null
+  }
+}
+// NUL-separated and untrimmed: with -z git prints raw names, so a non-ASCII, quoted or newline-bearing path is not C-quoted or split.
+const tryGitZ = (dir, ...args) => {
+  try {
+    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   } catch {
     return null
   }
@@ -390,7 +398,7 @@ export function installedTools({ home = homedir(), root, launchAgents } = {}) {
       const dir = join(home, c.mirrorDir)
       if (!existsSync(dir)) continue
       checked++
-      const listing = tryGit(clone, 'ls-tree', '-r', '--name-only', 'origin/main', '--', c.sourceDir)
+      const listing = tryGitZ(clone, 'ls-tree', '-r', '--name-only', '-z', 'origin/main', '--', c.sourceDir)
       if (listing === null) {
         unread.push(`~/${c.mirrorDir}`)
         continue
@@ -401,7 +409,7 @@ export function installedTools({ home = homedir(), root, launchAgents } = {}) {
       let compared = 0
       const items = [] // which files, so a count that falls is not news to the drift notifier
       const aheadItems = []
-      for (const src of listing.split('\n').filter(Boolean)) {
+      for (const src of listing.split('\0').filter(Boolean)) {
         const rel = src.slice(c.sourceDir.length + 1)
         if (!c.include.includes(rel.split('/')[0]) || (c.exclude ?? []).includes(rel)) continue
         compared++

@@ -13,11 +13,12 @@ import { join } from 'node:path'
 import { Board } from './board.mjs'
 import { HOLD_LABEL, READY_LABEL } from './config.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
-import { DeployLog, deployMerged, envSecrets, matchingFiles, pagesSecrets, preflight, realFs, selectSteps } from './deploy.mjs'
+import { DeployLog, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
 import { controlPlaneFiles, draftClaim, draftIneligibleReason } from './drafts.mjs'
 import { CONFLICTED, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, ineligibleReason, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
 import { HOTFIX_LABEL, RELEASE_LABEL, planDeploy } from './deploy-plan.mjs'
+import { isTagRunOf, planVersionFileTag, tagDeployStatus } from './release.mjs'
 import { Redactor, publicNames } from './redact.mjs'
 import { guardCommands, succeeded } from './runner.mjs'
 import { GATES_REPO, advanceGatesWorktree, ownInstallFreshness, toolWorktreeFor } from './gates-worktree.mjs'
@@ -102,7 +103,7 @@ export async function runOnce(deps) {
    */
   const summary = Object.assign(deps.summary ?? {}, { repoErrors: [], quota: false, complete: false, freshness: undefined, swapped: false })
   const repos = selectRepos(config.repos, deps.repoNames)
-  recoverInterruptedDeploys(ctx)
+  recoverInterruptedDeploys(ctx, config.repos)
   await flushSelfInstallNotices(ctx)
   if (quotaPaused(ctx)) {
     summary.quota = true
@@ -271,10 +272,22 @@ function repoContext(ctx, repo, deps) {
  * A deploy that was running when the bot last stopped has an unknown outcome.
  * The repo is blocked rather than deployed over.
  */
-function recoverInterruptedDeploys(ctx) {
+function recoverInterruptedDeploys(ctx, repos = []) {
   for (const [slug, rs] of Object.entries(ctx.state.data.repos)) {
     if (!rs.deployInProgress) continue
     const d = rs.deployInProgress
+    // A tag deploy records its planned tag before the push (`tag`), so a stop after the push still knows which run to read. The tag may or may not have reached GitHub: watchTagDeploy finds a run, or blocks with "no run" after its grace.
+    if (d.tag && d.mergeSha && repos.find((r) => r.slug === slug)?.release?.workflow) {
+      if (ctx.dry) {
+        ctx.say('warn', `${slug}: a previous run stopped around the push of ${d.tag} (#${d.pr}); a live run would watch its workflow run`)
+        continue
+      }
+      rs.tagDeploy = { pr: d.pr, mergeSha: d.mergeSha, tag: d.tag, pushedAt: ctx.clock.now().toISOString() }
+      delete rs.deployInProgress
+      ctx.state.forgetPr(slug, d.pr)
+      ctx.say('warn', `${slug}: a previous run stopped around the push of ${d.tag} (#${d.pr}); watching for its workflow run`)
+      continue
+    }
     const reason = `a previous run stopped during ${d.stage} of #${d.pr} (${short(d.sha)}) at ${d.startedAt}; the outcome is unknown`
     if (ctx.dry) {
       ctx.say('warn', `${slug}: ${reason} (live run would block this repo)`)
@@ -304,6 +317,7 @@ async function processRepo(ctx, repo) {
     return
   }
   const rs = ctx.state.repo(repo.slug)
+  if (rs.tagDeploy && (await watchTagDeploy(ctx, repo, rs))) return
   if (rs.blocked) {
     queueDiagnosis(ctx, repo, rs.blocked)
     ctx.say('warn', `${repo.slug}: blocked since ${rs.blocked.at}: ${rs.blocked.reason}. Nothing will merge here until someone runs: ship-bot --unblock ${repo.name}`)
@@ -365,6 +379,120 @@ async function processRepo(ctx, repo) {
     // One merge per repo per run: the next run re-reads everything fresh.
     if (acted) return
   }
+}
+
+/** How long a pushed tag may go with no workflow run before the repository is blocked. */
+export const TAG_RUN_GRACE_MS = 15 * 60_000
+
+/**
+ * How long a tag deploy's run may be out before the owner is told once. The repository's own workflow finishes well
+ * inside this when it is only slow, so past it the run is stuck or queued, and `ship-bot --unblock <repo>` is the exit.
+ */
+export const TAG_RUN_LONG_MS = 4 * 60 * 60_000
+
+/**
+ * Has the tag deploy's run already ended? A Mac asleep or a bot down for hours makes a deploy look long out when its run ended long ago, and
+ * the pass that follows settles it, so the long-out notice stays silent. A run that cannot be read, has no id yet or has no workflow to read
+ * is not known to be finished, so the notice goes out. Returns 'finished', 'none' (no run was ever found: a tag with no run 4 hours on is a stuck deploy, and the notice says so) or 'open'.
+ */
+async function runFinished(ctx, repo, workflow, d) {
+  if (!workflow) return 'open'
+  try {
+    // The merge pass records no run id, so look the run up like watchTagDeploy does: a pass after a long sleep right after a merge has none yet.
+    const id = d.runId ?? (await findTagRun(ctx, repo, workflow, d))?.id
+    if (!id) return 'none'
+    return (await ctx.github.getWorkflowRun(repo.slug, id))?.status === 'completed' ? 'finished' : 'open'
+  } catch {
+    return 'open'
+  }
+}
+
+/** The workflow run the tag's push started: a push event on the tag, from the tagged commit, of the row's workflow. */
+async function findTagRun(ctx, repo, workflow, d) {
+  return (await ctx.github.listWorkflowRuns(repo.slug, d.mergeSha)).find((r) => isTagRunOf(r, workflow) && r.head_branch === d.tag)
+}
+
+/**
+ * A tag the bot pushed is deployed by the repository's own workflow (`release.workflow`, plan row 1.109), which can
+ * take hours. So the merge only records the tag, and each later pass reads its run here: the run id once it exists,
+ * then how the finished run ended (lib/release.mjs `tagDeployStatus`). Until it ends nothing else merges in the
+ * repository. The bot runs no rollback for this mode: the workflow's rollback job is the only one. Anything but
+ * `deployed` blocks the repository. Returns true while the repository waits.
+ */
+async function watchTagDeploy(ctx, repo, rs) {
+  const d = rs.tagDeploy
+  const workflow = repo.release?.workflow
+  const waiting = (what) => {
+    ctx.say('info', `${repo.slug}: ${what}; nothing else merges here until the deploy of ${d.tag} (#${d.pr}) ends`)
+    return true
+  }
+  if (ctx.dry) return waiting('a tag deploy is on record (a dry run does not read its run)')
+  // Before anything that can throw or return: a run that cannot be read (GitHub 404 or 5xx) or a row that lost its workflow is exactly when the owner needs to hear a deploy is out long.
+  // The flag is saved before the send, not after it: with ntfy unset or down the send reports false, and saving only on success would repeat the notice every pass.
+  const longOut = !d.longNotified && ctx.clock.now() - new Date(d.pushedAt) >= TAG_RUN_LONG_MS
+  const ran = longOut ? await runFinished(ctx, repo, workflow, d) : null
+  if (longOut && ran !== 'finished') {
+    d.longNotified = true
+    ctx.state.save()
+    const what = ran === 'none' ? ' with no run started' : d.runId ? ` (run ${d.runId})` : ''
+    ctx.say('warn', `${repo.slug}#${d.pr}: the deploy of ${d.tag} has been out over 4 hours${what}`)
+    await notify(ctx, `${repo.name} #${d.pr}: the deploy of ${d.tag} has been out over 4 hours${what}; if it is stuck, ship-bot --unblock ${repo.name}`, true)
+  }
+  // The row changed under a running deploy: nothing says which workflow to read, so a person decides.
+  if (!workflow) return waiting(`this row no longer names the workflow that deploys ${d.tag}`)
+  checkQuota(ctx)
+  let status = null
+  if (!d.runId) {
+    const run = await findTagRun(ctx, repo, workflow, d)
+    if (run) {
+      d.runId = run.id
+      ctx.state.save()
+    } else if (ctx.clock.now() - new Date(d.pushedAt) < TAG_RUN_GRACE_MS) return waiting(`no ${workflow} run for the tag yet`)
+    else status = 'no-run'
+  }
+  if (!status) {
+    const run = await ctx.github.getWorkflowRun(repo.slug, d.runId)
+    if (run?.status !== 'completed') {
+      return waiting(`${workflow} run ${d.runId} is ${run?.status ?? 'unreadable'}`)
+    }
+    status = tagDeployStatus(await ctx.github.listRunJobs(repo.slug, d.runId), repo.release)
+  }
+  delete rs.tagDeploy
+  const tag = `${repo.slug}#${d.pr}`
+  let body
+  if (status === 'deployed') {
+    rs.lastDeployedSha = d.mergeSha
+    body = `Tagged ${d.tag}, and ${workflow} run ${d.runId} deployed it: its smoke passed.`
+    ctx.say('info', `${tag}: ${d.tag} deployed by ${workflow} run ${d.runId}`)
+  } else {
+    const what = {
+      'no-run': `no ${workflow} run started within 15 minutes of pushing ${d.tag}; the bot can't tell whether ${d.tag} reached GitHub or whether anything was deployed, so check the tag and the site`,
+      'rolled-back': `the deploy of ${d.tag} failed and the workflow's rollback passed (run ${d.runId}); the previous build is live`,
+      'rollback-failed': `THE DEPLOY OF ${d.tag} FAILED AND THE WORKFLOW'S ROLLBACK FAILED TOO (run ${d.runId}); the live site may be broken`,
+      'failed-not-rolled-back': `${workflow} run ${d.runId} for ${d.tag} ended with no passing smoke and no rollback; check whether anything was deployed`,
+    }[status]
+    rs.blocked = { reason: what, at: ctx.clock.now().toISOString(), pr: d.pr, failedSha: d.mergeSha }
+    body = `Merged as ${short(d.mergeSha)}, but ${what}. The tag stays (the bot never deletes a tag), so the next tag goes one higher. The bot ran no rollback of its own.\n\nThe bot will not merge anything else in this repo until someone checks the site and runs \`ship-bot --unblock ${repo.name}\`.`
+    ctx.say('error', `${tag}: blocked: ${what}`)
+  }
+  ctx.state.save()
+  await notify(ctx, `${repo.name} #${d.pr}: ${status === 'deployed' ? `${d.tag} deployed` : `tag deploy ${status}`}`, status !== 'deployed')
+  await postOnce(ctx, repo, d.pr, d.mergeSha, `tag-deploy-${status}`, body)
+  return false
+}
+
+/** The preview reads one pull request; the merge reads more (lib/deploy.mjs `deployMerged`), and the line says so. */
+const PREVIEW_LIMIT = "Read from this pull request's own files: the merge also pauses on a paused path merged since the last recorded deploy, and on any tracked paused path while no deploy is on record"
+
+/**
+ * What a version-file row (`release.parts` 4) would do with this pull request's merge: "paused", the planned
+ * tag, or why no tag can be planned. Reads only; the pass's dry run and `--plan-tag` print it.
+ */
+export async function plannedTag(github, repo, pr) {
+  const paused = pausingFiles(repo, (await github.listPullFiles(repo.slug, pr.number)).map((f) => f.filename))
+  if (paused.length > 0) return `paused: would merge and push no tag, because it changes ${paused.join(', ')} (${pauseReason(repo, paused)}; deployed by hand); later merges would wait for --unblock ${repo.name} --deployed <sha>`
+  const plan = planVersionFileTag(repo.release, await github.getFileText(repo.slug, repo.release.versionFile, pr.merge_commit_sha ?? pr.head.sha), await github.listTags(repo.slug), pr.title)
+  return plan.kind === 'release' ? `planned tag ${plan.tag} ("${plan.message}"); ${repo.release.workflow} would deploy it${(repo.pausedIfChanged ?? []).length > 0 ? `. ${PREVIEW_LIMIT}` : ''}` : `no tag could be planned: ${plan.reason}`
 }
 
 /**
@@ -538,6 +666,8 @@ async function processPull(ctx, repo, pr, defaultBranch) {
   if (repo.mode === 'deploy') {
     plan = await planDeploy(repo, again, {
       tags: () => ctx.github.listTags(repo.slug),
+      // GitHub's test merge of this head, the closest thing to the merge commit before it exists; liveMerge reads the real one.
+      versionFile: () => ctx.github.getFileText(repo.slug, repo.release.versionFile, again.merge_commit_sha ?? sha),
       mainSha: () => ctx.github.getBranchSha(repo.slug, defaultBranch),
       headCovers: () => ctx.github.compareStatus(repo.slug, defaultBranch, sha),
       repoState: ctx.state.repo(repo.slug),
@@ -545,9 +675,13 @@ async function processPull(ctx, repo, pr, defaultBranch) {
     if (plan.kind === 'invalid') {
       ctx.say('warn', `${tag}: ready, but not merging: ${plan.reason}`)
       const help =
-        plan.key === 'release-line'
+        plan.key === 'release-file'
+          ? 'Fix what is named above; it checks again every couple of minutes.'
+          : plan.key === 'release-line'
           ? 'The line is `Release: X.Y.Z One sentence.` on its own line. Fix the description; it checks again every couple of minutes.'
-          : `Fix the description or the labels; it checks again every couple of minutes. A pull request with neither \`${RELEASE_LABEL}\` nor \`${HOTFIX_LABEL}\` is merged and deployed with the next release.`
+          : plan.key === 'release-auto'
+            ? 'Add `Release: X.Y.Z One sentence.` on its own line in the description, or fix what is named above; it checks again every couple of minutes.'
+            : `Fix the description or the labels; it checks again every couple of minutes. A pull request with neither \`${RELEASE_LABEL}\` nor \`${HOTFIX_LABEL}\` is merged and deployed with the next release.`
       await postOnce(ctx, repo, pr.number, sha, `${plan.key}-${createHash('sha1').update(plan.reason).digest('hex').slice(0, 8)}`, `Ship bot is not merging this: ${plan.reason}.\n\n${help}`)
       return false
     }
@@ -575,7 +709,8 @@ async function processPull(ctx, repo, pr, defaultBranch) {
     }
   }
 
-  if (plan?.deploy) {
+  // A tag's workflow deploys from GitHub, so the hosts this Mac deploys to are not part of it.
+  if (plan?.deploy && !repo.release?.workflow) {
     const pf = await deployPreflight(ctx)
     if (!pf.ok) {
       ctx.say('warn', `${tag}: ready, but not merging: the deploy preflight failed this pass (${pf.reason})`)
@@ -1522,7 +1657,7 @@ async function stageValidateSwap(ctx, { installedSha, latest, stage, attempt }) 
     const lt = jsonLine(linked.stdout, 'ok')
     if (!succeeded(linked) || lt?.ok !== true || lt.source !== sha) {
       const reason = ctx.redactor.apply(`its self-test through the app link failed (${lt?.problem ?? how(linked)})`)
-      const back = rollBack({ home, reason, step: 'post-swap self-test', now: ctx.clock.now(), fs })
+      const back = rollBack({ home, reason, step: 'post-swap self-test', now: ctx.clock.now(), fs, configPath })
       // A rollback that worked queued its message; one that failed queued one only if it could.
       if (back.ok || back.queued) ctx.noticesQueued = true
       ctx.say('error', `self-install ${short(sha)}: ${reason}; ${back.ok ? `the link is back at ${short(installedSha)}` : `AND THE ROLLBACK FAILED (${back.reason})`}`)
@@ -1564,7 +1699,7 @@ async function holdForStaleInstall(ctx, repo, pr, tag) {
 
 /** Why a merge in a deploy-mode row was not deployed, for its comment and the log. */
 function notDeployedWhy(repo) {
-  if (repo.deployOn === 'merge') return 'no Release line in the description, so it was not tagged and not deployed. A release pull request carries `Release: X.Y.Z One sentence.` on its own line'
+  if (repo.deployOn === 'merge') return 'no release tag could be planned for it, so it was not tagged and not deployed. Add `Release: X.Y.Z One sentence.` on its own line to the next pull request'
   return `not deployed: this repo deploys only from a release. It goes live with the next pull request labelled \`${RELEASE_LABEL}\` (or \`${HOTFIX_LABEL}\` for a security or outage fix)`
 }
 
@@ -1618,6 +1753,10 @@ function forgetNotLiveTold(ctx, repo, pulls) {
 
 async function dryRunMerge(ctx, repo, pr, tag, plan) {
   ctx.say('info', `${tag}: would merge (merge commit, sha pinned to ${short(pr.head.sha)}) because every gate passed`)
+  if (repo.release?.parts === 4) {
+    ctx.say('info', `${tag}: ${await plannedTag(ctx.github, repo, pr)}`)
+    if (repo.mode !== 'merge-only') return
+  }
   if (repo.mode === 'merge-only') {
     ctx.say('info', `${tag}: would comment "Merged; deploying is a session's job for this repo (${repo.reason})"`)
     return
@@ -1633,9 +1772,9 @@ async function dryRunMerge(ctx, repo, pr, tag, plan) {
   // The real deploy diffs the merge commit against the last deployed commit;
   // before merging, the PR's own file list is the closest read-only answer.
   const files = (await ctx.github.listPullFiles(repo.slug, pr.number)).map((f) => f.filename)
-  const paused = matchingFiles(files, repo.pausedIfChanged)
+  const paused = pausingFiles(repo, files)
   if (paused.length > 0) {
-    ctx.say('info', `${tag}: would NOT deploy: changes ${paused.join(', ')} (pausedIfChanged), and would block the repo for deploys`)
+    ctx.say('info', `${tag}: would NOT deploy: changes ${paused.join(', ')} (${pauseReason(repo, paused)}), and would block the repo for deploys`)
     return
   }
   const steps = selectSteps(repo.deploy, files)
@@ -1712,10 +1851,39 @@ async function liveMerge(ctx, repo, pr, tag, plan) {
   ctx.redactor.add(envSecrets(repo, ctx.fsx))
   deployLog.write(`[ship-bot] ${repo.slug} #${pr.number}: deploying merge ${mergeSha}\n`)
 
-  const outcome = await deployMerged(ctx, repo, { mergeSha, log: deployLog, release: plan.tag ?? null, since: rs.lastDeployedSha ?? null, expectParent: plan.kind === 'hotfix' ? rs.lastDeployedSha : null })
+  let release = plan.tag ?? null
+  let unplanned = null
+  if (repo.release?.parts === 4) {
+    // The tag is the merge commit's version file, read now that the commit exists. Whatever stops that read, the merge has no tag and the repository blocks.
+    try {
+      release = planVersionFileTag(repo.release, await ctx.github.getFileText(repo.slug, repo.release.versionFile, mergeSha), await ctx.github.listTags(repo.slug), pr.title)
+      if (release.kind !== 'release') unplanned = release.reason
+    } catch (cause) {
+      unplanned = cause.message
+    }
+  }
+  // The planned tag goes on record before the push, so a stop after the push (state save, crash, power loss) still knows which tag to watch (recoverInterruptedDeploys).
+  if (!unplanned && repo.release?.workflow && release?.kind === 'release') {
+    rs.deployInProgress.tag = release.tag
+    ctx.state.save()
+  }
+  const outcome = unplanned
+    ? { status: 'not-started', error: `no tag could be planned for the merge commit: ${unplanned}` }
+    : await deployMerged(ctx, repo, { mergeSha, log: deployLog, release, since: rs.lastDeployedSha ?? null, expectParent: plan.kind === 'hotfix' ? rs.lastDeployedSha : null })
   delete rs.deployInProgress
+  // `tagged` is on an outcome that stopped after the push began: the tag may be on GitHub with its workflow running, so that is watched too.
+  if (repo.release?.workflow && (outcome.status === 'deployed' || (outcome.tagged ?? 'no') !== 'no')) {
+    // The tag is pushed and its workflow deploys. watchTagDeploy reads the run on later passes and holds the repository until it ends.
+    if (outcome.status !== 'deployed') ctx.say('warn', `${tag}: ${outcome.error}; the push of ${release.tag} had begun, so its workflow run is watched`)
+    rs.tagDeploy = { pr: pr.number, mergeSha, tag: release.tag, pushedAt: ctx.clock.now().toISOString() }
+    ctx.state.forgetPr(repo.slug, pr.number)
+    ctx.state.save()
+    ctx.say('info', `${tag}: tagged ${release.tag}; ${repo.release.workflow} deploys it, and nothing else merges here until it ends`)
+    await postOnce(ctx, repo, pr.number, mergeSha, 'tag-pushed', `Merged as ${short(mergeSha)} and ${outcome.status === 'deployed' ? 'tagged' : `began pushing the tag`} ${release.tag}${outcome.status === 'deployed' ? '' : ` (${outcome.error})`}. \`${repo.release.workflow}\` deploys the tag; the bot reports how it ends and merges nothing else in this repo until then.`)
+    return true
+  }
   if (outcome.status === 'deployed' && plan.kind === 'release') rs.lastReleasedAt = ctx.clock.now().toISOString()
-  await report(ctx, repo, pr, mergeSha, outcome, deployLog, plan.tag ?? null, plan)
+  await report(ctx, repo, pr, mergeSha, outcome, deployLog, release?.kind === 'release' ? release : null, plan)
   ctx.state.forgetPr(repo.slug, pr.number)
   ctx.state.save()
   return true
@@ -1744,8 +1912,8 @@ async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = nul
     await notify(ctx, `${repo.name} #${pr.number} merged and deployed${as}`)
   } else if (outcome.status === 'paused') {
     // The block remembers the commit: unblocking it says a person deployed that commit by hand, so the next diff starts there.
-    block(`the changes up to #${pr.number} include ${outcome.paused.join(', ')}, which this repo deploys by hand: deploy ${short(mergeSha)} by hand, then --unblock ${repo.name} --deployed ${short(mergeSha)}`, { pausedSha: mergeSha, pausedKind: plan?.kind ?? null })
-    body = `Merged as ${short(mergeSha)} but **not deployed**: the changes since the last deploy include ${outcome.paused.map((p) => `\`${p}\``).join(', ')}, which this repo never deploys unattended. Deploy ${short(mergeSha)} from a session.\n\nOnce ${short(mergeSha)} is live, run \`ship-bot --unblock ${repo.name} --deployed ${short(mergeSha)}\`: that records it as deployed, so the next release diffs from there. A plain \`--unblock\` is refused for this block.`
+    block(`the changes up to #${pr.number} include ${outcome.paused.join(', ')} (${pauseReason(repo, outcome.paused)}), which this repo deploys by hand: deploy ${short(mergeSha)} by hand, then --unblock ${repo.name} --deployed ${short(mergeSha)}`, { pausedSha: mergeSha, pausedKind: plan?.kind ?? null })
+    body = `Merged as ${short(mergeSha)} but **not deployed**: the changes since the last deploy include ${outcome.paused.map((p) => `\`${p}\``).join(', ')} (${pauseReason(repo, outcome.paused)}), which this repo never deploys unattended. Deploy ${short(mergeSha)} from a session.\n\nOnce ${short(mergeSha)} is live, run \`ship-bot --unblock ${repo.name} --deployed ${short(mergeSha)}\`: that records it as deployed, so the next release diffs from there. A plain \`--unblock\` is refused for this block.`
     ctx.say('warn', `${tag}: merged, deploy paused (${outcome.paused.join(', ')})`)
     await notify(ctx, `${repo.name} #${pr.number} merged; deploy paused for a person`)
   } else if (outcome.status === 'not-started') {
@@ -1787,6 +1955,16 @@ export function tailscaleApprovalLink(text) {
   return /https:\/\/login\.tailscale\.com\/\S+/.exec(text)?.[0] ?? null
 }
 
+/** Why the Mac banner failed: stderr and the spawn error when they have text, always the exit code, signal and timeout. */
+export function bannerFailure(result) {
+  const parts = [`exit ${result.code ?? 'none'}`]
+  if (result.signal) parts.push(`signal ${result.signal}`)
+  if (result.timedOut) parts.push('timed out')
+  const text = [result.stderr, result.error].map((t) => (t ?? '').trim()).filter(Boolean).join(' / ')
+  if (text) parts.push(text)
+  return parts.join(', ')
+}
+
 /**
  * @param {{mac?: boolean}} [opts] mac=false skips the Mac notification (a queued message already shown there)
  * @returns {Promise<boolean>} whether ntfy accepted the message; false when ntfy is not configured or notify is off
@@ -1797,7 +1975,7 @@ async function notify(ctx, message, loud = false, { mac = true } = {}) {
   if (mac) {
     const script = `display notification "${escapeAppleScript(text)}" with title "ship bot"${loud ? ' sound name "Basso"' : ''}`
     const result = await ctx.runner.run({ kind: 'notify', cmd: 'osascript', args: ['-e', script], env: ctx.baseEnv, timeoutMs: 15_000 })
-    if (result.code !== 0) ctx.say('warn', `notification failed: ${result.stderr ?? result.error ?? ''}`)
+    if (result.code !== 0) ctx.say('warn', `notification failed: ${bannerFailure(result)}`)
   }
   return notifyNtfy(ctx, text, loud)
 }

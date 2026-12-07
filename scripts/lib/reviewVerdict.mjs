@@ -10,8 +10,8 @@ export const REVIEW_BOT_LOGIN = 'github-actions[bot]'
 const MARKER = /<!--\s*claude-review\s+head=([0-9a-f]{40})\s+findings=(\d+)(?:\s+blocking=(\d+))?\s*-->/
 
 /**
- * A pull request's 4th review round is its last for Low findings (plan row 5.8: .github 148 took
- * 10 rounds, 138 took 4). From round 5 on, a round whose findings are all Low (`blocking=0`) reads
+ * Backstop for a PR carried past round 4 (plan row 5.8: .github 148 took 10 rounds, 138 took 4); a
+ * builder hands back at a 4th review and a Low never causes a push (shipping.md). From round 5 on, a round whose findings are all Low (`blocking=0`) reads
  * clean and its Lows are triaged by reply. `blocking` counts High and Medium inline comments; a
  * verdict line without it (an older review) never gets the relief.
  */

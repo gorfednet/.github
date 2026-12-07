@@ -20,7 +20,7 @@ const exe = (path, body = '#!/bin/sh\nexit 0\n') => {
 const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'capacity-path-')))
 
 function launchdPath(env) {
-  return spawnSync('bash', ['-c', `source "${repo}capacity/launchd-path.sh"; capacity_launchd_path`], { encoding: 'utf8', env })
+  return spawnSync('/bin/bash', ['-c', `source "${repo}capacity/launchd-path.sh"; capacity_launchd_path`], { encoding: 'utf8', env })
 }
 
 /** The installer in a scratch tree: the real install.sh and helper, a stub check.sh (the real one runs these tests), a fake launchctl. */
@@ -50,7 +50,8 @@ test('capacity_launchd_path: gh\'s own folder first, then the bare launchd PATH'
 })
 
 test('capacity_launchd_path: no gh on PATH is an error with a clear message, never the bare PATH', () => {
-  const r = launchdPath({ PATH: '/usr/bin:/bin' })
+  // A folder with nothing in it, not /usr/bin:/bin: a Linux runner has gh in /usr/bin (CI, plan row 1.217).
+  const r = launchdPath({ PATH: tmp() })
   assert.notEqual(r.status, 0)
   assert.equal(r.stdout, '')
   assert.match(r.stderr, /gh is not on PATH.*Nothing was installed/)
@@ -60,7 +61,7 @@ test('capacity_launchd_path: a gh that is not executable does not count', () => 
   const dir = tmp()
   writeFileSync(join(dir, 'gh'), '#!/bin/sh\n')
   chmodSync(join(dir, 'gh'), 0o644)
-  assert.notEqual(launchdPath({ PATH: `${dir}:/usr/bin:/bin` }).status, 0)
+  assert.notEqual(launchdPath({ PATH: dir }).status, 0)
 })
 
 test('install.sh: the plist PATH carries the folder gh was found in, and no token', { skip: !isMac && 'macOS only' }, () => {

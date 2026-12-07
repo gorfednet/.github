@@ -18,7 +18,7 @@ pull request, asks:
    failed, was cancelled, or never ran at all means "not yet". (A cancelled run that is the only thing in the way is rerun once: see "Cancelled runs" below.)
 3. Did the **Claude reviewer review the latest commit**, and either find
    nothing or have **every one of its comments answered**, with a reply
-   written after the comment or by resolving it? (Exception: a pull request that changes control-plane paths and has a Medium or High thread merges only on a clean review of a new head; a reply never lifts it, and resolving lifts it only for a thread opened on an earlier commit, which then does not count.) It reads this with
+   written after the comment or by resolving it? (Exception: a pull request that changes control-plane paths and has a Medium or High thread merges only on a clean review of a new head; a reply or a resolve never lifts it, even for a Medium or High fixed on an earlier commit, and every Low on it is fixed with a push: only a clean review of a new head does.) It reads this with
    `review-status.mjs`. A latest commit the reviewer has not reviewed
    waits, however many earlier commits it reviewed, unless it only adds clean
    merges of `main` (redone with `git merge-tree`, no conflict, same tree) to a
@@ -80,9 +80,90 @@ row merging and deploying are split (`deployOn`, default `"release"`;
 - **A forgotten label stops the merge.** Release notes, an `Exemption:` line or
   a `Release:` line with neither label is refused, so it never becomes a quiet
   merge that is not live. Labels match whatever their case.
-- **`deployOn: "merge"`** keeps the old deploy on every merge, for a row whose
-  deploy no visitor sees. It needs `deployOnMergeReason`. No row uses it today:
-  the infra repositories (`.github`, `ops`) are `merge-only`.
+- **`deployOn: "merge"`** deploys on every merge. It needs
+  `deployOnMergeReason`. A row with `release` (a tag repo) then tags every
+  merge: from its `Release:` line, or with no line one patch above the newest
+  tag with the pull request's title as the sentence (plan row 1.101, below).
+  The infra repositories (`.github`, `ops`) are `merge-only`.
+- **`release.parts: 4`** (plan row 1.109): the tag is the version file's
+  `X.Y.Z.W`, and the tag's own workflow deploys. The row is
+  `release: { tagPrefix, parts: 4, versionFile, workflow, smokeJob, rollbackJob }`
+  with `deployOn: "merge"`, `deploy: []`, no `setup` steps and no `rollback`.
+  - The tag: the version file when it is above the newest tag, otherwise the
+    newest tag with its fourth part plus 1. A file on a lower line, a tag that
+    is not `X.Y.Z.W` (a legacy `X.Y.Z` reads as `X.Y.Z.0`) and a `Release:`
+    line are refused before the merge.
+  - The bot merges, records the planned tag in `deployInProgress` before the
+    push, pushes the tag and then records it (`tagDeploy` in the state file).
+    A stop between the record and the push is read on the next pass: the tag
+    is watched, and with no run 15 minutes later the repository blocks. Later
+    passes read the workflow run. Nothing else merges in the repository until
+    it ends.
+  - A run still out 4 hours after the push sends one ntfy (once per tag
+    deploy, even when the run cannot be read), naming `--unblock`.
+  - `deployed`: the smoke job passed. Anything but `deployed` blocks the
+    repository until `ship-bot --unblock <name>`: `rolled-back` (the
+    workflow's rollback job passed), `rollback-failed`, a run with no passing
+    smoke and no rollback, and no run 15 minutes after the push. The bot runs
+    no rollback of its own for this mode.
+  - `ship-bot --unblock <name>` is also the exit for a tag deploy that never
+    settles: it gives up the record, names the tag and the run, and frees the
+    repository. `--deployed <sha>` records the tagged commit as live.
+  - `pausedIfChanged` is required here, non-empty, on a deploying version-file row (`release.parts` 4): it is the
+    literal list of the row's Dockerfiles and compose files, and an empty one switches off the pause on an unlisted
+    one (plan row 1.178). A `merge-only` row is not checked for it, since it deploys nothing yet. It allows the pause: the merge gets no tag and the
+    repository waits for `--unblock <name> --deployed <sha>`. A pattern is a
+    path or a `dir/` prefix, never a glob.
+  - `notDeployFiles` (plan row 1.182), optional, version-file rows only: paths that look like a Dockerfile or compose file
+    and are not one (`docs/tech-stack.yml`). They need no `pausedIfChanged` entry and stop pausing the merge. Exact file
+    paths only: no glob and no `dir/` prefix, so a Dockerfile added later still pauses. No entry in both lists. `--check-paused-paths` fails on an entry that matches no file. The name
+    test also pauses on `stack.<x>.yml`, `<x>_stack.yml`, templated `.yml.j2` and `.tmpl` compose and stack files,
+    `.dockerignore`, `docker-bake.hcl` and a capital `Dockerfile.<lang>`. Still unpaused: anything under `.github/` (list
+    the tag workflow by hand), a lowercase `dockerfile.sh` or all-caps `DOCKERFILE.sh`, a `.containerignore`, and compose or stack files templated
+    as `.yml.erb`, `.yml.gotmpl` or `.yml.tftpl`.
+  - `--plan-tag <name> <pr>` prints the planned tag or "paused" for one real
+    pull request. A `merge-only` row may carry the `release` and
+    `pausedIfChanged` keys so this works before the row flips.
+  - Stage 3 gates (plan row 1.173). All five hold before the flip patch is applied:
+    - `--seed-deployed <name> <sha>`: the first record of what is live. `--record-deployed` refuses a
+      `pausedIfChanged` row with no record, and with none the first flipped merge pauses and pushes no tag. The
+      proof is the tag's own workflow: a finished `release.workflow` run pushed on a `vX.Y.Z.W` tag at exactly that
+      commit, whose smoke job passed and whose rollback job did not run, with the commit on the default branch. It
+      seeds only an empty record, and not while the repository is blocked or a tag deploy is out. Exit 0 seeded, 2 refused, 1 could not check.
+    - `--check-tag-ruleset <name>` (read-only): a tag push starts the deploy, so who may create `vX.Y.Z.W` is who may
+      deploy. Passes only when an active tag ruleset covers `refs/tags/v*.*.*.*` with `creation`, `update` and
+      `deletion`, no exclusions, and bypass only for ship-bot's GitHub App (`githubApp.appId`, mode `always`, on every ruleset
+      that restricts creating the tag, exclusions included), the organisation's admins and the Admin role. Exit 0 in place, 2 missing or too loose, 1 could not read: never a pass.
+      Exit 1 also means GitHub hid a ruleset's bypass list: it returns that list only to a token that can administer
+      rulesets, so the App needs the repository permission Administration: read. Without it the check can never pass.
+      Grant it to the App, or have the owner's own `gh` token read the ruleset (`gh api repos/<owner>/<repo>/rulesets/<id>`)
+      and confirm `bypass_actors` by eye.
+      Owner steps (gate 2), when Desk says it is his turn:
+      1. Read the ship-bot App's id: `APP_ID=$(gh api /orgs/gorfednet/installations -q '.installations[] | select(.app_slug=="gorfednet-ship-bot") | .app_id'); echo "$APP_ID"`. Expect one number. If it prints nothing, stop: the App's slug isn't what's assumed.
+      2. Create the ruleset (<owner>/<repo> is the tag-deploy repository; the Admin role may bypass, so his own `/ship` tag pushes still work):
+         ```
+         gh api -X POST repos/<owner>/<repo>/rulesets --input - <<JSON
+         {"name":"release-tags","target":"tag","enforcement":"active",
+          "conditions":{"ref_name":{"include":["refs/tags/v*.*.*.*"],"exclude":[]}},
+          "rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"}],
+          "bypass_actors":[{"actor_id":$APP_ID,"actor_type":"Integration","bypass_mode":"always"},
+                           {"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]}
+         JSON
+         ```
+         Expect JSON back with `"enforcement":"active"` and a ruleset id.
+      3. Check it: `node ~/.ship-bot/app/ship-bot.mjs --check-tag-ruleset <row name>`. Expect exit 0. Exit 1 about a hidden bypass list: see above. Exit 2 names what's wrong.
+    - `--check-paused-paths <name>` (read-only): the literal Dockerfile and compose list. Every Dockerfile and
+      compose file in the default branch's tree must be matched by a `pausedIfChanged` entry, and every entry must
+      match a file. Exit 0 matches, 2 drifted, 1 could not read (a cut-short tree is never a pass). Run it before the flip, and after any PR that adds one. A merge also checks this itself (plan row 1.175): on a version-file row an unlisted Dockerfile or compose file in the changes since the last deploy pauses the deploy like a listed one, so the list gets a decision.
+    - The run lookup finds an annotated tag's run: GitHub gives a tag push's run the tagged commit's sha as
+      `head_sha` and the tag name as `head_branch`, never the tag object's sha. Read on 30 November 2026 from public runs:
+      `ai-use-levels` v1.3.0 (tag object `ec2631b0`, commit `5b16d551`, run 44803030228, `head_sha` 5b16d551). `test/stage3-gates.test.mjs` holds those values.
+    - `--check-rollback <version sha>` (read-only), and `rollBack` itself: a build from before this change refuses a
+      `merge-only` row that carries `release` or `pausedIfChanged`, which stops every pass on config load. The
+      self-install's automatic rollback now loads the live config with the version it would go back to, and keeps
+      the running version (with the one loud message) when that load fails. Before moving the `app` link back by
+      hand, run `--check-rollback <sha>` and don't move it on exit 2. An already-installed older build can't be
+      changed, so this guards the way back, not the build.
 
 A release deploys everything merged since the commit last deployed
 (`lastDeployedSha` in `~/.ship-bot/state.json`): changed paths,
@@ -184,7 +265,12 @@ node ~/.ship-bot/app/patch-config.mjs <patch.json>
 ```
 
 It backs the config up, refuses a slug the config already has, validates the result and prints
-slugs and key names only. A patch's row should set `live: false`; `--set-repo-live` turns it on.
+slugs and key names only; for a patch that sets `expectedChecks` it also prints the check names it read (names, never a secret). A patch's row should set `live: false`; `--set-repo-live` turns it on.
+
+A patch that sets `expectedChecks` is read against GitHub first (row 1.181): `ship-bot.mjs --check-patch <patch.json>`
+(patch-config runs it) refuses a name the newest merged pull request into the default branch (the one behind its head commit, else the newest by merge date among the last 30 touched) didn't gate on, by exact match. The verdict rests on that one head's checks, so a name an earlier merge added after its CI ran is refused until a later merge runs it. A run spends 2 + L + sum(C+S) calls a repository: 9 usually, 13 at the 5-page cap on the list, plus 1 per extra 100 check runs or statuses. It reads the quota before the first call and after it, so it stops after the first call at the earliest (a fresh client has seen no response before that). It also
+refuses all names for a repository with no merged pull request. A name that cannot have run yet goes in the patch's
+`"allowUnseen": {"owner/name": ["check name"]}`. Nothing is written when it refuses.
 
 A top-level key such as `ntfy` goes in the patch's `"set": {"ntfy": {...}}`, with `null` to remove
 one. `set` refuses `repos` and `live`: rows go through `add` and `repos`, and `--set-live` turns
@@ -222,7 +308,7 @@ Every site deploys through the bot, in observation first (`live` false: the log 
 | MoonMan | in the example | Sun 15 Nov (stage 4) | unchanged |
 | papers.4thcltr.com | `deploy`, observation | **Fri 13 Nov** | no private tests, static, the lowest-risk site on the shared engine; it is the one that proves the engine's rollback |
 | heuristics.4thcltr.com | `deploy`, observation | **Mon 16 Nov** | needs papers live first (one real deploy, no rollback), and its gate reads the owner's assess jobs folder |
-| 4thcltr.com | `deploy`, observation, release tags | **Mon 23 Nov**, if the release-tag change (below) lands by Thu 19 Nov | `make deploy` refuses any HEAD that is not on an exact release tag; the bot tags the merge commit of a pull request that declares a release |
+| 4thcltr.com | `deploy`, observation, release tags | **Mon 23 Nov**, if the release-tag change (below) lands by Thu 19 Nov | `make deploy` refuses any HEAD that is not on an exact release tag; the bot tags the merge commit it deploys |
 | bindercurve.com | `merge-only`, no deploy | not before the 1.0 plan (week of 2 Feb 2027) | release hold; it deploys through its own release workflow |
 | assess, career-portfolio, .github | `merge-only` | stay merge-only | not websites: assess is a command-line engine with no published site, career-portfolio a tool, .github the fleet's shared CI |
 | intake, propose | no row yet | when each has a pull-request CI and a deploy command | services with no site-deploy path and no DNS yet; a row needs `expectedChecks`, and these two have no CI posted to sample |
@@ -259,12 +345,12 @@ No check is skipped. `make verify` runs the job-folder tests (`tests/*.local.tes
 
 **4thcltr.com ships only from a release tag, so its row carries `release`.** `scripts/require-release-tag.sh` refuses any HEAD that is not on an exact tag, and a merge commit never is. By hand, a release is three things in order (DEPLOY.md): `npm run rates` committed, `npm run release -- X.Y.Z "One sentence."` (annotated tag, push, GitHub release), then `make deploy`. What the bot does alone and what it does not:
 
-- **The bot tags and deploys only a pull request that declares a release**, with a line of its own in the description: `Release: 3.9.7 One sentence in the site's voice.` The sentence is editorial copy; the labelling session writes it (an editor pass for anything a visitor reads) and it is read in the pull request. The bot reads the description at merge time, so editing it after labelling changes what is tagged; only the owner's own pull requests are eligible (`allowedAuthors`), so the people who can edit it are the people who could label it. Do not edit the `Release:` line after labelling. A pull request with no `Release:` line is merged and nothing else, and says so in its comment. A `Release:` line that is wrong (a second one, no sentence, a version that is not a bare X.Y.Z, a tag that exists, or a version not higher than the newest tag) stops the merge with a comment saying why: a typo never becomes a quiet non-release.
+- **The bot tags every merge it deploys.** A pull request states its release with a line of its own in the description: `Release: 3.9.7 One sentence in the site's voice.` On a `deployOn: "merge"` row a pull request with no line is tagged too (plan row 1.101): one patch above the newest tag, with the pull request's title as the sentence. A line is needed there only for a minor or major bump, or for a sentence that is not the title, and a line that is there always wins. The automatic tag is refused, and the merge with it, when there is no X.Y.Z tag to bump or the title is empty, over 300 characters or has a control character. The sentence is editorial copy; the labelling session writes it (an editor pass for anything a visitor reads) and it is read in the pull request. The bot reads the description at merge time, so editing it after labelling changes what is tagged; only the owner's own pull requests are eligible (`allowedAuthors`), so the people who can edit it are the people who could label it. Do not edit the `Release:` line, or the title of a pull request with no line, after labelling. On a `deployOn: "release"` row a pull request with no `Release:` line and no label is merged and nothing else, and says so in its comment. A `Release:` line that is wrong (a second one, no sentence, a version that is not a bare X.Y.Z, a tag that exists, or a version not higher than the newest tag) stops the merge with a comment saying why: a typo never becomes a quiet non-release.
 - **After the merge** the bot checks the merge commit out in its workspace, creates the annotated tag on it with that sentence, pushes that one tag (never forced), confirms `git describe --exact-match HEAD`, then runs the row's setup and deploy steps (build, `deploy.sh`, `headers:live`) with the same rollback and block-on-failure rules as the other rows, and on success creates the GitHub release. A tag that cannot be pushed deploys nothing and blocks the repository. A tag the bot has pushed is never deleted, even if the deploy that follows rolls back; the next release then needs a higher version.
 - **The bot does not run `npm run rates`** (a network fetch that rewrites a tracked file). The labelling session runs it and commits it in the pull request before labelling, as DEPLOY.md step 1 says. There is no version bump commit: the tag is the version.
 - **Rollback.** The engine's `make rollback` is the same one papers rehearses on Fri 13 November (above); before 4thcltr.com goes live, run the same two commands from its clone once, because it is the main site: `make rollback`, then `make rollback ID=<the id that was current>` (`make releases` lists the ids), and read the live site after each. The bot-side wiring (tag pushed, deploy fails, `make rollback` runs after a `live check` failure only, the tag is kept, the repository blocks) is held by `test/bot.test.mjs` and was run once with real git against a local bare remote. A tag the remote refuses deploys nothing.
 - **A `release` row cannot also use `pausedIfChanged` or `onlyIfChanged`** (config validation refuses it): a release deploys everything merged since the last one, but those keys look only at the release's own merge commit, so an earlier merge with no `Release:` line would slip past them.
-- **The unavoidable human step** is writing the `Release:` line. Nothing else in the release needs the owner.
+- **No step is the owner's.** The session writes the `Release:` line for a minor or major bump; a patch needs none on a `deployOn: "merge"` row.
 
 ## Drafts the bot marks ready itself
 
@@ -274,7 +360,15 @@ bot now takes a draft itself when **all** of these hold:
 
 - its description has a `## Next` section whose first unchecked `- [ ]` line
   is an instruction to merge: it starts with "merge" or "open the PR" (any
-  case) and does not say later ("merge once PR 118 lands" is not one), and no
+  case) and does not say later ("merge once PR 118 lands" is not one).
+  "Merge once gates are clean" is one, because it waits only on this pull
+  request's own gates, which the bot reads anyway. The accepted clause is
+  `once`, then gates, checks or CI (with "and review" if wanted), then "are
+  clean", "are green", "pass" or "have passed", and nothing after it but a
+  full stop or closing markdown: "merge once checks and review are clean",
+  "merge once all gates pass". Any other `once` line still means later
+  ("merge once the owner answers", "merge once checks pass on PR 118", "merge
+  once gates are clean, and PR 118 has merged"). And no
   unchecked line under `## Next` hands the decision to a person (do not,
   don't, wait, hold, owner, needs a decision, decide). A diff that touches only
   documentation is **not** enough on its own: that branch was cut after five
@@ -747,9 +841,13 @@ changing nothing, when:
 - the repository is not in the config, or the sha is not 40 characters;
 - the repository is blocked (that case is `--unblock <repo> --deployed <sha>`),
   or a deploy is on record as in progress;
-- its row has `pausedIfChanged` paths or `onlyIfChanged` deploy steps: a site
-  release id cannot vouch for an API or worker, and with no record the bot
-  treats every path as changed, which is the safe reading;
+- its row has `onlyIfChanged` deploy steps: a site release id cannot vouch for
+  an API or worker;
+- its row has `pausedIfChanged` paths and either no full-sha deploy is on record
+  (the bot treats every path as changed, the safe reading) or one of those
+  paths changed between the recorded deploy and the sha (GitHub's compare, a
+  rename counts as both names; a list that may be partial is refused too).
+  When none changed, the record skips nothing a pause was waiting for;
 - GitHub does not compare the sha as on the default branch;
 - a deploy is on record and the sha is behind it or does not follow it;
 - `--live-id` is missing, or is not `<stamp>-<sha prefix>` ending in the sha.

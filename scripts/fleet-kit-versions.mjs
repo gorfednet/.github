@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * Fails when the gate ref a fleet repository's workflows pin carries a kit more
- * than one minor behind this repository's canonical kit, or ahead of it, or
- * when the pin cannot be read. Also fails a vendored copy that far out: the
- * gate does not run it, but production-healthcheck.yml still does.
+ * Reports a fleet repository whose gate ref carries a kit more than one minor
+ * behind this repository's canonical kit, or ahead of it, and likewise a
+ * vendored copy that far out (the gate does not run it, but
+ * production-healthcheck.yml still does). Lag is a warning and exit 0: STATUS.md
+ * and the digest carry it (plan row 1.218). Exits 1 when a pin or version cannot
+ * be read, or when nothing was measured.
  *
  *   node scripts/fleet-kit-versions.mjs [--in status.json]
  *
@@ -13,7 +15,7 @@
 import { readFileSync } from 'node:fs'
 
 import { isMain } from '../templates/verification-kit/lib/isMain.mjs'
-import { kitFailures } from './lib/kit-version.mjs'
+import { splitKitFailures } from './lib/kit-version.mjs'
 
 /** One error line, with the fix that fits the pin's kind: a ref pin moves to main, a vendored copy is refreshed, an error row repeats its own cause. */
 export function kitAdvice(r, canonical) {
@@ -27,7 +29,7 @@ if (isMain(import.meta.url)) {
   const status = JSON.parse(readFileSync(at !== -1 ? process.argv[at + 1] : 'status.json', 'utf8'))
   const manifest = process.env.KIT_CANONICAL_MANIFEST ?? new URL('../templates/verification-kit/MANIFEST.json', import.meta.url)
   const canonical = JSON.parse(readFileSync(manifest, 'utf8')).version
-  const measured = status.repos.filter((r) => !r.unavailable && (typeof r.kitPin?.ref === 'string' || (r.kitPin?.vendored === true && typeof r.kitPin.version === 'string')))
+  const measured = status.repos.filter((r) => !r.unavailable && r.archived !== true && (typeof r.kitPin?.ref === 'string' || (r.kitPin?.vendored === true && typeof r.kitPin.version === 'string')))
   if (measured.length === 0) {
     // A run that measured nothing must not print the tick a clean fleet prints.
     console.error('::error::fleet-kit-versions: status.json carries no kitPin for any repository, so nothing was checked.')
@@ -35,10 +37,11 @@ if (isMain(import.meta.url)) {
   }
   const fleetPath = process.env.KIT_FLEET_JSON ?? new URL('../fleet.json', import.meta.url)
   const projects = JSON.parse(readFileSync(fleetPath, 'utf8')).projects
-  const bad = kitFailures(status.repos, canonical, projects)
-  for (const r of bad) {
-    console.error(`::error title=Kit out of date::${kitAdvice(r, canonical)}`)
-  }
-  if (bad.length > 0) process.exit(1)
-  console.log(`fleet-kit-versions: ${measured.length} repositories pinned within one minor of ${canonical}`)
+  const { lag, broken } = splitKitFailures(status.repos, canonical, projects)
+  // Lag is a report (plan row 1.218): STATUS.md and the digest carry it, and a standing red teaches everyone to ignore the run.
+  for (const r of lag) console.warn(`::warning title=Kit lag::${kitAdvice(r, canonical)}`)
+  // An unreadable pin or version stays red: nothing here treats "could not tell" as current.
+  for (const r of broken) console.error(`::error title=Kit check failed::${kitAdvice(r, canonical)}`)
+  if (broken.length > 0) process.exit(1)
+  console.log(`fleet-kit-versions: ${measured.length} repositories checked against ${canonical}, ${lag.length} lagging (reported, not failed)`)
 }

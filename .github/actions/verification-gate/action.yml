@@ -13,6 +13,16 @@ inputs:
       it do not break.
     required: false
     default: verification-kit
+  require-ai-use-spec:
+    description: >-
+      "true" fails the AI Use Levels version check when it finds no vendored
+      spec. Set it in a repository known to carry one: a copy renamed, turned
+      into a module or put under a fixtures directory reads as "none", which
+      passes. A copy moved to another directory but still called spec.json is
+      found without this. Default "false", since a repository with no copy has nothing to be
+      stale.
+    required: false
+    default: "false"
   backlog:
     description: Path to the project's backlog. Empty skips the backlog check.
     required: false
@@ -155,6 +165,17 @@ inputs:
       set, in which case it fails the job. Empty skips the check.
     required: false
     default: ""
+  footer-align-config:
+    description: >-
+      Path to the site's footer-align config (JSON). Opts the site in to
+      check-footer-alignment (plan row 1.215): the footer's items share a
+      baseline, size and right edge at 1440, 1024, 768, 414, 375 and 320 px,
+      measured in Chromium. Needs the built site (or a preview) and
+      playwright-core with a Chromium in the calling repository. The config's
+      mode decides: "enforce" fails the job, "warn" (with a planRow) warns.
+      Empty skips the check.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -180,9 +201,11 @@ runs:
     # the job; docs/verification-rules.md ("2026-10 right-sizing") records, for
     # each one, what still catches its class. What stays enforced is what the
     # change under review decides: the consumer's own build and tests, the
-    # executed-count floor that proves they ran, and the sitemap step for a
-    # caller that opts in (V77: a listed noindex or redirected URL is an
-    # unambiguous defect in build output, not a rendered-quality signal).
+    # executed-count floor that proves they ran, the sitemap step for a caller
+    # that opts in (V77: a listed noindex or redirected URL is an unambiguous
+    # defect in build output, not a rendered-quality signal), and the AI Use
+    # Levels copy check (plan row 2.18a: the copy is a file the change under
+    # review carries).
 
     # When a workflow says `uses: gorfednet/.github/.github/actions/verification-gate@<ref>`
     # the runner downloads this whole repository at <ref> and runs the action
@@ -360,6 +383,17 @@ runs:
           --config "${{ inputs.privacy-date-config }}" \
           --base "origin/${base}" || soft "the privacy-date check did not run to a verdict. See this step's log."
 
+    # Opt-in: the footer's AI Use item sat off its neighbours on four sites in four
+    # days (plan row 1.215). The check measures it in a browser. Its own config
+    # says whether a finding fails the job ("enforce") or warns ("warn", with the
+    # plan row that fixes the site). Everything about the page is what this pull
+    # request changes, so rule 5 allows it. Could-not-run is a failure when enforced.
+    - name: Footer items align
+      if: ${{ !cancelled() && inputs.footer-align-config != '' }}
+      shell: bash
+      run: |
+        node "$VERIFICATION_GATE_KIT/bin/check-footer-alignment.mjs" --config "${{ inputs.footer-align-config }}"
+
     - name: Error pages ship with the site
       if: ${{ !cancelled() && inputs.error-page-root != '' }}
       shell: bash
@@ -386,6 +420,31 @@ runs:
         if ! node "$VERIFICATION_GATE_KIT/bin/check-machine-paths.mjs" \
           $(for allow in ${{ inputs.allow-machine-paths }}; do printf -- '--allow %s ' "$allow"; done); then
           echo "::warning title=Paths are derived%2C not named::A tracked file names an absolute machine path. See this step's log; derive the path, or waive it with allow-machine-paths."
+        fi
+
+    # Unconditional: it needs no configuration, since it finds a vendored AI Use
+    # Levels spec by what the file says and passes a repository that has none.
+    # Compares to the version pinned in this kit, never the network (rule 5).
+    # Enforced: AI_USE_VERSION_ENFORCE=1 is set on this step, so a stale or edited
+    # copy fails the job. (The privacy step above reads PRIVACY_DATE_ENFORCE from
+    # the caller's environment, and its checker reads it too; this step sets its
+    # own. Turning enforcement on also took the step out of SOFTENED in
+    # test/orgWorkflows.test.mjs.) The gate rides @main, so the order a new pin
+    # rolls in matters: see the pin's $comment. A repository known to carry a
+    # copy sets require-ai-use-spec, so a copy that was renamed or put under a
+    # fixtures directory reads as a failure and not as "none".
+    - name: AI Use Levels copy is the published version
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        AI_USE_VERSION_ENFORCE: "1"
+      run: |
+        if ! node "$VERIFICATION_GATE_KIT/bin/check-ai-use-version.mjs" ${{ inputs.require-ai-use-spec == 'true' && '--require' || '' }}; then
+          if [ "${AI_USE_VERSION_ENFORCE:-}" = "1" ]; then
+            echo "::error title=AI Use Levels copy is the published version::A vendored AI Use Levels spec is older than the kit's pinned version, or edited, or none was found where one is required. See this step's log."
+            exit 1
+          fi
+          echo "::warning title=AI Use Levels copy is the published version::A vendored AI Use Levels spec is older than the kit's pinned version, or edited, or none was found where one is required. See this step's log."
         fi
 
     - name: Backlog describes reality

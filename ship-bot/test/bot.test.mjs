@@ -1172,6 +1172,20 @@ describe('needsHeadroom', () => {
   })
 })
 
+describe('Mac banner failure log', () => {
+  const failing = (result) => scenario({ runner: makeRunner({ handle: (cmd) => (cmd.kind === 'notify' ? result : undefined) }) })
+  it('names the exit code and timeout when stderr and error are empty (26 Nov 03:41 ET)', async () => {
+    const s = failing({ code: null, timedOut: true })
+    await s.run()
+    assert.ok(s.logs.some((l) => /notification failed: exit none, timed out$/.test(l)), s.logs.join('\n'))
+  })
+  it('keeps stderr beside the exit code', async () => {
+    const s = failing({ code: 1, stderr: 'execution error\n' })
+    await s.run()
+    assert.ok(s.logs.some((l) => /notification failed: exit 1, execution error$/.test(l)), s.logs.join('\n'))
+  })
+})
+
 describe('ntfy', () => {
   const NTFY_TOKEN = ['tk', '_ops_', 'FAKEntfytoken0123456789'].join('')
   /** A deploy scenario with ntfy configured and a token file in its home. */
@@ -1406,7 +1420,7 @@ describe('release tags (a repository that ships only from a tag)', () => {
     await s.run()
     assert.equal(merges(s.github).length, 1)
     const ws = s.runner.commandLines('workspace')
-    const tagAt = ws.findIndex((l) => l.includes('tag -f -a v3.9.7 -m The site reads the new figures. ' + MERGE))
+    const tagAt = ws.findIndex((l) => l.includes('tag --cleanup=whitespace -f -a v3.9.7 -m The site reads the new figures. ' + MERGE))
     const pushAt = ws.findIndex((l) => l.endsWith('push origin refs/tags/v3.9.7'))
     const describeAt = ws.findIndex((l) => l.endsWith('describe --tags --exact-match HEAD'))
     assert.ok(tagAt > 0 && pushAt > tagAt && describeAt > pushAt, ws.join('\n'))
@@ -1420,14 +1434,55 @@ describe('release tags (a repository that ships only from a tag)', () => {
     assert.ok(!s.runner.calls.some((c) => c.args?.some((a) => a === '--force' || a === '-f') && c.args.includes('push')), 'the push never forces')
   })
 
-  it('a pull request with no Release line is merged and nothing else: no tag, no deploy, no ssh preflight', async () => {
+  it('a pull request with no Release line is tagged one patch above the newest tag, with its title as the sentence, and deployed (plan row 1.101)', async () => {
     const s = relScenario('Just a fix.\n')
+    s.github.pulls[0].title = 'Fix the rates table on small screens'
+    await s.run()
+    assert.equal(merges(s.github).length, 1)
+    const ws = s.runner.commandLines('workspace')
+    const tagAt = ws.findIndex((l) => l.includes('tag --cleanup=whitespace -f -a v3.9.7 -m Fix the rates table on small screens ' + MERGE))
+    const pushAt = ws.findIndex((l) => l.endsWith('push origin refs/tags/v3.9.7'))
+    assert.ok(tagAt > 0 && pushAt > tagAt, ws.join('\n'))
+    assert.deepEqual(s.runner.commandLines('deploy'), ['make deploy'])
+    assert.match(bodies(s.github)[0], /deployed: site\. Tagged v3\.9\.7\./)
+    assert.deepEqual(s.github.writes.filter((w) => w.name === 'createRelease'), [{ name: 'createRelease', slug: SLUG, release: { tag: 'v3.9.7', name: 'v3.9.7', body: 'Fix the rates table on small screens' } }])
+  })
+
+  it('a Release line wins over the automatic patch bump: a patch line keeps its sentence, a minor or major line its version', async () => {
+    for (const [line, tag] of [['Release: 3.9.7 The site reads the new figures.', 'v3.9.7'], ['Release: 3.10.0 A new figures page.', 'v3.10.0'], ['Release: 4.0.0 The new site.', 'v4.0.0']]) {
+      const s = relScenario(`Adds the thing.\n\n${line}\n`)
+      s.github.pulls[0].title = 'A title that is not the sentence'
+      await s.run()
+      assert.equal(merges(s.github).length, 1, line)
+      const sentence = line.replace(/^Release: \S+ /, '')
+      assert.ok(s.runner.commandLines('workspace').some((l) => l.includes(`tag --cleanup=whitespace -f -a ${tag} -m ${sentence} ${MERGE}`)), line)
+      assert.ok(!s.runner.commandLines('workspace').some((l) => l.includes('A title that is not the sentence')), line)
+      assert.deepEqual(s.github.writes.filter((w) => w.name === 'createRelease').map((w) => w.release), [{ tag, name: tag, body: sentence }], line)
+    }
+  })
+
+  it('no Release line and nothing to bump or no usable title: not merged, and the comment says to write the line', async () => {
+    const noTags = relScenario('Just a fix.\n', { tags: ['nightly', 'v3.9'] })
+    await noTags.run()
+    assert.equal(merges(noTags.github).length, 0)
+    assert.equal(noTags.runner.ofKind('deploy').length, 0)
+    assert.match(bodies(noTags.github)[0], /no `Release:` line and no automatic tag could be planned: there is no vX\.Y\.Z tag to bump/)
+    assert.match(bodies(noTags.github)[0], /Add `Release: X\.Y\.Z One sentence\.`/)
+    const noTitle = relScenario('Just a fix.\n')
+    noTitle.github.pulls[0].title = '  '
+    await noTitle.run()
+    assert.equal(merges(noTitle.github).length, 0)
+    assert.match(bodies(noTitle.github)[0], /the pull request title is empty/)
+  })
+
+  it('a release-mode row never tags automatically: an unlabelled pull request with no line merges and nothing else', async () => {
+    const s = relScenario('Just a fix.\n', { deployOn: 'release' })
     await s.run()
     assert.equal(merges(s.github).length, 1)
     assert.equal(s.runner.ofKind('workspace').length, 0)
     assert.equal(s.runner.ofKind('deploy').length, 0)
     assert.equal(s.runner.ofKind('preflight').length, 0)
-    assert.match(bodies(s.github)[0], /not tagged and not deployed/)
+    assert.match(bodies(s.github)[0], /not deployed: this repo deploys only from a release/)
     assert.equal(s.state().repo(SLUG).blocked, undefined)
   })
 
@@ -1534,7 +1589,8 @@ describe('release tags (a repository that ships only from a tag)', () => {
     assert.ok(s.logs.some((l) => /would tag the merge commit v3\.9\.7 \("The site reads the new figures\."\), push the tag, then deploy it/.test(l)), s.logs.join('\n'))
     const none = relScenario('plain')
     await none.run('dry-run')
-    assert.ok(none.logs.some((l) => /would merge only: no Release line/.test(l)))
+    assert.equal(none.github.writes.length, 0)
+    assert.ok(none.logs.some((l) => /would tag the merge commit v3\.9\.7 \("Fix the thing"\), push the tag, then deploy it/.test(l)), none.logs.join('\n'))
   })
 
   it('a row with no release key still deploys every merge (nothing changes for other repositories)', async () => {
@@ -1588,8 +1644,11 @@ describe('releases, not every merge (plan row 1.25)', () => {
     assert.deepEqual(s.runner.commandLines('deploy'), ['make deploy'])
     const ws = s.runner.commandLines('workspace')
     assert.ok(ws.some((l) => l.endsWith(`merge-base --is-ancestor ${LAST} ${MERGE}`)), ws.join('\n'))
-    assert.ok(ws.some((l) => l.endsWith(`diff --name-only ${LAST} ${MERGE}`)), 'the diff counts from the last deploy, not the first parent')
-    assert.ok(!ws.some((l) => l.endsWith(`diff --name-only ${PARENT} ${MERGE}`)))
+    const diffs = ws.filter((l) => / diff /.test(l))
+    assert.equal(diffs.length, 1, ws.join('\n'))
+    assert.deepEqual(diffs[0].split(' ').slice(-2), [LAST, MERGE], 'the diff counts from the last deploy, not the first parent')
+    assert.ok(diffs[0].split(' ').includes('-z') && diffs[0].split(' ').includes('--no-renames'), diffs[0])
+    assert.ok(s.github.calls.length > 0 && bodies(s.github).every((b) => !b.includes('\0')), 'no NUL byte reaches a comment body')
     const st = s.state().repo(SLUG)
     assert.equal(st.lastDeployedSha, MERGE)
     assert.equal(st.lastReleasedAt, '2026-10-09T12:00:00.000Z')
@@ -1668,14 +1727,14 @@ describe('releases, not every merge (plan row 1.25)', () => {
     const runner = makeRunner({ changed: ['deploy/nginx.conf', 'index.html'] })
     const s = rel({ runner, row: { pausedIfChanged: ['deploy/'] } })
     await s.run()
-    assert.ok(runner.commandLines('workspace').some((l) => l.endsWith(`ls-tree -r --name-only ${MERGE}`)))
+    assert.ok(runner.commandLines('workspace').some((l) => / ls-tree /.test(l) && l.split(' ').includes('-z') && l.endsWith(` ${MERGE}`)))
     assert.equal(runner.ofKind('deploy').length, 0)
     assert.match(bodies(s.github)[0], /not deployed\*\*: the changes since the last deploy include `deploy\/nginx\.conf`/)
   })
 
   it('a path changed by an earlier, undeployed merge still pauses the release (the diff starts at the last deploy)', async () => {
     // The release's own merge touches only index.html; deploy/ changed in a merge since the last deploy.
-    const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'diff' ? { stdout: cmd.args[4] === LAST ? 'deploy/nginx.conf\nindex.html\n' : 'index.html\n' } : undefined) })
+    const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'diff' ? { stdout: cmd.args.at(-2) === LAST ? 'deploy/nginx.conf\0index.html\0' : 'index.html\0' } : undefined) })
     const s = rel({ runner, row: { pausedIfChanged: ['deploy/'] }, state: { lastDeployedSha: LAST } })
     await s.run()
     assert.equal(runner.ofKind('deploy').length, 0)
@@ -1756,7 +1815,7 @@ describe('releases: what the first review found (plan row 1.25)', () => {
 
   it('a paused release, deployed by hand and unblocked, records that commit, so the next release does not pause again', async () => {
     const { clearBlock } = await import('../ship-bot.mjs')
-    const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'diff' ? { stdout: cmd.args[4] === LAST ? 'server/x.sql\nindex.html\n' : 'index.html\n' } : undefined) })
+    const runner = makeRunner({ handle: (cmd) => (cmd.args?.[2] === 'diff' ? { stdout: cmd.args.at(-2) === LAST ? 'server/x.sql\0index.html\0' : 'index.html\0' } : undefined) })
     const s = rel({ runner, row: { pausedIfChanged: ['server/'] }, state: { lastDeployedSha: LAST } })
     await s.run()
     assert.equal(runner.ofKind('deploy').length, 0)
@@ -1800,8 +1859,8 @@ describe('releases: what the first review found (plan row 1.25)', () => {
     const s = rel({ runner, state: { lastDeployedSha: LAST } })
     await s.run()
     const ws = runner.commandLines('workspace')
-    assert.ok(ws.some((l) => l.endsWith(`ls-tree -r --name-only ${MERGE}`)), ws.join('\n'))
-    assert.ok(!ws.some((l) => l.includes(`diff --name-only ${LAST}`)))
+    assert.ok(ws.some((l) => / ls-tree /.test(l) && l.split(' ').includes('-z') && l.endsWith(` ${MERGE}`)), ws.join('\n'))
+    assert.ok(!ws.some((l) => / diff /.test(l)), 'no diff from the last deploy when it is not an ancestor')
   })
 
   it('with no deploy on record the default rollback redeploys nothing (the first parent was never known to be live) and says so', async () => {
