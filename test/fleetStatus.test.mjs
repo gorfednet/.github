@@ -118,6 +118,23 @@ describe('helpers', () => {
     assert.equal(ciState([done('success'), done('cancelled', { workflow_id: 9 })]), 'red')
     assert.equal(ciState([cancelledReview]), 'none')
   })
+  it('ciState ignores workflow_run runs, which record the default branch head', () => {
+    const done = (conclusion, extra = {}) => ({ workflow_id: 1, status: 'completed', conclusion, run_number: 1, ...extra })
+    const chained = (conclusion) => done(conclusion, { workflow_id: 8, event: 'workflow_run', run_number: 3 })
+    assert.equal(ciState([done('success', { event: 'push' }), chained('failure')]), 'green')
+    assert.equal(ciState([done('success', { event: 'push' }), chained('cancelled')]), 'green')
+    assert.equal(ciState([done('failure', { event: 'push' }), chained('success')]), 'red')
+    assert.equal(ciState([chained('failure')]), 'none')
+  })
+  it('ciState drops foreign runs before picking the latest run of a workflow', () => {
+    // One workflow_id firing on push and on a foreign event: a later foreign run must not displace the failed push run.
+    const run = (event, conclusion, run_number, status = 'completed') => ({ workflow_id: 4, event, status, conclusion, run_number })
+    assert.equal(ciState([run('push', 'failure', 1), run('issue_comment', 'success', 2)]), 'red')
+    assert.equal(ciState([run('push', 'failure', 1), run('workflow_run', 'success', 2)]), 'red')
+    // An in-progress comment run is ignored, not read as pending.
+    assert.equal(ciState([run('push', 'success', 1), run('issue_comment', null, 2, 'in_progress')]), 'green')
+    assert.equal(ciState([run('pull_request', 'success', 1), run('issue_comment', null, 2, 'in_progress')]), 'green')
+  })
   it('recentLines counts only lines dated in the last 7 days', () => {
     const text = '2026-11-06 a\n2026-11-01 b\n2026-10-31 c\nundated\n2026-11-09 future'
     assert.equal(recentLines(text, '2026-11-07'), 2)
