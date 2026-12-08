@@ -186,7 +186,7 @@ Lines 1 to 8 as they read on 30 October 2026, rewritten under the 6 November bas
 
 Papers, essays and analyses on his own-voice sites (4thcltr.com and its subdomains, gorfed.net) are written in this voice from the first draft. The 4thcltr.com and gorfed.net copy he approved is the model to match.
 
-- **A voice fix is a full rewrite.** Every sentence is redrafted against this guideline. A light edit of the old text doesn't count. A sentence is kept only when it already passes every habit.
+- **A voice fix is a full rewrite.** Every sentence is redrafted against this guideline. That includes the title, summary, description and social card text. A light edit of the old text doesn't count. A sentence is kept only when it already passes every habit.
 - **The editor proves it.** The handback gives word count, median and longest sentence, and the share of sentences changed, before and after. It also gives the `check-voice` result.
 - **He reads the whole draft before it ships.** The full text goes in the chat, never a link to the PR.
 
