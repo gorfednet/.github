@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-08T12:35:43.572Z",
-  "renderedAt": "2026-12-08T12:35:43.572Z",
+  "generatedAt": "2026-12-08T14:31:49.910Z",
+  "renderedAt": "2026-12-08T14:31:49.910Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -814,10 +814,10 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "0224f54d8da83552e517ef7ad4fd7fc8d780fa32",
+      "mainSha": "a6e498ac28765725c30fbe704f1ac5781fc5e4b9",
       "incidents7d": 1,
       "dependabotRed": 0,
-      "kitVersion": "0.89.0",
+      "kitVersion": "0.90.0",
       "kitPin": {
         "ref": "main"
       },
@@ -845,7 +845,7 @@
         "version": "0.88.0",
         "vendored": true
       },
-      "alertsOverdue": 29
+      "alertsOverdue": 30
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -906,7 +906,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 47,
       "noPrCount": 17,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -919,7 +919,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 5,
       "noPrCount": 10,
       "idlePrCount": 0,
@@ -1003,7 +1003,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 9
+        "unreleasedDays": 10
       },
       "alertsUnread": "alerts-off"
     },
@@ -1063,7 +1063,7 @@
         {
           "number": 8,
           "title": "README: link how the fleet runs",
-          "ageDays": 16,
+          "ageDays": 17,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1188,11 +1188,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-08T12:35:43.572Z",
+    "measuredAt": "2026-12-08T14:31:49.910Z",
     "counts": {
       "pr": {
-        "total": 85,
-        "orphans": 33
+        "total": 86,
+        "orphans": 34
       },
       "session": null,
       "worktree": null,
@@ -1444,12 +1444,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 27,
+    "hiddenPrivate": 28,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-08T12:36:28.397Z",
+    "measuredAt": "2026-12-08T14:32:29.309Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
