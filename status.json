@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-08T20:31:57.882Z",
-  "renderedAt": "2026-12-08T20:31:57.882Z",
+  "generatedAt": "2026-12-08T22:31:49.365Z",
+  "renderedAt": "2026-12-08T22:31:49.365Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -199,7 +199,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [
             "hold"
           ],
@@ -1188,7 +1188,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-08T20:31:57.882Z",
+    "measuredAt": "2026-12-08T22:31:49.365Z",
     "counts": {
       "pr": {
         "total": 78,
@@ -1449,7 +1449,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-08T20:32:54.943Z",
+    "measuredAt": "2026-12-08T22:32:34.475Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
