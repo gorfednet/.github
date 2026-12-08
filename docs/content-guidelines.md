@@ -182,6 +182,14 @@ Lines 1 to 8 as they read on 30 October 2026, rewritten under the 6 November bas
 - Drafts written by a model. The rules and the Who speaks row go in the brief; the lint catches what the brief missed; a person reads the result before it ships.
 - Pull request bodies and release notes that become public.
 
+### Published writing (decided 8 December 2026)
+
+Papers, essays and analyses on his own-voice sites (4thcltr.com and its subdomains, gorfed.net) are written in this voice from the first draft. The 4thcltr.com and gorfed.net copy he approved is the model to match.
+
+- **A voice fix is a full rewrite.** Every sentence is redrafted against this guideline. A light edit of the old text doesn't count. A sentence is kept only when it already passes every habit.
+- **The editor proves it.** The handback gives word count, median and longest sentence, and the share of sentences changed, before and after. It also gives the `check-voice` result.
+- **He reads the whole draft before it ships.** The full text goes in the chat, never a link to the PR.
+
 ## Enforcement
 
 `check-voice` runs in every repository's test suite over built pages, content files and JSX source. It fails on the phrase lists in rules 4, 6, 8, 9 and 10 (every phrase the lint bans is named in those rules), on the praise-then-pivot shape in summaries, on "Learn more"/"Click here"/"Get started"/"Read more" as link text, and on a summary over four sentences. Antithesis (rule 3) and a colon-led statement fail too. Long sentences (`rhythm`) and abstract nouns (`abstract`) only warn. A warning prints and never fails the run.
