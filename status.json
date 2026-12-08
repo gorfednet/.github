@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-08T18:32:47.522Z",
-  "renderedAt": "2026-12-08T18:32:47.522Z",
+  "generatedAt": "2026-12-08T20:31:57.882Z",
+  "renderedAt": "2026-12-08T20:31:57.882Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -845,7 +845,7 @@
         "version": "0.88.0",
         "vendored": true
       },
-      "alertsOverdue": 24
+      "alertsOverdue": 27
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -1051,7 +1051,7 @@
         {
           "number": 9,
           "title": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
-          "ageDays": 16,
+          "ageDays": 17,
           "labels": [],
           "draft": false,
           "review": "clean",
@@ -1188,7 +1188,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-08T18:32:47.522Z",
+    "measuredAt": "2026-12-08T20:31:57.882Z",
     "counts": {
       "pr": {
         "total": 78,
@@ -1449,7 +1449,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-08T18:33:32.925Z",
+    "measuredAt": "2026-12-08T20:32:54.943Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
