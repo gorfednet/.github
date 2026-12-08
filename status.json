@@ -1,16 +1,16 @@
 {
-  "generatedAt": "2026-12-07T22:32:05.817Z",
-  "renderedAt": "2026-12-07T22:32:05.817Z",
+  "generatedAt": "2026-12-08T00:44:39.862Z",
+  "renderedAt": "2026-12-08T00:44:39.862Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 27,
-      "lapsedBacklogCount": 26,
+      "openPrCount": 14,
+      "lapsedBacklogCount": 18,
       "noPrCount": 82,
       "idlePrCount": 2,
-      "duplicatePrCount": 1,
+      "duplicatePrCount": 0,
       "dependabotRedCount": 5,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 5,
       "lapsedBacklogCount": 56,
       "noPrCount": 37,
       "idlePrCount": 0,
@@ -213,7 +213,7 @@
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
-          "ageDays": 3,
+          "ageDays": 4,
           "labels": [
             "hold"
           ],
@@ -801,7 +801,7 @@
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 9,
       "lapsedBacklogCount": 2,
       "noPrCount": 50,
@@ -868,7 +868,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 2,
-      "lapsedBacklogCount": 45,
+      "lapsedBacklogCount": 47,
       "noPrCount": 11,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -1148,11 +1148,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-07T22:32:05.817Z",
+    "measuredAt": "2026-12-08T00:44:39.862Z",
     "counts": {
       "pr": {
-        "total": 104,
-        "orphans": 48
+        "total": 85,
+        "orphans": 33
       },
       "session": null,
       "worktree": null,
@@ -1404,12 +1404,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 42,
+    "hiddenPrivate": 27,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-07T22:33:10.491Z",
+    "measuredAt": "2026-12-08T00:45:17.293Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
