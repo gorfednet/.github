@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-08T06:39:03.631Z",
-  "renderedAt": "2026-12-08T06:39:03.631Z",
+  "generatedAt": "2026-12-08T08:32:46.004Z",
+  "renderedAt": "2026-12-08T08:32:46.004Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 14,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
@@ -22,7 +22,7 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 5,
       "lapsedBacklogCount": 56,
       "noPrCount": 47,
@@ -845,7 +845,7 @@
         "version": "0.88.0",
         "vendored": true
       },
-      "alertsOverdue": 28
+      "alertsOverdue": 29
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -1188,7 +1188,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-08T06:39:03.631Z",
+    "measuredAt": "2026-12-08T08:32:46.004Z",
     "counts": {
       "pr": {
         "total": 85,
@@ -1449,7 +1449,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-08T06:39:45.858Z",
+    "measuredAt": "2026-12-08T08:33:32.784Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
