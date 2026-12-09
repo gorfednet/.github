@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-09T18:34:25.240Z",
-  "renderedAt": "2026-12-09T18:34:25.240Z",
+  "generatedAt": "2026-12-09T20:33:32.348Z",
+  "renderedAt": "2026-12-09T20:33:32.348Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -1051,7 +1051,7 @@
         {
           "number": 9,
           "title": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
-          "ageDays": 17,
+          "ageDays": 18,
           "labels": [],
           "draft": false,
           "review": "clean",
@@ -1188,7 +1188,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-09T18:34:25.240Z",
+    "measuredAt": "2026-12-09T20:33:32.348Z",
     "counts": {
       "pr": {
         "total": 78,
@@ -1449,7 +1449,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-09T18:35:02.010Z",
+    "measuredAt": "2026-12-09T20:34:18.290Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
