@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T16:34:24.814Z",
-  "renderedAt": "2026-12-10T16:34:24.814Z",
+  "generatedAt": "2026-12-10T18:38:53.085Z",
+  "renderedAt": "2026-12-10T18:38:53.085Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 14,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
-      "idlePrCount": 6,
+      "idlePrCount": 9,
       "duplicatePrCount": 0,
       "dependabotRedCount": 5,
       "kitVersion": "0.88.0",
@@ -26,7 +26,7 @@
       "openPrCount": 4,
       "lapsedBacklogCount": 56,
       "noPrCount": 47,
-      "idlePrCount": 1,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
@@ -58,7 +58,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 1,
       "noPrCount": 4,
-      "idlePrCount": 0,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.87.0",
@@ -74,7 +74,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 3,
       "noPrCount": 4,
-      "idlePrCount": 1,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -106,7 +106,7 @@
       "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 7,
-      "idlePrCount": 2,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.88.0",
@@ -903,7 +903,7 @@
       "openPrCount": 4,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
-      "idlePrCount": 1,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -919,7 +919,7 @@
       "openPrCount": 1,
       "lapsedBacklogCount": 47,
       "noPrCount": 17,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
@@ -1142,7 +1142,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 28,
       "noPrCount": 9,
-      "idlePrCount": 1,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -1222,7 +1222,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-10T16:34:24.814Z",
+    "measuredAt": "2026-12-10T18:38:53.085Z",
     "counts": {
       "pr": {
         "total": 78,
@@ -1483,7 +1483,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-10T16:35:17.025Z",
+    "measuredAt": "2026-12-10T18:39:40.771Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
