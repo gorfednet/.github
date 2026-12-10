@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T20:32:25.272Z",
-  "renderedAt": "2026-12-10T20:32:25.272Z",
+  "generatedAt": "2026-12-10T22:32:44.062Z",
+  "renderedAt": "2026-12-10T22:32:44.062Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 14,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
-      "idlePrCount": 9,
+      "idlePrCount": 12,
       "duplicatePrCount": 0,
       "dependabotRedCount": 5,
       "kitVersion": "0.88.0",
@@ -199,7 +199,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 3,
+          "ageDays": 4,
           "labels": [
             "hold"
           ],
@@ -858,7 +858,7 @@
         "version": "0.88.0",
         "vendored": true
       },
-      "alertsOverdue": 29
+      "alertsOverdue": 31
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -1222,7 +1222,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-10T20:32:25.272Z",
+    "measuredAt": "2026-12-10T22:32:44.062Z",
     "counts": {
       "pr": {
         "total": 78,
@@ -1483,7 +1483,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-10T20:33:16.195Z",
+    "measuredAt": "2026-12-10T22:33:25.643Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
