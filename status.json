@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T00:54:36.802Z",
-  "renderedAt": "2026-12-10T00:54:36.802Z",
+  "generatedAt": "2026-12-10T02:38:06.071Z",
+  "renderedAt": "2026-12-10T02:38:06.071Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -811,7 +811,16 @@
           "reviewBy": "2026-11-27"
         }
       ],
-      "idlePrs": [],
+      "idlePrs": [
+        {
+          "number": 382,
+          "idleDays": 3
+        },
+        {
+          "number": 368,
+          "idleDays": 3
+        }
+      ],
       "duplicatePrs": [],
       "lastDeploy": null,
       "mainSha": "a6e498ac28765725c30fbe704f1ac5781fc5e4b9",
@@ -837,7 +846,7 @@
       "openPrCount": 8,
       "lapsedBacklogCount": 2,
       "noPrCount": 55,
-      "idlePrCount": 3,
+      "idlePrCount": 6,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
@@ -880,7 +889,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 50
+        "unreleasedDays": 51
       }
     },
     {
@@ -1015,7 +1024,7 @@
         {
           "number": 12,
           "title": "Drain: profile-buyer (docs/profile-buyer-work)",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1027,7 +1036,7 @@
         {
           "number": 11,
           "title": "Drain: music-site (docs/profile-music-site)",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1039,7 +1048,7 @@
         {
           "number": 10,
           "title": "Drain: gorfednet-music (music-site-link)",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1081,7 +1090,28 @@
       ],
       "lapsedBacklog": [],
       "backlogOpen": [],
-      "idlePrs": [],
+      "idlePrs": [
+        {
+          "number": 12,
+          "idleDays": 3
+        },
+        {
+          "number": 11,
+          "idleDays": 3
+        },
+        {
+          "number": 10,
+          "idleDays": 3
+        },
+        {
+          "number": 9,
+          "idleDays": 3
+        },
+        {
+          "number": 8,
+          "idleDays": 3
+        }
+      ],
       "duplicatePrs": [],
       "lastDeploy": null,
       "mainSha": "b0c2c83c07d4333c99b495e362c6aefadee43821",
@@ -1139,8 +1169,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-09T02:34:01.530Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-10T02:38:06.071Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1188,7 +1218,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-10T00:54:36.802Z",
+    "measuredAt": "2026-12-10T02:38:06.071Z",
     "counts": {
       "pr": {
         "total": 78,
@@ -1449,7 +1479,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-10T00:55:20.345Z",
+    "measuredAt": "2026-12-10T02:38:59.157Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
