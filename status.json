@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T02:38:06.071Z",
-  "renderedAt": "2026-12-10T02:38:06.071Z",
+  "generatedAt": "2026-12-10T04:38:09.686Z",
+  "renderedAt": "2026-12-10T04:38:09.686Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -187,7 +187,7 @@
         {
           "number": 394,
           "title": ".github: B3: design-reviewer agent plus check-design-tells lint, watched failing once",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -813,6 +813,10 @@
       ],
       "idlePrs": [
         {
+          "number": 394,
+          "idleDays": 3
+        },
+        {
           "number": 382,
           "idleDays": 3
         },
@@ -1154,7 +1158,7 @@
       "openPrCount": 14,
       "lapsedBacklogCount": 0,
       "noPrCount": 34,
-      "idlePrCount": 3,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1170,7 +1174,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-10T02:38:06.071Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1218,7 +1222,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-10T02:38:06.071Z",
+    "measuredAt": "2026-12-10T04:38:09.686Z",
     "counts": {
       "pr": {
         "total": 78,
@@ -1479,7 +1483,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-10T02:38:59.157Z",
+    "measuredAt": "2026-12-10T04:38:41.502Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
