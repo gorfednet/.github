@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T12:41:43.389Z",
-  "renderedAt": "2026-12-10T12:41:43.389Z",
+  "generatedAt": "2026-12-10T14:35:16.468Z",
+  "renderedAt": "2026-12-10T14:35:16.468Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 14,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
-      "idlePrCount": 3,
+      "idlePrCount": 6,
       "duplicatePrCount": 0,
       "dependabotRedCount": 5,
       "kitVersion": "0.88.0",
@@ -42,7 +42,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 10,
       "noPrCount": 11,
-      "idlePrCount": 1,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -1016,7 +1016,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 11
+        "unreleasedDays": 12
       },
       "alertsUnread": "alerts-off"
     },
@@ -1076,7 +1076,7 @@
         {
           "number": 8,
           "title": "README: link how the fleet runs",
-          "ageDays": 18,
+          "ageDays": 19,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1158,7 +1158,7 @@
       "openPrCount": 14,
       "lapsedBacklogCount": 0,
       "noPrCount": 34,
-      "idlePrCount": 7,
+      "idlePrCount": 12,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1222,7 +1222,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-10T12:41:43.389Z",
+    "measuredAt": "2026-12-10T14:35:16.468Z",
     "counts": {
       "pr": {
         "total": 78,
@@ -1483,7 +1483,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-10T12:42:24.184Z",
+    "measuredAt": "2026-12-10T14:35:58.133Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
