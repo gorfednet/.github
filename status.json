@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-12-11T14:35:31.029Z",
-  "renderedAt": "2026-12-11T14:35:31.029Z",
+  "generatedAt": "2026-12-11T16:35:55.790Z",
+  "renderedAt": "2026-12-11T16:35:55.790Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 15,
+      "openPrCount": 16,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
-      "idlePrCount": 12,
+      "idlePrCount": 14,
       "duplicatePrCount": 0,
       "dependabotRedCount": 5,
       "kitVersion": "0.88.0",
@@ -119,12 +119,12 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 2,
       "noPrCount": 10,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -184,18 +184,6 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 404,
-          "title": "privacy-guard: name the Dependabot secret on Dependabot runs (row 1.395)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "adb3de814b65ff36a2d7f55375127a0e512ec4bf",
-          "ci": "green",
-          "next": "merge (Desk labels)",
-          "author": "gorfednet"
-        },
         {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
@@ -863,7 +851,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "4de32a0a39baf733d698fe5cb69d5b798b184ec2",
+      "mainSha": "a4431158bbb2cbacd369e74671c458e0bb179251",
       "incidents7d": 2,
       "dependabotRed": 0,
       "kitVersion": "0.90.1",
@@ -952,7 +940,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 47,
       "noPrCount": 17,
       "idlePrCount": 0,
@@ -1025,7 +1013,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 6
+        "unreleasedDays": 7
       }
     },
     {
@@ -1210,10 +1198,10 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-11T14:35:31.029Z",
+    "measuredAt": "2026-12-11T16:35:55.790Z",
     "counts": {
       "pr": {
-        "total": 74,
+        "total": 73,
         "orphans": 29
       },
       "session": null,
@@ -1439,8 +1427,8 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-11T14:36:21.136Z",
-    "branches": 59,
+    "measuredAt": "2026-12-11T16:36:40.119Z",
+    "branches": 58,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
