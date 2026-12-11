@@ -394,7 +394,9 @@ if (isMain(import.meta.url)) main().catch((e) => {
       fs.mkdirSync(path.dirname(f), { recursive: true })
       let prev = null // keep what the owner was last told, so recovery does not repeat it, and the last good usage reading
       try { prev = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { /* none */ }
-      fs.writeFileSync(f, JSON.stringify(errorRecord(prev?.lastPushedState ?? null, e, Date.now(), prev), null, 2) + '\n')
+      // tmp and rename, as the main path does: a reader mid-write (context-cap.py, row 1.355) must never see half a file.
+      fs.writeFileSync(f + '.tmp', JSON.stringify(errorRecord(prev?.lastPushedState ?? null, e, Date.now(), prev), null, 2) + '\n')
+      fs.renameSync(f + '.tmp', f)
     } catch { /* nothing more to do */ }
     // A failed run tells the dead-man service at once instead of waiting out the grace period.
     loadHelpers().then((h) => h.heartbeat?.ping('capacity', { ok: false })).catch(() => {}).finally(() => process.exit(1))

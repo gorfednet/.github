@@ -265,8 +265,44 @@ test('Desk\'s hold is read from capacity.json, and an unread hold is the 200,000
     const r = as(capacity, 200_001);
     refused(r, /200,001 tokens, past the 200,000 cap/, why);
     assert.match(r.stderr, /\/desk-rotate/, why);
+    assert.match(r.stderr, /unread-hold state: .*until capacity is reinstalled/, `${why}: the message names the unread state`);
     allowed(as(capacity, 210_000, { file_path: join(OPS, 'control', 'desk', `${today()}.md`) }), `${why}: a rotation file`);
+    allowed(as(capacity, 210_000, { file_path: join(top, 'home', '.desk', 'rotate.md') }), `${why}: the successor's prompt`);
   }
+  // A read hold's own messages don't claim the unread state.
+  assert.doesNotMatch(as(hold250, 250_001).stderr, /unread-hold/);
+});
+
+test('Desk may write ~/.desk/*.md past its hold (the successor prompt), and nothing else there; others may not (row 1.355)', () => {
+  const file = join(top, 'context-cap-exempt-rotate');
+  const DESK = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
+  writeFileSync(file, `${DESK}\n`);
+  const desk = (path, e = { CONTEXT_CAP_EXEMPT_FILE: file, CONTEXT_CAP_CAPACITY_FILE: HOLD_300K }) => call('Write', { file_path: path, content: 'x' }, { env: e, transcriptPath: at(300_001), extra: { session_id: DESK } });
+  const home = join(top, 'home', '.desk');
+  passes(desk(join(home, 'rotate.md')), 'rotate.md');
+  passes(desk('~/.desk/rotate.md'), 'rotate.md by ~');
+  refused(desk(join(home, 'capacity.json')), null, 'not a .md');
+  refused(desk(join(home, 'sub', 'x.md')), null, 'a subdirectory');
+  refused(desk(join(top, 'home', '.desk-other', 'x.md')), null, 'a sibling with the same prefix');
+  refused(call('Write', { file_path: join(home, 'rotate.md'), content: 'x' }, { transcriptPath: at(200_001), extra: { session_id: 'not-desk' } }), /\/handoff/, 'a session that is not Desk');
+});
+
+test('a warning at an unread hold does not use up the warning under the real one (row 1.355)', () => {
+  const file = join(top, 'context-cap-exempt-marker');
+  const DESK = '3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f';
+  writeFileSync(file, `${DESK}\n`);
+  // One session, one transcript file: each call rewrites it to the size under test.
+  const size = (n) => transcript([assistant(n)], `${DESK}.jsonl`);
+  const as = (capacity, n) => call('Agent', { prompt: 'x' }, { env: { CONTEXT_CAP_EXEMPT_FILE: file, CONTEXT_CAP_CAPACITY_FILE: capacity }, transcriptPath: size(n), extra: { session_id: DESK } });
+  const missing = join(top, 'none-capacity.json');
+  assert.match(JSON.parse(as(missing, 190_000).stdout).hookSpecificOutput.additionalContext, /At 200,000 new work is held.*unread-hold state/s);
+  passes(as(missing, 190_000), 'warned once at the unread hold');
+  assert.match(JSON.parse(as(HOLD_300K, 285_000).stdout).hookSpecificOutput.additionalContext, /285,000 tokens\. At 300,000 new work is held/);
+  passes(as(HOLD_300K, 285_000), 'warned once at the real hold');
+  // Under the line again: both markers go, and each climb is warned afresh.
+  passes(as(HOLD_300K, 10_000));
+  assert.match(JSON.parse(as(missing, 190_000).stdout).hookSpecificOutput.additionalContext, /unread-hold state/);
+  assert.match(JSON.parse(as(HOLD_300K, 285_000).stdout).hookSpecificOutput.additionalContext, /At 300,000/);
 });
 
 test('the settings fragment runs this hook on every tool and lets a missing file through', () => {

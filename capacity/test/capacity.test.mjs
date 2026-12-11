@@ -443,6 +443,10 @@ test('limits (rows 1.300 and 1.355): the ceilings and Desk token points come fro
   // Desk rotates before it's held, and a "leaving the Mac" turn rotates no later than any turn.
   assert.ok(limits().deskLeavingTokens <= limits().deskRotateTokens)
   assert.ok(limits().deskRotateTokens < limits().deskHoldTokens)
+  // context-cap.py reads a hold under its 200,000 chat cap as unread; and no context window here is 1,000,000 deep,
+  // so a hold past that is a typo that would never hold Desk at all.
+  assert.ok(limits().deskHoldTokens >= 200_000 && limits().deskHoldTokens <= 1_000_000, 'deskHoldTokens in 200,000 to 1,000,000')
+  assert.ok(limits().deskLeavingTokens >= 100_000, 'a leaving point under 100,000 is under a fresh Desk')
 })
 
 test('errorRecord keeps limits (row 1.300): a failed run must not make every ceiling unknown', () => {
