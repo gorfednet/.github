@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11T20:32:54.632Z",
-  "renderedAt": "2026-12-11T20:32:54.632Z",
+  "generatedAt": "2026-12-11T22:32:30.201Z",
+  "renderedAt": "2026-12-11T22:32:30.201Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -185,18 +185,6 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 411,
-          "title": "Row 1.374: how-the-fleet-runs matches rule 1.350",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "d13ac56f58d0e96edcc74a31e48a1f74577e79fd",
-          "ci": "pending",
-          "next": "Merge once the review is clean",
-          "author": "gorfednet"
-        },
-        {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
           "ageDays": 0,
@@ -235,7 +223,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 4,
+          "ageDays": 5,
           "labels": [
             "hold"
           ],
@@ -863,8 +851,8 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "b31b4d6c0cac37f9010985301ed81af9fe52bad3",
-      "incidents7d": 2,
+      "mainSha": "64cde1b9ad400a9d6fcfa3061ebe2c32102fabad",
+      "incidents7d": 3,
       "dependabotRed": 0,
       "kitVersion": "0.91.0",
       "kitPin": {
@@ -1143,7 +1131,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 16,
+      "openPrCount": 14,
       "lapsedBacklogCount": 0,
       "noPrCount": 34,
       "idlePrCount": 11,
@@ -1210,11 +1198,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-11T20:32:54.632Z",
+    "measuredAt": "2026-12-11T22:32:30.201Z",
     "counts": {
       "pr": {
-        "total": 67,
-        "orphans": 27
+        "total": 64,
+        "orphans": 25
       },
       "session": null,
       "worktree": null,
@@ -1225,14 +1213,6 @@
       }
     },
     "orphans": [
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#411",
-        "label": "Row 1.374: how-the-fleet-runs matches rule 1.350",
-        "private": false,
-        "lapsed": false
-      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1442,13 +1422,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 23,
+    "hiddenPrivate": 22,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-11T20:33:46.948Z",
-    "branches": 60,
+    "measuredAt": "2026-12-11T22:33:18.494Z",
+    "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
