@@ -60,6 +60,19 @@ describe('evaluate', () => {
     assert.ok(checks(evaluate(page, 320, sheet({ text: { top: 100, bottom: 118, left: 220, right: 300 } }))).includes('overlap'))
   })
 
+  it('sameLine: true fails an item dropped below its neighbours, and the default still skips it', () => {
+    const dropped = sheet({ text: { top: 140, bottom: 158, left: 10, right: 50 } })
+    const strict = { ...page, rows: [{ ...page.rows[0], sameLine: true }] }
+    assert.ok(checks(evaluate(strict, 375, dropped)).includes('wrapped'))
+    assert.deepEqual(evaluate(page, 375, dropped).problems, [])
+    assert.deepEqual(evaluate(strict, 1440, sheet()).problems, [])
+  })
+
+  it('rejects a sameLine that is not a boolean', () => {
+    const bad = [{ ...pages[0], rows: [{ ...pages[0].rows[0], sameLine: 'yes' }] }]
+    assert.throws(() => validateConfig({ root: 'x', pages: bad }), /sameLine/)
+  })
+
   it('fails an item outside the viewport and outside its footer', () => {
     assert.ok(checks(evaluate(page, 320, sheet({ text: { top: 100, bottom: 118, left: 300, right: 360 } }))).includes('overflow'))
     const r = evaluate(page, 1440, sheet({ container: { left: 0, right: 320 } }))

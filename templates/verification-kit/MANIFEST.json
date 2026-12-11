@@ -1,7 +1,7 @@
 {
-  "version": "0.90.1",
+  "version": "0.92.0",
   "files": {
-    "README.md": "202174a552c5ee35bf7bebf3512bfb8b837850e82ff5d7e2050903b84f8e2e43",
+    "README.md": "586abc3431961e34b3e9c155c90dd25c4bbaaff3f36a83bc07a36b2f99206ce9",
     "assets/ai-use-item/README.md": "d514cf528b8db7804f686ecbf196efcbf471463d6085b1ccf0cde4d35952328c",
     "assets/ai-use-item/ai-use-item.css": "18d07c9915d2a5a12c7faf431fe5de459cb408b3f13a2b1a54e7e4fefd90d474",
     "assets/ai-use-item/ai-use-item.html": "42c4224604590b01f97a2626dcfc3a7f80c38528ceed5b3fbdf9c90379a6cc41",
@@ -33,7 +33,7 @@
     "lib/ai-use-levels-pin.json": "4fb24e7a416773ee2e5531662fefc470b9a7cf60641ef7a518361fe361b5f572",
     "lib/backlogSchema.mjs": "425e58c9d3f78852f86e8f110135b4db6d8bd93deeb1fb18cfb2567f31b626ec",
     "lib/cliArgs.mjs": "e0cac2ec05d80a3a914d6014a20bf8f9afc2cd8811dc317b86d809d160b81ecc",
-    "lib/footerAlign.mjs": "89d56d6265157d35a0eba7e9234ea722240f3559b717574def40c08ab73da99d",
+    "lib/footerAlign.mjs": "0c767352251a8191a963e9436a0f7b331991220de18053d0e9b425089f6804e0",
     "lib/githubSlug.mjs": "5d4edfcae40b84e904601e099c246c2afd02a22c672891f08e53e0bc7fcfa5f6",
     "lib/htmlHead.mjs": "f4599c9209fc957f750e075c5742472a605516368272cb892ce5578139a115c6",
     "lib/imageMeta.mjs": "47c3e89005da729ed20a5d4e7013d2024489f9fd4c387ed2095640b16109d7e8",
@@ -56,7 +56,7 @@
     "test/fixtures/footer-align/hidden-visibility.html": "6a389d7833b81e98ac84c4db946f57948e41605ea2811c3e1da8b229bd57eeb0",
     "test/fixtures/footer-align/one-px-off.html": "03cb9c8ba09b3f04492f993acf21fa4eb8e01615744b3881f077c23b5162f59c",
     "test/fixtures/footer-align/two-px-off.html": "209b17071f015660574a458e444e99f06f5604a1677966875b00d02a299c4d4e",
-    "test/footerAlign.test.mjs": "0e47250acc9a35213d0819d1a5adba2a39e16da7543ffd0c61f60ccbf1590ee9",
+    "test/footerAlign.test.mjs": "cd1cb16fda0a9e705567e6bda8fcfb7033999deac5122e1ef8b2a3ba6df95051",
     "test/footerAlignBrowser.test.mjs": "125ada28780e8cc6fdeb6c08f6a7c20e40209548e418a6d51ac1608e35f35b1a",
     "test/githubSlug.test.mjs": "f4671d2e04c13d67d513bc062cd82dec6f8ea87da38871846703356d3034e77b",
     "test/html.test.mjs": "3224411ed14581c9c5a8d3bfc69086393f48d5ba847046cdad26d9a6a0e55375",

@@ -186,7 +186,8 @@
       "expectedChecks": [
         "check / check",
         "browser-compat / compat-success",
-        "canaries"
+        "canaries",
+        "footer"
       ],
       "envFiles": [
         ".deploy-env",
@@ -232,7 +233,8 @@
       ],
       "expectedChecks": [
         "check / check",
-        "browser-compat / compat-success"
+        "browser-compat / compat-success",
+        "footer"
       ],
       "envFiles": [
         ".deploy-env"
@@ -278,7 +280,8 @@
       "expectedChecks": [
         "check / check",
         "browser-compat / compat-success",
-        "deploy-safety"
+        "deploy-safety",
+        "footer"
       ],
       "envFiles": [
         ".deploy-env"
@@ -322,7 +325,8 @@
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
-        "check / check"
+        "check / check",
+        "footer"
       ],
       "envFiles": [
         ".deploy-env"
@@ -455,7 +459,8 @@
       ],
       "expectedChecks": [
         "check / check",
-        "browser-compat / compat-success"
+        "browser-compat / compat-success",
+        "footer"
       ],
       "envFiles": [
         ".deploy-env"

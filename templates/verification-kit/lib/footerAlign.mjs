@@ -56,6 +56,7 @@ export function validateConfig(config) {
           errors.push(`${at}.rows[${ri}] needs at least 2 items: alignment compares them`)
           continue
         }
+        if (row.sameLine !== undefined && typeof row.sameLine !== 'boolean') errors.push(`${at}.rows[${ri}].sameLine must be true or false`)
         for (const item of row.items) {
           if (!isObject(item) || typeof item.name !== 'string' || typeof item.selector !== 'string' || item.selector.trim() === '') {
             errors.push(`${at}.rows[${ri}] has an item without a name and a selector`)
@@ -172,6 +173,10 @@ export function evaluate(page, width, measurements) {
         if (overlapY > OVERLAP) {
           const drop = Math.abs(a.m.text.bottom - b.m.text.bottom)
           if (drop > TOLERANCE) flag(`${a.key}+${b.key}`, 'baseline', `${a.key} and ${b.key} text bottoms differ by ${drop.toFixed(1)}px`)
+        } else if (row.sameLine === true) {
+          // A row that sets sameLine: true must keep its items on one line. Without it, an item
+          // dropped clear of its neighbour's text height reads as wrapped and is not compared.
+          flag(`${a.key}+${b.key}`, 'wrapped', `${a.key} and ${b.key} are not on one line (the row sets sameLine: true)`)
         }
       }
     }
