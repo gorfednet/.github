@@ -80,3 +80,5 @@ if (isMain(import.meta.url)) {
   trimLog(file)
   console.log(`gh-quota: ${sample.remaining} left${sample.spent != null ? `, ${sample.spent} spent since the last sample` : ''}`)
 }
+
+// deliberate break for the row 1.375 demonstration; this PR is closed unmerged
