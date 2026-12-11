@@ -7,7 +7,7 @@
  */
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -64,6 +64,43 @@ describe('check-fail-closed', () => {
     const result = run(dir)
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout, /3 workflow file/)
+  })
+
+  it('fails on a fallback after a guarded read or a parenthesised one', () => {
+    for (const runsOn of [
+      `\${{ vars.X && fromJSON(vars.X) || 'ubuntu-latest' }}`,
+      `\${{ (vars.X) || 'ubuntu-latest' }}`,
+    ]) {
+      const dir = tree({ '.github/workflows/ci.yml': job(runsOn) })
+      assert.equal(run(dir).status, 1, runsOn)
+    }
+  })
+
+  it('fails on a fallback in the block form of runs-on', () => {
+    const group = tree({
+      '.github/workflows/ci.yml':
+        "jobs:\n  build:\n    runs-on:\n      group: pool\n      labels: ${{ vars.X || 'ubuntu-latest' }}\n    steps: []\n",
+    })
+    const result = run(group)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /ci\.yml:3 /)
+    const list = tree({
+      '.github/workflows/ci.yml': "jobs:\n  build:\n    runs-on:\n      - ${{ vars.X || 'ubuntu-latest' }}\n    steps: []\n",
+    })
+    assert.equal(run(list).status, 1)
+  })
+
+  it('does not read a trailing YAML comment', () => {
+    const dir = tree({ '.github/workflows/ci.yml': job("ubuntu-latest # was vars.X || 'x'") })
+    assert.equal(run(dir).status, 0)
+  })
+
+  it('fails closed on an unreadable entry under the workflows directory', () => {
+    const dir = tree({ '.github/workflows/ci.yml': job('ubuntu-latest') })
+    symlinkSync(join(dir, 'missing.yml'), join(dir, '.github/workflows/broken.yml'))
+    const result = run(dir)
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /failure to scan/)
   })
 
   it('fails closed on a repository with no workflows', () => {

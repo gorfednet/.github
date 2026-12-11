@@ -123,6 +123,56 @@ describe('check-test-clock', () => {
     assert.equal(run(dir).status, 0)
   })
 
+  it('fails on Date() without new, dayjs(), moment() and a new Date( split across lines', () => {
+    for (const body of ['const s = Date()\n', 'const d = dayjs()\n', 'const m = moment()\n', 'const d = new Date(\n)\n']) {
+      const dir = repo({ 'src/a.test.ts': body })
+      assert.equal(run(dir).status, 1, body)
+    }
+  })
+
+  it('passes near misses of those: new DateFormat, dayjs(NOW), a method named Date()', () => {
+    const dir = repo({
+      'src/a.test.ts': 'const f = new DateFormat()\nconst d = dayjs(NOW)\nconst x = obj.Date()\n',
+    })
+    assert.equal(run(dir).status, 0, run(dir).stderr)
+  })
+
+  it('reads code after a block comment on the same line, and not a read inside a string', () => {
+    assert.equal(run(repo({ 'src/a.test.ts': '/* note */ const t = Date.now()\n' })).status, 1)
+    assert.equal(run(repo({ 'src/a.test.ts': "const s = 'Date.now() is banned'\n" })).status, 0)
+    assert.equal(run(repo({ 'src/a.test.ts': 'const s = `at ${Date.now()}`\n' })).status, 1)
+  })
+
+  it('does not count a partial fake that leaves Date real, or a string naming the call', () => {
+    const partial = repo({
+      'src/a.test.ts': "vi.useFakeTimers({ toFake: ['setTimeout'] })\nconst d = new Date()\n",
+    })
+    assert.equal(run(partial).status, 1)
+    const jest = repo({ 'src/a.test.ts': "jest.useFakeTimers({ doNotFake: ['Date'] })\nconst t = Date.now()\n" })
+    assert.equal(run(jest).status, 1)
+    const full = repo({
+      'src/a.test.ts': "vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })\nconst d = new Date()\n",
+    })
+    assert.equal(run(full).status, 0)
+    const mention = repo({ 'src/a.test.ts': "const hint = 'call useFakeTimers() first'\nconst t = Date.now()\n" })
+    assert.equal(run(mention).status, 1)
+  })
+
+  it('refuses an empty --helper, which would match every import', () => {
+    const dir = repo({ 'src/a.test.ts': "import { y } from './z'\nconst t = Date.now()\n" })
+    const result = run(dir, ['--helper', ''])
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /non-empty value/)
+  })
+
+  it('takes a waiver only from a comment', () => {
+    const dir = repo({
+      'docs/backlog.json': BACKLOG,
+      'src/a.test.ts': "const s = 'clock: real real-clock-needed'\nconst t = Date.now()\n",
+    })
+    assert.equal(run(dir).status, 1)
+  })
+
   it('fails closed on a repository with no test files', () => {
     const dir = repo({ 'src/index.ts': 'export {}\n' })
     const result = run(dir)
