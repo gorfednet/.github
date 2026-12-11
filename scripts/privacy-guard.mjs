@@ -610,6 +610,17 @@ export function parseNumstat(numstatZ) {
 }
 
 /**
+ * `git diff --numstat -z --unified=0` prints the numstat records, an empty record, then the
+ * patch. Split it there: a record holds no NUL, so the first double NUL ends the numstat.
+ * No patch text at all (an empty diff) leaves `diff` empty.
+ */
+export function splitNumstatPatch(out) {
+  const i = out.indexOf('\0\0')
+  if (i === -1) return { numstat: out, diff: '' }
+  return { numstat: out.slice(0, i + 1), diff: out.slice(i + 2) }
+}
+
+/**
  * Check the parsed added lines against git's own count, file by file (rule 1: count what
  * ran). Returns the paths git calls binary that gave no readable lines (it does so for a
  * `-diff` attribute even with --text, for a file that only loses lines or is only
@@ -678,8 +689,9 @@ const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '--no-textconv', '--text', '-
 /** One diff between two revisions, read three ways and checked against git's own count. */
 function readDiff(dir, from, to) {
   const pair = [from, to, '--']
-  const diff = git(dir, ['diff', ...DIFF_FLAGS, '--unified=0', ...pair])
-  const numstat = git(dir, ['diff', ...DIFF_FLAGS, '--numstat', '-z', ...pair])
+  // One git run gives both the count and the lines, so they cannot be aligned differently
+  // (row 1.438: a separate default-context numstat read 65 where --unified=0 read 64).
+  const { numstat, diff } = splitNumstatPatch(git(dir, ['diff', ...DIFF_FLAGS, '--unified=0', '--numstat', '-z', ...pair]))
   const nameStatus = git(dir, ['diff', ...DIFF_FLAGS, '--name-status', '-z', ...pair])
   const added = parseAddedLines(diff)
   const files = parseNameStatus(nameStatus)

@@ -21,6 +21,8 @@ import {
   parseAllowlist,
   parseNewFiles,
   parsePrivateRepos,
+  splitNumstatPatch,
+  parseNumstat,
 } from '../scripts/privacy-guard.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -628,7 +630,7 @@ describe('privacy guard: history is published whole, not just its net diff', () 
         encoding: 'utf8',
         env: { PATH: process.env.PATH, PRIVATE_REPOS: 'secret-repo' },
       })
-      assert.equal(r.status, 0, r.stdout + r.stderr)
+      assert.equal(r.status, 0, r.out)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -685,7 +687,7 @@ describe('privacy guard: it runs however it is reached', () => {
         encoding: 'utf8',
         env: { PATH: process.env.PATH, PRIVATE_REPOS: 'secret-repo' },
       })
-      assert.equal(r.status, 1, r.stdout + r.stderr)
+      assert.equal(r.status, 1, r.out)
       assert.match(r.stdout, /\[private-ip\]/, 'it read the change, not just exited')
     } finally {
       rmSync(tmp, { recursive: true, force: true })
@@ -711,7 +713,7 @@ describe('privacy guard: it runs however it is reached', () => {
         encoding: 'utf8',
         env: { PATH: process.env.PATH, PRIVATE_REPOS: 'secret-repo' },
       })
-      assert.equal(r.status, 1, r.stdout + r.stderr)
+      assert.equal(r.status, 1, r.out)
       assert.match(r.stdout, /\[private-ip\]/)
     } finally {
       rmSync(tmp, { recursive: true, force: true })
@@ -1407,6 +1409,23 @@ describe('privacy guard: checkCounts', () => {
     assert.deepEqual(checkCounts(bin('a'), [], [{ status: 'D', path: 'a' }]), [])
     assert.deepEqual(checkCounts(bin('a'), [], [{ status: 'R', similarity: 100, from: 'b', path: 'a' }]), [])
     assert.deepEqual(checkCounts(bin('a'), [{ path: 'a', line: 1, text: 'x' }], [{ status: 'M', path: 'a' }]), [])
+  })
+  it('splits one numstat -z --unified=0 read into its count and its lines (row 1.438)', () => {
+    const out = '1\t1\ta.md\0' + '2\t0\t\0old.md\0new.md\0' + '\0diff --git a/a.md b/a.md\n@@ -1 +1 @@\n-x\n+y\n'
+    const { numstat, diff } = splitNumstatPatch(out)
+    assert.deepEqual(parseNumstat(numstat), [
+      { path: 'a.md', added: 1 },
+      { path: 'new.md', added: 2 },
+    ])
+    assert.ok(diff.startsWith('diff --git a/a.md'))
+    assert.deepEqual(splitNumstatPatch(''), { numstat: '', diff: '' })
+  })
+  it('counts a file with repeated blocks the way it reads it, in one run (row 1.438)', () => {
+    const block = ['  if (x) {', '    run()', '  }', ''].join('\n')
+    const before = { 'a.js': `${block}${block}tail\n`, 'b.md': 'one\n' }
+    const after = { 'a.js': `${block}${block}${block}${block}tail\n`, 'b.md': 'one\ntwo\n' }
+    const r = guard({ before, after })
+    assert.equal(r.status, 0, r.out)
   })
   it('still throws when the parsed count and git\'s count differ', () => {
     assert.throws(() => checkCounts([{ path: 'a', added: 2 }], [{ path: 'a', line: 1, text: 'x' }], []), /git counts 2/)
