@@ -1098,6 +1098,62 @@ const EXPR = "fromJSON(github.event.repository.visibility == 'public' && '\"ubun
 const LIGHT_EXPR = "fromJSON(github.event.repository.visibility == 'public' && '\"ubuntu-latest\"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON)"
 const RUNS_ON_EXPRESSION = '${{ ' + EXPR + ' }}'
 
+/**
+ * The one roll-up a private caller runs hosted (plan row 1.389): browser-compat's compat-success
+ * waited 12 and 33 minutes for a pool slot after every browser had passed. Roll-ups may run
+ * hosted (docs/how-the-fleet-runs.md). The exception is one job by name, and only while that job
+ * stays a roll-up: no checkout, no caller command, no secret, a token with no permissions and a
+ * short timeout. Anything else in it, or any other hosted job, falls to the pool checks below.
+ */
+const HOSTED_ROLLUPS = { 'browser-compat.yml': 'compat-success' }
+
+function jobSection(text, job) {
+  const m = text.match(new RegExp(`^  ${job}:\\n(?:(?:    .*|\\s*)\\n)*`, 'm'))
+  return m ? m[0] : null
+}
+
+function assertHostedRollup(file, block) {
+  assert.ok(block, `${file}: the hosted roll-up job ${HOSTED_ROLLUPS[file]} is missing`)
+  const runsOn = [...block.matchAll(/^\s+runs-on: (.+)$/gm)].map((m) => m[1])
+  assert.deepEqual(runsOn, ['ubuntu-latest'], `${file}: the roll-up runs on ubuntu-latest, once`)
+  assert.match(block, /^ {4}permissions: \{\}$/m, `${file}: the roll-up's token has no permissions`)
+  assert.match(block, /^ {4}needs: \[.+\]$/m, `${file}: a roll-up needs the jobs it rolls up`)
+  const timeout = block.match(/^ {4}timeout-minutes: (\d+)$/m)
+  assert.ok(timeout && Number(timeout[1]) <= 5, `${file}: the roll-up times out in 5 minutes or less`)
+  assert.doesNotMatch(block, /secrets\./, `${file}: the roll-up reads no secret`)
+  assert.doesNotMatch(block, /actions\/checkout/, `${file}: the roll-up checks nothing out`)
+  assert.doesNotMatch(block, /\b(npm|npx|make|yarn|pnpm)\b|inputs\.(build|preview|playwright-test)-command/, `${file}: the roll-up runs no caller code`)
+}
+
+describe('the hosted roll-up exception is one job, and stays a roll-up (row 1.389)', () => {
+  const real = readFileSync(join(WORKFLOWS, 'browser-compat.yml'), 'utf8')
+  it('browser-compat compat-success is hosted, with no permissions, no secret and no caller code', () => {
+    assertHostedRollup('browser-compat.yml', jobSection(real, 'compat-success'))
+  })
+  it('refuses the near misses: a secret, a checkout, a build, a write token, a long timeout, a pool job gone hosted', () => {
+    const block = jobSection(real, 'compat-success')
+    const breaks = [
+      block.replace('    steps:\n', '    steps:\n      - run: echo ${{ secrets.ANY }}\n'),
+      block.replace('    steps:\n', '    steps:\n      - uses: actions/checkout@v7\n'),
+      block.replace('    steps:\n', '    steps:\n      - run: npm ci\n'),
+      block.replace('    permissions: {}\n', '    permissions:\n      contents: write\n'),
+      block.replace('    permissions: {}\n', ''),
+      block.replace(/timeout-minutes: \d+/, 'timeout-minutes: 30'),
+      block.replace('runs-on: ubuntu-latest', 'runs-on: macos-latest'),
+    ]
+    for (const broken of breaks) {
+      assert.notEqual(broken, block, 'the break changed the job')
+      assert.throws(() => assertHostedRollup('browser-compat.yml', broken))
+    }
+    assert.throws(() => assertHostedRollup('browser-compat.yml', null), /missing/)
+    // A second hosted job in the same file is not covered by the exception.
+    const planHosted = real.replace(/^( {2}plan:\n(?: {4}#.*\n)*) {4}runs-on: .+$/m, '$1    runs-on: ubuntu-latest')
+    assert.notEqual(planHosted, real)
+    const rest = planHosted.replace(jobSection(planHosted, 'compat-success'), '')
+    assert.match(rest, /runs-on:\s+ubuntu/, 'the other job stays visible to the pool checks')
+  })
+})
+
 describe('reusable workflows have no hosted fallback (owner, 2026-11-20)', () => {
   const reusable = readdirSync(WORKFLOWS).filter((f) => /^(pr-check-.*|browser-compat|production-healthcheck)\.yml$/.test(f)) // claude-review.yml has its own test
   it('finds the reusable workflows', () => {
@@ -1105,7 +1161,13 @@ describe('reusable workflows have no hosted fallback (owner, 2026-11-20)', () =>
   })
   for (const file of reusable) {
     it(`${file} takes an optional runs-on that defaults to the caller's pool, never ubuntu-latest`, () => {
-      const text = readFileSync(join(WORKFLOWS, file), 'utf8')
+      let text = readFileSync(join(WORKFLOWS, file), 'utf8')
+      // The one hosted roll-up (row 1.389) is checked on its own above; every other job here stays on the pool.
+      if (HOSTED_ROLLUPS[file]) {
+        const block = jobSection(text, HOSTED_ROLLUPS[file])
+        assertHostedRollup(file, block)
+        text = text.replace(block, '')
+      }
       const input = text.slice(text.indexOf('      runs-on:\n'), text.indexOf('\n      ', text.indexOf('required:')) + 40)
       // Optional (Desk, 2026-11-20): a required input would fail every caller that passes none at startup.
       assert.match(input, /required: false/, 'the runs-on input is optional')
