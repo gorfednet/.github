@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11T18:36:54.701Z",
-  "renderedAt": "2026-12-11T18:36:54.701Z",
+  "generatedAt": "2026-12-11T20:32:54.632Z",
+  "renderedAt": "2026-12-11T20:32:54.632Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -185,39 +185,15 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 408,
-          "title": "DELIBERATE BREAK, do not merge (row 1.375 demo)",
+          "number": 411,
+          "title": "Row 1.374: how-the-fleet-runs matches rule 1.350",
           "ageDays": 0,
           "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "9bba406ffaab61d257aff98e00e8458e73fcc2f2",
-          "ci": "red",
-          "next": "Close unmerged after the red run.",
-          "author": "gorfednet"
-        },
-        {
-          "number": 407,
-          "title": "Wall contract, .github side: per-PR check for wall-read paths (row 1.375)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "28d15314a1dacb867fce3f2d56eadfadb4b6bb36",
+          "draft": false,
+          "review": "clean",
+          "headSha": "d13ac56f58d0e96edcc74a31e48a1f74577e79fd",
           "ci": "pending",
-          "next": "Session: R2 read, then ready, `claude review`, label `ready-to-merge` when clean.",
-          "author": "gorfednet"
-        },
-        {
-          "number": 406,
-          "title": "Row 1.377: footer expected check for five sites, sameLine in footer-align",
-          "ageDays": 0,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "96edb4552861cfdaa10faed899bdb81e0f50dc79",
-          "ci": "pending",
-          "next": "Merge once the review is clean and `ready-to-merge` is on.",
+          "next": "Merge once the review is clean",
           "author": "gorfednet"
         },
         {
@@ -887,10 +863,10 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "d4f96ae8855723bf5135695c8365406f1c281e98",
+      "mainSha": "b31b4d6c0cac37f9010985301ed81af9fe52bad3",
       "incidents7d": 2,
       "dependabotRed": 0,
-      "kitVersion": "0.90.1",
+      "kitVersion": "0.91.0",
       "kitPin": {
         "ref": "main"
       },
@@ -1088,7 +1064,7 @@
         {
           "number": 9,
           "title": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
-          "ageDays": 19,
+          "ageDays": 20,
           "labels": [],
           "draft": false,
           "review": "clean",
@@ -1234,11 +1210,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-11T18:36:54.701Z",
+    "measuredAt": "2026-12-11T20:32:54.632Z",
     "counts": {
       "pr": {
-        "total": 69,
-        "orphans": 29
+        "total": 67,
+        "orphans": 27
       },
       "session": null,
       "worktree": null,
@@ -1252,16 +1228,8 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#407",
-        "label": "Wall contract, .github side: per-PR check for wall-read paths (row 1.375)",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#406",
-        "label": "Row 1.377: footer expected check for five sites, sameLine in footer-align",
+        "ref": "#411",
+        "label": "Row 1.374: how-the-fleet-runs matches rule 1.350",
         "private": false,
         "lapsed": false
       },
@@ -1474,13 +1442,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 24,
+    "hiddenPrivate": 23,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-11T18:37:36.515Z",
-    "branches": 61,
+    "measuredAt": "2026-12-11T20:33:46.948Z",
+    "branches": 60,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
