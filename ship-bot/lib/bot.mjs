@@ -15,7 +15,7 @@ import { HOLD_LABEL, READY_LABEL } from './config.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
 import { DeployLog, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
 import { controlPlaneFiles, draftClaim, draftIneligibleReason } from './drafts.mjs'
-import { CONFLICTED, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, ineligibleReason, unmergeableReason } from './gates.mjs'
+import { CONFLICTED, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, extraBase, ineligibleReason, sizeBudgetBlock, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
 import { HOTFIX_LABEL, RELEASE_LABEL, planDeploy } from './deploy-plan.mjs'
 import { isTagRunOf, planVersionFileTag, tagDeployStatus } from './release.mjs'
@@ -366,7 +366,7 @@ async function processRepo(ctx, repo) {
     }
     checkQuota(ctx)
     const pr = await ctx.github.getPull(repo.slug, listed.number)
-    const skip2 = ineligibleReason(pr, repo, defaultBranch, ctx.config.allowedAuthors) ?? unmergeableReason(pr)
+    const skip2 = ineligibleReason(pr, repo, defaultBranch, ctx.config.allowedAuthors) ?? unmergeableReason(pr, repo.slug)
     if (skip2) {
       // Only unmergeableReason answers CONFLICTED, and it is asked only once the full read is eligible: labelled, no hold, not a draft.
       if (skip2 === CONFLICTED) sayConflicted(ctx, repo, pr)
@@ -608,11 +608,16 @@ async function processPull(ctx, repo, pr, defaultBranch) {
       return false
     }
   }
-  const requireClean = repo.mode === 'deploy' && byBot
+  // A base other than the default branch (gates.mjs EXTRA_BASES, plan row 1.431): its own expected checks, a clean review
+  // of the head (every finding answered is not enough), a size budget, and no deploy.
+  const target = pr.base?.ref === defaultBranch ? null : extraBase(repo.slug, pr.base?.ref)
+  const gateRepo = target ? { ...repo, expectedChecks: [...target.expectedChecks] } : repo
+  const requireClean = (repo.mode === 'deploy' && byBot) || Boolean(target?.requireClean)
+  const cleanWhy = target?.requireClean && !(repo.mode === 'deploy' && byBot) ? `It merges into ${pr.base.ref}, where only a clean review of the head lets the bot merge` : null
   const controlPlane = async () => controlPlaneFiles(await ctx.github.listPullFiles(repo.slug, pr.number), repo.slug).length > 0
-  let result = await evaluatePull(ctx, repo, pr, { headState, requireClean, controlPlane })
+  let result = await evaluatePull(ctx, gateRepo, pr, { headState, requireClean, cleanWhy, controlPlane })
   // A merge never rests on a remembered gate answer: run every script again.
-  if (result.ready && result.cached) result = await evaluatePull(ctx, repo, pr, { headState, fresh: true, requireClean, controlPlane })
+  if (result.ready && result.cached) result = await evaluatePull(ctx, gateRepo, pr, { headState, fresh: true, requireClean, cleanWhy, controlPlane })
   // Only readyForReview asks for a result without the review gate. One here would be a bug: nothing merges on it.
   if (result.reviewSkipped) throw new Error('a gate result without the review reached the merge path')
   ctx.board.gated(repo.slug, pr, result, headState)
@@ -664,12 +669,27 @@ async function processPull(ctx, repo, pr, defaultBranch) {
     return false
   }
 
+  // The extra base's size budget, on GitHub's test merge of this head into the base as it is now (the re-read above).
+  let budgetFile = null
+  if (target?.sizeBudget) {
+    const files = await ctx.github.listPullFiles(repo.slug, pr.number)
+    const unmerged = again.mergeable === true ? again.merge_commit_sha : null
+    const block = await sizeBudgetBlock(ctx, repo, target.sizeBudget, files, unmerged, defaultBranch)
+    if (block) {
+      ctx.say(block.kind === 'fail' ? 'warn' : 'debug', `${tag}: ready, but not merging: ${block.reason}`)
+      if (block.kind === 'fail') await postOnce(ctx, repo, pr.number, sha, `${block.key}-${createHash('sha1').update(block.reason).digest('hex').slice(0, 8)}`, `Ship bot is not merging this: ${block.reason}\n\nIt checks again every couple of minutes.`)
+      return false
+    }
+    if (files.some((f) => f?.filename === target.sizeBudget.file || f?.previous_filename === target.sizeBudget.file)) budgetFile = target.sizeBudget
+  }
+
   // Does this merge deploy? (lib/deploy-plan.mjs, plan row 1.25.) Decided
   // before the merge: a release or hotfix that is missing something must not
   // become a quiet merge-only, and a bad tag-repo `Release:` line must not
   // become a quiet non-release.
   let plan = null
-  if (repo.mode === 'deploy') {
+  // Nothing deploys from an extra base.
+  if (repo.mode === 'deploy' && !target) {
     plan = await planDeploy(repo, again, {
       tags: () => ctx.github.listTags(repo.slug),
       // GitHub's test merge of this head, the closest thing to the merge commit before it exists; liveMerge reads the real one.
@@ -733,10 +753,12 @@ async function processPull(ctx, repo, pr, defaultBranch) {
   if (ctx.dry) {
     // A repository that is not live in a live pass: the owner hears once per head, and the "would merge" lines after that are debug.
     const told = ctx.notLive ? await tellNotLive(ctx, repo, pr, tag) : false
-    await dryRunMerge(told ? { ...ctx, say: (level, text) => ctx.say(level === 'info' ? 'debug' : level, text) } : ctx, repo, pr, tag, plan)
+    const dctx = told ? { ...ctx, say: (level, text) => ctx.say(level === 'info' ? 'debug' : level, text) } : ctx
+    if (target) dctx.say('info', `${tag}: would merge into ${pr.base.ref} (merge commit, sha pinned to ${short(sha)}); nothing deploys from ${pr.base.ref}`)
+    else await dryRunMerge(dctx, repo, pr, tag, plan)
     return true
   }
-  return liveMerge(ctx, repo, pr, tag, plan)
+  return liveMerge(ctx, repo, pr, tag, plan, { target, budgetFile, defaultBranch })
 }
 
 /**
@@ -1792,7 +1814,7 @@ async function dryRunMerge(ctx, repo, pr, tag, plan) {
   )
 }
 
-async function liveMerge(ctx, repo, pr, tag, plan) {
+async function liveMerge(ctx, repo, pr, tag, plan, { target = null, budgetFile = null, defaultBranch = null } = {}) {
   const sha = pr.head.sha
   const rs = ctx.state.repo(repo.slug)
   // Written before the merge: a crash from here on blocks the repo next run
@@ -1842,6 +1864,21 @@ async function liveMerge(ctx, repo, pr, tag, plan) {
     return true
   }
   ctx.say('info', `${tag}: merged as ${short(mergeSha)}`)
+  if (target) {
+    // The default branch did not move, so no tool worktree advances. The base may have moved between the test merge and
+    // this merge (Desk pushes to it), so the size budget is read again on the merge commit itself. Over it, the owner hears.
+    const over = await sizeBudgetBlock(ctx, repo, budgetFile, [{ filename: budgetFile?.file }], mergeSha, defaultBranch).catch((cause) => {
+      if (cause instanceof RateLimitError) return { reason: 'GitHub refused the read for its rate limit' }
+      throw cause
+    })
+    if (over) {
+      ctx.say('error', `${tag}: merged into ${pr.base.ref} as ${short(mergeSha)}, but the size budget check did not pass on the merge commit: ${over.reason}`)
+      await notify(ctx, `${repo.name} #${pr.number}: merged into ${pr.base.ref}, but its size budget check did not pass on the merge commit`, true)
+    }
+    await postOnce(ctx, repo, pr.number, mergeSha, 'merged', `Merged into \`${pr.base.ref}\` as ${short(mergeSha)}; nothing deploys from \`${pr.base.ref}\`.${over ? ` The size budget check did not pass on the merge commit: ${over.reason}` : ''}`)
+    ctx.state.forgetPr(repo.slug, pr.number)
+    return true
+  }
   await advanceTools(ctx, repo)
 
   if (!deploys) {
