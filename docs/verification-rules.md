@@ -512,10 +512,12 @@ one is a repair, the other is a routine refresh. Because the second is far
 commoner, the fleet learned to read the checker's red as noise, which is
 precisely the state in which the first goes unnoticed. Split the verdict along
 the response: fail on local modification, warn and exit 0 one release behind,
-fail again once the gap is wide enough to matter. Then the leniency needs a
-date, or it becomes permanent by accident (V51) — this one expires 2026-12-15,
-and the checker reads an override so the expiry is reachable from a test rather
-than only from the calendar. Splitting the verdict then puts weight on the
+fail again once the gap is wide enough to matter. The leniency is bounded by
+that distance, not by a date. It once carried an expiry date (V51), and the
+date would have failed every online run on a kit one release behind the day
+after it, under pull requests that changed nothing the check guards (the
+2026-10 right-sizing rule). Plan row 1.391 removed it. A deadline V51 asks for
+belongs in a scheduled report, never in a check a pull request runs. Splitting the verdict then puts weight on the
 number it splits on: the manifest writer bumped the minor version once per *run*,
 and finishing this change over three runs published two extra minors, which
 would have turned every consumer's routine refresh into the failure reserved for
