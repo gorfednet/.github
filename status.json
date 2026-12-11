@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11T00:53:11.561Z",
-  "renderedAt": "2026-12-11T00:53:11.561Z",
+  "generatedAt": "2026-12-11T02:38:29.386Z",
+  "renderedAt": "2026-12-11T02:38:29.386Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -818,11 +818,11 @@
         },
         {
           "number": 382,
-          "idleDays": 3
+          "idleDays": 4
         },
         {
           "number": 368,
-          "idleDays": 3
+          "idleDays": 4
         }
       ],
       "duplicatePrs": [],
@@ -893,7 +893,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 51
+        "unreleasedDays": 52
       }
     },
     {
@@ -1028,7 +1028,7 @@
         {
           "number": 12,
           "title": "Drain: profile-buyer (docs/profile-buyer-work)",
-          "ageDays": 3,
+          "ageDays": 4,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1040,7 +1040,7 @@
         {
           "number": 11,
           "title": "Drain: music-site (docs/profile-music-site)",
-          "ageDays": 3,
+          "ageDays": 4,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1052,7 +1052,7 @@
         {
           "number": 10,
           "title": "Drain: gorfednet-music (music-site-link)",
-          "ageDays": 3,
+          "ageDays": 4,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1097,23 +1097,23 @@
       "idlePrs": [
         {
           "number": 12,
-          "idleDays": 3
+          "idleDays": 4
         },
         {
           "number": 11,
-          "idleDays": 3
+          "idleDays": 4
         },
         {
           "number": 10,
-          "idleDays": 3
+          "idleDays": 4
         },
         {
           "number": 9,
-          "idleDays": 3
+          "idleDays": 4
         },
         {
           "number": 8,
-          "idleDays": 3
+          "idleDays": 4
         }
       ],
       "duplicatePrs": [],
@@ -1173,8 +1173,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-10T02:38:06.071Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-11T02:38:29.386Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1222,7 +1222,7 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-11T00:53:11.561Z",
+    "measuredAt": "2026-12-11T02:38:29.386Z",
     "counts": {
       "pr": {
         "total": 78,
@@ -1483,7 +1483,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-11T00:53:47.412Z",
+    "measuredAt": "2026-12-11T02:39:35.986Z",
     "branches": 56,
     "merged": 3,
     "exposedFiles": 53,
