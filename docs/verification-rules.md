@@ -1153,7 +1153,9 @@ another. Nothing measured it, so each fix was a screenshot and a guess.
    hidden item is an error unless the config says where it hides, and a run that
    measured fewer items than the config implies is an error (rule 1).
 3. An item the row wrapped onto its own line has no baseline to share, so it is
-   not compared. The size and line-height rules still apply.
+   not compared, unless the row sets `"sameLine": true`: then an item dropped
+   clear of its neighbour's text height fails as `wrapped`. The size and
+   line-height rules always apply.
 4. The site owns `verification-kit/footer-align.json`. A site that passes runs it
    in `"enforce"` mode. A site that fails runs it in `"warn"` mode with the plan
    row that fixes it, so a finding is visible and never silent.
@@ -1173,6 +1175,9 @@ pinned when the caller sets `footer-align-config`. Needs `playwright-core` and a
 Chromium in the calling repository; without them an enforced site fails and says so.
 Limits: it measures text boxes, so a button's hit area or a background is not seen,
 and a font that has not loaded when the page settles can read as a drift.
+`sameLine` applies at every configured width, so a footer that stacks by design at a
+narrow width cannot use it on that row. An item whose own text wraps to 2 lines
+still passes, since only its first line is measured.
 
 ## Provenance
 

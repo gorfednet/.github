@@ -60,6 +60,20 @@ describe('evaluate', () => {
     assert.ok(checks(evaluate(page, 320, sheet({ text: { top: 100, bottom: 118, left: 220, right: 300 } }))).includes('overlap'))
   })
 
+  it('under sameLine a partial overlap reads baseline, not wrapped', () => {
+    const strict = { ...page, rows: [{ ...page.rows[0], sameLine: true }] }
+    const r = checks(evaluate(strict, 375, sheet({ text: { top: 110, bottom: 128, left: 10, right: 50 } })))
+    assert.ok(r.includes('baseline') && !r.includes('wrapped'))
+  })
+
+  it('sameLine: true fails an item dropped below its neighbours, and the default still skips it', () => {
+    const dropped = sheet({ text: { top: 140, bottom: 158, left: 10, right: 50 } })
+    const strict = { ...page, rows: [{ ...page.rows[0], sameLine: true }] }
+    assert.ok(checks(evaluate(strict, 375, dropped)).includes('wrapped'))
+    assert.deepEqual(evaluate(page, 375, dropped).problems, [])
+    assert.deepEqual(evaluate(strict, 1440, sheet()).problems, [])
+  })
+
   it('fails an item outside the viewport and outside its footer', () => {
     assert.ok(checks(evaluate(page, 320, sheet({ text: { top: 100, bottom: 118, left: 300, right: 360 } }))).includes('overflow'))
     const r = evaluate(page, 1440, sheet({ container: { left: 0, right: 320 } }))
@@ -117,6 +131,19 @@ describe('validateConfig and the executed floor', () => {
     assert.throws(() => validateConfig({ ...ok, mode: 'warn' }), /planRow/)
     assert.throws(() => validateConfig({ ...ok, pages: [{ ...page, flushRight: [{ items: ['bottom/copy', 'bottom/nope'] }] }] }), /not a "row\/item"/)
   })
+  it('accepts sameLine on a row, rejects a non-boolean, a misplaced key and a misspelling', () => {
+    const row = pages[0].rows[0]
+    const withRow = (extra) => [{ ...pages[0], rows: [{ ...row, ...extra }] }]
+    assert.doesNotThrow(() => validateConfig({ root: 'x', pages: withRow({ sameLine: true }) }))
+    assert.throws(() => validateConfig({ root: 'x', pages: withRow({ sameLine: 'yes' }) }), /sameLine must be true or false/)
+    assert.throws(() => validateConfig({ root: 'x', pages: withRow({ sameline: true }) }), /misspelt/)
+    assert.throws(() => validateConfig({ root: 'x', pages: withRow({ same_line: true }) }), /misspelt/)
+    assert.throws(() => validateConfig({ root: 'x', sameLine: true, pages }), /not on the config/)
+    assert.throws(() => validateConfig({ root: 'x', pages: [{ ...pages[0], sameLine: true }] }), /not on the page/)
+    const onItem = [{ ...pages[0], rows: [{ items: [{ ...row.items[0], sameLine: true }, row.items[1]] }] }]
+    assert.throws(() => validateConfig({ root: 'x', pages: onItem }), /not on an item/)
+  })
+
   it('rejects a config that would measure nothing', () => {
     assert.throws(() => validateConfig({ root: 'dist', pages: [{ path: '/', footer: 'footer', rows: [{ name: 'r', items: [{ name: 'a', selector: '.a', minWidth: 5000 }, { name: 'b', selector: '.b', minWidth: 5000 }] }] }] }), /never has 2 items|0 measurements/)
     assert.throws(() => validateConfig({ root: 'dist', pages: [{ path: '/', rows: page.rows }] }), /footer is required/)
