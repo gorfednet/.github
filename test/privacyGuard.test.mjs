@@ -630,7 +630,7 @@ describe('privacy guard: history is published whole, not just its net diff', () 
         encoding: 'utf8',
         env: { PATH: process.env.PATH, PRIVATE_REPOS: 'secret-repo' },
       })
-      assert.equal(r.status, 0, r.out)
+      assert.equal(r.status, 0, r.stdout + r.stderr)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -687,7 +687,7 @@ describe('privacy guard: it runs however it is reached', () => {
         encoding: 'utf8',
         env: { PATH: process.env.PATH, PRIVATE_REPOS: 'secret-repo' },
       })
-      assert.equal(r.status, 1, r.out)
+      assert.equal(r.status, 1, r.stdout + r.stderr)
       assert.match(r.stdout, /\[private-ip\]/, 'it read the change, not just exited')
     } finally {
       rmSync(tmp, { recursive: true, force: true })
@@ -713,7 +713,7 @@ describe('privacy guard: it runs however it is reached', () => {
         encoding: 'utf8',
         env: { PATH: process.env.PATH, PRIVATE_REPOS: 'secret-repo' },
       })
-      assert.equal(r.status, 1, r.out)
+      assert.equal(r.status, 1, r.stdout + r.stderr)
       assert.match(r.stdout, /\[private-ip\]/)
     } finally {
       rmSync(tmp, { recursive: true, force: true })
@@ -1420,12 +1420,13 @@ describe('privacy guard: checkCounts', () => {
     assert.ok(diff.startsWith('diff --git a/a.md'))
     assert.deepEqual(splitNumstatPatch(''), { numstat: '', diff: '' })
   })
-  it('counts a file with repeated blocks the way it reads it, in one run (row 1.438)', () => {
-    const block = ['  if (x) {', '    run()', '  }', ''].join('\n')
-    const before = { 'a.js': `${block}${block}tail\n`, 'b.md': 'one\n' }
-    const after = { 'a.js': `${block}${block}${block}${block}tail\n`, 'b.md': 'one\ntwo\n' }
-    const r = guard({ before, after })
+  it('passes a file whose default-context and --unified=0 counts differ (row 1.438)', () => {
+    const fx = (n) => readFileSync(join(ROOT, 'test', 'fixtures', 'numstat-align', n), 'utf8')
+    const r = guard({ before: { 'notes/a.txt': fx('before.txt') }, after: { 'notes/a.txt': fx('after.txt') } })
     assert.equal(r.status, 0, r.out)
+  })
+  it('refuses a split with no separator unless the output is empty', () => {
+    assert.throws(() => splitNumstatPatch('1\t1\ta.md\0'), /numstat/)
   })
   it('still throws when the parsed count and git\'s count differ', () => {
     assert.throws(() => checkCounts([{ path: 'a', added: 2 }], [{ path: 'a', line: 1, text: 'x' }], []), /git counts 2/)

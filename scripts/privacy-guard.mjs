@@ -611,12 +611,15 @@ export function parseNumstat(numstatZ) {
 
 /**
  * `git diff --numstat -z --unified=0` prints the numstat records, an empty record, then the
- * patch. Split it there: a record holds no NUL, so the first double NUL ends the numstat.
- * No patch text at all (an empty diff) leaves `diff` empty.
+ * patch. Split it there: a record holds no empty field, so the first double NUL ends the numstat.
+ * An empty output is an empty diff; any other output with no separator is an error (rule 2).
  */
 export function splitNumstatPatch(out) {
   const i = out.indexOf('\0\0')
-  if (i === -1) return { numstat: out, diff: '' }
+  if (i === -1) {
+    if (out !== '') throw new Error('cannot split the numstat output from the patch')
+    return { numstat: '', diff: '' }
+  }
   return { numstat: out.slice(0, i + 1), diff: out.slice(i + 2) }
 }
 
@@ -686,10 +689,10 @@ const ADDED = ['A', 'R', 'C']
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '--no-textconv', '--text', '-M']
 
-/** One diff between two revisions, read three ways and checked against git's own count. */
+/** One diff between two revisions, read in two git runs and checked against git's own count. */
 function readDiff(dir, from, to) {
   const pair = [from, to, '--']
-  // One git run gives both the count and the lines, so they cannot be aligned differently
+  // One git run gives both the count and the lines, so they are aligned the same way
   // (row 1.438: a separate default-context numstat read 65 where --unified=0 read 64).
   const { numstat, diff } = splitNumstatPatch(git(dir, ['diff', ...DIFF_FLAGS, '--unified=0', '--numstat', '-z', ...pair]))
   const nameStatus = git(dir, ['diff', ...DIFF_FLAGS, '--name-status', '-z', ...pair])
