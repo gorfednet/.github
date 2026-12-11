@@ -1,6 +1,22 @@
 # Monthly dependency PRs — copy to each repo as `.github/dependabot.yml`.
 # The `*-security` groups (applies-to: security-updates) make one advisory wave one PR per
 # ecosystem. Drop the npm entry for a repository with no package.json.
+#
+# To hold a package back, give `ignore` an open range from the first version that fails,
+# with a comment naming the check and a backlog entry to lift it:
+#     ignore:
+#       - dependency-name: 'motion'
+#         versions: ['>=14.0.0']
+# A single major (`versions: ['14.x']`) lets the next major straight back into the group:
+# one site held motion 14.x on 8 December 2026 and its group PR came back with motion 15,
+# red on the same budget. `update-types` in `ignore` takes `version-update:semver-*`, never
+# the bare minor, patch or major that `groups` takes; the bare words hold nothing.
+#
+# Each `directory` entry updates only the package.json and lockfile in that directory. When
+# another lockfile also records that package (a `file:` dependency on it), the group PR leaves
+# that lockfile stale and `npm ci` fails there. Dependabot can't refresh it. Make the package
+# an npm workspace of the root, so the root entry updates both, or refresh the root lockfile
+# by hand on each such PR.
 
 version: 2
 updates:
