@@ -801,14 +801,17 @@ export function run(argv, env = process.env, out = console) {
     return 2
   }
   if (names.length === 0) {
-    // A run Dependabot opens reads Dependabot secrets and never Actions secrets, so the
-    // admin must set the name in that store. GITHUB_ACTOR is the runner's own value.
-    const store = env.GITHUB_ACTOR === 'dependabot[bot]'
-      ? 'This run is a Dependabot pull request, which reads Dependabot secrets and never Actions secrets. A repository admin sets it as the Dependabot secret PRIVATE_REPOS (Settings, Secrets and variables, Dependabot)'
-      : 'A repository admin sets it as an Actions secret PRIVATE_REPOS (Settings, Secrets and variables, Actions, Secrets)'
+    // The store this run reads leads. A Dependabot run reads Dependabot secrets and never
+    // Actions secrets; an ordinary run reads Actions secrets. Both messages name both stores,
+    // because a Dependabot pull request on this repository reads the Dependabot one.
+    // GITHUB_ACTOR is the runner's own value.
+    const dependabotRun = env.GITHUB_ACTOR === 'dependabot[bot]'
+    const store = dependabotRun
+      ? 'This run is a Dependabot pull request, which reads Dependabot secrets and never Actions secrets, so a repository admin sets the Dependabot secret PRIVATE_REPOS (Settings, Secrets and variables, Dependabot)'
+      : 'A repository admin sets PRIVATE_REPOS as an Actions secret (Settings, Secrets and variables, Actions, Secrets), and the same names must also be set as the Dependabot secret PRIVATE_REPOS (Settings, Secrets and variables, Dependabot), because a Dependabot pull request reads only that one'
     out.error(
       'privacy-guard: PRIVATE_REPOS is unset or empty, so the private-repo rule cannot run and nothing was checked. ' +
-        `${store}, holding the private repository names ONE PER LINE, ` +
+        `${store}. The value is the private repository names, ONE PER LINE, ` +
         'so the log masks each name on its own (a comma-separated value is read too, but the log masks only the whole string). ' +
         'A pull request from a fork gets no secrets, so it fails here too.',
     )
