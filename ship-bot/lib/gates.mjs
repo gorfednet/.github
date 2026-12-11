@@ -75,8 +75,9 @@ export function ineligibleReason(pr, repo, defaultBranch, allowedAuthors) {
  * is the blob's byte size at `ref` (GitHub's test merge of the head into the base before the merge, the merge commit
  * after it), read from the contents API's `size` field so a file too large to send still counts. The budget is read from
  * the default branch, as the hook reads origin/main. Returns null when it fits, else a block: `fail` when over or
- * unreadable (the hook refuses both), `wait` when a read itself failed (the next pass reads again). No reason names a
- * commit, so a refusal comment stays one per head however often the base moves.
+ * unreadable (the hook refuses both), `wait` when a read itself failed (the next pass reads again). Only an over-budget
+ * block carries `over: true`. No reason names a commit, and bot.mjs masks the numbers in the comment key, so a refusal
+ * comment stays one per head however often the base moves.
  * `files` is the pull request's changed files (pulls/files items).
  */
 export async function sizeBudgetBlock(ctx, repo, budget, files, ref, defaultBranch) {
@@ -103,7 +104,7 @@ export async function sizeBudgetBlock(ctx, repo, budget, files, ref, defaultBran
   }
   if (!Number.isInteger(size)) return { key: 'size-budget', kind: 'fail', reason: `${budget.file} is not a file after the merge (missing, deleted or renamed away), so its size budget can't be checked; refusing` }
   if (size > limit) {
-    return { key: 'size-budget', kind: 'fail', reason: `${budget.file} would be ${size} bytes after the merge, over its ${limit}-byte budget (+${size - limit}; ${budget.key} in ${budget.budgetFile}). Move the lesson to a skill, a template, a script or the history file and leave one line, then push.` }
+    return { key: 'size-budget', kind: 'fail', over: true, reason: `${budget.file} would be ${size} bytes after the merge, over its ${limit}-byte budget (+${size - limit}; ${budget.key} in ${budget.budgetFile}). Move the lesson to a skill, a template, a script or the history file and leave one line, then push.` }
   }
   return null
 }
@@ -895,7 +896,9 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
   // How long this head has existed: the earlier of when the bot first saw it
   // and when its first check started. The second survives a lost state file
   // and makes a dry run's answer the same as a live run's.
-  const headSince = [headState.firstSeenAt, ...runs.map((r) => r.started_at)].filter(Boolean).sort()[0]
+  // Into an extra base the pull request's last change counts too (a push moves it): a pass that keeps no state (an observed
+  // row, a dry run) sees every head for the first time, and the zero-run grace below would otherwise never end there.
+  const headSince = [headState.firstSeenAt, ...runs.map((r) => r.started_at), ...(waitForRuns && pr.updated_at ? [new Date(pr.updated_at).toISOString()] : [])].filter(Boolean).sort()[0]
   const graceOver = minutesBetween(headSince, now) >= ctx.config.checksGraceMinutes
   let labeledAt
   const requireAfterLabel = repo.requireChecksAfterLabel && !draft

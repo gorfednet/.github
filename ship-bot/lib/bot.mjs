@@ -684,7 +684,9 @@ async function processPull(ctx, repo, pr, defaultBranch) {
     const block = await sizeBudgetBlock(ctx, repo, target.sizeBudget, files, unmerged, defaultBranch)
     if (block) {
       ctx.say(block.kind === 'fail' ? 'warn' : 'debug', `${tag}: ready, but not merging: ${block.reason}`)
-      if (block.kind === 'fail') await postOnce(ctx, repo, pr.number, sha, `${block.key}-${createHash('sha1').update(block.reason).digest('hex').slice(0, 8)}`, `Ship bot is not merging this: ${block.reason}\n\nIt checks again every couple of minutes.`)
+      // Keyed on the reason with its numbers masked: the size at the test merge moves with every brief edit on the base, and
+      // the same refusal on the same head is said once.
+      if (block.kind === 'fail') await postOnce(ctx, repo, pr.number, sha, `${block.key}-${createHash('sha1').update(block.reason.replace(/\d+/g, '#')).digest('hex').slice(0, 8)}`, `Ship bot is not merging this: ${block.reason}\n\nIt checks again every couple of minutes.`)
       return false
     }
     if (files.some((f) => f?.filename === target.sizeBudget.file || f?.previous_filename === target.sizeBudget.file)) budgetFile = target.sizeBudget
@@ -1878,11 +1880,11 @@ async function liveMerge(ctx, repo, pr, tag, plan, { target = null, budgetFile =
       if (cause instanceof RateLimitError) return { kind: 'wait', reason: 'GitHub refused the read for its rate limit' }
       throw cause
     })
-    // A `fail` is over the budget or unreadable as a file; a `wait` is a read that failed, so nothing is known either way.
-    const said = over ? (over.kind === 'wait' ? `the size budget could not be checked on the merge commit, so check it by hand: ${over.reason}` : `the size budget check did not pass on the merge commit: ${over.reason}`) : null
+    // Only `over` is known to be over the budget. Anything else (a file or budget it can't read, a failed read) leaves it unknown.
+    const said = over ? (over.over ? `the size budget check did not pass on the merge commit: ${over.reason}` : `the size budget could not be checked on the merge commit, so check it by hand: ${over.reason}`) : null
     if (said) {
       ctx.say('error', `${tag}: merged into ${pr.base.ref} as ${short(mergeSha)}, but ${said}`)
-      await notify(ctx, `${repo.name} #${pr.number}: merged into ${pr.base.ref}, but ${over.kind === 'wait' ? 'its size budget could not be checked' : 'its size budget check did not pass'} on the merge commit`, true)
+      await notify(ctx, `${repo.name} #${pr.number}: merged into ${pr.base.ref}, but ${over.over ? 'its size budget check did not pass' : 'its size budget could not be checked'} on the merge commit`, true)
     }
     await postOnce(ctx, repo, pr.number, mergeSha, 'merged', `Merged into \`${pr.base.ref}\` as ${short(mergeSha)}; nothing deploys from \`${pr.base.ref}\`.${said ? ` But ${said}` : ''}`)
     ctx.state.forgetPr(repo.slug, pr.number)

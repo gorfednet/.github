@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { EXTRA_BASES, extraBase, ineligibleReason, unmergeableReason } from '../lib/gates.mjs'
-import { createGitHubClient } from '../lib/github.mjs'
+import { RateLimitError, createGitHubClient } from '../lib/github.mjs'
 import { validateExpectedChecks } from '../lib/validate.mjs'
 import { FakeGitHub, HEAD, MERGE, TOKEN, greenRuns, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
 
@@ -32,7 +32,9 @@ function opsGitHub({ pr = deskPr(), runs = reviewRun(), changed = ['control/desk
   }
   gh.getFileText = async function (slug, path, ref) {
     this.log('getFileText', slug, path, ref)
-    return at(path, ref)
+    const t = at(path, ref)
+    // A number is a file too large for the contents API to send: its content comes back empty, as the API does over 1 MiB.
+    return typeof t === 'number' ? '' : t
   }
   gh.getFileSize = async function (slug, path, ref) {
     this.log('getFileSize', slug, path, ref)
@@ -57,6 +59,9 @@ describe('extraBase: only ops desk-log', () => {
     [OPS, 'constructor'],
     [OPS, '__proto__'],
     [OPS, undefined],
+    ['constructor', 'name'],
+    ['__proto__', 'constructor'],
+    ['hasOwnProperty', 'length'],
     ['gorfednet/site', 'desk-log'],
     ['gorfednet/.github', 'desk-log'],
     [undefined, 'desk-log'],
@@ -183,6 +188,13 @@ describe('a pull request into ops desk-log', () => {
     assert.equal(gh.writes.length, 0, 'no merge-refused comment: it is read again next pass')
   })
 
+  it('a dry pass ends the zero-run grace from the pull request\'s last change, with no state kept', async () => {
+    const gh = opsGitHub({ runs: [], pr: deskPr({ updated_at: '2026-10-09T11:00:00Z' }) })
+    const s = scenario({ repos: [opsRow()], github: gh })
+    await s.run('dry')
+    assert.ok(s.logs.some((l) => /would merge into desk-log/.test(l)), s.logs.join('\n'))
+  })
+
   it('a dry pass says it would merge into desk-log and writes nothing', async () => {
     const gh = opsGitHub()
     const s = scenario({ repos: [opsRow()], github: gh })
@@ -222,8 +234,9 @@ describe('the Desk brief size budget on a desk-log merge', () => {
   it('merges when the brief at the test merge fits the budget read from main', async () => {
     const { gh } = await run({ [`${BRIEF}@${TEST_MERGE}`]: 'x'.repeat(100), [`${BUDGET}@main`]: budget(100), [`${BRIEF}@${MERGE}`]: 'x'.repeat(100) })
     assert.equal(merges(gh).length, 1)
-    const reads = gh.calls.filter((c) => c.name === 'getFileText' || c.name === 'getFileSize').map((c) => `${c.args[1]}@${c.args[2]}`)
-    assert.deepEqual(reads.sort(), [`${BRIEF}@${TEST_MERGE}`, `${BRIEF}@${MERGE}`, `${BUDGET}@main`, `${BUDGET}@main`].sort())
+    const reads = (name) => gh.calls.filter((c) => c.name === name).map((c) => `${c.args[1]}@${c.args[2]}`).sort()
+    assert.deepEqual(reads('getFileSize'), [`${BRIEF}@${MERGE}`, `${BRIEF}@${TEST_MERGE}`].sort(), 'the brief is measured by its size field')
+    assert.deepEqual(reads('getFileText'), [`${BUDGET}@main`, `${BUDGET}@main`], 'the brief text is never read')
   })
 
   it('refuses one byte over, and says so on the pull request once per head', async () => {
@@ -246,6 +259,15 @@ describe('the Desk brief size budget on a desk-log merge', () => {
     await s.run()
     gh.pulls[0].merge_commit_sha = 'f'.repeat(40)
     await s.run()
+    assert.equal(bodies(gh).length, 1)
+  })
+
+  it('posts one over-budget refusal per head while Desk edits the brief on desk-log', async () => {
+    const texts = { [`${BRIEF}@${TEST_MERGE}`]: 'x'.repeat(101), [`${BUDGET}@main`]: budget(100) }
+    const { gh, s } = await run(texts)
+    texts[`${BRIEF}@${TEST_MERGE}`] = 'x'.repeat(130)
+    await s.run()
+    assert.equal(merges(gh).length, 0)
     assert.equal(bodies(gh).length, 1)
   })
 
@@ -285,6 +307,27 @@ describe('the Desk brief size budget on a desk-log merge', () => {
     assert.equal(merges(gh).length, 1)
     assert.match(s.runner.ofKind('notify').at(-1).args[1], /size budget could not be checked on the merge commit/)
     assert.match(bodies(gh).at(-1), /could not be checked on the merge commit, so check it by hand/)
+  })
+
+  it('after the merge, a rate-limited reread says the budget could not be checked', async () => {
+    const { gh, s } = await run({ [`${BRIEF}@${TEST_MERGE}`]: 'x'.repeat(100), [`${BUDGET}@main`]: budget(100), [`${BRIEF}@${MERGE}`]: new RateLimitError('rate limited') })
+    assert.equal(merges(gh).length, 1)
+    assert.match(s.runner.ofKind('notify').at(-1).args[1], /size budget could not be checked on the merge commit/)
+  })
+
+  it('after the merge, a budget file gone from main says could not be checked, not over', async () => {
+    const texts = { [`${BRIEF}@${TEST_MERGE}`]: 'x'.repeat(100), [`${BUDGET}@main`]: budget(100), [`${BRIEF}@${MERGE}`]: 'x'.repeat(100) }
+    const gh = opsGitHub({ changed: [BRIEF], texts })
+    const merge = gh.mergePull.bind(gh)
+    gh.mergePull = async (...a) => {
+      const r = await merge(...a)
+      delete texts[`${BUDGET}@main`]
+      return r
+    }
+    const s = scenario({ repos: [opsRow()], github: gh })
+    await s.run()
+    assert.equal(merges(gh).length, 1)
+    assert.match(s.runner.ofKind('notify').at(-1).args[1], /size budget could not be checked on the merge commit/)
   })
 
   it('after the merge, rereads the brief on the merge commit and tells the owner when the base moved it over', async () => {
