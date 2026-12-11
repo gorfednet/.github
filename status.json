@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11T12:40:18.285Z",
-  "renderedAt": "2026-12-11T12:40:18.285Z",
+  "generatedAt": "2026-12-11T14:35:31.029Z",
+  "renderedAt": "2026-12-11T14:35:31.029Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -55,13 +55,13 @@
       "slug": "gorfednet/subrythm.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 1,
       "noPrCount": 4,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
-      "kitVersion": "0.87.0",
+      "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
       },
@@ -119,12 +119,12 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 2,
       "noPrCount": 10,
-      "idlePrCount": 2,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -167,7 +167,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 1,
       "noPrCount": 10,
       "idlePrCount": 0,
@@ -184,6 +184,30 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 404,
+          "title": "privacy-guard: name the Dependabot secret on Dependabot runs (row 1.395)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "clean",
+          "headSha": "adb3de814b65ff36a2d7f55375127a0e512ec4bf",
+          "ci": "green",
+          "next": "merge (Desk labels)",
+          "author": "gorfednet"
+        },
+        {
+          "number": 403,
+          "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "clean",
+          "headSha": "a5dfba966808ee2406e6cf998af1b281952c6895",
+          "ci": "green",
+          "next": "merge (Desk labels)",
+          "author": "gorfednet"
+        },
         {
           "number": 401,
           "title": ".github: C2: check-test-clock and check-fail-closed lints in the kit",
@@ -912,7 +936,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 1,
@@ -931,7 +955,7 @@
       "openPrCount": 1,
       "lapsedBacklogCount": 47,
       "noPrCount": 17,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
@@ -1028,7 +1052,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 12
+        "unreleasedDays": 13
       },
       "alertsUnread": "alerts-off"
     },
@@ -1052,7 +1076,7 @@
         {
           "number": 8,
           "title": "README: link how the fleet runs",
-          "ageDays": 19,
+          "ageDays": 20,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1119,7 +1143,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 16,
+      "openPrCount": 20,
       "lapsedBacklogCount": 0,
       "noPrCount": 34,
       "idlePrCount": 13,
@@ -1186,11 +1210,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-11T12:40:18.285Z",
+    "measuredAt": "2026-12-11T14:35:31.029Z",
     "counts": {
       "pr": {
-        "total": 75,
-        "orphans": 31
+        "total": 74,
+        "orphans": 29
       },
       "session": null,
       "worktree": null,
@@ -1410,13 +1434,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 28,
+    "hiddenPrivate": 26,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-11T12:41:04.323Z",
-    "branches": 57,
+    "measuredAt": "2026-12-11T14:36:21.136Z",
+    "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
