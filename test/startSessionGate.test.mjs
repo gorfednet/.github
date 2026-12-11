@@ -4,7 +4,7 @@
 // `brief-tier: <file>: ...` line on stderr to refuse. The stand-in tier keeps brief-tier's three refusals by marker.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, realpathSync, symlinkSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -175,7 +175,7 @@ test('a missing brief-tier or link fails closed for a brief, and everyday prompt
   symlinkSync(join(bare, 'desk-start'), link3);
   refusedBy(call(START, { prompt: brief('1.8') }, { START_SESSION_GATE_LINK: link3 }), '1.424', /brief-tier is missing.*fails closed/);
   refusedBy(call(START, { prompt: brief('1.8') }, { START_SESSION_GATE_LINK: join(top, 'nowhere', 'desk-start') }), '1.424', /brief-tier is missing/);
-  refusedBy(call(START, { prompt: brief('1.8') }, { START_SESSION_TIER_BIN: join(top, 'nope') }), '1.424', /brief-tier is missing/);
+  refusedBy(call(START, { prompt: brief('1.8') }, { START_SESSION_GATE_LINK: LINK, START_SESSION_TIER_BIN: join(top, 'nope') }), '1.424', /brief-tier is missing/);
   passes(call(START, { prompt: 'fix the typo' }, { START_SESSION_GATE_LINK: link3 }), 'everyday, no brief-tier');
 });
 
@@ -254,6 +254,53 @@ test('every way the tier check can fail refuses the start', () => {
   const t0 = Date.now();
   refusedBy(callT({ prompt: '# Brief: x\nWork: build\nTIER-HANG', model: 'sonnet' }), '1.424', /ran past 10 seconds/);
   assert.ok(Date.now() - t0 < 20_000, 'the tier timeout is short');
+  // A lone surrogate can't be written as UTF-8: an internal error once the check has begun refuses.
+  refusedBy(callT({ prompt: '# Brief: x\nWork: build\n\ud800', model: 'sonnet' }), '1.424', /internal error UnicodeEncodeError/);
+});
+
+test('a signal during the tier check refuses the start', async () => {
+  const child = spawn(PY, ['-I', HOOK], { env: { ...BASE_ENV, START_SESSION_GATE_LINK: LINK } });
+  let err = '';
+  child.stderr.on('data', (d) => { err += d; });
+  child.stdin.end(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: START, tool_input: { prompt: '# Brief: x\nWork: build\nTIER-HANG', model: 'sonnet' } }));
+  await new Promise((r) => setTimeout(r, 1500));
+  child.kill('SIGTERM');
+  const code = await new Promise((r) => child.on('close', r));
+  assert.equal(code, 2, err);
+  assert.match(err, /plan row 1\.424.*stopped by signal 15/);
+});
+
+test('the caller\'s model skips subagent and synthetic entries, and keeps an id it does not know', () => {
+  const tlog = join(top, 'tier-caller.txt');
+  const tp = join(top, 't-side.jsonl');
+  const write = (entries) => writeFileSync(tp, entries.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  const seen = () => JSON.parse(readFileSync(tlog, 'utf8')).model;
+  const b = '# Brief: do it\nWork: build\n';
+  write([{ type: 'assistant', message: { model: 'claude-opus-5-5' } }, { type: 'assistant', isSidechain: true, message: { model: 'claude-haiku-5-5' } }]);
+  passes(callT({ prompt: b }, tp, { START_SESSION_GATE_LINK: LINK, FAKE_TIER_LOG: tlog }));
+  assert.equal(seen(), 'claude-opus-5-5', 'a Haiku subagent entry is not the caller');
+  write([{ type: 'assistant', message: { model: 'claude-sonnet-5-5' } }, { type: 'assistant', message: { model: 'claude-nova-1' } }]);
+  passes(callT({ prompt: b }, tp, { START_SESSION_GATE_LINK: LINK, FAKE_TIER_LOG: tlog }));
+  assert.equal(seen(), 'claude-nova-1', 'an unknown family is passed on, not skipped back to Sonnet');
+  refusedBy(callT({ prompt: SWEEP }, tp), '1.424', /never claude-nova-1/);
+});
+
+test('fences: a closed fence hides a snippet, a stray or unclosed one hides nothing', () => {
+  const opus = (prompt) => callT({ prompt, model: 'opus' }, undefined);
+  passes(opus('Tighten this file:\n```\n---\nname: runner\nmodel: haiku\n---\n```\n'), 'fenced frontmatter');
+  passes(opus('Fix the typo in this README:\n```md\nIntro\n```sh\n# install\nnpm ci\n```\n```\n'), 'an inner fence with an info string is not a closer');
+  passes(opus('Run it:\n~~~~\n# install\n```\n~~~~\ndone'), 'a closer is the same character, at least as long');
+  refusedBy(opus('```npm ci``` first, then:\n# Resume the paused PRs\n1. rerun the checks'), '1.424', /sweep work/);
+  refusedBy(opus('Steps:\n```\n# Resume the paused PRs\nrerun them'), '1.424', /sweep work/);
+});
+
+test('Markdown spellings of a brief make it a brief', () => {
+  const opus = (prompt) => callT({ prompt, model: 'opus' }, undefined);
+  for (const prompt of ['**Model:** opus\nrerun the checks', '- Work: sweep\nrerun', '> Model: opus\nx', '## Brief: tidy up\nsteps']) {
+    refusedBy(opus(prompt), '1.424');
+  }
+  refusedBy(opus('#\ufeffResume the paused PRs'), '1.424', /sweep work/);
+  passes(opus('Homework: none\n## Next\n- [ ] merge'), 'neither is a brief label');
 });
 
 test('bad input passes', () => {

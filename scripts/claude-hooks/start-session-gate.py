@@ -15,17 +15,19 @@ Read: `start_session` and any `mcp__*__start_session`. The brief is the call's
 temporary file with a random name and each is run on that.
 
 1. Tier (row 1.424), fail closed. It runs when the prompt is shaped like a brief:
-   a line outside fenced code is a `# ` title, a line starts `Model:` or `Work:`, or
-   it names a plan row in a form the row gate reads. It runs `brief-tier <file>
+   outside closed fenced code, a line is a `# ` title or a `## Brief:` title, or
+   starts `Model:` or `Work:` (list, quote and bold marks allowed), or the prompt
+   names a plan row in a form the row gate reads. It runs `brief-tier <file>
    --model <m>`, where <m> is the call's `model` field, else the caller's own
-   model read from its transcript (a start with no `model` inherits it), else ""
+   model from its transcript's newest main-thread entry (a start with no `model`
+   inherits it; any id brief-tier doesn't know reads as above Sonnet), else ""
    (unread, which brief-tier treats as above Sonnet). Exit 0 goes on to step 2.
    Anything else refuses: exit 65 with brief-tier's own line, and also no
    brief-tier, no `node`, a timeout, another exit code, exit 65 with no line, a
-   prompt over 1 MiB, or any internal error once the check has begun.
+   prompt over 1 MiB, or any internal error, exit or signal once the check has begun.
 2. Row gate (row 1.322), fail open. It runs only when the prompt names a plan
    row outright: a `# Brief:` title, a `Row:` or `Plan row:` line, or a queue
-   marker. Exit 65 with a line refuses with that line. No gate, no `node`, a
+   marker. Exit 65 with a line refuses with that line. No gate, a
    timeout, another exit or no line lets the start run: `desk-start` still gates
    the scripted route, and the gate fails closed itself when it can't read rows.
 
@@ -61,14 +63,16 @@ EXPLICIT = re.compile(
     r"|^(?:Plan )?rows?:\s*`?\d+\.\d+[A-Za-z]?\b",
     re.IGNORECASE | re.MULTILINE,
 )
-# The lines brief-tier reads (its lineOf's `^Key[ \t]*:` with flags im).
-TIER_LINE = re.compile(r"^(?:Model|Work)[ \t]*:", re.IGNORECASE | re.MULTILINE)
-# A title in brief-tier's form `^#\s` (an h1, not `##`). Fenced code is dropped first, so a `# comment` inside a pasted
-# snippet doesn't make an everyday prompt a brief.
-TITLE = re.compile(r"^#\s", re.MULTILINE)
-FENCE = re.compile(r"^ {0,3}(```|~~~)")
-NEWLINES = re.compile(r"\r\n?| | ")
-MODEL_WORD = re.compile(r"opus|sonnet|fable|haiku", re.IGNORECASE)
+# The lines brief-tier reads (its lineOf's `^Key[ \t]*:` with flags im), widened to Markdown spellings it doesn't read
+# (`- Model:`, `**Work:**`, `> Model:`): those still make the prompt a brief, and brief-tier then finds no Work: line.
+TIER_LINE = re.compile(r"^[ \t>*+-]*(?:Model|Work)\**[ \t]*\**:", re.IGNORECASE | re.MULTILINE)
+# A title in brief-tier's form `^#\s` (JavaScript's \s also holds U+FEFF), or an h2 `## Brief:`.
+TITLE = re.compile(r"^#[\s\ufeff]|^##[ \t]*Brief\b", re.IGNORECASE | re.MULTILINE)
+# CommonMark fences: an opener's info string holds no backtick (so ```npm ci``` on one line is a span), and a closer
+# is the same character, at least as long, with nothing after it.
+FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+FENCE_CLOSE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
+NEWLINES = re.compile(r"\r\n?|\u2028|\u2029")
 GATE_TIMEOUT = 25
 TIER_TIMEOUT = 10
 BUDGET = 27  # seconds for the whole hook; the settings timeout is 30
@@ -89,17 +93,25 @@ PHASE = "read"  # "tier" while the fail-closed check runs
 
 
 def unfenced(text: str) -> str:
-    """The text with fenced code blocks dropped (an unclosed fence runs to the end)."""
-    out, fence = [], None
+    """The text with closed fenced code blocks dropped. An unclosed fence's lines are kept, so a stray fence can't hide
+    a brief's title from the trigger (fail closed)."""
+    out: list[str] = []
+    fence: str | None = None
+    held: list[str] = []
     for line in text.split("\n"):
-        m = FENCE.match(line)
-        if fence is None and m:
-            fence = m.group(1)
-        elif fence is not None and m and m.group(1) == fence:
-            fence = None
-        elif fence is None:
-            out.append(line)
-    return "\n".join(out)
+        if fence is None:
+            m = FENCE_OPEN.match(line)
+            if m:
+                fence, held = m.group(1), [line]
+            else:
+                out.append(line)
+            continue
+        m = FENCE_CLOSE.match(line)
+        if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+            fence, held = None, []
+        else:
+            held.append(line)
+    return "\n".join(out + held)
 
 
 def is_start_tool(tool: object) -> bool:
@@ -144,10 +156,12 @@ def caller_model(transcript: object) -> str | None:
             entry = json.loads(raw)
         except ValueError:
             continue
-        msg = entry.get("message") if isinstance(entry, dict) and entry.get("type") == "assistant" else None
+        if not isinstance(entry, dict) or entry.get("type") != "assistant" or entry.get("isSidechain") is True:
+            continue  # a subagent's entry is not the caller's model
+        msg = entry.get("message")
         model = msg.get("model") if isinstance(msg, dict) else None
-        if isinstance(model, str) and MODEL_WORD.search(model):  # skips "<synthetic>" entries
-            return model
+        if isinstance(model, str) and model.strip() and model != "<synthetic>":
+            return model  # any other id, a family brief-tier doesn't know included: it reads that as above Sonnet
     return None
 
 
@@ -219,9 +233,10 @@ def decide(payload: object, started: float) -> str | None:
     prompt = tool_input.get("prompt")
     if not isinstance(prompt, str):
         return None
-    text = NEWLINES.sub("\n", prompt[1:] if prompt.startswith("﻿") else prompt)
+    text = NEWLINES.sub("\n", prompt[1:] if prompt.startswith("\ufeff") else prompt)
     explicit = EXPLICIT.search(text) is not None
-    if not (explicit or TIER_LINE.search(text) or TITLE.search(unfenced(text))):
+    prose = unfenced(text)
+    if not (explicit or TIER_LINE.search(prose) or TITLE.search(prose)):
         return None  # everyday work: no check runs
 
     PHASE = "tier"
@@ -253,19 +268,21 @@ def refuse(text: str) -> None:
     os._exit(2)
 
 
-def on_alarm(*_: object) -> None:
+def on_signal(signum: int, *_: object) -> None:
     if PHASE == "tier":
-        refuse(TIER_BROKEN.format(why="the hook ran out of time"))
-    os._exit(0)  # the row gate ran out of time: let the start run
+        why = "the hook ran out of time" if signum == signal.SIGALRM else f"the hook was stopped by signal {signum}"
+        refuse(TIER_BROKEN.format(why=why))
+    os._exit(0)  # the row gate ran out of time or was stopped: let the start run
 
 
 def main() -> int:
     started = time.monotonic()
     try:
-        signal.signal(signal.SIGALRM, on_alarm)
+        for sig in (signal.SIGALRM, signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(sig, on_signal)
         signal.alarm(BUDGET + 1)
         refusal = decide(json.loads(sys.stdin.read() or "{}"), started)
-    except Exception as e:
+    except BaseException as e:  # SystemExit and KeyboardInterrupt too
         if PHASE == "tier":  # the fail-closed check had begun
             refusal = TIER_BROKEN.format(why=f"internal error {type(e).__name__}")
         else:
