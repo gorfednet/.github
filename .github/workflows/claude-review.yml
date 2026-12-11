@@ -36,7 +36,7 @@
 # LIGHT_RUNS_ON, so an adopting caller drops that `with: runs-on` block. Set LIGHT_RUNS_ON only after the
 # repository's `classes` row is installed on the pool: a job asking for a class with no row is never picked
 # up and queues until GitHub cancels it at 24 hours, and the heartbeat stays fresh, so no pool-down test fires.
-# The pr-check-* and browser-compat workflows stay on heavy.
+# The pr-check-* and browser-compat workflows stay on heavy, except browser-compat's hosted compat-success roll-up (row 1.389).
 #
 # A pull request whose head is in another repository (a fork) is never reviewed here, on either
 # trigger: the review job holds the token and runs on the pool, and a fork's head must not reach it.

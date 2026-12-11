@@ -1107,8 +1107,10 @@ const RUNS_ON_EXPRESSION = '${{ ' + EXPR + ' }}'
  */
 const HOSTED_ROLLUPS = { 'browser-compat.yml': 'compat-success' }
 
+// From the job key to the next two-space job key or the end of the file, as browserCompatShards' block() reads it:
+// a comment at any indent inside the job can't end the block early and leave later steps unchecked.
 function jobSection(text, job) {
-  const m = text.match(new RegExp(`^  ${job}:\\n(?:(?:    .*|\\s*)\\n)*`, 'm'))
+  const m = text.match(new RegExp(`^  ${job}:\\n[\\s\\S]*?(?=^  [A-Za-z0-9_-]+:\\s*$|(?![\\s\\S]))`, 'm'))
   return m ? m[0] : null
 }
 
@@ -1118,11 +1120,33 @@ function assertHostedRollup(file, block) {
   assert.deepEqual(runsOn, ['ubuntu-latest'], `${file}: the roll-up runs on ubuntu-latest, once`)
   assert.match(block, /^ {4}permissions: \{\}$/m, `${file}: the roll-up's token has no permissions`)
   assert.match(block, /^ {4}needs: \[.+\]$/m, `${file}: a roll-up needs the jobs it rolls up`)
+  // Without always() a failed browser skips the roll-up, and a required check reads skipped as passing.
+  assert.match(block, /^ {4}if: always\(\)$/m, `${file}: the roll-up runs whatever the jobs it needs did`)
+  assert.doesNotMatch(block, /continue-on-error/, `${file}: the roll-up can't be made always green`)
+  // A name or a matrix renames the check that branch protection and ship-bot expect.
+  assert.doesNotMatch(block, /^ {4}(name|strategy):/m, `${file}: the roll-up keeps its check name`)
   const timeout = block.match(/^ {4}timeout-minutes: (\d+)$/m)
   assert.ok(timeout && Number(timeout[1]) <= 5, `${file}: the roll-up times out in 5 minutes or less`)
-  assert.doesNotMatch(block, /secrets\./, `${file}: the roll-up reads no secret`)
+  // Any form: secrets.X, secrets['X'], toJSON(secrets). A caller may pass `secrets: inherit`.
+  assert.doesNotMatch(block, /\bsecrets\b/, `${file}: the roll-up reads no secret`)
   assert.doesNotMatch(block, /actions\/checkout/, `${file}: the roll-up checks nothing out`)
   assert.doesNotMatch(block, /\b(npm|npx|make|yarn|pnpm)\b|inputs\.(build|preview|playwright-test)-command/, `${file}: the roll-up runs no caller code`)
+}
+
+// Every job of a reusable workflow, the one exempt roll-up taken out first, carries the pool expression.
+function assertPoolOnly(file, text) {
+  if (HOSTED_ROLLUPS[file]) {
+    const block = jobSection(text, HOSTED_ROLLUPS[file])
+    assertHostedRollup(file, block)
+    text = text.replace(block, '')
+  }
+  assert.doesNotMatch(text, /runs-on:\s+(ubuntu|macos|windows)/, 'no other job names a hosted runner')
+  // Free hosted runners only (owner, 2026-11-20: free runners only): ubuntu-latest appears only behind the public-repository gate.
+  assert.doesNotMatch(text.replaceAll("github.event.repository.visibility == 'public' && '\"ubuntu-latest\"'", ''), /ubuntu-latest/, 'a hosted value only for a public caller')
+  // Every `runs-on:` line, not only those with an expression: a literal label would otherwise be skipped.
+  const runsOn = [...text.matchAll(/^\s+runs-on: (.+)$/gm)].map((m) => m[1])
+  assert.ok(runsOn.length >= 1, 'found a job runs-on line')
+  for (const value of runsOn) assert.equal(value, RUNS_ON_EXPRESSION)
 }
 
 describe('the hosted roll-up exception is one job, and stays a roll-up (row 1.389)', () => {
@@ -1140,6 +1164,12 @@ describe('the hosted roll-up exception is one job, and stays a roll-up (row 1.38
       block.replace('    permissions: {}\n', ''),
       block.replace(/timeout-minutes: \d+/, 'timeout-minutes: 30'),
       block.replace('runs-on: ubuntu-latest', 'runs-on: macos-latest'),
+      block.replace('    steps:\n', "    steps:\n      - run: echo ${{ secrets['ANY'] }}\n"),
+      block.replace('    steps:\n', '    steps:\n      - run: echo ${{ toJSON(secrets) }}\n'),
+      block.replace('    if: always()\n', '    if: always()\n    continue-on-error: true\n'),
+      block.replace('    if: always()\n', ''),
+      block.replace('    if: always()\n', '    if: always()\n    name: roll-up\n'),
+      block.replace('    if: always()\n', '    if: always()\n    strategy:\n      matrix:\n        x: [1]\n'),
     ]
     for (const broken of breaks) {
       assert.notEqual(broken, block, 'the break changed the job')
@@ -1149,8 +1179,16 @@ describe('the hosted roll-up exception is one job, and stays a roll-up (row 1.38
     // A second hosted job in the same file is not covered by the exception.
     const planHosted = real.replace(/^( {2}plan:\n(?: {4}#.*\n)*) {4}runs-on: .+$/m, '$1    runs-on: ubuntu-latest')
     assert.notEqual(planHosted, real)
-    const rest = planHosted.replace(jobSection(planHosted, 'compat-success'), '')
-    assert.match(rest, /runs-on:\s+ubuntu/, 'the other job stays visible to the pool checks')
+    assertPoolOnly('browser-compat.yml', real)
+    assert.throws(() => assertPoolOnly('browser-compat.yml', planHosted), /hosted runner/)
+  })
+  it('reads the roll-up to the end of the job, past a comment at any indent', () => {
+    const block = jobSection(real, 'compat-success')
+    assert.match(block, /Sum sharded executed tests against the floor/)
+    const commented = real.replace('      - name: Download shard reports\n', '# a column-0 comment\n  # a two-space comment\n      - run: echo ${{ secrets.ANY }}\n      - name: Download shard reports\n')
+    assert.notEqual(commented, real)
+    assert.match(jobSection(commented, 'compat-success'), /Sum sharded executed tests against the floor/)
+    assert.throws(() => assertHostedRollup('browser-compat.yml', jobSection(commented, 'compat-success')), /secret/)
   })
 })
 
@@ -1160,24 +1198,13 @@ describe('reusable workflows have no hosted fallback (owner, 2026-11-20)', () =>
     assert.ok(reusable.length >= 6, `found ${reusable.length}`)
   })
   for (const file of reusable) {
-    it(`${file} takes an optional runs-on that defaults to the caller's pool, never ubuntu-latest`, () => {
-      let text = readFileSync(join(WORKFLOWS, file), 'utf8')
-      // The one hosted roll-up (row 1.389) is checked on its own above; every other job here stays on the pool.
-      if (HOSTED_ROLLUPS[file]) {
-        const block = jobSection(text, HOSTED_ROLLUPS[file])
-        assertHostedRollup(file, block)
-        text = text.replace(block, '')
-      }
+    it(`${file} takes an optional runs-on that defaults to the caller's pool, never ubuntu-latest outside the one roll-up`, () => {
+      const text = readFileSync(join(WORKFLOWS, file), 'utf8')
       const input = text.slice(text.indexOf('      runs-on:\n'), text.indexOf('\n      ', text.indexOf('required:')) + 40)
       // Optional (Desk, 2026-11-20): a required input would fail every caller that passes none at startup.
       assert.match(input, /required: false/, 'the runs-on input is optional')
-      assert.doesNotMatch(text, /runs-on:\s+(ubuntu|macos|windows)/, 'no job names a hosted runner')
-      // Free hosted runners only (owner, 2026-11-20: free runners only): ubuntu-latest appears only behind the public-repository gate.
-      assert.doesNotMatch(text.replaceAll("github.event.repository.visibility == 'public' && '\"ubuntu-latest\"'", ''), /ubuntu-latest/, 'a hosted value only for a public caller')
-      // Every `runs-on:` line, not only those with an expression: a literal label would otherwise be skipped.
-      const runsOn = [...text.matchAll(/^\s+runs-on: (.+)$/gm)].map((m) => m[1])
-      assert.ok(runsOn.length >= 1, 'found a job runs-on line')
-      for (const value of runsOn) assert.equal(value, RUNS_ON_EXPRESSION)
+      // The one hosted roll-up (row 1.389) is checked on its own; every other job stays on the pool.
+      assertPoolOnly(file, text)
     })
   }
 })
