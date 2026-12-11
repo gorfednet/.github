@@ -182,16 +182,16 @@
       "guards": "The drift checker warns and exits 0 one release behind, rather than failing. Without this the commonest situation is a red build, the fleet reads the red as noise, and a locally modified kit hides inside it.",
       "command": "node --test 'templates/verification-kit/test/kitDrift.test.mjs'",
       "file": "templates/verification-kit/bin/check-kit-drift.mjs",
-      "find": "if (gap === 'far-behind' || graceExpired)",
-      "replace": "if (true)"
+      "find": "if (gap === 'far-behind') {",
+      "replace": "if (true) {"
     },
     {
-      "id": "drift-tolerance-never-expires",
-      "guards": "The tolerance for being behind expires on a date. Without this an undated leniency becomes permanent by accident and the fail-above-one-minor half never fires.",
+      "id": "drift-calendar-fails-behind",
+      "guards": "Being one release behind warns on any date (plan row 1.391). A calendar expiry once set to fail every online run in every project the day after 15 December 2026, under pull requests that changed nothing the check guards. Without this a date-based failure can come back unseen, because the tests that ran on the real clock passed until the day itself.",
       "command": "node --test 'templates/verification-kit/test/kitDrift.test.mjs'",
       "file": "templates/verification-kit/bin/check-kit-drift.mjs",
-      "find": "const BEHIND_TOLERATED_UNTIL = '2026-12-15'",
-      "replace": "const BEHIND_TOLERATED_UNTIL = '9999-12-31'"
+      "find": "if (gap === 'far-behind') {",
+      "replace": "if (gap === 'far-behind' || new Date() > new Date('2026-12-15T23:59:59Z')) {"
     },
     {
       "id": "verify-prs-passes-when-github-disagrees",

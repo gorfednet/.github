@@ -23,9 +23,12 @@
  *   far behind        more than one minor, or a whole major. Fails. Two
  *                     releases is no longer a roll in progress.
  *
- * The tolerance for "behind" has a date on it — see BEHIND_TOLERATED_UNTIL. An
- * undated tolerance becomes permanent by accident, and this one is deliberately
- * the kind of thing somebody has to renew rather than inherit.
+ * "Behind" carries no expiry date (plan row 1.391). It used to, and the date
+ * was a time bomb: on the day after it, every online run in every project that
+ * vendors the kit would have failed, under pull requests that changed nothing
+ * the check guards (verification rule 5). What keeps one-behind from becoming
+ * permanent is the far-behind failure above and the fleet's scheduled kit-lag
+ * report, both of which measure distance rather than the calendar.
  *
  * Usage:
  *   node verification-kit/bin/check-kit-drift.mjs [--kit verification-kit] [--offline]
@@ -75,25 +78,6 @@ const NOT_TRACKED_DIRS = new Set(['templates'])
  */
 // docs/content-guidelines.md (v0.48.0): the house voice, enforced by check-voice.
 const COMPANIONS = ['docs/verification-rules.md', 'docs/content-guidelines.md']
-
-/*
- * The date the one-minor grace expires, after which any staleness fails.
- *
- * Renewing this is a decision somebody makes in the open; drifting past it is
- * not. If a fleet roll is genuinely still in flight when this lapses, move the
- * date in a commit that says why — that is the whole point of it being here
- * rather than being an unbounded "warn".
- */
-const BEHIND_TOLERATED_UNTIL = '2026-12-15'
-
-/*
- * A seam for the tests, which have to be able to stand on both sides of the
- * date above. Absent — which is every real run — the real clock is used.
- */
-function today() {
-  const override = process.env.KIT_DRIFT_TODAY
-  return override && override.trim() !== '' ? override.trim() : new Date().toISOString().slice(0, 10)
-}
 
 function parseVersion(text) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(text ?? '').trim())
@@ -301,11 +285,11 @@ const filesAgree = stale.length === 0 && dropped.length === 0
 /*
  * Matching hashes are not the same answer as being current, and this block used to
  * treat them as one: it printed its tick and exited before any version comparison,
- * so the behind, far-behind and BEHIND_TOLERATED_UNTIL logic below was unreachable
- * whenever the binaries happened to agree. A rules-only release changes
- * docs/verification-rules.md and the manifest version and nothing else, so every
- * consumer of it was hash-clean, version-behind, and reported as current — past the
- * grace date that exists to prevent exactly that. A check that cannot fail, in the
+ * so the behind and far-behind logic below was unreachable whenever the binaries
+ * happened to agree. A rules-only release changes docs/verification-rules.md and
+ * the manifest version and nothing else, so every consumer of it was hash-clean,
+ * version-behind, and reported as current, however many releases behind it fell.
+ * A check that cannot fail, in the
  * tool whose job is detecting the same shape elsewhere. Found by Bugbot on a
  * consumer's pull request, not by this repository.
  *
@@ -465,17 +449,15 @@ if (gap === 'ahead') {
   )
 }
 
-const graceExpired = today() > BEHIND_TOLERATED_UNTIL
-
-if (gap === 'far-behind' || graceExpired) {
-  const why =
-    gap === 'far-behind'
-      ? `  More than one minor release behind, which is no longer a roll in progress.\n`
-      : `  The one-release grace expired on ${BEHIND_TOLERATED_UNTIL} (today is ${today()}).\n` +
-        '  Refresh, or move that date in a commit that says why it still needs to stand.\n'
+/*
+ * Only distance decides this, never the date (plan row 1.391): a date-based
+ * failure goes red on a calendar day under a pull request that changed nothing.
+ */
+if (gap === 'far-behind') {
   die(
     `check-kit-drift: kit is stale. Vendored v${vendored.version}, upstream v${canonical.version}.\n\n` +
-      `${why}\n${inventory}\n\n` +
+      '  More than one minor release behind, which is no longer a roll in progress.\n\n' +
+      `${inventory}\n\n` +
       '  Every one of these is a fix or a rule this project is not getting. Read the\n' +
       '  diff after refreshing — a kit change usually means a new class of bug was\n' +
       '  found somewhere else in the fleet, and the reasoning is in the upstream commit.',
@@ -490,9 +472,8 @@ if (gap === 'far-behind' || graceExpired) {
 console.error(
   `\n⚠ check-kit-drift: kit is behind. Vendored v${vendored.version}, upstream v${canonical.version}.\n\n` +
     `${inventory}\n\n` +
-    `  Tolerated because it is within one release, until ${BEHIND_TOLERATED_UNTIL}. After\n` +
-    '  that this is a failure. Refreshing now is cheaper than refreshing thirteen\n' +
-    '  projects the week it lapses.\n',
+    '  Tolerated because it is within one release. One more minor release upstream\n' +
+    '  and this is a failure, so refreshing now is cheaper than refreshing later.\n',
 )
 console.log(
   `⚠ kit v${vendored.version}: ${present.length} file(s)${filesAgree ? ' identical to' : ','} one release behind canonical v${canonical.version}`,

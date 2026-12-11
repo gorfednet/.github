@@ -13,7 +13,7 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readF
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { after, describe, it } from 'node:test'
 
 const CHECKER = fileURLToPath(new URL('../bin/check-kit-drift.mjs', import.meta.url))
@@ -90,8 +90,28 @@ cat "${join(dir, 'canonical.json')}"
   return { PATH: `${binDir}${delimiter}${process.env.PATH}` }
 }
 
-function run(dir, args = [], env = {}) {
-  return spawnSync('node', [CHECKER, ...args], {
+/*
+ * A fake clock, preloaded into the checker's process with --import. It moves the
+ * real `Date` rather than reading an override the checker would have to honour,
+ * so a date-based rule anywhere in the checker is caught whatever it calls
+ * (plan row 1.391: a calendar date once failed every run after it).
+ */
+function fakeClock(dir, iso) {
+  const path = join(dir, 'fake-clock.mjs')
+  writeFileSync(
+    path,
+    `const fixed = Date.parse(${JSON.stringify(iso)})\n` +
+      'const Real = Date\n' +
+      'globalThis.Date = class extends Real {\n' +
+      '  constructor(...a) { if (a.length === 0) super(fixed); else super(...a) }\n' +
+      '  static now() { return fixed }\n' +
+      '}\n',
+  )
+  return ['--import', pathToFileURL(path).href]
+}
+
+function run(dir, args = [], env = {}, nodeArgs = []) {
+  return spawnSync('node', [...nodeArgs, CHECKER, ...args], {
     cwd: dir,
     encoding: 'utf8',
     env: { ...process.env, ...env },
@@ -308,8 +328,9 @@ describe('check-kit-drift', () => {
       assert.equal(result.status, 0, result.stderr)
       assert.match(result.stdout, /one release behind canonical v1\.1\.0/)
       assert.doesNotMatch(result.stdout, /^✓/m)
-      // The tolerance is dated in the output, not just in the source.
-      assert.match(result.stderr, /until \d{4}-\d{2}-\d{2}/)
+      // The output says where the tolerance ends: one more minor, not a date (row 1.391).
+      assert.match(result.stderr, /One more minor release upstream/)
+      assert.doesNotMatch(result.stderr, /\d{4}-\d{2}-\d{2}/)
     })
 
     it('warns when upstream added a check this project is not getting', () => {
@@ -354,26 +375,51 @@ describe('check-kit-drift', () => {
     })
 
     /*
-     * An undated tolerance becomes permanent by accident. The date is the
-     * mechanism, so it is tested on both sides of itself: the case above runs
-     * on the real clock, and this one steps over the ceiling.
+     * The calendar decides nothing (plan row 1.391). The checker once failed
+     * every one-behind run after 15 December 2026, under pull requests that
+     * changed nothing it guards (verification rule 5). These run on a fake
+     * clock past that date: one behind still warns, online and offline, and
+     * far behind still fails, so the date's removal did not take the real
+     * failure with it.
      */
-    it('fails once the one-release grace has expired', () => {
-      const dir = project({
-        upstream: { version: '1.1.0', files: { ...current.files, 'bin/a.mjs': sha('a\n// fixed upstream\n') } },
-      })
-      const result = run(dir, [], { ...stubCurl(dir), KIT_DRIFT_TODAY: '2099-01-01' })
-      assert.equal(result.status, 1)
-      assert.match(result.stderr, /grace expired on \d{4}-\d{2}-\d{2}/)
-      assert.match(result.stderr, /today is 2099-01-01/)
-    })
+    describe('on a date past the old 2026-12-15 grace', () => {
+      const LATER = '2027-01-01T12:00:00Z'
 
-    it('still warns while the grace stands', () => {
-      const dir = project({
-        upstream: { version: '1.1.0', files: { ...current.files, 'bin/a.mjs': sha('a\n// fixed upstream\n') } },
+      it('still warns and exits 0 one release behind', () => {
+        const dir = project({
+          upstream: { version: '1.1.0', files: { ...current.files, 'bin/a.mjs': sha('a\n// fixed upstream\n') } },
+        })
+        const result = run(dir, [], stubCurl(dir), fakeClock(dir, LATER))
+        assert.equal(result.status, 0, result.stderr)
+        assert.match(result.stderr, /kit is behind/)
+        assert.match(result.stdout, /one release behind/)
       })
-      const result = run(dir, [], { ...stubCurl(dir), KIT_DRIFT_TODAY: '2000-01-01' })
-      assert.equal(result.status, 0, result.stderr)
+
+      it('still passes offline with a behind kit', () => {
+        const dir = project({
+          upstream: { version: '1.1.0', files: { ...current.files, 'bin/a.mjs': sha('a\n// fixed upstream\n') } },
+        })
+        const result = run(dir, ['--offline'], stubCurl(dir, { fail: true }), fakeClock(dir, LATER))
+        assert.equal(result.status, 0, result.stderr)
+        assert.match(result.stdout, /--offline: did NOT check/)
+      })
+
+      it('still fails more than one minor behind', () => {
+        const dir = project({
+          upstream: { version: '1.2.0', files: { ...current.files, 'bin/a.mjs': sha('a\n// two releases on\n') } },
+        })
+        const result = run(dir, [], stubCurl(dir), fakeClock(dir, LATER))
+        assert.equal(result.status, 1)
+        assert.match(result.stderr, /More than one minor release behind/)
+      })
+
+      it('really moves the clock the checker reads', () => {
+        const dir = project({})
+        const probe = join(dir, 'probe.mjs')
+        writeFileSync(probe, 'console.log(new Date().toISOString())\n')
+        const result = spawnSync('node', [...fakeClock(dir, LATER), probe], { encoding: 'utf8' })
+        assert.equal(result.stdout.trim(), '2027-01-01T12:00:00.000Z')
+      })
     })
 
     /*

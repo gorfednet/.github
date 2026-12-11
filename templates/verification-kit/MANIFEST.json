@@ -1,7 +1,7 @@
 {
-  "version": "0.90.0",
+  "version": "0.90.1",
   "files": {
-    "README.md": "acf7273e7f4b7bec78f31f7c5f1993f99729de0bedd1e11d5d31f58b17560a1c",
+    "README.md": "bf7205322d30f7a29041ed20e5ae4cb016fe6975f10db7071ea044f46b9e0cd5",
     "assets/ai-use-item/README.md": "d514cf528b8db7804f686ecbf196efcbf471463d6085b1ccf0cde4d35952328c",
     "assets/ai-use-item/ai-use-item.css": "18d07c9915d2a5a12c7faf431fe5de459cb408b3f13a2b1a54e7e4fefd90d474",
     "assets/ai-use-item/ai-use-item.html": "42c4224604590b01f97a2626dcfc3a7f80c38528ceed5b3fbdf9c90379a6cc41",
@@ -13,7 +13,7 @@
     "bin/check-error-pages.mjs": "0d0a169f775b4c9cdec1895e115134fb4fce388ca4dcb01a7ebd86ab3e41b6d5",
     "bin/check-footer-alignment.mjs": "5532d2de035cc201172d0efc563363cfb6288901caf6612101dcae4519e1b430",
     "bin/check-html.mjs": "fae4d89de186f9171a699e476cad89cd58c2737ac410d268b56d820242a3ba0d",
-    "bin/check-kit-drift.mjs": "a8ad26461a4e50c0d7f9229a0abcd35f841909c9673592ca6bc06e0040a4339d",
+    "bin/check-kit-drift.mjs": "fadd7d07f60abc6dd691ff52b83a2fa8c1da1b44ee8594f136ec079e92c0ee34",
     "bin/check-links.mjs": "1ee7dd82bcc13724743ccf0aebfeabf04470e146af8590464e548908ac556e45",
     "bin/check-live-og-image.mjs": "779a4068957968a9a1b844ee9ec36216eda7af5fba967a7a188d16e32d7d49ff",
     "bin/check-machine-paths.mjs": "bf644aa8a33d16542388cfdea425d2cbcce295a4f54bdd5f1e3ce4e7cecdbc35",
@@ -63,7 +63,7 @@
     "test/imageMeta.test.mjs": "0969d4b5aff5efa6e7ea5ab918d5a58328d0ed13166fb1d488144b87939de40c",
     "test/isMain.test.mjs": "b5d00295d10a6cd30c4401ace15a13bf118f9f7a65623354c13c4ce3ed5f7989",
     "test/kitCopies.test.mjs": "f00f21d4b0391bad189eb5b9f1d6faccda9f30367dd32bf04d38fd9bf054c3f4",
-    "test/kitDrift.test.mjs": "e04e325c2363e341a53c5c3f91b11f73dcc0a9025c24e02103d28cc46f61f8ee",
+    "test/kitDrift.test.mjs": "b3800192dee1313b12d2627e18c62eacd44e55ad3d55d34aa968357099c7cfae",
     "test/links.test.mjs": "f625af0c34c3710625cd9d989a270e4e73e34d500bcdd9c8cb37d6ff5f5b85d7",
     "test/liveOgImage.test.mjs": "995cd5d86a8fd1cc1d857ad925d3d3ab4073fa9fddff675733f4f06d6ecb9ed6",
     "test/machinePaths.test.mjs": "6c5b1ca73f9eef17064f569bf36dc9dd4c595ce0a15254cf18d560e4b3fe93cf",
@@ -80,7 +80,7 @@
     "test/voice.test.mjs": "b67856f86125ef78e393bb30fc70d4829c12c01d7e672946c301eecce4db855b"
   },
   "companions": {
-    "docs/verification-rules.md": "dccf614147508efb50a873ee50c1cdf0aabb28d78f3110ab459b22a57213b6d3",
+    "docs/verification-rules.md": "12afcf52fcad52975483342b0d701a8f9e4811ff7540d7ed20ba5c4a71c59673",
     "docs/content-guidelines.md": "ad15b8354e546e0e68129d7736813117333ada0722775d15b7304cfb173569b8"
   }
 }

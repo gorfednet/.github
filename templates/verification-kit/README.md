@@ -222,8 +222,9 @@ upstream it, or move the change into a project-local script outside
 `verification-kit/`. **One release behind** **warns and exits 0** — every named
 file is a fix or a rule this project is not getting, so read the upstream commit,
 but a routine refresh should not stop unrelated work. **More than one minor
-release behind** fails again, and so does being behind at all once the tolerance
-expires on 2026-12-15, because an undated leniency becomes permanent by accident.
+release behind** fails again. The tolerance has no expiry date: a date would fail
+every run after it, under pull requests that changed nothing (rule 5, plan row
+1.391). The far-behind failure is what ends it.
 Being *ahead* of canonical fails too: it means the kit was edited here and
 version-bumped, which the hash comparison alone would read as staleness.
 
