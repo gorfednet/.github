@@ -4,7 +4,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { EXTRA_BASES, extraBase, ineligibleReason, unmergeableReason } from '../lib/gates.mjs'
-import { FakeGitHub, HEAD, MERGE, greenRuns, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
+import { createGitHubClient } from '../lib/github.mjs'
+import { validateExpectedChecks } from '../lib/validate.mjs'
+import { FakeGitHub, HEAD, MERGE, TOKEN, greenRuns, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
 
 const OPS = 'gorfednet/ops'
 const BRIEF = 'control/desk/brief.md'
@@ -18,15 +20,24 @@ const bodies = (gh) => gh.commentsPosted().map((w) => w.body)
 const isStatus = (cmd) => cmd.args?.[0]?.endsWith('/review-status.mjs')
 const findings = (cmd) => (isStatus(cmd) ? { code: 1, stdout: '#7  findings  Claude reviewed aaaaaaaaa: 1 Low finding(s)\n' } : undefined)
 
-/** File texts by `path@ref`; a missing key is a missing file. */
-const files = (map) => (ref) => map[ref] ?? null
-function opsGitHub({ pr = deskPr(), runs = [], changed = ['control/desk/log.md'], texts = {}, threads = [] } = {}) {
+/** The reviewer caller's own check, green and an hour old: past the zero-run grace. */
+const reviewRun = () => [{ name: 'review / review', status: 'completed', conclusion: 'success', started_at: '2026-10-09T11:00:00Z' }]
+/** File texts by `path@ref`; a missing key is a missing file. The brief's size is its text's byte length (the API's `size`). */
+function opsGitHub({ pr = deskPr(), runs = reviewRun(), changed = ['control/desk/log.md'], texts = {}, threads = [] } = {}) {
   const gh = new FakeGitHub({ pulls: [pr], runs, files: changed, threads })
-  gh.getFileText = async function (slug, path, ref) {
-    this.log('getFileText', slug, path, ref)
+  const at = (path, ref) => {
     const t = texts[`${path}@${ref}`]
     if (t instanceof Error) throw t
     return t ?? null
+  }
+  gh.getFileText = async function (slug, path, ref) {
+    this.log('getFileText', slug, path, ref)
+    return at(path, ref)
+  }
+  gh.getFileSize = async function (slug, path, ref) {
+    this.log('getFileSize', slug, path, ref)
+    const t = at(path, ref)
+    return typeof t === 'number' ? t : typeof t === 'string' ? Buffer.byteLength(t, 'utf8') : null
   }
   return gh
 }
@@ -79,7 +90,7 @@ describe('a pull request into ops desk-log', () => {
     assert.deepEqual(s.runner.ofKind('workspace'), [], 'tools-main follows main, which did not move')
     assert.equal(s.runner.ofKind('deploy').length, 0)
     assert.match(bodies(gh).at(-1), /^Merged into `desk-log` as bbbbbbb; nothing deploys from `desk-log`\.\n/)
-    assert.ok(!gh.calls.some((c) => c.name === 'getFileText'), 'no brief change, no budget read')
+    assert.ok(!gh.calls.some((c) => c.name === 'getFileText' || c.name === 'getFileSize'), 'no brief change, no budget read')
   })
 
   it('control: a merge into ops main still advances tools-main (the desk-log test above is not vacuous)', async () => {
@@ -133,6 +144,53 @@ describe('a pull request into ops desk-log', () => {
     assert.equal(merges(gh).length, 1)
   })
 
+  it('waits out the checks grace on a head with no check yet, then merges', async () => {
+    const gh = opsGitHub({ runs: [] })
+    const s = scenario({ repos: [opsRow()], github: gh })
+    await s.run()
+    assert.equal(merges(gh).length, 0)
+    assert.equal(s.runner.ofKind('gate').length, 0, 'no gate script reads a head inside the grace')
+    s.clock.advance(s.config.checksGraceMinutes)
+    await s.run()
+    assert.equal(merges(gh).length, 1)
+  })
+
+  it('does not merge when the base is changed while the gates run, either way', async () => {
+    for (const [from, to, runs] of [
+      ['desk-log', 'main', reviewRun()],
+      ['main', 'desk-log', greenRuns(['wall-contract'])],
+    ]) {
+      const pr = deskPr({ base: { ref: from } })
+      const gh = opsGitHub({ pr, runs })
+      gh.onGetPull = (p, n) => {
+        if (n === 2) p.base = { ref: to }
+      }
+      const s = scenario({ repos: [opsRow()], github: gh })
+      await s.run()
+      assert.equal(merges(gh).length, 0, `${from} to ${to}`)
+      assert.ok(s.logs.some((l) => l.includes(`the base changed from ${from} to ${to}`)), s.logs.join('\n'))
+    }
+  })
+
+  it('does not merge when a push to desk-log during the gates leaves its mergeability uncomputed', async () => {
+    const gh = opsGitHub()
+    gh.onGetPull = (p, n) => {
+      if (n === 2) Object.assign(p, { mergeable: null, mergeable_state: 'unknown' })
+    }
+    const s = scenario({ repos: [opsRow()], github: gh })
+    await s.run()
+    assert.equal(merges(gh).length, 0)
+    assert.equal(gh.writes.length, 0, 'no merge-refused comment: it is read again next pass')
+  })
+
+  it('a dry pass says it would merge into desk-log and writes nothing', async () => {
+    const gh = opsGitHub()
+    const s = scenario({ repos: [opsRow()], github: gh })
+    await s.run('dry')
+    assert.equal(gh.writes.length, 0)
+    assert.ok(s.logs.some((l) => /would merge into desk-log .*nothing deploys from desk-log/.test(l)), s.logs.join('\n'))
+  })
+
   it('waits, with no gate and no write, while GitHub reads its merge state as unknown, then merges once it is known', async () => {
     const pr = deskPr({ mergeable: true, mergeable_state: 'unknown' })
     const gh = opsGitHub({ pr })
@@ -164,7 +222,7 @@ describe('the Desk brief size budget on a desk-log merge', () => {
   it('merges when the brief at the test merge fits the budget read from main', async () => {
     const { gh } = await run({ [`${BRIEF}@${TEST_MERGE}`]: 'x'.repeat(100), [`${BUDGET}@main`]: budget(100), [`${BRIEF}@${MERGE}`]: 'x'.repeat(100) })
     assert.equal(merges(gh).length, 1)
-    const reads = gh.calls.filter((c) => c.name === 'getFileText').map((c) => `${c.args[1]}@${c.args[2]}`)
+    const reads = gh.calls.filter((c) => c.name === 'getFileText' || c.name === 'getFileSize').map((c) => `${c.args[1]}@${c.args[2]}`)
     assert.deepEqual(reads.sort(), [`${BRIEF}@${TEST_MERGE}`, `${BRIEF}@${MERGE}`, `${BUDGET}@main`, `${BUDGET}@main`].sort())
   })
 
@@ -174,6 +232,21 @@ describe('the Desk brief size budget on a desk-log merge', () => {
     assert.equal(merges(gh).length, 0)
     assert.equal(bodies(gh).length, 1)
     assert.match(bodies(gh)[0], /control\/desk\/brief\.md would be 101 bytes after the merge, over its 100-byte budget \(\+1/)
+  })
+
+  it('reads the size GitHub reports, so a brief too large for the API to send still counts', async () => {
+    const { gh } = await run({ [`${BRIEF}@${TEST_MERGE}`]: 2_000_000, [`${BUDGET}@main`]: budget(100) })
+    assert.equal(merges(gh).length, 0)
+  })
+
+  it('posts one refusal per head however often desk-log moves the test merge', async () => {
+    const texts = { [`${BUDGET}@main`]: budget(100) }
+    const gh = opsGitHub({ changed: [{ filename: 'control/desk/old.md', previous_filename: BRIEF }], texts })
+    const s = scenario({ repos: [opsRow()], github: gh })
+    await s.run()
+    gh.pulls[0].merge_commit_sha = 'f'.repeat(40)
+    await s.run()
+    assert.equal(bodies(gh).length, 1)
   })
 
   it('counts bytes, not characters', async () => {
@@ -207,10 +280,47 @@ describe('the Desk brief size budget on a desk-log merge', () => {
     assert.equal(merges(gh).length, 0)
   })
 
+  it('after the merge, a failed reread says the budget could not be checked, not that it is over', async () => {
+    const { gh, s } = await run({ [`${BRIEF}@${TEST_MERGE}`]: 'x'.repeat(100), [`${BUDGET}@main`]: budget(100), [`${BRIEF}@${MERGE}`]: new Error('HTTP 502') })
+    assert.equal(merges(gh).length, 1)
+    assert.match(s.runner.ofKind('notify').at(-1).args[1], /size budget could not be checked on the merge commit/)
+    assert.match(bodies(gh).at(-1), /could not be checked on the merge commit, so check it by hand/)
+  })
+
   it('after the merge, rereads the brief on the merge commit and tells the owner when the base moved it over', async () => {
     const { gh, s } = await run({ [`${BRIEF}@${TEST_MERGE}`]: 'x'.repeat(100), [`${BUDGET}@main`]: budget(100), [`${BRIEF}@${MERGE}`]: 'x'.repeat(150) })
     assert.equal(merges(gh).length, 1)
     assert.match(s.runner.ofKind('notify').at(-1).args[1], /size budget check did not pass on the merge commit/)
     assert.match(bodies(gh).at(-1), /would be 150 bytes after the merge, over its 100-byte budget/)
+  })
+})
+
+describe('the real client reads a file size from the contents API', () => {
+  const client = (body, status = 200) =>
+    createGitHubClient({ token: TOKEN, fetchImpl: async () => ({ ok: status < 400, status, headers: new Map(), text: async () => JSON.stringify(body) }) })
+  it('takes `size`, even when the content is too large to send', async () => {
+    assert.equal(await client({ type: 'file', encoding: 'none', content: '', size: 2_000_000 }).getFileSize(OPS, BRIEF, 'main'), 2_000_000)
+  })
+  it('is null for a directory, a symlink or a missing size', async () => {
+    assert.equal(await client([{ type: 'file', size: 1 }]).getFileSize(OPS, 'control/desk', 'main'), null)
+    assert.equal(await client({ type: 'symlink', size: 10 }).getFileSize(OPS, BRIEF, 'main'), null)
+    assert.equal(await client({ type: 'file' }).getFileSize(OPS, BRIEF, 'main'), null)
+  })
+  it('is null on a 404', async () => {
+    assert.equal(await client({ message: 'Not Found' }, 404).getFileSize(OPS, BRIEF, 'main'), null)
+  })
+})
+
+describe('--validate samples ops on its default branch only', () => {
+  it('asks for merged pull requests into main, so desk-log merges do not read as missing wall-contract', async () => {
+    const gh = new FakeGitHub({ runs: greenRuns(['wall-contract']) })
+    const asked = []
+    gh.listMergedPulls = async (slug, limit, label, base) => {
+      asked.push({ slug, base })
+      return [makePr({ merged_at: '2026-10-09T10:00:00Z', base: { ref: 'main' } })]
+    }
+    const s = scenario({ repos: [opsRow(), repoEntry({ claudeReview: true })], github: gh })
+    await validateExpectedChecks({ config: s.config, github: gh, repoNames: [], selectRepos: (repos) => repos })
+    assert.deepEqual(asked, [{ slug: OPS, base: 'main' }, { slug: 'gorfednet/site', base: undefined }])
   })
 })

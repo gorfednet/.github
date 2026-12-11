@@ -45,7 +45,8 @@ export const EXTRA_BASES = Object.freeze({
 
 /** The extra-base entry for this repository and base ref, or null. The base must be named exactly; the slug is matched case-blind. */
 export function extraBase(slug, ref) {
-  const bases = EXTRA_BASES[String(slug ?? '').toLowerCase()]
+  const key = String(slug ?? '').toLowerCase()
+  const bases = Object.hasOwn(EXTRA_BASES, key) ? EXTRA_BASES[key] : null
   if (!bases || typeof ref !== 'string' || !Object.hasOwn(bases, ref)) return null
   return bases[ref]
 }
@@ -71,9 +72,11 @@ export function ineligibleReason(pr, repo, defaultBranch, allowedAuthors) {
 /**
  * The extra base's size budget (EXTRA_BASES `sizeBudget`), the check the ops `pre-merge-commit` hook makes on a local
  * merge. Only a pull request that changes the file is checked, as the hook checks only a merge that stages it. The size
- * is read at `ref`: GitHub's test merge of the head into the base before the merge, the merge commit after it. The
- * budget is read from the default branch, as the hook reads origin/main. Returns null when it fits, else a block:
- * `fail` when over or unreadable (the hook refuses both), `wait` when a read itself failed (the next pass reads again).
+ * is the blob's byte size at `ref` (GitHub's test merge of the head into the base before the merge, the merge commit
+ * after it), read from the contents API's `size` field so a file too large to send still counts. The budget is read from
+ * the default branch, as the hook reads origin/main. Returns null when it fits, else a block: `fail` when over or
+ * unreadable (the hook refuses both), `wait` when a read itself failed (the next pass reads again). No reason names a
+ * commit, so a refusal comment stays one per head however often the base moves.
  * `files` is the pull request's changed files (pulls/files items).
  */
 export async function sizeBudgetBlock(ctx, repo, budget, files, ref, defaultBranch) {
@@ -81,10 +84,10 @@ export async function sizeBudgetBlock(ctx, repo, budget, files, ref, defaultBran
   if (!Array.isArray(files)) return { key: 'size-budget', kind: 'wait', reason: `the changed files could not be read, so the ${budget.file} size budget is unchecked` }
   if (!files.some((f) => f?.filename === budget.file || f?.previous_filename === budget.file)) return null
   if (!ref) return { key: 'size-budget', kind: 'wait', reason: `GitHub has no test merge of this head yet, so the ${budget.file} size budget is unchecked` }
-  let text
+  let size
   let json
   try {
-    ;[text, json] = await Promise.all([ctx.github.getFileText(repo.slug, budget.file, ref), ctx.github.getFileText(repo.slug, budget.budgetFile, defaultBranch)])
+    ;[size, json] = await Promise.all([ctx.github.getFileSize(repo.slug, budget.file, ref), ctx.github.getFileText(repo.slug, budget.budgetFile, defaultBranch)])
   } catch (cause) {
     if (cause instanceof RateLimitError) throw cause
     return { key: 'size-budget', kind: 'wait', reason: `could not read ${budget.file} or its budget: ${ctx.redactor.apply(String(cause.message).split('\n')[0])}` }
@@ -98,8 +101,7 @@ export async function sizeBudgetBlock(ctx, repo, budget, files, ref, defaultBran
   if (!Number.isInteger(limit) || limit <= 0) {
     return { key: 'size-budget', kind: 'fail', reason: `${budget.key} could not be read from ${budget.budgetFile} on ${defaultBranch}, so the ${budget.file} size budget can't be checked; refusing (the ops pre-merge-commit hook refuses the same)` }
   }
-  if (typeof text !== 'string') return { key: 'size-budget', kind: 'fail', reason: `${budget.file} could not be read at ${String(ref).slice(0, 7)} (missing, deleted or too large to read), so its size budget can't be checked; refusing` }
-  const size = Buffer.byteLength(text, 'utf8')
+  if (!Number.isInteger(size)) return { key: 'size-budget', kind: 'fail', reason: `${budget.file} is not a file after the merge (missing, deleted or renamed away), so its size budget can't be checked; refusing` }
   if (size > limit) {
     return { key: 'size-budget', kind: 'fail', reason: `${budget.file} would be ${size} bytes after the merge, over its ${limit}-byte budget (+${size - limit}; ${budget.key} in ${budget.budgetFile}). Move the lesson to a skill, a template, a script or the history file and leave one line, then push.` }
   }
@@ -874,7 +876,7 @@ export async function evaluateReview(ctx, repo, pr, sha, opts) {
  *
  * @returns {Promise<{ready: boolean, blocks: object[], cached: boolean, checks: string, review: string|null}>}
  */
-export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, draft = false, requireClean = false, cleanWhy = null, controlPlane = null, skipReview = false }) {
+export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, draft = false, requireClean = false, cleanWhy = null, waitForRuns = false, controlPlane = null, skipReview = false }) {
   const sha = pr.head.sha
   const now = ctx.clock.now()
   const memo = { inputs: '', fresh, used: false }
@@ -954,6 +956,11 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
   // ready has no run at all: the review verdict (gate d) is its gate, so zero runs is not a fault there.
   // Runs that did start must still all have started.
   const noCi = repo.expectedChecks.length === 0
+  // Into an extra base no check is expected, so a head seen moments ago with no run yet could pass before a workflow it does
+  // carry has registered one. Give it the checks grace first: zero runs inside it is a wait.
+  if (waitForRuns && runs.length === 0 && statuses.length === 0 && !graceOver) {
+    return blocked([{ key: 'no-runs-yet', kind: 'wait', reason: `no check has registered on this head yet; waiting ${ctx.config.checksGraceMinutes} minutes for any before the gates read it` }])
+  }
   const started = await gate(ctx, ctx.config.scripts.assertChecksStarted, ['--pr', String(pr.number), '--repo', repo.slug, ...(noCi ? ['--min-runs', '0'] : [])], {}, scriptMemo)
   if (!succeeded(started)) {
     return blocked([

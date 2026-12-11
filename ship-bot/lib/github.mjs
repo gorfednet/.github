@@ -213,6 +213,19 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
           throw cause
         },
       ),
+    /**
+     * A file's size in bytes at a commit, from the contents API's `size` field, or null when the commit has no such file or the
+     * path is not a regular file. The size is the blob's own, so a file too large for the API to send (over 1 MiB its `content`
+     * is empty) still reads its true size (the extra base's size budget, gates.mjs `sizeBudgetBlock`).
+     */
+    getFileSize: (slug, path, ref) =>
+      request('GET', `/repos/${slug}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`).then(
+        (d) => (d?.type === 'file' && Number.isInteger(d?.size) && d.size >= 0 ? d.size : null),
+        (cause) => {
+          if (cause.status === 404) return null
+          throw cause
+        },
+      ),
     /** Every tag name, for a release's "higher than the newest tag" check. */
     listTags: (slug) => paginate(`/repos/${slug}/tags`, (d) => d, 5000).then((tags) => tags.map((t) => t.name)),
     listIssueComments: (slug, n) => paginate(`/repos/${slug}/issues/${n}/comments`),

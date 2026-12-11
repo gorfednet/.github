@@ -615,9 +615,10 @@ async function processPull(ctx, repo, pr, defaultBranch) {
   const requireClean = (repo.mode === 'deploy' && byBot) || Boolean(target?.requireClean)
   const cleanWhy = target?.requireClean && !(repo.mode === 'deploy' && byBot) ? `It merges into ${pr.base.ref}, where only a clean review of the head lets the bot merge` : null
   const controlPlane = async () => controlPlaneFiles(await ctx.github.listPullFiles(repo.slug, pr.number), repo.slug).length > 0
-  let result = await evaluatePull(ctx, gateRepo, pr, { headState, requireClean, cleanWhy, controlPlane })
+  const waitForRuns = Boolean(target)
+  let result = await evaluatePull(ctx, gateRepo, pr, { headState, requireClean, cleanWhy, waitForRuns, controlPlane })
   // A merge never rests on a remembered gate answer: run every script again.
-  if (result.ready && result.cached) result = await evaluatePull(ctx, gateRepo, pr, { headState, fresh: true, requireClean, cleanWhy, controlPlane })
+  if (result.ready && result.cached) result = await evaluatePull(ctx, gateRepo, pr, { headState, fresh: true, requireClean, cleanWhy, waitForRuns, controlPlane })
   // Only readyForReview asks for a result without the review gate. One here would be a bug: nothing merges on it.
   if (result.reviewSkipped) throw new Error('a gate result without the review reached the merge path')
   ctx.board.gated(repo.slug, pr, result, headState)
@@ -660,7 +661,13 @@ async function processPull(ctx, repo, pr, defaultBranch) {
   // Re-read right before merging: a push or a hold label since the gates ran
   // means start again next run.
   const again = await ctx.github.getPull(repo.slug, pr.number)
-  const changed = again.head?.sha !== sha ? 'the head moved' : ineligibleReason(again, repo, defaultBranch, ctx.config.allowedAuthors)
+  // The base counts too: the gates above were the ones for pr.base (an extra base has its own), and the merge pins the head only.
+  const changed =
+    again.head?.sha !== sha
+      ? 'the head moved'
+      : again.base?.ref !== pr.base?.ref
+        ? `the base changed from ${pr.base?.ref} to ${again.base?.ref}`
+        : (ineligibleReason(again, repo, defaultBranch, ctx.config.allowedAuthors) ?? (target ? unmergeableReason(again, repo.slug) : null))
   // A bot-labelled pull request re-earns its label here too: a wait written
   // under ## Next while the gates ran (round 8 on #119) must not merge.
   if (!changed && ctx.state.pr(repo.slug, pr.number).botLabelled && !(await botLabelStillEarned(ctx, repo, again, tag))) return false
@@ -1868,14 +1875,16 @@ async function liveMerge(ctx, repo, pr, tag, plan, { target = null, budgetFile =
     // The default branch did not move, so no tool worktree advances. The base may have moved between the test merge and
     // this merge (Desk pushes to it), so the size budget is read again on the merge commit itself. Over it, the owner hears.
     const over = await sizeBudgetBlock(ctx, repo, budgetFile, [{ filename: budgetFile?.file }], mergeSha, defaultBranch).catch((cause) => {
-      if (cause instanceof RateLimitError) return { reason: 'GitHub refused the read for its rate limit' }
+      if (cause instanceof RateLimitError) return { kind: 'wait', reason: 'GitHub refused the read for its rate limit' }
       throw cause
     })
-    if (over) {
-      ctx.say('error', `${tag}: merged into ${pr.base.ref} as ${short(mergeSha)}, but the size budget check did not pass on the merge commit: ${over.reason}`)
-      await notify(ctx, `${repo.name} #${pr.number}: merged into ${pr.base.ref}, but its size budget check did not pass on the merge commit`, true)
+    // A `fail` is over the budget or unreadable as a file; a `wait` is a read that failed, so nothing is known either way.
+    const said = over ? (over.kind === 'wait' ? `the size budget could not be checked on the merge commit, so check it by hand: ${over.reason}` : `the size budget check did not pass on the merge commit: ${over.reason}`) : null
+    if (said) {
+      ctx.say('error', `${tag}: merged into ${pr.base.ref} as ${short(mergeSha)}, but ${said}`)
+      await notify(ctx, `${repo.name} #${pr.number}: merged into ${pr.base.ref}, but ${over.kind === 'wait' ? 'its size budget could not be checked' : 'its size budget check did not pass'} on the merge commit`, true)
     }
-    await postOnce(ctx, repo, pr.number, mergeSha, 'merged', `Merged into \`${pr.base.ref}\` as ${short(mergeSha)}; nothing deploys from \`${pr.base.ref}\`.${over ? ` The size budget check did not pass on the merge commit: ${over.reason}` : ''}`)
+    await postOnce(ctx, repo, pr.number, mergeSha, 'merged', `Merged into \`${pr.base.ref}\` as ${short(mergeSha)}; nothing deploys from \`${pr.base.ref}\`.${said ? ` But ${said}` : ''}`)
     ctx.state.forgetPr(repo.slug, pr.number)
     return true
   }

@@ -61,8 +61,11 @@ head: answered findings don't count. And when it changes
 `deskBriefBytes` in `control/claude-home/size-budget.json` on `main`, the
 check the ops `pre-merge-commit` hook makes on a local merge, which a GitHub
 merge skips. The bot reads the brief again on the merge commit, and tells the
-owner if Desk's own push in between took it over. GitHub's `unknown` merge
-state waits for the next pass. The merge is a merge commit pinned to the head,
+owner if Desk's own push in between took it over. The size comes from the
+contents API's `size` field, so a brief too large to send still counts. A head
+with no check yet waits the checks grace first. GitHub's `unknown` merge state,
+and a base changed while the gates ran, wait for the next pass. `--validate`
+samples ops merges into `main` only. The merge is a merge commit pinned to the head,
 so Desk's own pushes to `desk-log` are never forced or rewritten. Nothing
 deploys and no tool worktree advances. The bot never readies a draft into
 `desk-log`.
