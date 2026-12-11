@@ -1,29 +1,29 @@
 {
-  "generatedAt": "2026-12-11T16:35:55.790Z",
-  "renderedAt": "2026-12-11T16:35:55.790Z",
+  "generatedAt": "2026-12-11T18:36:54.701Z",
+  "renderedAt": "2026-12-11T18:36:54.701Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 16,
+      "openPrCount": 15,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
-      "idlePrCount": 14,
+      "idlePrCount": 9,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 5,
+      "dependabotRedCount": 4,
       "kitVersion": "0.88.0",
       "kitPin": {
         "version": "0.88.0",
         "vendored": true
       },
-      "alertsOverdue": 1
+      "alertsOverdue": 0
     },
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 3,
       "lapsedBacklogCount": 56,
       "noPrCount": 47,
       "idlePrCount": 1,
@@ -138,7 +138,7 @@
       "openPrCount": 4,
       "lapsedBacklogCount": 5,
       "noPrCount": 25,
-      "idlePrCount": 2,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.88.0",
@@ -184,6 +184,42 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 408,
+          "title": "DELIBERATE BREAK, do not merge (row 1.375 demo)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "9bba406ffaab61d257aff98e00e8458e73fcc2f2",
+          "ci": "red",
+          "next": "Close unmerged after the red run.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 407,
+          "title": "Wall contract, .github side: per-PR check for wall-read paths (row 1.375)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "28d15314a1dacb867fce3f2d56eadfadb4b6bb36",
+          "ci": "pending",
+          "next": "Session: R2 read, then ready, `claude review`, label `ready-to-merge` when clean.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 406,
+          "title": "Row 1.377: footer expected check for five sites, sameLine in footer-align",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "96edb4552861cfdaa10faed899bdb81e0f50dc79",
+          "ci": "pending",
+          "next": "Merge once the review is clean and `ready-to-merge` is on.",
+          "author": "gorfednet"
+        },
         {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
@@ -851,7 +887,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "a4431158bbb2cbacd369e74671c458e0bb179251",
+      "mainSha": "d4f96ae8855723bf5135695c8365406f1c281e98",
       "incidents7d": 2,
       "dependabotRed": 0,
       "kitVersion": "0.90.1",
@@ -1131,10 +1167,10 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 20,
+      "openPrCount": 16,
       "lapsedBacklogCount": 0,
       "noPrCount": 34,
-      "idlePrCount": 13,
+      "idlePrCount": 11,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1198,10 +1234,10 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-11T16:35:55.790Z",
+    "measuredAt": "2026-12-11T18:36:54.701Z",
     "counts": {
       "pr": {
-        "total": 73,
+        "total": 69,
         "orphans": 29
       },
       "session": null,
@@ -1213,6 +1249,22 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#407",
+        "label": "Wall contract, .github side: per-PR check for wall-read paths (row 1.375)",
+        "private": false,
+        "lapsed": false
+      },
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#406",
+        "label": "Row 1.377: footer expected check for five sites, sameLine in footer-align",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1422,13 +1474,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 26,
+    "hiddenPrivate": 24,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-11T16:36:40.119Z",
-    "branches": 58,
+    "measuredAt": "2026-12-11T18:37:36.515Z",
+    "branches": 61,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
