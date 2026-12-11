@@ -9,7 +9,8 @@
  * in its neighbour's. Nothing measured it, so each was found by eye.
  *
  * Per row of items, at each width it asserts:
- *   - items that share a line share a text bottom edge, within 1px;
+ *   - items that share a line share a text bottom edge, within 1px (a row with
+ *     "sameLine": true also fails an item dropped clear of the others' text height);
  *   - equal computed font-size and line-height;
  *   - no item overlaps another or runs outside its footer or the viewport;
  *   - items listed in a flushRight group share a right edge, within 1px.

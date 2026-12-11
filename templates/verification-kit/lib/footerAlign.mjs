@@ -25,6 +25,8 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 export function validateConfig(config) {
   const errors = []
   if (!isObject(config)) throw new Error('footer-align config must be a JSON object')
+  // sameLine belongs on a row. Anywhere else it would validate clean and check nothing.
+  if ('sameLine' in config) errors.push('sameLine belongs on a row, not on the config')
   if (config.mode !== undefined && !['enforce', 'warn'].includes(config.mode)) {
     errors.push('mode must be "enforce" or "warn"')
   }
@@ -47,6 +49,7 @@ export function validateConfig(config) {
         errors.push(`${at}.path must be a string starting with /`)
         return
       }
+      if ('sameLine' in page) errors.push(`${at}.sameLine belongs on a row, not on the page`)
       if (typeof page.footer !== 'string' || page.footer.trim() === '') errors.push(`${at}.footer is required: the selector of the footer that must contain every item`)
       if (!Array.isArray(page.rows) || page.rows.length === 0) errors.push(`${at}.rows must be a non-empty list`)
       const rows = Array.isArray(page.rows) ? page.rows : []
@@ -56,8 +59,12 @@ export function validateConfig(config) {
           errors.push(`${at}.rows[${ri}] needs at least 2 items: alignment compares them`)
           continue
         }
+        for (const key of Object.keys(row)) {
+          if (key !== 'sameLine' && key.toLowerCase().replace(/[-_]/g, '') === 'sameline') errors.push(`${at}.rows[${ri}].${key} is misspelt: the key is sameLine`)
+        }
         if (row.sameLine !== undefined && typeof row.sameLine !== 'boolean') errors.push(`${at}.rows[${ri}].sameLine must be true or false`)
         for (const item of row.items) {
+          if (isObject(item) && 'sameLine' in item) errors.push(`${at}.rows[${ri}] item ${item.name}: sameLine belongs on the row, not on an item`)
           if (!isObject(item) || typeof item.name !== 'string' || typeof item.selector !== 'string' || item.selector.trim() === '') {
             errors.push(`${at}.rows[${ri}] has an item without a name and a selector`)
           } else {

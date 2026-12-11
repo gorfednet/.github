@@ -1,5 +1,5 @@
 {
-  "$comment": "Copy to verification-kit/footer-align.json and set the gate input footer-align-config. mode: \"enforce\" fails the job; \"warn\" needs planRow (the plan row that fixes this site) and only warns. Use root (a built directory) or baseUrl (a running preview). An item with \"own\": true measures the text sitting directly in its element. minWidth and maxWidth say where an item is meant to be on screen. flushRight groups name \"row/item\" refs whose right edges must match.",
+  "$comment": "Copy to verification-kit/footer-align.json and set the gate input footer-align-config. mode: \"enforce\" fails the job; \"warn\" needs planRow (the plan row that fixes this site) and only warns. Use root (a built directory) or baseUrl (a running preview). An item with \"own\": true measures the text sitting directly in its element. minWidth and maxWidth say where an item is meant to be on screen. A row with \"sameLine\": true fails an item that drops onto its own line, which is otherwise not compared. flushRight groups name \"row/item\" refs whose right edges must match.",
   "mode": "enforce",
   "root": "dist",
   "pages": [
