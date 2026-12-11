@@ -24,9 +24,9 @@
  *                     releases is no longer a roll in progress.
  *
  * "Behind" carries no expiry date (plan row 1.391). It used to, and the date
- * was a time bomb: on the day after it, every online run in every project that
- * vendors the kit would have failed, under pull requests that changed nothing
- * the check guards (verification rule 5). What keeps one-behind from becoming
+ * was a time bomb: on the day after it, every online run on a kit one release
+ * behind would have failed, under pull requests that changed nothing the check
+ * guards (the 2026-10 right-sizing rule). What keeps one-behind from becoming
  * permanent is the far-behind failure above and the fleet's scheduled kit-lag
  * report, both of which measure distance rather than the calendar.
  *
@@ -472,8 +472,8 @@ if (gap === 'far-behind') {
 console.error(
   `\n⚠ check-kit-drift: kit is behind. Vendored v${vendored.version}, upstream v${canonical.version}.\n\n` +
     `${inventory}\n\n` +
-    '  Tolerated because it is within one release. One more minor release upstream\n' +
-    '  and this is a failure, so refreshing now is cheaper than refreshing later.\n',
+    '  Tolerated because it is within one release. Once upstream is more than one\n' +
+    '  minor release ahead this is a failure, so refreshing now is cheaper than later.\n',
 )
 console.log(
   `⚠ kit v${vendored.version}: ${present.length} file(s)${filesAgree ? ' identical to' : ','} one release behind canonical v${canonical.version}`,

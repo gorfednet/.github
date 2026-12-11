@@ -4,6 +4,16 @@ A check taken out on purpose is a recorded decision, not a weakening
 (`~/.claude/rules/shipping.md`, "When CI is red"). Each entry says what the
 check caught, why it went, and what still catches that class. Newest first.
 
+## 2026-12-11: the kit drift check's one-behind grace has no expiry date (plan row 1.391)
+
+**One failure retired.** `check-kit-drift` no longer fails a kit one release behind after 2026-12-15. It warns and exits 0 on any date. Canary `drift-tolerance-never-expires` went with it.
+
+**What it caught:** a vendored kit left one release behind past a fixed date. Nothing on record: every consumer that ran the online form was already failing on distance.
+
+**Why it went:** a date is not something a pull request can change, so the day after it every online one-behind run would have gone red for no reason in the change (the 2026-10 right-sizing rule).
+
+**What catches that class now:** distance. A kit more than one minor, or any major, behind still fails, and the scheduled fleet kit-lag report (`fleet-kit-versions`, `kitSummary`) names lagging copies. Canary `drift-calendar-fails-behind` puts a date test back and must be caught by the fake-clock tests in `kitDrift.test.mjs`.
+
 ## 2026-12-02: kit lag no longer fails the fleet-status run (plan row 1.218)
 
 **One failure narrowed.** `fleet-kit-versions` no longer exits 1 for a readable gate pin or vendored copy more than one minor, or any major, behind canonical. It prints a `::warning title=Kit lag` line and exits 0.

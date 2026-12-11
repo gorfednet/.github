@@ -187,11 +187,11 @@
     },
     {
       "id": "drift-calendar-fails-behind",
-      "guards": "Being one release behind warns on any date (plan row 1.391). A calendar expiry once set to fail every online run in every project the day after 15 December 2026, under pull requests that changed nothing the check guards. Without this a date-based failure can come back unseen, because the tests that ran on the real clock passed until the day itself.",
+      "guards": "Being one release behind warns on any date (plan row 1.391). A calendar expiry once set to fail every online one-behind run the day after 15 December 2026, under pull requests that changed nothing the check guards. Without this a date-based failure can come back unseen, because the tests that ran on the real clock passed until the day itself. The mutant's date is far in the future and before the tests' fake clock, so only the fake-clock tests can catch it.",
       "command": "node --test 'templates/verification-kit/test/kitDrift.test.mjs'",
       "file": "templates/verification-kit/bin/check-kit-drift.mjs",
       "find": "if (gap === 'far-behind') {",
-      "replace": "if (gap === 'far-behind' || new Date() > new Date('2026-12-15T23:59:59Z')) {"
+      "replace": "if (gap === 'far-behind' || new Date() > new Date('2500-12-15T23:59:59Z')) {"
     },
     {
       "id": "verify-prs-passes-when-github-disagrees",
@@ -371,7 +371,7 @@
     },
     {
       "id": "drift-check-believes-hashes-over-versions",
-      "guards": "The drift check compares versions before accepting matching hashes as current. Without that ordering it exited on the hashes alone, so the behind, far-behind and grace-date logic never ran: a release that changed only the shared documents left every consumer hash-clean, version-behind, and reported as up to date indefinitely — a check that could not fail, inside the tool built to find that shape elsewhere.",
+      "guards": "The drift check compares versions before accepting matching hashes as current. Without that ordering it exited on the hashes alone, so the behind and far-behind logic never ran: a release that changed only the shared documents left every consumer hash-clean, version-behind, and reported as up to date indefinitely — a check that could not fail, inside the tool built to find that shape elsewhere.",
       "command": "node --test 'templates/verification-kit/test/kitDrift.test.mjs'",
       "file": "templates/verification-kit/bin/check-kit-drift.mjs",
       "find": "if (filesAgree && vendored.version === canonical.version) {",

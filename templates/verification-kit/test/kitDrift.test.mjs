@@ -92,9 +92,10 @@ cat "${join(dir, 'canonical.json')}"
 
 /*
  * A fake clock, preloaded into the checker's process with --import. It moves the
- * real `Date` rather than reading an override the checker would have to honour,
- * so a date-based rule anywhere in the checker is caught whatever it calls
- * (plan row 1.391: a calendar date once failed every run after it).
+ * real `Date` (`new Date()` and `Date.now()`) rather than reading an override the
+ * checker would have to honour, so a date rule in the checker's own process is
+ * caught if its date falls before the fake one. A clock read in a child process
+ * is not (plan row 1.391: a calendar date once failed every one-behind run after it).
  */
 function fakeClock(dir, iso) {
   const path = join(dir, 'fake-clock.mjs')
@@ -269,8 +270,8 @@ describe('check-kit-drift', () => {
      * answer. The checker used to print its tick and exit as soon as the file hashes
      * agreed, before comparing versions at all — so every consumer of a release that
      * changed only the shared documents was hash-clean, version-behind, and reported
-     * as current, indefinitely, including past the grace date that exists to stop
-     * exactly that. A check whose failure mode is silence, inside the tool built to
+     * as current, indefinitely, however many releases behind it fell. A check
+     * whose failure mode is silence, inside the tool built to
      * find that shape elsewhere. Found by Bugbot on a consumer's pull request.
      */
     describe('a version gap with no file differences at all', () => {
@@ -329,7 +330,7 @@ describe('check-kit-drift', () => {
       assert.match(result.stdout, /one release behind canonical v1\.1\.0/)
       assert.doesNotMatch(result.stdout, /^✓/m)
       // The output says where the tolerance ends: one more minor, not a date (row 1.391).
-      assert.match(result.stderr, /One more minor release upstream/)
+      assert.match(result.stderr, /more than one\n\s+minor release ahead this is a failure/)
       assert.doesNotMatch(result.stderr, /\d{4}-\d{2}-\d{2}/)
     })
 
@@ -377,13 +378,14 @@ describe('check-kit-drift', () => {
     /*
      * The calendar decides nothing (plan row 1.391). The checker once failed
      * every one-behind run after 15 December 2026, under pull requests that
-     * changed nothing it guards (verification rule 5). These run on a fake
-     * clock past that date: one behind still warns, online and offline, and
-     * far behind still fails, so the date's removal did not take the real
-     * failure with it.
+     * changed nothing it guards (the 2026-10 right-sizing rule). These run on a
+     * fake clock far in the future, so a new expiry date of any plausible year
+     * fails here long before its day: one behind still warns, online and
+     * offline, and far behind still fails, so the date's removal did not take
+     * the real failure with it.
      */
     describe('on a date past the old 2026-12-15 grace', () => {
-      const LATER = '2027-01-01T12:00:00Z'
+      const LATER = '2999-01-01T12:00:00Z'
 
       it('still warns and exits 0 one release behind', () => {
         const dir = project({
@@ -416,9 +418,9 @@ describe('check-kit-drift', () => {
       it('really moves the clock the checker reads', () => {
         const dir = project({})
         const probe = join(dir, 'probe.mjs')
-        writeFileSync(probe, 'console.log(new Date().toISOString())\n')
+        writeFileSync(probe, 'console.log(new Date().toISOString())\nconsole.log(new Date(Date.now()).toISOString())\n')
         const result = spawnSync('node', [...fakeClock(dir, LATER), probe], { encoding: 'utf8' })
-        assert.equal(result.stdout.trim(), '2027-01-01T12:00:00.000Z')
+        assert.equal(result.stdout.trim(), '2999-01-01T12:00:00.000Z\n2999-01-01T12:00:00.000Z')
       })
     })
 

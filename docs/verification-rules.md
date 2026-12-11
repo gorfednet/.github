@@ -514,9 +514,10 @@ precisely the state in which the first goes unnoticed. Split the verdict along
 the response: fail on local modification, warn and exit 0 one release behind,
 fail again once the gap is wide enough to matter. The leniency is bounded by
 that distance, not by a date. It once carried an expiry date (V51), and the
-date would have failed every online run in the fleet the day after it, under
-pull requests that changed nothing the check guards (rule 5). Plan row 1.391
-removed it. Splitting the verdict then puts weight on the
+date would have failed every online run on a kit one release behind the day
+after it, under pull requests that changed nothing the check guards (the
+2026-10 right-sizing rule). Plan row 1.391 removed it. A deadline V51 asks for
+belongs in a scheduled report, never in a check a pull request runs. Splitting the verdict then puts weight on the
 number it splits on: the manifest writer bumped the minor version once per *run*,
 and finishing this change over three runs published two extra minors, which
 would have turned every consumer's routine refresh into the failure reserved for
