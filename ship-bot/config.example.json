@@ -661,9 +661,10 @@
         "kit",
         "guard",
         "trailers / trailers",
-        "tool-tests"
+        "tool-tests",
+        "wall-contract"
       ],
-      "note": "guard is the privacy-guard.yml job (plan row 1.30); tool-tests is tool-tests.yml, ship-bot's and capacity's own suites (row 1.217). A pull request whose workflow never starts shows no check run at all, so it has to be expected by name."
+      "note": "guard is the privacy-guard.yml job (plan row 1.30); tool-tests is tool-tests.yml, ship-bot's and capacity's own suites (row 1.217); wall-contract is wall-contract.yml, the room wall's paths (row 1.375). A pull request whose workflow never starts shows no check run at all, so it has to be expected by name."
     },
     {
       "slug": "gorfednet/assess",
@@ -882,8 +883,10 @@
       "reason": "host configuration and installers; applying them on dapyllil stays a session's job (owner, 11 November 2026: merge-only, gated on the Claude review check)",
       "claudeReview": true,
       "live": false,
-      "expectedChecks": [],
-      "note": "ops has no test CI. Its one workflow is the Claude review caller, whose review / review check attaches only when a pull request opens, so it is not an expected check (a push after ready left ops 62, 74, 76 and 77 waiting on it). The verdict comes from review-status.mjs (claudeReview); a check that does appear must still pass."
+      "expectedChecks": [
+        "wall-contract"
+      ],
+      "note": "wall-contract is the per-pull-request wall check (row 1.375). Its other workflow is the Claude review caller, whose review / review check attaches only when a pull request opens, so it is not an expected check (a push after ready left ops 62, 74, 76 and 77 waiting on it). The verdict comes from review-status.mjs (claudeReview); a check that does appear must still pass."
     },
     {
       "slug": "gorfednet/ai-use-levels",

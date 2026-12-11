@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   wall-contract:
+    # Hosted: this repository is public, and the pool refuses public repositories by design.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -30,6 +31,7 @@ jobs:
         with:
           # HEAD is GitHub's merge commit of base and head; HEAD^1 is the base tip.
           fetch-depth: 2
+          persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:

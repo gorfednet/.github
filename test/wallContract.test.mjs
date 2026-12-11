@@ -37,7 +37,11 @@ test('Wall: unaffected passes with a reason of 10 characters, fails below, fails
 test('Wall: updated needs a pull request link in another repository', () => {
   const link = 'https://github.com/example-org/other-repo/pull/12'
   assert.equal(checkPr(paths, ['fleet.json'], `Wall: updated, ${link}`, { repo: 'example-org/dot-github' }).ok, true)
-  assert.equal(checkPr(paths, ['fleet.json'], `Wall: updated, <${link}>`, { repo: 'example-org/dot-github' }).ok, true)
+  assert.equal(checkPr(paths, ['fleet.json'], `Wall: updated, <${link}>`, { repo: 'example-org/dot-github' }).ok, false, 'angle brackets are a template, not a link')
+  assert.equal(checkPr(paths, ['fleet.json'], `Wall: updated, ${link}\r\n`, { repo: 'example-org/dot-github' }).ok, true, 'CRLF body')
+  assert.equal(checkPr(paths, ['fleet.json'], `Wall: updated, ${link}/files`, { repo: 'example-org/dot-github' }).ok, false, 'trailing text')
+  assert.equal(checkPr(paths, ['fleet.json'], `Wall: updated, ${link}`, { repo: 'other-org/dot-github' }).ok, false, 'another owner')
+  assert.equal(checkPr(paths, ['fleet.json'], `Wall: updated, ${link}`).ok, false, 'no repository known: no link counts')
   // near-miss: the link is to this repository, which cannot change the wall
   const own = checkPr(paths, ['fleet.json'], 'Wall: updated, https://github.com/example-org/dot-github/pull/3', { repo: 'Example-Org/Dot-Github' })
   assert.equal(own.ok, false)
@@ -68,7 +72,7 @@ test('the vendored list pins a contract commit and every listed path is a file i
   assert.match(doc.contractCommit, /^[0-9a-f]{40}$/)
   const root = new URL('..', import.meta.url).pathname
   for (const p of doc.paths) assert.ok(existsSync(join(root, p)), `${p} is in the tree`)
-  assert.equal(run(['--base', 'HEAD'], { root, env: { WALL_PR_BODY: '' }, log() {}, err() {} }), 2, 'an empty change list is "could not run", never a pass')
+  assert.equal(run(['--base', 'no-such-ref'], { root, env: { WALL_PR_BODY: '' }, log() {}, err() {} }), 2, 'an unreadable base never passes')
 })
 
 /** A throwaway git repo with the pinned files, a base commit and one change commit. */
@@ -118,4 +122,35 @@ test('an unreadable base is "could not run", not a pass', () => {
   const dir = repoWith(['README.md'])
   const out = []
   assert.equal(run(['--base', 'no-such-ref'], { root: dir, env: {}, log() {}, err: (l) => out.push(l) }), 2)
+})
+
+test('the reason boundary: 9 characters fail, 10 pass; CRLF bodies work; only the visible body counts', () => {
+  assert.equal(checkPr(paths, ['fleet.json'], 'Wall: unaffected, 123456789').ok, false)
+  assert.equal(checkPr(paths, ['fleet.json'], 'Wall: unaffected, 1234567890').ok, true)
+  assert.equal(checkPr(paths, ['fleet.json'], 'x\r\nWall: unaffected, only a comment moved\r\n').ok, true)
+  assert.equal(checkPr(paths, ['fleet.json'], '<!--\nWall: unaffected, only a comment moved\n-->').ok, false, 'inside an HTML comment')
+  assert.equal(checkPr(paths, ['fleet.json'], '```\nWall: unaffected, only a comment moved\n```').ok, false, 'inside a code fence')
+  assert.equal(checkPr(paths, ['fleet.json'], '~~~\nWall: unaffected, only a comment moved\n~~~\n').ok, false, 'inside a tilde fence')
+  assert.equal(checkPr(paths, ['fleet.json'], '```\ncode\n```\nWall: unaffected, only a comment moved').ok, true, 'after a closed fence')
+  assert.equal(checkPr(paths, ['fleet.json'], 'Wall: unaffected, <reason of at least 10 characters>').ok, false, 'the template line')
+})
+
+test('the gate\'s own files need a Wall line too', () => {
+  for (const p of ['scripts/gates/check-wall-contract.mjs', 'scripts/gates/wall-contract.paths.json', '.github/workflows/wall-contract.yml']) {
+    assert.equal(checkPr(paths, [p], '').ok, false, p)
+  }
+})
+
+test('a PR that drops a list entry and changes that file is still caught (the base list counts)', () => {
+  const dir = repoWith(['README.md'])
+  const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { stdio: 'pipe' })
+  const doc = JSON.parse(readFileSync(PINNED, 'utf8'))
+  doc.paths = doc.paths.filter((p) => p !== 'scripts/gh-quota-sample.mjs')
+  writeFileSync(join(dir, 'scripts/gates/wall-contract.paths.json'), JSON.stringify(doc))
+  writeFileSync(join(dir, 'scripts/gh-quota-sample.mjs'), 'changed\n')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'drop')
+  const r = go(dir, '')
+  assert.equal(r.code, 1)
+  assert.match(r.out, /scripts\/gh-quota-sample\.mjs/)
 })

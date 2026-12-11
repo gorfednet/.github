@@ -1,0 +1,25 @@
+{
+  "label": "2026-12-11-wall-contract-expected-check",
+  "note": "Plan row 1.375: wall-contract is a per-pull-request check in the private ops repository (merged) and in this repository (wall-contract.yml, this pull request). A patch REPLACES the whole expectedChecks key (no merge), so compare each list with the live row before applying: this repository's list is the live row's current list plus the new name (kit, guard, trailers / trailers, tool-tests), and the ops list held [] on 13 November 2026 (2026-11-13-ops-expected-checks) and may hold more now. If a live row has more names, add wall-contract to that list instead, or the other names' gates are silently dropped. config.example.json carries both rows as they stand after this patch. Apply the .github row after this pull request merges: until the workflow is on main the name cannot have run, hence allowUnseen. Every open pull request in either repository with no push since the workflow merged has no wall-contract run on its head and reads expected-missing until main is merged into it. The check name is the job name, wall-contract, as the live check run shows it.",
+  "repos": {
+    "gorfednet/.github": {
+      "expectedChecks": [
+        "kit",
+        "guard",
+        "trailers / trailers",
+        "tool-tests",
+        "wall-contract"
+      ]
+    },
+    "gorfednet/ops": {
+      "expectedChecks": [
+        "wall-contract"
+      ]
+    }
+  },
+  "allowUnseen": {
+    "gorfednet/.github": [
+      "wall-contract"
+    ]
+  }
+}
