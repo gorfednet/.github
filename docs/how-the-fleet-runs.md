@@ -24,12 +24,15 @@ flowchart TD
 Desk is the 1 session I talk to.
 
 - Runs on Opus as 1 long-lived control session and owns no code work
-- Keeps Remote Control on, so I can talk to it from my phone
+- Runs in Herdr with Remote Control on, so I can talk to it from my phone
 - Reads a generated status file, ship-bot's state and the session list
-- Labels ready PRs, archives finished sessions and starts 1 session per brief
-- Rotates past a token point set in one file, with its other limits, and is never forked
+- Starts 1 session per brief, archives finished sessions and handles exceptions
+- Labels a PR only when its own session is gone
+- Rotates at about 220,000 tokens, read from one file with its other limits, and is never forked
 
-On rotation a skill writes the day's log and starts a successor from the same brief with Remote Control on. Then it retires the old session.
+Each PR's own session takes it all the way to the label. Desk forwards no review findings to a live session.
+
+On rotation a skill writes the day's log and starts a successor from the same brief in Herdr with Remote Control on. Then it retires the old session. Nobody has to approve the hand-over.
 
 ```mermaid
 flowchart LR
@@ -38,7 +41,7 @@ flowchart LR
   botstate["ship-bot state"] --> desk
   sessions["Session list"] --> desk
   capacity["Capacity check"] --> desk
-  desk --> labels["Labels ready pull requests"]
+  desk --> labels["Labels a PR whose session is gone"]
   desk --> archive["Archives finished sessions"]
   desk --> start["Starts 1 session per brief"]
 ```
@@ -80,14 +83,15 @@ Each task goes to the cheapest tier that does it properly. A cheaper tier is wro
 
 | Tier | Work |
 |------|------|
-| Fable 5.2 | Reviewer on every builder diff, editor for anything a visitor reads, security assertions, design decisions, changes to what CI enforces, ship-bot logic |
+| Fable 5.2 | 1 whole-diff read on a diff that merges unattended, changes what CI enforces or touches ship-bot. Also security assertions, design decisions and the editor for my own-voice pages. |
 | Opus 5.5 | Desk, root-cause investigations, infrastructure changes, backlog triage. No reviewer checks this work. |
-| Sonnet 5.5 | Builders for features, first-draft tests, refactors and handoffs. Fable reviews the diff, so a mistake gets caught. |
+| Sonnet 5.5 | Builders for features, first-draft tests, refactors and handoffs. The Claude reviewer reads the diff, so a mistake gets caught. |
 | Haiku 5.5 | Gate runs, reruns, git, label sweeps and mechanical edits a compiler or test checks. Read-only scouts do inventories and broad searches. |
 
 - Each plan item names its agent and model
 - Push, tag and anything irreversible run only in the main session
-- A builder whose PR reaches a 4th review hands back; round 3 is its last. A Low never causes a push, except a Low on code on a Low-strict PR (`shipping.md`; plan row 1.352)
+- A PR whose 3rd reviewed head still has a finding it can't merge past stops. Its session writes `Stopped: 3-head` and ends. Desk runs 1 design read and starts a fresh session from a new brief.
+- A Low never causes a push, except a Low on code on a Low-strict PR (`shipping.md`; plan row 1.352)
 
 ## Pull requests and the reviewer
 
@@ -96,7 +100,8 @@ Each task goes to the cheapest tier that does it properly. A cheaper tier is wro
 - Related small changes are batched into 1 PR
 - Release trains take several reviewed PRs through 1 full CI run
 - Every open PR has a `## Next` list
-- A draft whose first unchecked line says merge is Desk's or ship-bot's to ready and label once gates pass
+- The session that holds a PR owns it to the label. It waits on the review, fixes, answers the threads and labels.
+- A draft whose first unchecked line says merge is ship-bot's to ready and label once gates pass. Desk does the same only when the PR's session is gone.
 
 The Claude reviewer runs from `claude-review.yml`. [Read REVIEW.md](../REVIEW.md) for its house rules.
 
@@ -116,7 +121,7 @@ The only merger is ship-bot. In the agents' settings `gh pr merge` is denied.
 - Runs on a Mac under launchd every 2 minutes and uses no GitHub Actions minutes
 - Merges with merge commits only and leaves GitHub auto-merge off
 
-Sessions label a PR `ready-to-merge` once the gates pass. Then ship-bot merges it, but only when every line here is true:
+The PR's own session labels it `ready-to-merge` once the gates pass. Then ship-bot merges it, but only when every line here is true:
 
 - The PR is mine, out of draft and labelled `ready-to-merge` with no `hold` label
 - Every expected check passed on the latest commit
