@@ -21,6 +21,8 @@ import {
   parseAllowlist,
   parseNewFiles,
   parsePrivateRepos,
+  splitNumstatPatch,
+  parseNumstat,
 } from '../scripts/privacy-guard.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -1407,6 +1409,24 @@ describe('privacy guard: checkCounts', () => {
     assert.deepEqual(checkCounts(bin('a'), [], [{ status: 'D', path: 'a' }]), [])
     assert.deepEqual(checkCounts(bin('a'), [], [{ status: 'R', similarity: 100, from: 'b', path: 'a' }]), [])
     assert.deepEqual(checkCounts(bin('a'), [{ path: 'a', line: 1, text: 'x' }], [{ status: 'M', path: 'a' }]), [])
+  })
+  it('splits one numstat -z --unified=0 read into its count and its lines (row 1.438)', () => {
+    const out = '1\t1\ta.md\0' + '2\t0\t\0old.md\0new.md\0' + '\0diff --git a/a.md b/a.md\n@@ -1 +1 @@\n-x\n+y\n'
+    const { numstat, diff } = splitNumstatPatch(out)
+    assert.deepEqual(parseNumstat(numstat), [
+      { path: 'a.md', added: 1 },
+      { path: 'new.md', added: 2 },
+    ])
+    assert.ok(diff.startsWith('diff --git a/a.md'))
+    assert.deepEqual(splitNumstatPatch(''), { numstat: '', diff: '' })
+  })
+  it('passes a file whose default-context and --unified=0 counts differ (row 1.438)', () => {
+    const fx = (n) => readFileSync(join(ROOT, 'test', 'fixtures', 'numstat-align', n), 'utf8')
+    const r = guard({ before: { 'notes/a.txt': fx('before.txt') }, after: { 'notes/a.txt': fx('after.txt') } })
+    assert.equal(r.status, 0, r.out)
+  })
+  it('refuses a split with no separator unless the output is empty', () => {
+    assert.throws(() => splitNumstatPatch('1\t1\ta.md\0'), /numstat/)
   })
   it('still throws when the parsed count and git\'s count differ', () => {
     assert.throws(() => checkCounts([{ path: 'a', added: 2 }], [{ path: 'a', line: 1, text: 'x' }], []), /git counts 2/)
