@@ -1,0 +1,44 @@
+# The wall contract, .github side (plan row 1.375; owner, 6 Dec 2026: a change that impacts the room wall carries the wall fix). The room wall reads files this repository produces. A pull request that touches one
+# of them carries a line of its own in its body: `Wall: unaffected, <reason>`, or `Wall: updated, <URL of the pull request
+# that updates the wall>`. scripts/gates/check-wall-contract.mjs decides, from scripts/gates/wall-contract.paths.json.
+#
+# Per PR it reads only the checkout and the body, never the network or a date (verification rule 5). Whether each live
+# source still carries its fields is the scheduled probe's job, not this check's.
+#
+# No `paths:` filter (verification-kit.yml says why: a filter is a selection that fails open). Hosted, like
+# verification-kit.yml: this repository is public, and the pool refuses public repositories.
+# `edited` is in the trigger so that adding the Wall line to the body re-runs the check with no push.
+name: wall-contract
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wall-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wall-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # HEAD is GitHub's merge commit of base and head; HEAD^1 is the base tip.
+          fetch-depth: 2
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22'
+
+      # The body goes in through the environment, never into the script text, so nothing in it runs.
+      - name: Wall contract
+        if: ${{ !cancelled() }}
+        env:
+          WALL_PR_BODY: ${{ github.event.pull_request.body }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/gates/check-wall-contract.mjs --base HEAD^1
