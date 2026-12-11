@@ -1,6 +1,7 @@
-// Plan row 1.322: scripts/claude-hooks/start-session-gate.py, the PreToolUse hook that runs the row gate on a
-// start_session prompt. The real gate reads private plan rows, so these cases use a stand-in gate that follows the
-// real one's contract: exit 0 to start, exit 65 with one `row-gate: ...` line on stderr to refuse.
+// Plan rows 1.322 and 1.424: scripts/claude-hooks/start-session-gate.py, the PreToolUse hook that checks a start_session
+// brief's tier with brief-tier (fail closed), then runs the row gate on it (fail open). Both helpers are private, so these
+// cases use stand-ins that follow the real contracts: exit 0 to start, exit 65 with a `row-gate: ...` or
+// `brief-tier: <file>: ...` line on stderr to refuse. The stand-in tier keeps brief-tier's three refusals by marker.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -10,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const HOOK = join(here, '..', 'scripts', 'claude-hooks', 'start-session-gate.py');
+const HOOK = process.env.START_SESSION_GATE_HOOK_UNDER_TEST || join(here, '..', 'scripts', 'claude-hooks', 'start-session-gate.py'); // the override runs the suite on an old copy
 const top = realpathSync(mkdtempSync(join(tmpdir(), 'startgate-')));
 const START = 'mcp__ccd_session_mgmt__start_session';
 const LANDED_LINE = 'plan row 1.9 has landed: not starting a session on finished or held work. Pass --allow-done if this start is meant.';
@@ -27,9 +28,32 @@ if (t.includes('plan row 1.6')) process.exit(65);
 if (t.includes('plan row 1.5')) { console.error('boom'); process.exit(1); }
 process.exit(0);
 `;
+// The stand-in brief-tier: argv is <file> --model <m>. It records argv and the brief, then applies brief-tier's rules
+// on plain markers: a `Work:` value off the list refuses; sweep (a `Work: sweep` line, or a `# Resume ... PRs` title with no
+// Work: line) refuses above Sonnet; a start above Sonnet with no Work: line refuses. TIER-BOOM exits 1, TIER-MUTE 65 alone.
+const FAKE_TIER = `
+import { readFileSync, writeFileSync } from 'node:fs';
+const [file, flag, model] = process.argv.slice(2);
+const t = readFileSync(file, 'utf8');
+if (process.env.FAKE_TIER_LOG) writeFileSync(process.env.FAKE_TIER_LOG, JSON.stringify({ flag, model, text: t }));
+if (t.includes('TIER-BOOM')) process.exit(1);
+if (t.includes('TIER-MUTE')) process.exit(65);
+if (t.includes('TIER-HANG')) setTimeout(() => {}, 60_000);
+else {
+  const cheap = /sonnet|haiku/i.test(model ?? '');
+  const work = /^Work[ \\t]*:[ \\t]*(.*)$/im.exec(t)?.[1]?.trim().toLowerCase().split(/\\s/)[0];
+  const sweep = work === 'sweep' || (work === undefined && /^#\\s*(?:Brief:\\s*)?resume\\b.*\\bPRs\\b/im.test(t));
+  const no = (why) => { console.error('brief-tier: ' + file + ': ' + why); process.exit(65); };
+  if (work !== undefined && !['sweep', 'build', 'control-plane'].includes(work)) no('the Work: line names no known kind.');
+  if (sweep && !cheap) no('sweep work starts on Sonnet or Haiku, never ' + (model || 'an unnamed model') + '.');
+  if (work === undefined && !cheap) no('a brief that starts on ' + model + ' needs a Work: line.');
+  process.exit(0);
+}
+`;
 const realDir = join(top, 'real');
 mkdirSync(realDir);
 writeFileSync(join(realDir, 'row-gate'), FAKE);
+writeFileSync(join(realDir, 'brief-tier'), FAKE_TIER);
 writeFileSync(join(realDir, 'desk-start'), '#!/bin/sh\n');
 const binDir = join(top, 'bin');
 mkdirSync(binDir);
@@ -44,7 +68,29 @@ function spawnHook(input, env = {}) {
   return r;
 }
 const call = (tool_name, tool_input, env = { START_SESSION_GATE_LINK: LINK }) => spawnHook(JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', tool_name, tool_input }), env);
-const brief = (row, extra = '') => `# Brief: plan row ${row}: do the thing\n\nWhy: x\n${extra}`;
+// A row brief that passes the tier: Model and Work lines on a cheap model. The row tests below exercise the row gate.
+const brief = (row, extra = '') => `# Brief: plan row ${row}: do the thing\n\nModel: sonnet\nWork: build\nWhy: x\n${extra}`;
+const SWEEP = '# Brief: resume the paused PRs\n\nModel: opus\nSteps: rerun the checks and label.\n';
+const refusedBy = (r, row, re) => {
+  assert.equal(r.status, 2, `expected a refusal: ${r.stderr}`);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, new RegExp(`^start-session-gate \\(plan row ${row.replace('.', '\\.')}\\) refused this start: `));
+  if (re) assert.match(r.stderr, re);
+};
+// A transcript whose newest assistant entry ran on `model`.
+const transcript = (model) => {
+  const p = join(top, `t-${model.replace(/\W/g, '')}.jsonl`);
+  writeFileSync(p, [
+    { type: 'user', message: { role: 'user', content: 'go' } },
+    { type: 'assistant', message: { model: 'claude-haiku-5-5', content: [] } },
+    { type: 'assistant', message: { model, content: [] } },
+    { type: 'assistant', message: { model: '<synthetic>', content: [] } },
+    { type: 'user', message: { role: 'user', content: 'assistant' } },
+  ].map((e) => JSON.stringify(e)).join('\n') + '\n');
+  return p;
+};
+const callT = (tool_input, transcript_path, env = { START_SESSION_GATE_LINK: LINK }) =>
+  spawnHook(JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', transcript_path, tool_name: START, tool_input }), env);
 const passes = (r, label = '') => assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], `expected to pass in silence ${label}`);
 
 test("a start for a landed row is refused with the gate's own line", () => {
@@ -59,26 +105,35 @@ test("a start for a landed row is refused with the gate's own line", () => {
 
 test('a bare start_session tool name is read, and a Row: line or marker names the row', () => {
   assert.equal(call('start_session', { prompt: 'Row: plan row 1.9\nwork' }).status, 0, 'a Row: line must carry an id first');
-  assert.equal(call('start_session', { prompt: 'Row: 1.9\nplan row 1.9' }).status, 2);
-  assert.equal(call('start_session', { prompt: '<!-- queue-refresh-row: 1.9 -->\nplan row 1.9' }).status, 2);
+  refusedBy(call('start_session', { prompt: 'Row: 1.9\nWork: build\nplan row 1.9' }), '1.322');
+  refusedBy(call('start_session', { prompt: '<!-- queue-refresh-row: 1.9 -->\nWork: build\nplan row 1.9' }), '1.322');
 });
 
 test('a brief with CRLF or Unicode line ends is still gated', () => {
-  assert.equal(call(START, { prompt: '<!-- queue-refresh-row: 1.9 -->\r\nplan row 1.9\r\n' }).status, 2, 'crlf marker');
-  assert.equal(call(START, { prompt: 'intro\r# Brief: plan row 1.9' }).status, 2, 'bare cr before the title');
-  assert.equal(call(START, { prompt: 'intro\u2028# Brief: plan row 1.9' }).status, 2, 'line separator');
+  refusedBy(call(START, { prompt: '<!-- queue-refresh-row: 1.9 -->\r\nWork: build\r\nplan row 1.9\r\n' }), '1.322', /landed/);
+  refusedBy(call(START, { prompt: 'Work: build\rintro\r# Brief: plan row 1.9' }), '1.322', /landed/);
+  refusedBy(call(START, { prompt: 'Work: build\u2028intro\u2028# Brief: plan row 1.9' }), '1.322', /landed/);
 });
 
 test('an open row starts', () => passes(call(START, { prompt: brief('1.8') })));
 
-test('everyday starts with no brief pass, and the gate is not run', () => {
+test('everyday starts with no brief pass on Opus, and neither check runs', () => {
   const log = join(top, 'ran.txt');
-  for (const prompt of ['fix the typo in README', 'Look at plan row 1.9 and tell me what it says', '', 'see 1.9']) {
-    passes(call(START, { prompt }, { START_SESSION_GATE_LINK: LINK, FAKE_GATE_LOG: log }), prompt);
+  const tlog = join(top, 'tier-ran.txt');
+  const everyday = [
+    'fix the typo in README', 'Look at plan row 1.9 and tell me what it says', '', 'see 1.9',
+    'resume the paused PRs in the docs repo', // a sweep in prose with no brief shape: not covered, listed in the README
+    'run this:\n```sh\n# install\nnpm ci\n```\nthen report', '## Next\n- [ ] merge', ' # indented', '#hashtag',
+    'The model: line is wrong', 'Homework: none',
+  ];
+  for (const prompt of everyday) {
+    passes(callT({ prompt, model: 'opus' }, transcript('claude-opus-5-5'), { START_SESSION_GATE_LINK: LINK, FAKE_GATE_LOG: log, FAKE_TIER_LOG: tlog }), JSON.stringify(prompt));
   }
   passes(call(START, { cwd: '/x' }), 'no prompt field');
   passes(call(START, { prompt: 42 }), 'a prompt that is not a string');
+  passes(call(START, 'a string input'), 'a tool_input that is not an object');
   assert.ok(!existsSync(log), 'the gate never ran');
+  assert.ok(!existsSync(tlog), 'the tier check never ran');
 });
 
 test('other tools and other events pass', () => {
@@ -100,15 +155,28 @@ test('the gate is the sibling of the real script behind the desk-start link', ()
   const lone = join(top, 'lone');
   mkdirSync(lone);
   writeFileSync(join(lone, 'desk-start'), '');
+  writeFileSync(join(lone, 'brief-tier'), FAKE_TIER);
   const link2 = join(binDir, 'desk-start-lone');
   symlinkSync(join(lone, 'desk-start'), link2);
   passes(call(START, { prompt: brief('1.9') }, { START_SESSION_GATE_LINK: link2 }), 'no row-gate beside the script');
-  assert.equal(call(START, { prompt: brief('1.9') }, { START_SESSION_GATE_LINK: LINK }).status, 2);
+  refusedBy(call(START, { prompt: brief('1.9') }, { START_SESSION_GATE_LINK: LINK }), '1.322');
 });
 
-test('a missing gate or link fails open', () => {
-  passes(call(START, { prompt: brief('1.9') }, { START_SESSION_GATE_LINK: join(top, 'nowhere', 'desk-start') }), 'no link');
-  passes(call(START, { prompt: brief('1.9') }, { START_SESSION_GATE_BIN: join(top, 'nope') }), 'bad override');
+test('a missing row gate fails open', () => {
+  passes(call(START, { prompt: brief('1.9') }, { START_SESSION_GATE_LINK: LINK, START_SESSION_GATE_BIN: join(top, 'nope') }), 'bad override');
+});
+
+test('a missing brief-tier or link fails closed for a brief, and everyday prompts still pass', () => {
+  const bare = join(top, 'bare');
+  mkdirSync(bare);
+  writeFileSync(join(bare, 'desk-start'), '');
+  writeFileSync(join(bare, 'row-gate'), FAKE);
+  const link3 = join(binDir, 'desk-start-bare');
+  symlinkSync(join(bare, 'desk-start'), link3);
+  refusedBy(call(START, { prompt: brief('1.8') }, { START_SESSION_GATE_LINK: link3 }), '1.424', /brief-tier is missing.*fails closed/);
+  refusedBy(call(START, { prompt: brief('1.8') }, { START_SESSION_GATE_LINK: join(top, 'nowhere', 'desk-start') }), '1.424', /brief-tier is missing/);
+  refusedBy(call(START, { prompt: brief('1.8') }, { START_SESSION_TIER_BIN: join(top, 'nope') }), '1.424', /brief-tier is missing/);
+  passes(call(START, { prompt: 'fix the typo' }, { START_SESSION_GATE_LINK: link3 }), 'everyday, no brief-tier');
 });
 
 test('a gate that fails some other way fails open, and so does a refusal with no line', () => {
@@ -122,8 +190,70 @@ test("the gate's own fail-closed line (plan rows unreadable) is relayed, not hid
   assert.match(r.stderr, /plan rows unreadable/);
 });
 
-test('a missing node fails open', () => {
-  passes(call(START, { prompt: brief('1.9') }, { START_SESSION_GATE_LINK: LINK, PATH: '/nonexistent' }));
+test('a missing node fails closed for a brief, and everyday prompts still pass', () => {
+  refusedBy(call(START, { prompt: brief('1.8') }, { START_SESSION_GATE_LINK: LINK, PATH: '/nonexistent' }), '1.424', /node is missing/);
+  passes(call(START, { prompt: 'fix the typo' }, { START_SESSION_GATE_LINK: LINK, PATH: '/nonexistent' }));
+});
+
+// Plan row 1.424: the tier check.
+test('a sweep brief on Opus is refused with brief-tier\'s own line, and the row gate is not run', () => {
+  const log = join(top, 'sweep-gate.txt');
+  for (const [input, tp, label] of [
+    [{ prompt: SWEEP, model: 'opus' }, undefined, 'model field opus'],
+    [{ prompt: SWEEP, model: 'claude-opus-5-5' }, undefined, 'a full model id'],
+    [{ prompt: SWEEP, model: 'fable' }, undefined, 'fable'],
+    [{ prompt: SWEEP }, transcript('claude-opus-5-5'), 'no model field: the Opus caller is inherited'],
+    [{ prompt: SWEEP.replace('Model: opus', 'Model: sonnet') }, transcript('claude-opus-5-5'), 'a Sonnet Model: line does not help an Opus start'],
+    [{ prompt: SWEEP }, undefined, 'no model field and no transcript: unread'],
+    [{ prompt: SWEEP }, join(top, 'missing.jsonl'), 'an unreadable transcript'],
+    [{ prompt: SWEEP, model: '' }, undefined, 'an empty model field'],
+    [{ prompt: 'Work: sweep\nrerun the cancelled reviews', model: 'opus' }, undefined, 'a Work: sweep line with no title'],
+    [{ prompt: '\ufeff# Resume the paused PRs\nModel: opus', model: 'opus' }, undefined, 'a byte-order mark'],
+    [{ prompt: 'intro\u2028# Resume the paused PRs', model: 'opus' }, undefined, 'a title after a line separator'],
+  ]) {
+    const r = callT(input, tp, { START_SESSION_GATE_LINK: LINK, FAKE_GATE_LOG: log });
+    refusedBy(r, '1.424', /sweep work starts on Sonnet or Haiku/);
+    assert.ok(!r.stderr.includes('brief-tier: '), `the temp file path is cut from the line (${label})`);
+  }
+  assert.ok(!existsSync(log), 'the row gate never ran');
+});
+
+test('the session model is the model field, else the caller\'s newest model, else "" (unread)', () => {
+  const tlog = join(top, 'tier-model.txt');
+  const seen = (input, tp) => { passes(callT(input, tp, { START_SESSION_GATE_LINK: LINK, FAKE_TIER_LOG: tlog })); return JSON.parse(readFileSync(tlog, 'utf8')); };
+  const b = '# Brief: do it\nWork: build\n';
+  assert.deepEqual(seen({ prompt: b, model: 'sonnet' }, transcript('claude-opus-5-5')), { flag: '--model', model: 'sonnet', text: b });
+  assert.equal(seen({ prompt: b }, transcript('claude-sonnet-5-5')).model, 'claude-sonnet-5-5', 'the newest real model, past <synthetic>');
+  assert.equal(seen({ prompt: b, model: null }, transcript('claude-opus-5-5')).model, 'claude-opus-5-5', 'a null field inherits');
+  assert.equal(seen({ prompt: b }, undefined).model, '');
+  assert.equal(seen({ prompt: 'x\r\n# Brief: do it\r\nWork: build' }, undefined).text, 'x\n# Brief: do it\nWork: build', 'line ends folded');
+});
+
+test('a build brief with a Work: line passes on Opus and goes on to the row gate', () => {
+  const log = join(top, 'build-gate.txt');
+  const b = '# Brief: plan row 1.8: build the thing\n\nModel: opus, effort high.\nWork: build\n';
+  passes(callT({ prompt: b, model: 'opus' }, transcript('claude-opus-5-5'), { START_SESSION_GATE_LINK: LINK, FAKE_GATE_LOG: log }));
+  assert.ok(existsSync(log), 'the row gate ran after the tier passed');
+  refusedBy(callT({ prompt: b.replace('1.8', '1.9'), model: 'opus' }, undefined), '1.322', /landed/);
+  passes(callT({ prompt: SWEEP, model: 'sonnet' }, transcript('claude-opus-5-5')), 'a sweep on Sonnet');
+  passes(callT({ prompt: SWEEP, model: 'haiku' }, undefined), 'a sweep on Haiku');
+});
+
+test('a brief on Opus with no Work: line, or a Work: value off the list, is refused', () => {
+  for (const prompt of ['# Fix the nav\nModel: opus', 'Model: opus\ndo the thing', 'intro\n\n# Brief: tidy the docs']) {
+    refusedBy(callT({ prompt, model: 'opus' }, undefined), '1.424', /needs a Work: line/);
+  }
+  refusedBy(callT({ prompt: 'Work: tidy\nfix it', model: 'sonnet' }, undefined), '1.424', /names no known kind/);
+  passes(callT({ prompt: '# Fix the nav\nModel: sonnet', model: 'sonnet' }, undefined), 'no Work: line on Sonnet');
+});
+
+test('every way the tier check can fail refuses the start', () => {
+  refusedBy(callT({ prompt: '# Brief: x\nWork: build\nTIER-BOOM', model: 'sonnet' }), '1.424', /brief-tier exited 1/);
+  refusedBy(callT({ prompt: '# Brief: x\nWork: build\nTIER-MUTE', model: 'sonnet' }), '1.424', /brief-tier exited 65 with no line/);
+  refusedBy(callT({ prompt: '# Brief: x\nWork: build\n' + 'y'.repeat((1 << 20) + 1), model: 'sonnet' }), '1.424', /over 1 MiB/);
+  const t0 = Date.now();
+  refusedBy(callT({ prompt: '# Brief: x\nWork: build\nTIER-HANG', model: 'sonnet' }), '1.424', /ran past 10 seconds/);
+  assert.ok(Date.now() - t0 < 20_000, 'the tier timeout is short');
 });
 
 test('bad input passes', () => {
