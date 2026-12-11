@@ -227,9 +227,9 @@ describe('config validation', () => {
       assert.equal(r.live, false, slug)
       assert.deepEqual(r.expectedChecks, checks, slug)
     }
-    // ops: no expected check. The review caller's job attaches only when a PR opens, so it would strand a
-    // pushed head; the verdict is review-status.mjs.
-    assert.deepEqual(rows['gorfednet/ops'].expectedChecks, [])
+    // ops: the review caller's job is no expected check (it attaches only when a PR opens, so it would strand a
+    // pushed head; the verdict is review-status.mjs). Its wall-contract workflow is (row 1.375).
+    assert.deepEqual(rows['gorfednet/ops'].expectedChecks, ['wall-contract'])
     assert.equal(rows['gorfednet/ops'].claudeReview, true)
     assert.equal(rows['gorfednet/ops'].live, false)
     assert.match(rows['gorfednet/ops'].note, /only when a pull request opens/)

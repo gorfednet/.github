@@ -1,0 +1,17 @@
+{
+  "$comment": "Plan row 1.375. The paths in this repository that the room wall reads, vendored from the wall contract (kept in the private ops repository) at the commit below, never read from that repository's main (verification rule 5: a per-PR check fails only on what the PR can change). When the contract changes, a PR here moves `contractCommit` and `paths` together; scripts/gates/check-wall-contract.mjs fails when a listed path is not in the tree.",
+  "contractCommit": "6de20445ef84e2324824b8aae2271441c112eeda",
+  "paths": [
+    "scripts/fleet-status.mjs",
+    "scripts/lib/status.schema.json",
+    ".github/workflows/fleet-status.yml",
+    "fleet.json",
+    "ship-bot/lib/board.mjs",
+    "ship-bot/lib/state.mjs",
+    "ship-bot/lib/bot.mjs",
+    "ship-bot/lib/deploy-plan.mjs",
+    "capacity/capacity.mjs",
+    "capacity/pool.mjs",
+    "scripts/gh-quota-sample.mjs"
+  ]
+}
