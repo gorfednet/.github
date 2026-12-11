@@ -23,6 +23,35 @@ export const isReviewerUser = (login) => login === 'github-actions[bot]' || logi
 const minutesBetween = (fromIso, now) => (now.getTime() - new Date(fromIso).getTime()) / 60000
 
 /**
+ * The one base besides a repository's default branch that the bot merges into (plan row 1.431): Desk's working
+ * branch in ops, which also takes Desk's own pushes. Fixed here, never in the config, so no config can widen it.
+ * - `expectedChecks: []`: the only workflow on that branch is the reviewer caller, whose check attaches only when a
+ *   pull request opens, so no check is expected; any check that does appear must still pass.
+ * - `requireClean`: review-status must read the head clean. Every finding answered is not enough.
+ * - `sizeBudget`: a GitHub merge runs no git hook, so the bot makes the check the ops `pre-merge-commit` hook makes on a
+ *   local merge into that branch: a change to `file` must leave it at most `key` bytes, as read from `budgetFile` on
+ *   the default branch. Anything it can't read is a refusal.
+ * Nothing deploys from it, and nothing is advanced after the merge: the default branch did not move.
+ */
+export const EXTRA_BASES = Object.freeze({
+  'gorfednet/ops': Object.freeze({
+    'desk-log': Object.freeze({
+      expectedChecks: Object.freeze([]),
+      requireClean: true,
+      sizeBudget: Object.freeze({ file: 'control/desk/brief.md', budgetFile: 'control/claude-home/size-budget.json', key: 'deskBriefBytes' }),
+    }),
+  }),
+})
+
+/** The extra-base entry for this repository and base ref, or null. The base must be named exactly; the slug is matched case-blind. */
+export function extraBase(slug, ref) {
+  const key = String(slug ?? '').toLowerCase()
+  const bases = Object.hasOwn(EXTRA_BASES, key) ? EXTRA_BASES[key] : null
+  if (!bases || typeof ref !== 'string' || !Object.hasOwn(bases, ref)) return null
+  return bases[ref]
+}
+
+/**
  * Cheap filters on the list response. Returns why a PR is skipped, or null.
  * Skipped PRs are only logged at debug level.
  */
@@ -33,15 +62,58 @@ export function ineligibleReason(pr, repo, defaultBranch, allowedAuthors) {
   if (!labels.includes(READY_LABEL)) return `no ${READY_LABEL} label`
   if (labels.includes(HOLD_LABEL)) return `labelled ${HOLD_LABEL}`
   if (!allowedAuthors.includes(pr.user?.login)) return `author ${pr.user?.login ?? '(unknown)'} is not allowlisted`
-  if (!defaultBranch || pr.base?.ref !== defaultBranch) return `base ${pr.base?.ref} is not the default branch ${defaultBranch}`
+  if (!defaultBranch) return 'GitHub did not report a default branch'
+  if (pr.base?.ref !== defaultBranch && !extraBase(repo.slug, pr.base?.ref)) return `base ${pr.base?.ref} is not the default branch ${defaultBranch}`
   if ((pr.head?.repo?.full_name ?? '').toLowerCase() !== repo.slug.toLowerCase()) return 'head is in another repository (fork)'
   if (!pr.head?.sha) return 'no head sha'
   return null
 }
 
+/**
+ * The extra base's size budget (EXTRA_BASES `sizeBudget`), the check the ops `pre-merge-commit` hook makes on a local
+ * merge. Only a pull request that changes the file is checked, as the hook checks only a merge that stages it. The size
+ * is the blob's byte size at `ref` (GitHub's test merge of the head into the base before the merge, the merge commit
+ * after it), read from the contents API's `size` field so a file too large to send still counts. The budget is read from
+ * the default branch, as the hook reads origin/main. Returns null when it fits, else a block: `fail` when over or
+ * unreadable (the hook refuses both), `wait` when a read itself failed (the next pass reads again). Only an over-budget
+ * block carries `over: true`. No reason names a commit, and bot.mjs masks the numbers in the comment key, so a refusal
+ * comment stays one per head however often the base moves.
+ * `files` is the pull request's changed files (pulls/files items).
+ */
+export async function sizeBudgetBlock(ctx, repo, budget, files, ref, defaultBranch) {
+  if (!budget) return null
+  if (!Array.isArray(files)) return { key: 'size-budget', kind: 'wait', reason: `the changed files could not be read, so the ${budget.file} size budget is unchecked` }
+  if (!files.some((f) => f?.filename === budget.file || f?.previous_filename === budget.file)) return null
+  if (!ref) return { key: 'size-budget', kind: 'wait', reason: `GitHub has no test merge of this head yet, so the ${budget.file} size budget is unchecked` }
+  let size
+  let json
+  try {
+    ;[size, json] = await Promise.all([ctx.github.getFileSize(repo.slug, budget.file, ref), ctx.github.getFileText(repo.slug, budget.budgetFile, defaultBranch)])
+  } catch (cause) {
+    if (cause instanceof RateLimitError) throw cause
+    return { key: 'size-budget', kind: 'wait', reason: `could not read ${budget.file} or its budget: ${ctx.redactor.apply(String(cause.message).split('\n')[0])}` }
+  }
+  let limit
+  try {
+    limit = JSON.parse(json ?? '')?.[budget.key]
+  } catch {
+    limit = undefined
+  }
+  if (!Number.isInteger(limit) || limit <= 0) {
+    return { key: 'size-budget', kind: 'fail', reason: `${budget.key} could not be read from ${budget.budgetFile} on ${defaultBranch}, so the ${budget.file} size budget can't be checked; refusing (the ops pre-merge-commit hook refuses the same)` }
+  }
+  if (!Number.isInteger(size)) return { key: 'size-budget', kind: 'fail', reason: `${budget.file} is not a file after the merge (missing, deleted or renamed away), so its size budget can't be checked; refusing` }
+  if (size > limit) {
+    return { key: 'size-budget', kind: 'fail', over: true, reason: `${budget.file} would be ${size} bytes after the merge, over its ${limit}-byte budget (+${size - limit}; ${budget.key} in ${budget.budgetFile}). Move the lesson to a skill, a template, a script or the history file and leave one line, then push.` }
+  }
+  return null
+}
+
 /** After GET /pulls/N: GitHub must have computed mergeability and found no conflict. */
 export const CONFLICTED = 'conflicts with its base'
-export function unmergeableReason(full) {
+export function unmergeableReason(full, slug = null) {
+  // Into an extra base GitHub's `unknown` (GraphQL UNKNOWN) is common just after a push to it: wait for the next pass.
+  if (full.mergeable_state === 'unknown' && extraBase(slug, full.base?.ref)) return 'mergeability not computed yet (state unknown)'
   if (full.mergeable === true && full.mergeable_state !== 'dirty') return null
   if (full.mergeable === false || full.mergeable_state === 'dirty') return CONFLICTED
   return 'mergeability not computed yet'
@@ -491,7 +563,9 @@ function threadsOnReviewed(threads, sha, detail) {
 /** The local clone review-status judges merges of main in: a deploy row's sourceDir, else the one under sourceRoot. */
 const cloneDir = (ctx, repo) => repo.sourceDir ?? (ctx.config.sourceRoot && repo.dir ? join(ctx.config.sourceRoot, repo.dir) : null)
 
-async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, requireClean = false, controlPlane = null, seen = null }) {
+async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, requireClean = false, cleanWhy = null, controlPlane = null, seen = null }) {
+  // Why a clean review is required, for the refusal text: the bot readied it in a deploying repo, or the base asks for it (EXTRA_BASES).
+  const whyClean = cleanWhy ?? 'The bot readies or readied this pull request itself and the repo deploys'
   const now = ctx.clock.now()
   // --clone lets review-status accept a head that only adds clean merges of main to a clean-reviewed head.
   const script = await gate(ctx, ctx.config.scripts.reviewStatus, ['--pr', String(pr.number), '--repo', repo.slug, ...(cloneDir(ctx, repo) ? ['--clone', cloneDir(ctx, repo)] : [])], {}, memo)
@@ -521,7 +595,7 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
             {
               key: 'review-not-clean',
               kind: 'fail',
-              reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}), and this pull request merges only on a clean review of a new head (a control-plane pull request that ever had a Medium or High, or one the bot readied itself in a deploying repository). A forced re-review of the same head doesn't lift them: push a fix, even for a Low, and get a clean review of the new commit.${requireClean ? '' : ' A reply answers a Low on a Markdown file only when every verdict on that commit read blocking=0 and the clean verdict is its own, not one inherited through merges of main.'}`,
+              reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}), and this pull request merges only on a clean review of a new head (${cleanWhy ?? 'a control-plane pull request that ever had a Medium or High, or one the bot readied itself in a deploying repository'}). A forced re-review of the same head doesn't lift them: push a fix, even for a Low, and get a clean review of the new commit.${requireClean ? '' : ' A reply answers a Low on a Markdown file only when every verdict on that commit read blocking=0 and the clean verdict is its own, not one inherited through merges of main.'}`,
             },
           ],
         }
@@ -601,7 +675,7 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
         {
           key: 'review-not-clean',
           kind: 'fail',
-          reason: `The Claude reviewer reported findings on this head (${ctx.redactor.apply(status.detail)}). ${requireClean ? 'The bot readies or readied this pull request itself and the repo deploys' : 'This pull request changes control-plane paths and a Medium or High thread was raised on it at some point (a thread that does not open with Low counts as Medium, resolved or not; fix whatever this head still has, Lows on code included, then get a clean review; a Low on a Markdown file is answered by a reply in its thread)'}, so it merges only on a clean review: push a fix and get a clean review of the new commit. ${requireClean ? 'A reply or resolving a thread does not lift this.' : `A reply does not lift a Medium, a High or a Low on code, nor does resolving a thread. Fix each with a push; a Medium or High raised on any earlier commit still counts. When this head's only findings are Lows on Markdown files, a reply in each thread answers them${proseWhy ? `, but not here: ${proseWhy}` : ''}.`} A change that must merge with its findings goes in a fresh pull request that a session labels after reading them.`,
+          reason: `The Claude reviewer reported findings on this head (${ctx.redactor.apply(status.detail)}). ${requireClean ? whyClean : 'This pull request changes control-plane paths and a Medium or High thread was raised on it at some point (a thread that does not open with Low counts as Medium, resolved or not; fix whatever this head still has, Lows on code included, then get a clean review; a Low on a Markdown file is answered by a reply in its thread)'}, so it merges only on a clean review: push a fix and get a clean review of the new commit. ${requireClean ? 'A reply or resolving a thread does not lift this.' : `A reply does not lift a Medium, a High or a Low on code, nor does resolving a thread. Fix each with a push; a Medium or High raised on any earlier commit still counts. When this head's only findings are Lows on Markdown files, a reply in each thread answers them${proseWhy ? `, but not here: ${proseWhy}` : ''}.`} A change that must merge with its findings goes in a fresh pull request that a session labels after reading them.`,
         },
       ],
     }
@@ -803,7 +877,7 @@ export async function evaluateReview(ctx, repo, pr, sha, opts) {
  *
  * @returns {Promise<{ready: boolean, blocks: object[], cached: boolean, checks: string, review: string|null}>}
  */
-export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, draft = false, requireClean = false, controlPlane = null, skipReview = false }) {
+export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, draft = false, requireClean = false, cleanWhy = null, waitForRuns = false, controlPlane = null, skipReview = false }) {
   const sha = pr.head.sha
   const now = ctx.clock.now()
   const memo = { inputs: '', fresh, used: false }
@@ -822,7 +896,9 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
   // How long this head has existed: the earlier of when the bot first saw it
   // and when its first check started. The second survives a lost state file
   // and makes a dry run's answer the same as a live run's.
-  const headSince = [headState.firstSeenAt, ...runs.map((r) => r.started_at)].filter(Boolean).sort()[0]
+  // Into an extra base the pull request's last change counts too (a push moves it): a pass that keeps no state (an observed
+  // row, a dry run) sees every head for the first time, and the zero-run grace below would otherwise never end there.
+  const headSince = [headState.firstSeenAt, ...runs.map((r) => r.started_at), ...(waitForRuns && pr.updated_at ? [new Date(pr.updated_at).toISOString()] : [])].filter(Boolean).sort()[0]
   const graceOver = minutesBetween(headSince, now) >= ctx.config.checksGraceMinutes
   let labeledAt
   const requireAfterLabel = repo.requireChecksAfterLabel && !draft
@@ -883,6 +959,11 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
   // ready has no run at all: the review verdict (gate d) is its gate, so zero runs is not a fault there.
   // Runs that did start must still all have started.
   const noCi = repo.expectedChecks.length === 0
+  // Into an extra base no check is expected, so a head seen moments ago with no run yet could pass before a workflow it does
+  // carry has registered one. Give it the checks grace first: zero runs inside it is a wait.
+  if (waitForRuns && runs.length === 0 && statuses.length === 0 && !graceOver) {
+    return blocked([{ key: 'no-runs-yet', kind: 'wait', reason: `no check has registered on this head yet; waiting ${ctx.config.checksGraceMinutes} minutes for any before the gates read it` }])
+  }
   const started = await gate(ctx, ctx.config.scripts.assertChecksStarted, ['--pr', String(pr.number), '--repo', repo.slug, ...(noCi ? ['--min-runs', '0'] : [])], {}, scriptMemo)
   if (!succeeded(started)) {
     return blocked([
@@ -908,12 +989,12 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
   // required cannot come from a repo with no reviewer: fail closed.
   if (skipReview) return { ready: true, blocks: [], cached: memo.used, ...seen, reviewSkipped: true }
   if (requireClean && !repo.claudeReview) {
-    return blocked([{ key: 'review-required', kind: 'fail', noStall: true, reason: 'The bot readied this pull request itself and the repo deploys, so it needs a clean Claude review, but this repo has no Claude reviewer configured. A person labels it.' }])
+    return blocked([{ key: 'review-required', kind: 'fail', noStall: true, reason: `${cleanWhy ?? 'The bot readied this pull request itself and the repo deploys'}, so it needs a clean Claude review, but this repo has no Claude reviewer configured. A person labels it.` }])
   }
   if (repo.claudeReview) {
     let result
     try {
-      result = await evaluateReview(ctx, repo, pr, sha, { headSince, memo: scriptMemo, draft, requireClean, controlPlane, seen })
+      result = await evaluateReview(ctx, repo, pr, sha, { headSince, memo: scriptMemo, draft, requireClean, cleanWhy, controlPlane, seen })
     } catch (cause) {
       if (cause instanceof RateLimitError) throw cause
       seen.review = 'undetermined'

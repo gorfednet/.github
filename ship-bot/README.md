@@ -50,6 +50,26 @@ on the repository:
   is a session's job for this repo".
 - **Off** (TowIt, wychwood): not looked at.
 
+It merges only into a repository's default branch, with one exception (plan
+row 1.431, `EXTRA_BASES` in `lib/gates.mjs`, fixed in code so no config can
+widen it): a pull request into `gorfednet/ops` `desk-log`, Desk's working
+branch. That one passes the same gates with three changes. No check is
+expected, since the reviewer caller is the only workflow on that branch, and
+any check that does appear must pass. The review must read **clean** on the
+head: answered findings don't count. And when it changes
+`control/desk/brief.md`, the brief at GitHub's test merge must fit
+`deskBriefBytes` in `control/claude-home/size-budget.json` on `main`, the
+check the ops `pre-merge-commit` hook makes on a local merge, which a GitHub
+merge skips. The bot reads the brief again on the merge commit, and tells the
+owner if Desk's own push in between took it over. The size comes from the
+contents API's `size` field, so a brief too large to send still counts. A head
+with no check yet waits the checks grace first. GitHub's `unknown` merge state,
+and a base changed while the gates ran, wait for the next pass. `--validate`
+samples ops merges into `main` only. The merge is a merge commit pinned to the head,
+so Desk's own pushes to `desk-log` are never forced or rewritten. Nothing
+deploys and no tool worktree advances. The bot never readies a draft into
+`desk-log`.
+
 promptboi.com is special: the bot only ever publishes its website. If a merge
 changes the API or the database (`server/`), the bot merges it but does **not**
 deploy, says so, and leaves the deploy to a session.
