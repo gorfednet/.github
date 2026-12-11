@@ -644,10 +644,10 @@
       "status": "confirmed-bug",
       "assignee": "main-model",
       "userSymptom": "Tests that read the clock fail on a date, not a defect (MoonMan heal-drift, BinderCurve PR 652)",
-      "evidence": "Incident pattern 5, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: runner; main session writes near-miss case.",
-      "reviewBy": "2026-12-01",
+      "evidence": "Incident pattern 5, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: runner; main session writes near-miss case. Built 2026-12-11 on branch worktree-stateless-exploring-gem (kit 0.91.0): bin/check-test-clock.mjs and bin/check-fail-closed.mjs, each watched failing on a deliberate break. Not yet wired in any repository. PR 652 line is out of reach: its clock read was a source default argument, not in the test file. Set in-review with the PR number when it opens.",
+      "reviewBy": "2026-12-31",
       "created": "2026-11-12",
-      "updated": "2026-11-12"
+      "updated": "2026-12-11"
     },
     {
       "id": "assess-1112-c3-five-projects-no-executed-floor-and-no-device-proof",
