@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-11T08:37:09.083Z",
-  "renderedAt": "2026-12-11T08:37:09.083Z",
+  "generatedAt": "2026-12-11T10:34:26.927Z",
+  "renderedAt": "2026-12-11T10:34:26.927Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 14,
+      "mainRed": false,
+      "openPrCount": 15,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
       "idlePrCount": 12,
@@ -22,7 +22,7 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 4,
       "lapsedBacklogCount": 56,
       "noPrCount": 47,
@@ -184,6 +184,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 401,
+          "title": ".github: C2: check-test-clock and check-fail-closed lints in the kit",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "7b44f66e4e9d31219723d9f2184941ccf1940e23",
+          "ci": "pending",
+          "next": "Main session: push `worktree-stateless-exploring-gem`, open the PR (R2: kit and CI floor are control-plane), comment `claude review`, run the Fable R2 read, set the backlog entry to `in-review` with the PR number.",
+          "author": "gorfednet"
+        },
         {
           "number": 394,
           "title": ".github: B3: design-reviewer agent plus check-design-tells lint, watched failing once",
@@ -1222,18 +1234,18 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-11T08:37:09.083Z",
+    "measuredAt": "2026-12-11T10:34:26.927Z",
     "counts": {
       "pr": {
-        "total": 78,
-        "orphans": 33
+        "total": 80,
+        "orphans": 34
       },
       "session": null,
       "worktree": null,
       "job": null,
       "backlog": {
         "total": 28,
-        "orphans": 24
+        "orphans": 23
       }
     },
     "orphans": [
@@ -1368,14 +1380,6 @@
       {
         "kind": "backlog",
         "repo": "gorfednet/.github",
-        "ref": "assess-1112-c2-wall-clock-in-tests",
-        "label": "C2: check-test-clock and check-fail-closed lints in the kit",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
         "ref": "assess-1112-c3-five-projects-no-executed-floor-and-no-device-proof",
         "label": "C3: assert-tests-executed in five repos; required device artifact on MoonMan release PRs",
         "private": false,
@@ -1478,13 +1482,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 27,
+    "hiddenPrivate": 28,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-11T08:37:45.963Z",
-    "branches": 56,
+    "measuredAt": "2026-12-11T10:35:07.165Z",
+    "branches": 57,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
