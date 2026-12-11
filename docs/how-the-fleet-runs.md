@@ -27,7 +27,7 @@ Desk is the 1 session I talk to.
 - Keeps Remote Control on, so I can talk to it from my phone
 - Reads a generated status file, ship-bot's state and the session list
 - Labels ready PRs, archives finished sessions and starts 1 session per brief
-- Rotates past 300,000 tokens and is never forked
+- Rotates past a token point set in one file, with its other limits, and is never forked
 
 On rotation a skill writes the day's log and starts a successor from the same brief with Remote Control on. Then it retires the old session.
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { THRESHOLDS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
+import { THRESHOLDS, LIMIT_KEYS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
 
 const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
 
@@ -433,10 +433,20 @@ test('the default exec runs every probe under LC_ALL=C, so a comma-decimal local
   }
 })
 
-test('limits (row 1.300): the four ceilings come from THRESHOLDS and nowhere else', () => {
-  assert.deepEqual(limits(), { maxWorking: 12, maxBuilders: 3, atMacCeiling: 10, perPassStarts: 3 })
+test('limits (rows 1.300 and 1.355): the ceilings and Desk token points come from THRESHOLDS and nowhere else', () => {
+  // Compared with THRESHOLDS, never with literals, so changing a number is a 1-line change to THRESHOLDS (row 1.355).
+  assert.deepEqual(Object.keys(limits()), LIMIT_KEYS)
+  for (const k of LIMIT_KEYS) assert.ok(Number.isInteger(limits()[k]) && limits()[k] > 0 && limits()[k] === THRESHOLDS[k], k)
   assert.deepEqual(limits({ ...THRESHOLDS, maxWorking: 7 }).maxWorking, 7)
+  assert.deepEqual(limits({ ...THRESHOLDS, deskRotateTokens: 180_000 }).deskRotateTokens, 180_000)
   assert.ok(limits().atMacCeiling < limits().maxWorking)
+  // Desk rotates before it's held, and a "leaving the Mac" turn rotates no later than any turn.
+  assert.ok(limits().deskLeavingTokens <= limits().deskRotateTokens)
+  assert.ok(limits().deskRotateTokens < limits().deskHoldTokens)
+  // context-cap.py reads a hold under its 200,000 chat cap as unread; and no context window here is 1,000,000 deep,
+  // so a hold past that is a typo that would never hold Desk at all.
+  assert.ok(limits().deskHoldTokens >= 200_000 && limits().deskHoldTokens <= 1_000_000, 'deskHoldTokens in 200,000 to 1,000,000')
+  assert.ok(limits().deskLeavingTokens >= 100_000, 'a leaving point under 100,000 is under a fresh Desk')
 })
 
 test('errorRecord keeps limits (row 1.300): a failed run must not make every ceiling unknown', () => {

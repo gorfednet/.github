@@ -28,9 +28,15 @@ compaction brings the context back under the cap. /handoff is what the session
 is told to do with the calls it has left.
 
 Exempt: a subagent's calls (`agent_id` in the input: its context isn't this
-transcript's), and Desk up to 300,000, with its warning at 280,000. Past that
-Desk is held too, is told to run /desk-rotate, and can still write what a
-rotation writes: `control/desk/*.md` and `control/briefs/*.md`. Desk is the
+transcript's), and Desk up to its hold, with its warning 20,000 under it. The
+hold is `limits.deskHoldTokens` in ~/.desk/capacity.json (row 1.355: the one
+home of Desk's numbers; this file holds none). An unread hold (no file, no key,
+not an integer, or under the 200,000 cap, or any other read fault) is the
+200,000 cap: Desk keeps its rotation messages and files and loses only the
+headroom, and its messages name the unread state. Past its hold Desk is
+held too, is told to run /desk-rotate, and can still write what a
+rotation writes: `control/desk/*.md`, `control/briefs/*.md` and `~/.desk/*.md`
+(the successor's prompt, `~/.desk/rotate.md`). Desk is the
 session whose transcript id (the transcript's file name, which is also the
 `session_id` hooks get) is a line in ~/.desk/context-cap-exempt. An id belongs
 to one session. A child session inherits its starter's environment, never its
@@ -50,8 +56,8 @@ import signal
 import sys
 
 CAP = 200_000
-DESK_CAP = 300_000
-WARN_MARGIN = 20_000  # the warning goes out this far under the cap: 180,000, or 280,000 for Desk
+WARN_MARGIN = 20_000  # the warning goes out this far under the cap: 180,000, or 20,000 under Desk's hold
+CAPACITY_MAX = 1 << 20  # capacity.json is about 2 KB; a larger file is not one capacity.mjs wrote
 TAIL_START = 1 << 20
 TAIL_MAX = 64 << 20
 
@@ -75,14 +81,18 @@ MESSAGE = (
 )
 MESSAGE_DESK = (
     "context-cap (plan row 1.61) refused this call: {why}. Desk's context is {tokens:,} tokens, past the {cap:,} cap "
-    "it is exempt up to. The hold lasts for the rest of this session. Run /desk-rotate on the owner's next message "
+    "it is exempt up to. The hold lasts for the rest of this session. Run /desk-rotate on this turn "
     "and hand over to the successor. Still allowed: reading files, Edit and Write on control/desk/*.md, "
-    "control/briefs/*.md and temp files, every shell command, Skill and the session tools."
+    "control/briefs/*.md, ~/.desk/*.md and temp files, every shell command, Skill and the session tools."
 )
 WARNING_DESK = (
     "context-cap (plan row 1.61): Desk's context is {tokens:,} tokens. At {cap:,} new work is held: Agent, Workflow, "
-    "web tools, and Edit or Write outside control/desk/, control/briefs/ and temp files. Run /desk-rotate on the "
-    "owner's next message."
+    "web tools, and Edit or Write outside control/desk/, control/briefs/, ~/.desk/ and temp files. Run /desk-rotate on this "
+    "turn."
+)
+UNREAD_HOLD = (
+    " This is the unread-hold state: ~/.desk/capacity.json has no readable limits.deskHoldTokens (row 1.355), so "
+    "Desk is held at the {cap:,} chat cap until capacity is reinstalled from main and has run once."
 )
 WARNING = (
     "context-cap (plan row 1.61): this session's context is {tokens:,} tokens. At {cap:,} new work is held: Agent, "
@@ -153,15 +163,33 @@ def is_desk(ids: list[str]) -> bool:
     return any(i in listed for i in ids)
 
 
-def _marker(ids: list[str]) -> str | None:
+def desk_hold() -> int | None:
+    """Desk's hold: `limits.deskHoldTokens` in capacity.json (row 1.355). None when unread; the caller holds at CAP."""
+    path = os.environ.get("CONTEXT_CAP_CAPACITY_FILE") or os.path.expanduser("~/.desk/capacity.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            value = json.loads(f.read(CAPACITY_MAX))["limits"]["deskHoldTokens"]
+    except Exception:  # any read or shape fault is unread: the stricter answer, never a pass
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < CAP:
+        return None
+    return value
+
+
+def _state_dir() -> str:
+    return os.environ.get("CONTEXT_CAP_STATE_DIR") or os.path.expanduser("~/.desk/context-cap-warned")
+
+
+def _marker(ids: list[str], cap: int = CAP) -> str | None:
+    """One marker per session and line: Desk warned at an unread hold is warned again under its real one."""
     if not ids or not _STATE_NAME.match(ids[0]):
         return None
-    return os.path.join(os.environ.get("CONTEXT_CAP_STATE_DIR") or os.path.expanduser("~/.desk/context-cap-warned"), ids[0])
+    return os.path.join(_state_dir(), ids[0] if cap == CAP else f"{ids[0]}-{cap}")
 
 
-def first_warning(ids: list[str]) -> bool:
-    """True once per session: this call created the session's marker. Nowhere to record it means no warning."""
-    path = _marker(ids)
+def first_warning(ids: list[str], cap: int = CAP) -> bool:
+    """True once per session and line: this call created the marker. Nowhere to record it means no warning."""
+    path = _marker(ids, cap)
     if not path:
         return False
     try:
@@ -175,11 +203,18 @@ def first_warning(ids: list[str]) -> bool:
 def forget_warning(ids: list[str]) -> None:
     """Under the line again (a compacted session): the next climb is warned afresh."""
     path = _marker(ids)
+    if not path:
+        return
     try:
-        if path and os.path.exists(path):
-            os.unlink(path)
+        stale = [path] + [os.path.join(_state_dir(), n) for n in os.listdir(_state_dir()) if n.startswith(ids[0] + "-")]
     except OSError:
-        pass
+        stale = [path]
+    for name in stale:
+        try:
+            if os.path.exists(name):
+                os.unlink(name)
+        except OSError:
+            pass
 
 
 def _temp_roots() -> list[str]:
@@ -213,6 +248,8 @@ def writable(path: str, cwd: str, desk: bool = False) -> bool:
         return True
     if _MEMORY.search(absolute):
         return True
+    if desk and os.path.dirname(absolute) == os.path.normpath(os.path.expanduser("~/.desk")) and absolute.endswith(".md"):
+        return True  # the successor's prompt, ~/.desk/rotate.md (desk-rotate step 3)
     return any(absolute == root or absolute.startswith(root + "/") for root in _temp_roots())
 
 
@@ -237,10 +274,12 @@ def decide(payload: dict) -> tuple[str | None, str | None]:
         forget_warning(ids)
         return None, None
     desk = is_desk(ids)
-    cap = DESK_CAP if desk else CAP
+    hold = desk_hold() if desk else None
+    cap = hold or CAP
+    unread = UNREAD_HOLD.format(cap=CAP) if desk and hold is None else ""
     if tokens <= cap:
-        if tokens >= cap - WARN_MARGIN and first_warning(ids):
-            return None, (WARNING_DESK if desk else WARNING).format(tokens=tokens, cap=cap)
+        if tokens >= cap - WARN_MARGIN and first_warning(ids, cap):
+            return None, (WARNING_DESK if desk else WARNING).format(tokens=tokens, cap=cap) + unread
         return None, None
     why = None
     if tool in WORK_TOOLS:
@@ -251,7 +290,7 @@ def decide(payload: dict) -> tuple[str | None, str | None]:
         cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else ""
         if isinstance(target, str) and target and not writable(target, cwd, desk):
             why = f"{tool} on `{target[-80:]}` isn't a {'rotation' if desk else 'handoff'} file"
-    return ((MESSAGE_DESK if desk else MESSAGE).format(why=why, tokens=tokens, cap=cap) if why else None), None
+    return ((MESSAGE_DESK if desk else MESSAGE).format(why=why, tokens=tokens, cap=cap) + unread if why else None), None
 
 
 def main() -> int:

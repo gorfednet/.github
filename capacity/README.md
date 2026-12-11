@@ -1,12 +1,12 @@
 # Capacity check (plan row 1.9)
 
-A LaunchAgent (`net.gorfed.capacity`, every 15 minutes) that makes local reads, plus the pool check's GitHub reads with the `gh` token, and writes `~/.desk/capacity.json`. Desk reads it first on every pass and fills free slots from the ranked plan. It carries `limits` (`maxWorking`, `maxBuilders`, `atMacCeiling`, `perPassStarts`), the one source of Desk's ceilings (row 1.300): change a number in `THRESHOLDS` here and nowhere else.
+A LaunchAgent (`net.gorfed.capacity`, every 15 minutes) that makes local reads, plus the pool check's GitHub reads with the `gh` token, and writes `~/.desk/capacity.json`. Desk reads it first on every pass and fills free slots from the ranked plan. It carries `limits`, the one home of Desk's numbers: its ceilings `maxWorking`, `maxBuilders`, `atMacCeiling` and `perPassStarts` (row 1.300), and its token points (row 1.355): `deskRotateTokens` (rotate on a turn of any kind past it), `deskLeavingTokens` (rotate on a "leaving the Mac" turn past it) and `deskHoldTokens` (where `context-cap.py` holds Desk's new work). Change a number in `THRESHOLDS` here and nowhere else: the tests compare with `THRESHOLDS`, so it's a 1-line change, live at the first run after `install.sh`. Every other reader (desk-pass, the dispatcher, the hook, the Desk brief, rules and skills) names the key, never the number.
 
 | State | Rule | Free slots |
 |-------|------|-----------|
-| `headroom` | 1-minute load under 0.7 x cores, at least 4 GB free, fewer than 12 working sessions | 12 minus working, capped at 3 (Desk's starts a pass) |
+| `headroom` | 1-minute load under 0.7 x cores, at least 4 GB free, fewer than `maxWorking` working sessions | `maxWorking` minus working, capped at `maxBuilders` |
 | `hold` | load over cores, or under 4 GB free | 0 |
-| during a backup | CPU idle under 40% or under 4 GB free is `hold`; load is ignored. Otherwise `headroom` if fewer than 12 sessions are working | as `headroom` |
+| during a backup | CPU idle under 40% or under 4 GB free is `hold`; load is ignored. Otherwise `headroom` if fewer than `maxWorking` sessions are working | as `headroom` |
 | `hold` on usage | weekly usage at 90% or over (`reason` says so) | 0 |
 | `steady` | anything between | 0 |
 
