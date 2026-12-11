@@ -47,15 +47,20 @@ export function usageReadingState(pct, at, now, holdPct = THRESHOLDS.holdUsagePc
 
 // Row 1.291 (5 December 2026): maxWorking 5 to 12 matches Desk's ceiling of 12 (brief.md); in 48 h of readings it never passed 4, so 5 was never the limit.
 // maxBuilders 2 to 3 matches Desk's 3 starts a pass: it was the limit that bound (freeSlots 2 in 109 of 189 samples).
-export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 12, maxBuilders: 3, atMacCeiling: 10, perPassStarts: 3, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
+// Row 1.355: Desk's token points live here too. deskRotateTokens is where Desk rotates on a turn of any kind, deskLeavingTokens where it
+// rotates on a "leaving the Mac" turn, deskHoldTokens where context-cap.py holds its new work. A change to any of them is this one line.
+export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 12, maxBuilders: 3, atMacCeiling: 10, perPassStarts: 3, deskRotateTokens: 220_000, deskLeavingTokens: 210_000, deskHoldTokens: 300_000, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
 
 /**
  * Row 1.300: Desk's ceilings live here once and ship in capacity.json as `limits`. maxWorking is the ceiling with the owner away,
  * atMacCeiling the one while he is at the Mac, maxBuilders the free slots one reading offers, perPassStarts the starts one Desk pass makes.
- * brief.md, the dispatcher, desk-pass and the rules name this file and never a number. A reader that finds no `limits` treats the limit as unknown.
+ * Row 1.355 adds Desk's token points: deskRotateTokens, deskLeavingTokens and deskHoldTokens (THRESHOLDS above).
+ * brief.md, the dispatcher, desk-pass, the rules, the skills and context-cap.py name this file and never a number. A reader that finds no
+ * `limits`, or not the key it needs, treats the limit as unknown.
  */
+export const LIMIT_KEYS = ['maxWorking', 'maxBuilders', 'atMacCeiling', 'perPassStarts', 'deskRotateTokens', 'deskLeavingTokens', 'deskHoldTokens']
 export function limits(t = THRESHOLDS) {
-  return { maxWorking: t.maxWorking, maxBuilders: t.maxBuilders, atMacCeiling: t.atMacCeiling, perPassStarts: t.perPassStarts }
+  return Object.fromEntries(LIMIT_KEYS.map((k) => [k, t[k]]))
 }
 
 /**

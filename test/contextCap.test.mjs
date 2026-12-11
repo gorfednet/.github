@@ -17,7 +17,7 @@ const top = realpathSync(mkdtempSync(join(tmpdir(), 'contextcap-')));
 // This suite's files live under the system temp directory, which the hook lets a handoff write into. The roots
 // are pinned to one subdirectory so nothing else here is a "temp file". One test unpins them.
 const TEMP = join(top, 'tmp');
-const BASE_ENV = { PATH: process.env.PATH, HOME: join(top, 'home'), TMPDIR: TEMP, CONTEXT_CAP_TEMP_ROOTS: TEMP, CONTEXT_CAP_EXEMPT_FILE: join(top, 'no-exempt'), CONTEXT_CAP_STATE_DIR: join(top, 'state') };
+const BASE_ENV = { PATH: process.env.PATH, HOME: join(top, 'home'), TMPDIR: TEMP, CONTEXT_CAP_TEMP_ROOTS: TEMP, CONTEXT_CAP_EXEMPT_FILE: join(top, 'no-exempt'), CONTEXT_CAP_STATE_DIR: join(top, 'state'), CONTEXT_CAP_CAPACITY_FILE: join(top, 'no-capacity') };
 // Two repository roots (a `.git` entry is what makes one): the session's, and a second one a handoff can go to.
 const REPO = join(top, 'w', 'repo');
 const OPS = join(top, 'w', 'ops', '.claude', 'worktrees', 'h');
@@ -200,11 +200,15 @@ test('fails open on every broken input, an unknown event and a subagent call', (
   passes(call('Edit', EDIT, { extra: { agent_id: 'a1', agent_type: 'builder' } }), 'a subagent call');
 });
 
-test('Desk is exempt by its transcript id up to 300,000, is warned at 280,000, and only that session', () => {
+// Desk's hold is `limits.deskHoldTokens` in capacity.json (row 1.355). This suite's value is its own fixture, never the live one.
+const capacityFile = (name, body) => { const p = join(top, name); writeFileSync(p, typeof body === 'string' ? body : JSON.stringify(body)); return p; };
+const HOLD_300K = capacityFile('capacity-300k.json', { state: 'headroom', limits: { maxWorking: 12, deskRotateTokens: 220_000, deskHoldTokens: 300_000 } });
+
+test('Desk is exempt by its transcript id up to its hold (300,000 here), is warned 20,000 under it, and only that session', () => {
   const file = join(top, 'context-cap-exempt');
   const DESK = '0f8e7c2a-1b3d-4e5f-8a9b-0c1d2e3f4a5b'; // the form of a transcript's file name, made up
   writeFileSync(file, `retiring-desk\n\n  ${DESK}  \n`);
-  const env = { CONTEXT_CAP_EXEMPT_FILE: file };
+  const env = { CONTEXT_CAP_EXEMPT_FILE: file, CONTEXT_CAP_CAPACITY_FILE: HOLD_300K };
   const as = (session_id, tokens, { e = env, input = EDIT, transcriptPath } = {}) => call('Edit', input, { env: e, transcriptPath: transcriptPath ?? at(tokens), extra: { session_id } });
   passes(as(DESK, 250_000));
   passes(as('retiring-desk', 279_999));
@@ -229,7 +233,40 @@ test('Desk is exempt by its transcript id up to 300,000, is warned at 280,000, a
   refused(as('child-session', 250_000, { e: { ...env, DESK_SESSION_NAME: 'desk' } }), /\/handoff/);
   refused(as(DESK.slice(0, 8), 250_000), null, 'a prefix of an exempt id');
   refused(as('', 250_000), null, 'an empty id against a file with a blank line');
-  refused(as(DESK, 250_000, { e: {} }), null, 'no exempt file');
+  refused(as(DESK, 250_000, { e: { CONTEXT_CAP_CAPACITY_FILE: HOLD_300K } }), null, 'no exempt file');
+});
+
+test('Desk\'s hold is read from capacity.json, and an unread hold is the 200,000 cap (row 1.355)', () => {
+  const file = join(top, 'context-cap-exempt-hold');
+  const DESK = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+  writeFileSync(file, `${DESK}\n`);
+  const as = (capacity, tokens, input = EDIT) => call('Edit', input, { env: { CONTEXT_CAP_EXEMPT_FILE: file, CONTEXT_CAP_CAPACITY_FILE: capacity }, transcriptPath: at(tokens), extra: { session_id: DESK } });
+  // A changed number in the file moves the hold with no change to the hook.
+  const hold250 = capacityFile('capacity-250k.json', { limits: { deskHoldTokens: 250_000 } });
+  passes(as(hold250, 229_999), 'under the warning');
+  assert.match(JSON.parse(as(hold250, 230_000).stdout).hookSpecificOutput.additionalContext, /230,000 tokens\. At 250,000 new work is held.*\/desk-rotate on this turn/s);
+  const allowed = (r, label) => assert.deepEqual([r.status, r.stderr], [0, ''], label); // a warning may ride along: each call is a new transcript
+  allowed(as(hold250, 250_000), 'at the hold');
+  refused(as(hold250, 250_001), /250,001 tokens, past the 250,000 cap/);
+  // Unread: Desk is held at the 200,000 cap, keeps its /desk-rotate refusal and can still write a rotation's files.
+  const unread = {
+    'no file': join(top, 'no-such-capacity.json'),
+    'not JSON': capacityFile('capacity-bad.json', '{"limits": '),
+    'no limits': capacityFile('capacity-nolimits.json', { state: 'unknown' }),
+    'limits not an object': capacityFile('capacity-limits-list.json', { limits: [300_000] }),
+    'no key': capacityFile('capacity-nokey.json', { limits: { maxWorking: 12 } }),
+    'a string': capacityFile('capacity-string.json', { limits: { deskHoldTokens: '300000' } }),
+    'a float': capacityFile('capacity-float.json', { limits: { deskHoldTokens: 250_000.5 } }),
+    'true': capacityFile('capacity-bool.json', { limits: { deskHoldTokens: true } }),
+    'under the cap': capacityFile('capacity-low.json', { limits: { deskHoldTokens: 150_000 } }),
+  };
+  for (const [why, capacity] of Object.entries(unread)) {
+    allowed(as(capacity, 200_000), `${why}: at the cap`);
+    const r = as(capacity, 200_001);
+    refused(r, /200,001 tokens, past the 200,000 cap/, why);
+    assert.match(r.stderr, /\/desk-rotate/, why);
+    allowed(as(capacity, 210_000, { file_path: join(OPS, 'control', 'desk', `${today()}.md`) }), `${why}: a rotation file`);
+  }
 });
 
 test('the settings fragment runs this hook on every tool and lets a missing file through', () => {

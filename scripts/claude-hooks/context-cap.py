@@ -28,8 +28,12 @@ compaction brings the context back under the cap. /handoff is what the session
 is told to do with the calls it has left.
 
 Exempt: a subagent's calls (`agent_id` in the input: its context isn't this
-transcript's), and Desk up to 300,000, with its warning at 280,000. Past that
-Desk is held too, is told to run /desk-rotate, and can still write what a
+transcript's), and Desk up to its hold, with its warning 20,000 under it. The
+hold is `limits.deskHoldTokens` in ~/.desk/capacity.json (row 1.355: the one
+home of Desk's numbers; this file holds none). An unread hold (no file, no key,
+not an integer, or under the 200,000 cap) is the 200,000 cap: Desk keeps its
+rotation messages and files and loses only the headroom. Past its hold Desk is
+held too, is told to run /desk-rotate, and can still write what a
 rotation writes: `control/desk/*.md` and `control/briefs/*.md`. Desk is the
 session whose transcript id (the transcript's file name, which is also the
 `session_id` hooks get) is a line in ~/.desk/context-cap-exempt. An id belongs
@@ -50,8 +54,8 @@ import signal
 import sys
 
 CAP = 200_000
-DESK_CAP = 300_000
-WARN_MARGIN = 20_000  # the warning goes out this far under the cap: 180,000, or 280,000 for Desk
+WARN_MARGIN = 20_000  # the warning goes out this far under the cap: 180,000, or 20,000 under Desk's hold
+CAPACITY_MAX = 1 << 20  # capacity.json is about 2 KB; a larger file is not one capacity.mjs wrote
 TAIL_START = 1 << 20
 TAIL_MAX = 64 << 20
 
@@ -75,14 +79,14 @@ MESSAGE = (
 )
 MESSAGE_DESK = (
     "context-cap (plan row 1.61) refused this call: {why}. Desk's context is {tokens:,} tokens, past the {cap:,} cap "
-    "it is exempt up to. The hold lasts for the rest of this session. Run /desk-rotate on the owner's next message "
+    "it is exempt up to. The hold lasts for the rest of this session. Run /desk-rotate on this turn "
     "and hand over to the successor. Still allowed: reading files, Edit and Write on control/desk/*.md, "
     "control/briefs/*.md and temp files, every shell command, Skill and the session tools."
 )
 WARNING_DESK = (
     "context-cap (plan row 1.61): Desk's context is {tokens:,} tokens. At {cap:,} new work is held: Agent, Workflow, "
-    "web tools, and Edit or Write outside control/desk/, control/briefs/ and temp files. Run /desk-rotate on the "
-    "owner's next message."
+    "web tools, and Edit or Write outside control/desk/, control/briefs/ and temp files. Run /desk-rotate on this "
+    "turn."
 )
 WARNING = (
     "context-cap (plan row 1.61): this session's context is {tokens:,} tokens. At {cap:,} new work is held: Agent, "
@@ -151,6 +155,20 @@ def is_desk(ids: list[str]) -> bool:
     except (OSError, ValueError):
         return False
     return any(i in listed for i in ids)
+
+
+def desk_hold() -> int:
+    """Desk's hold: `limits.deskHoldTokens` in capacity.json (row 1.355). Unread is CAP, the stricter answer."""
+    path = os.environ.get("CONTEXT_CAP_CAPACITY_FILE") or os.path.expanduser("~/.desk/capacity.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.loads(f.read(CAPACITY_MAX))
+        value = data["limits"]["deskHoldTokens"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return CAP
+    if isinstance(value, bool) or not isinstance(value, int) or value < CAP:
+        return CAP
+    return value
 
 
 def _marker(ids: list[str]) -> str | None:
@@ -237,7 +255,7 @@ def decide(payload: dict) -> tuple[str | None, str | None]:
         forget_warning(ids)
         return None, None
     desk = is_desk(ids)
-    cap = DESK_CAP if desk else CAP
+    cap = desk_hold() if desk else CAP
     if tokens <= cap:
         if tokens >= cap - WARN_MARGIN and first_warning(ids):
             return None, (WARNING_DESK if desk else WARNING).format(tokens=tokens, cap=cap)
