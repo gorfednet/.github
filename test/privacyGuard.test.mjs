@@ -429,12 +429,23 @@ describe('privacy guard: more shapes that must fail', () => {
 
 describe('privacy guard: it fails closed rather than pass having read nothing', () => {
   it('fails with a message when PRIVATE_REPOS is unset', () => {
-    const r = guard({ after: { 'ok.md': 'clean\n' }, env: { PRIVATE_REPOS: undefined } })
+    const r = guard({ after: { 'ok.md': 'clean\n' }, env: { PRIVATE_REPOS: undefined, GITHUB_ACTOR: 'octocat' } })
     assert.equal(r.status, 2, r.out)
     assert.match(r.out, /PRIVATE_REPOS is unset or empty/)
-    // A Dependabot run sees only Dependabot secrets: the message names that store, or
-    // the next empty-secret failure on a Dependabot PR is read as a fault in the guard.
-    assert.match(r.out, /Dependabot secret PRIVATE_REPOS/)
+    // An ordinary run reads Actions secrets, so the message names that store and not the other.
+    assert.match(r.out, /Actions secret PRIVATE_REPOS \(Settings, Secrets and variables, Actions, Secrets\)/)
+    assert.doesNotMatch(r.out, /Dependabot/)
+  })
+
+  it('names the Dependabot secret when the run is a Dependabot pull request', () => {
+    // The runner reads Dependabot secrets in place of Actions secrets here, so an admin who
+    // sets only the Actions secret gets this same failure again. The message names the store.
+    const r = guard({ after: { 'ok.md': 'clean\n' }, env: { PRIVATE_REPOS: undefined, GITHUB_ACTOR: 'dependabot[bot]' } })
+    assert.equal(r.status, 2, r.out)
+    assert.match(r.out, /PRIVATE_REPOS is unset or empty/)
+    assert.match(r.out, /Dependabot secret PRIVATE_REPOS \(Settings, Secrets and variables, Dependabot\)/)
+    // The Actions secret is not the one this run reads, so the message must not lead with it.
+    assert.doesNotMatch(r.out, /sets it as an Actions secret/)
   })
 
   it('fails when PRIVATE_REPOS holds only separators', () => {
