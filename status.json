@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-12-12T20:32:44.433Z",
-  "renderedAt": "2026-12-12T20:32:44.433Z",
+  "generatedAt": "2026-12-12T22:32:06.885Z",
+  "renderedAt": "2026-12-12T22:32:06.885Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
       "openPrCount": 25,
-      "lapsedBacklogCount": 15,
+      "lapsedBacklogCount": 12,
       "noPrCount": 105,
       "idlePrCount": 6,
       "duplicatePrCount": 0,
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 5,
       "lapsedBacklogCount": 50,
       "noPrCount": 47,
       "idlePrCount": 1,
@@ -223,7 +223,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 5,
+          "ageDays": 6,
           "labels": [
             "hold"
           ],
@@ -1159,7 +1159,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 14,
+      "openPrCount": 15,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
       "idlePrCount": 11,
@@ -1312,11 +1312,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-12T20:32:44.433Z",
+    "measuredAt": "2026-12-12T22:32:06.885Z",
     "counts": {
       "pr": {
-        "total": 74,
-        "orphans": 29
+        "total": 77,
+        "orphans": 28
       },
       "session": null,
       "worktree": null,
@@ -1544,12 +1544,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 25,
+    "hiddenPrivate": 24,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-12T20:33:22.426Z",
+    "measuredAt": "2026-12-12T22:32:57.715Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
