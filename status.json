@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-12T14:32:16.701Z",
-  "renderedAt": "2026-12-12T14:32:16.701Z",
+  "generatedAt": "2026-12-12T16:33:22.188Z",
+  "renderedAt": "2026-12-12T16:33:22.188Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -22,9 +22,9 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 6,
-      "lapsedBacklogCount": 55,
+      "mainRed": false,
+      "openPrCount": 7,
+      "lapsedBacklogCount": 50,
       "noPrCount": 47,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 10,
       "noPrCount": 13,
       "idlePrCount": 2,
@@ -875,7 +875,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 5,
       "lapsedBacklogCount": 3,
       "noPrCount": 58,
       "idlePrCount": 3,
@@ -928,7 +928,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 1,
@@ -1017,7 +1017,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 7
+        "unreleasedDays": 8
       }
     },
     {
@@ -1053,6 +1053,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 13,
+          "title": "Row 1.403c: regenerate RESUME.md",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "c74d2087233d09f39dd93841eaa61fc09dc365d1",
+          "ci": "none",
+          "next": "hold: waits for gorfednet/gorfednet#9, which adds the reviewer. Nothing merges here before it.",
+          "author": "gorfednet"
+        },
         {
           "number": 9,
           "title": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
@@ -1147,7 +1159,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 15,
+      "openPrCount": 14,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
       "idlePrCount": 11,
@@ -1214,11 +1226,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-12T14:32:16.701Z",
+    "measuredAt": "2026-12-12T16:33:22.188Z",
     "counts": {
       "pr": {
-        "total": 71,
-        "orphans": 26
+        "total": 73,
+        "orphans": 27
       },
       "session": null,
       "worktree": null,
@@ -1229,6 +1241,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/gorfednet",
+        "ref": "#13",
+        "label": "Row 1.403c: regenerate RESUME.md",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1443,7 +1463,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-12T14:32:59.308Z",
+    "measuredAt": "2026-12-12T16:34:01.131Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
