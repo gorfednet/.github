@@ -9,7 +9,8 @@
 # Quota (16 November 2026): the owner's core quota is 5,000 an hour, shared by every session. Before any
 # live read the free `gh api rate_limit` is compared with the run's estimated cost plus 1,000, and both
 # numbers are printed; the run is refused when the quota cannot afford it (exit 3), and stopped when the
-# quota cannot be read at all, or the guard names no mode (exit 4). Exit 1 stays what it was: some repository was unreadable and the file
+# quota cannot be read at all, or the guard names no mode (exit 4). Exit 5: the report-issue search failed and every repository was read.
+# Exit 1 stays what it was: some repository was unreadable and the file
 # was still written. Test against a saved
 # status.json or a fake `gh`, never repeated live runs. Symlink ~/.local/bin/fleet-status to the copy in
 # the gates-main worktree (ship-bot advances it), never a working checkout.
@@ -66,7 +67,8 @@ node scripts/fleet-status.mjs --local --include-private --inventory --out "$work
 if [ -s "$work/status.json" ]; then
   # A full read becomes the next runs' branch lists. A carried run keeps the cache it came from, so the
   # 23 hours count from the read that made them.
-  if [ "$mode" = full ] && [ "$code" -eq 0 ]; then
+  # Exit 5 read every repository, so its branch lists are whole.
+  if [ "$mode" = full ] && { [ "$code" -eq 0 ] || [ "$code" -eq 5 ]; }; then
     mkdir -p "$cache" && chmod 700 "$cache" && cp "$work/status.json" "$cache/status.json.tmp" && chmod 600 "$cache/status.json.tmp" && mv "$cache/status.json.tmp" "$cache/status.json"
   fi
   node scripts/write-status-md.mjs --in "$work/status.json" --out "$work/STATUS.md"

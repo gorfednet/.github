@@ -195,12 +195,12 @@ jobs:
             --data-binary @"${digest}" "${NTFY_URL}"
 
       # The read's exit code, asserted last so the file and digest go out first.
-      - name: Every repository was readable
+      - name: Every repository and the issue search were readable
         if: ${{ !cancelled() }}
         env:
           CODE: ${{ steps.read.outputs.code }}
         run: |
           if [ "${CODE:-1}" != "0" ]; then
-            echo "::error::fleet-status could not read every repository (exit ${CODE:-unset}); see the unavailable rows in STATUS.md"
+            echo "::error::fleet-status could not read every repository or the issue search (exit ${CODE:-unset}); see the unavailable rows and Open report issues in STATUS.md"
             exit 1
           fi

@@ -9,7 +9,8 @@
  * backlog dates, the last successful deploy run, incident lines dated in the last
  * 7 days, dependabot pull requests that are red or unreviewed, and whether the
  * default branch is red, and the count of open Dependabot alerts past their target
- * (`alertsOverdue`, null when the alerts could not be read). `--local` adds the Mac rows (`local`: dirty clones,
+ * (`alertsOverdue`, null when the alerts could not be read). Fleet-wide, from one search: the open report
+ * issues (`reportIssues`, lib/reportIssues.mjs). `--local` adds the Mac rows (`local`: dirty clones,
  * clones behind origin, worktrees over 7 days, sessions idle over 24 h; `--no-fetch` skips the git fetch).
  * Hosted rows per repository: `idlePrs` (untouched over 3 days) and `duplicatePrs` (two open PRs naming one backlog id). `--from` reuses an earlier status.json for the
  * repositories (so --local can be added to a fresh copy without asking GitHub again).
@@ -19,7 +20,8 @@
  * keeps the full row (the local wrapper passes it; nothing it prints is published).
  *
  * Fails closed: a repository that cannot be read becomes a row with `unavailable`
- * set to the reason, and the process exits 1 after writing the file. Token:
+ * set to the reason, and the process exits 1 after writing the file. A failed issue
+ * search alone exits 5. Token:
  * FLEET_READ_TOKEN or GH_TOKEN.
  */
 import { execFile, execFileSync } from 'node:child_process'
@@ -37,6 +39,7 @@ import { LOCAL_COUNTS_SOURCE, readLocalCounts } from './lib/localCounts.mjs'
 import { collectPrCost } from './lib/prCost.mjs'
 import { fourCounts } from './lib/fourCounts.mjs'
 import { backlogFromStatus, buildInventory, collectHerdrJobs, collectSessions, collectWorktrees, fetchOpenPrs, planRows, summarizeInventory } from './lib/inventory.mjs'
+import { collectReportIssues } from './lib/reportIssues.mjs'
 import { claudeReviewVerdict } from './lib/reviewVerdict.mjs'
 
 const DAY = 86_400_000
@@ -429,6 +432,8 @@ export function redactRepo(full) {
     idlePrCount: full.idlePrs.length,
     duplicatePrCount: full.duplicatePrs.length,
     dependabotRedCount: full.dependabotRed,
+    // A count. The report-issue search is checked against it, then it is dropped.
+    ...(Number.isInteger(full.openIssueCount) ? { openIssueCount: full.openIssueCount } : {}),
     // A version number is not private; the fleet-wide check needs it from every row.
     kitVersion: full.kitVersion,
     // A private repository's redacted row keeps `archived: true`, so the flag is published for it too. The slug and the counts
@@ -604,6 +609,8 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     idlePrs: idlePrs(raw, now),
     duplicatePrs: backlog === null ? [] : duplicatePrs(raw, backlogIds(backlog)),
     lastDeploy: deploy,
+    // GitHub's count holds pull requests too. Past the list's limit of 100 the difference is unknown.
+    ...(Number.isInteger(repo.open_issues_count) && raw.length < 100 ? { openIssueCount: Math.max(0, repo.open_issues_count - raw.length) } : {}),
     // The sha is already read for the CI check; the four counts compare it with ship-bot's lastDeployedSha.
     mainSha,
     incidents7d: incidents,
@@ -638,6 +645,12 @@ export async function mapLimit(items, limit, fn) {
   }))
   return out
 }
+
+/** A repository's open issue count checks the search and is not part of the report: rows are written without it. */
+export const withoutIssueCounts = (rows) => rows.map(({ openIssueCount, ...row }) => row)
+
+/** 1: a repository was unreadable. 5: every repository was read and only the issue search failed. */
+export const exitCode = (failed, issues) => (failed > 0 ? 1 : issues?.measured === false ? 5 : 0)
 
 /**
  * The inventory (plan row 1.17). PRs come from one cached GraphQL search; backlog entries from the rows
@@ -790,10 +803,21 @@ if (isMain(import.meta.url)) {
     const counts = fetchLocalCounts(ghJson, { now: now.getTime() })
     if (counts) status.localCounts = counts
   }
+  // One search for the whole fleet (plan row 1.441). A --from run reads nothing, so it keeps the earlier list.
+  if (arg('--from')) {
+    const earlierIssues = JSON.parse(readFileSync(arg('--from'), 'utf8')).reportIssues
+    if (earlierIssues) status.reportIssues = earlierIssues
+  } else if (!arg('--only')) {
+    status.reportIssues = collectReportIssues(repos, { json: ghJson, now, dormant: status.dormant, includePrivate: process.argv.includes('--include-private') })
+    // A per-repository child keeps the count: it is how the parent gets it.
+    status.repos = withoutIssueCounts(repos)
+  }
   if (process.argv.includes('--inventory')) {
     status.inventory = collectInventory(status, { includePrivate: process.argv.includes('--include-private'), local: process.argv.includes('--local'), now })
   }
   writeFileSync(outPath, `${JSON.stringify(status, null, 2)}\n`)
   console.log(`fleet-status: ${repos.length} repositories, ${failed} unavailable -> ${outPath}`)
-  if (failed > 0) process.exit(1)
+  // Red after the file is written.
+  const code = exitCode(failed, status.reportIssues)
+  if (code !== 0) process.exit(code)
 }
