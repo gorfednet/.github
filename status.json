@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-12T12:39:14.461Z",
-  "renderedAt": "2026-12-12T12:39:14.461Z",
+  "generatedAt": "2026-12-12T14:32:16.701Z",
+  "renderedAt": "2026-12-12T14:32:16.701Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 20,
+      "openPrCount": 19,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
       "idlePrCount": 8,
@@ -187,7 +187,7 @@
         {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
-          "ageDays": 0,
+          "ageDays": 1,
           "labels": [],
           "draft": false,
           "review": "clean",
@@ -875,7 +875,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 6,
       "lapsedBacklogCount": 3,
       "noPrCount": 58,
       "idlePrCount": 3,
@@ -960,7 +960,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 5,
       "noPrCount": 11,
       "idlePrCount": 0,
@@ -1044,7 +1044,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 13
+        "unreleasedDays": 14
       },
       "alertsUnread": "alerts-off"
     },
@@ -1068,7 +1068,7 @@
         {
           "number": 8,
           "title": "README: link how the fleet runs",
-          "ageDays": 20,
+          "ageDays": 21,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1147,7 +1147,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 16,
+      "openPrCount": 15,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
       "idlePrCount": 11,
@@ -1214,11 +1214,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-12T12:39:14.461Z",
+    "measuredAt": "2026-12-12T14:32:16.701Z",
     "counts": {
       "pr": {
-        "total": 75,
-        "orphans": 28
+        "total": 71,
+        "orphans": 26
       },
       "session": null,
       "worktree": null,
@@ -1438,12 +1438,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 25,
+    "hiddenPrivate": 23,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-12T12:39:53.653Z",
+    "measuredAt": "2026-12-12T14:32:59.308Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
