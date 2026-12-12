@@ -33,6 +33,15 @@
  *                                index is followed. Defaults to sitemap.xml.
  *     [--min-words 150]          visible words below this fail
  *     [--allow-thin <path>]      repeatable; a URL path that may be short
+ *     [--slashless-dirs]         the server answers /x with 200 from
+ *                                x/index.html (nginx `try_files $uri/index.html`).
+ *                                Without it, a 301 to /x/ is assumed. /x/ still
+ *                                passes too, and x/index.html is read even when
+ *                                x.html exists. The build output cannot show
+ *                                which is true: confirm the 200 with a request
+ *                                that does not follow redirects, and run the
+ *                                live half (expect-sitemap), which fails a
+ *                                listed URL that redirects.
  *     [--json]                   print the result as JSON
  */
 import { createHash } from 'node:crypto'
@@ -49,7 +58,7 @@ function die(message) {
 }
 
 function parseArgs(argv) {
-  const args = { root: null, origin: null, sitemaps: [], minWords: 150, allowThin: [], json: false }
+  const args = { root: null, origin: null, sitemaps: [], minWords: 150, allowThin: [], slashlessDirs: false, json: false }
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i]
     const next = () => {
@@ -67,6 +76,7 @@ function parseArgs(argv) {
         die(`--min-words wants a whole number, got ${JSON.stringify(raw)}.`)
       }
     } else if (flag === '--allow-thin') args.allowThin.push(next())
+    else if (flag === '--slashless-dirs') args.slashlessDirs = true
     else if (flag === '--json') args.json = true
     else rejectUnknownArgument(TOOL, flag)
   }
@@ -166,6 +176,9 @@ const hashOfFile = (name) => {
 const notFoundHash = hashOfFile('404.html')
 const homeHash = hashOfFile('index.html')
 
+/** Listed URLs that passed only on the --slashless-dirs claim; reported, so it is never silent. */
+let slashless = 0
+
 const allowThin = new Set(args.allowThin.map((p) => p.replace(/\/+$/, '') || '/'))
 
 for (const { loc } of pageLocs) {
@@ -196,10 +209,13 @@ for (const { loc } of pageLocs) {
   } else if (isFile(join(root, relative))) {
     // Listed with its extension (/about.html): nginx's `try_files $uri` serves the file itself.
     file = join(root, relative)
+  } else if (args.slashlessDirs && isFile(asIndex)) {
+    file = asIndex
+    slashless += 1
   } else if (isFile(asFile)) {
     file = asFile
   } else if (isFile(asIndex)) {
-    fail(loc, 'slash', `${loc} has no trailing slash but the build only has ${stem}/index.html. nginx answers it with a 301 to ${loc}/, and a canonical without the slash sends the reader back: a redirect loop. List ${loc}/ and make the canonical match.`)
+    fail(loc, 'slash', `${loc} has no trailing slash but the build only has ${stem}/index.html. nginx answers it with a 301 to ${loc}/, and a canonical without the slash sends the reader back: a redirect loop. List ${loc}/ and make the canonical match. If "curl -I ${loc}" answers 200, pass --slashless-dirs (gate input sitemap-slashless-dirs).`)
     continue
   }
   if (!file) {
@@ -245,26 +261,27 @@ for (const { loc } of pageLocs) {
 const result = {
   ok: problems.length === 0,
   checked: pageLocs.length,
+  slashless,
   sitemaps: [...seenSitemaps],
   problems,
 }
 
+// process.exitCode, not process.exit(): exiting cuts a large piped report short.
+process.exitCode = result.ok ? 0 : 1
+
 if (args.json) {
   console.log(JSON.stringify(result, null, 2))
-  process.exit(result.ok ? 0 : 1)
-}
-
-if (!result.ok) {
+} else if (!result.ok) {
   console.error(`\n✗ ${TOOL}: ${problems.length} problem(s) across ${pageLocs.length} listed URL(s):\n`)
   for (const problem of problems) console.error(`  [${problem.rule}] ${problem.message}`)
   console.error(
     '\n  A sitemap answering 200 is only the envelope (V76). The page at each address\n' +
       '  has to be canonical, indexable and substantive (V77).\n',
   )
-  process.exit(1)
+} else {
+  console.log(
+    `✓ sitemap pages: ${pageLocs.length} URL(s) from ${[...seenSitemaps].join(', ')}, each self-canonical, indexable, ` +
+      `unredirected, over ${minWords} words, and not the 404 or home page` +
+      (args.slashlessDirs ? ` (${slashless} passed on --slashless-dirs)` : ''),
+  )
 }
-
-console.log(
-  `✓ sitemap pages: ${pageLocs.length} URL(s) from ${[...seenSitemaps].join(', ')}, each self-canonical, indexable, ` +
-    `unredirected, over ${minWords} words, and not the 404 or home page`,
-)
