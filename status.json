@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-12T00:53:46.827Z",
-  "renderedAt": "2026-12-12T00:53:46.827Z",
+  "generatedAt": "2026-12-12T02:37:03.454Z",
+  "renderedAt": "2026-12-12T02:37:03.454Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 18,
+      "openPrCount": 20,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
       "idlePrCount": 9,
@@ -24,7 +24,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 4,
-      "lapsedBacklogCount": 56,
+      "lapsedBacklogCount": 55,
       "noPrCount": 47,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -39,9 +39,9 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 10,
-      "noPrCount": 11,
+      "noPrCount": 13,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -57,7 +57,7 @@
       "mainRed": false,
       "openPrCount": 0,
       "lapsedBacklogCount": 1,
-      "noPrCount": 4,
+      "noPrCount": 5,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -73,7 +73,7 @@
       "mainRed": false,
       "openPrCount": 1,
       "lapsedBacklogCount": 3,
-      "noPrCount": 4,
+      "noPrCount": 5,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -105,7 +105,7 @@
       "mainRed": false,
       "openPrCount": 2,
       "lapsedBacklogCount": 0,
-      "noPrCount": 7,
+      "noPrCount": 8,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
@@ -377,6 +377,10 @@
         {
           "branch": "push-guard-hook-1-30f",
           "ahead": 32
+        },
+        {
+          "branch": "row-1-375-break",
+          "ahead": 1
         },
         {
           "branch": "row-2-19a",
@@ -842,11 +846,11 @@
         },
         {
           "number": 382,
-          "idleDays": 4
+          "idleDays": 5
         },
         {
           "number": 368,
-          "idleDays": 4
+          "idleDays": 5
         }
       ],
       "duplicatePrs": [],
@@ -873,7 +877,7 @@
       "mainRed": false,
       "openPrCount": 5,
       "lapsedBacklogCount": 3,
-      "noPrCount": 55,
+      "noPrCount": 58,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -917,7 +921,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 52
+        "unreleasedDays": 53
       }
     },
     {
@@ -1078,6 +1082,18 @@
         {
           "branch": "chore/profile-drop-public-repo-links",
           "ahead": 1
+        },
+        {
+          "branch": "drain/gorfednet-music",
+          "ahead": 2
+        },
+        {
+          "branch": "drain/music-site",
+          "ahead": 2
+        },
+        {
+          "branch": "drain/profile-buyer",
+          "ahead": 1
         }
       ],
       "lapsedBacklog": [],
@@ -1085,11 +1101,11 @@
       "idlePrs": [
         {
           "number": 9,
-          "idleDays": 4
+          "idleDays": 5
         },
         {
           "number": 8,
-          "idleDays": 4
+          "idleDays": 5
         }
       ],
       "duplicatePrs": [],
@@ -1133,7 +1149,7 @@
       "mainRed": false,
       "openPrCount": 14,
       "lapsedBacklogCount": 0,
-      "noPrCount": 34,
+      "noPrCount": 35,
       "idlePrCount": 11,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -1149,8 +1165,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-11T02:38:29.386Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-12T02:37:03.454Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1198,11 +1214,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-12T00:53:46.827Z",
+    "measuredAt": "2026-12-12T02:37:03.454Z",
     "counts": {
       "pr": {
-        "total": 68,
-        "orphans": 27
+        "total": 71,
+        "orphans": 30
       },
       "session": null,
       "worktree": null,
@@ -1422,12 +1438,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 24,
+    "hiddenPrivate": 27,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-12T00:54:25.129Z",
+    "measuredAt": "2026-12-12T02:38:21.563Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
