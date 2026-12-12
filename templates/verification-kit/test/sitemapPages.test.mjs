@@ -110,6 +110,27 @@ describe('check-sitemap-pages', () => {
     assert.match(result.stderr, /\[slash\] .*301/)
   })
 
+  it('passes a slashless loc under --slashless-dirs, when the server answers /x with x/index.html', () => {
+    const dir = site(about({ canonical: `${ORIGIN}/about` }), { sitemap: urlset(`${ORIGIN}/about`) })
+    const result = run(dir, ['--slashless-dirs'])
+    assert.equal(result.status, 0, result.stderr)
+    // Near miss: the same build on a server that 301s /about to /about/ (the default).
+    const strict = run(dir)
+    assert.equal(strict.status, 1)
+    assert.match(strict.stderr, /\[slash\] .*301/)
+  })
+
+  // Near miss: the flag says how a directory is served. It excuses neither a
+  // slash added to a flat page nor a page whose canonical is the other form.
+  it('still fails the wrong form under --slashless-dirs', () => {
+    const flat = site({ 'pricing.html': page({ canonical: `${ORIGIN}/pricing/` }) }, { sitemap: urlset(`${ORIGIN}/pricing/`) })
+    assert.match(run(flat, ['--slashless-dirs']).stderr, /\[slash\]/)
+    const slashed = site(about(), { sitemap: urlset(`${ORIGIN}/about`) })
+    const result = run(slashed, ['--slashless-dirs'])
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /\[canonical\]/)
+  })
+
   it('fails a loc with the slash when only x.html exists', () => {
     const dir = site({ 'pricing.html': page({ canonical: `${ORIGIN}/pricing/` }) }, { sitemap: urlset(`${ORIGIN}/pricing/`) })
     const result = run(dir)
@@ -231,6 +252,14 @@ describe('check-sitemap-pages', () => {
     const result = run(dir)
     assert.equal(result.status, 1)
     assert.match(result.stderr, /\[noindex\]/)
+  })
+
+  // process.exit() after a large write cut piped output at the pipe buffer.
+  it('prints the whole JSON report when it is larger than a pipe buffer', () => {
+    const locs = Array.from({ length: 800 }, (_, i) => `${ORIGIN}/ghost-${i}/`)
+    const result = run(site({}, { sitemap: urlset(...locs) }), ['--json'])
+    assert.equal(result.status, 1)
+    assert.equal(JSON.parse(result.stdout).problems.length, 800)
   })
 
   it('prints JSON with --json', () => {

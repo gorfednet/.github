@@ -1057,7 +1057,9 @@ canonicalized to the home page. anal0g's `/legal/` was a meta-refresh stub.
    path is allow-listed with a reason); and is not byte-for-byte the 404 page or
    the home page under another address.
 2. The listed URL is in the form the server answers 200 to. A directory page is
-   listed with its slash, a flat page without.
+   listed with its slash, a flat page without. A server that answers `/x` with
+   200 from `x/index.html` lists `/x`, and its checker run says so with
+   `--slashless-dirs`.
 3. A made-up URL and the error pages requested by name (`/404.html`, `/500.html`)
    answer 404, and `www` redirects to the apex with a 301 or 308.
 4. No rule looks for "not found" wording. A good page can say it and a bad page
