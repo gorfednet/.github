@@ -226,6 +226,7 @@ describe('verification-gate composite action', () => {
           'inputs.sitemap-files': '',
           'inputs.sitemap-allow-thin': '',
           'inputs.sitemap-min-words': '',
+          'inputs.sitemap-slashless-dirs': '',
           'inputs.source-dirs': '',
           'inputs.allow-machine-paths': '',
           'inputs.backlog': 'docs/backlog.json',
@@ -403,6 +404,7 @@ describe('verification-gate composite action', () => {
           'inputs.sitemap-files': 'sitemap.xml en/sitemap.xml',
           'inputs.sitemap-allow-thin': '/legal /contact',
           'inputs.sitemap-min-words': '80',
+          'inputs.sitemap-slashless-dirs': 'true',
         },
       )
       assert.equal(code, 0, output)
@@ -419,11 +421,22 @@ describe('verification-gate composite action', () => {
       )
       assert.equal(code, 0, output)
       assert.match(output, /CHECKER RAN --root\|dist\|--origin\|https:\/\/example\.test/)
-      assert.doesNotMatch(output, /--sitemap|--allow-thin|--min-words/)
+      assert.doesNotMatch(output, /--sitemap|--allow-thin|--min-words|--slashless-dirs/)
+      assert.match(
+        runWith('Sitemap lists only pages worth indexing', 'console.log(process.argv.slice(2).join("|"))\n', {
+          'inputs.sitemap-slashless-dirs': 'true',
+        }).output,
+        /^--slashless-dirs\|--root/m,
+      )
+      const bad = runWith('Sitemap lists only pages worth indexing', 'console.log("CHECKER RAN")\n', {
+        'inputs.sitemap-slashless-dirs': 'yes',
+      })
+      assert.equal(bad.code, 1, bad.output)
+      assert.doesNotMatch(bad.output, /CHECKER RAN/)
     })
 
     it('fails when a sitemap input is set but sitemap-origin is empty, and does not run the checker', () => {
-      for (const input of ['sitemap-files', 'sitemap-allow-thin', 'sitemap-min-words']) {
+      for (const input of ['sitemap-files', 'sitemap-allow-thin', 'sitemap-min-words', 'sitemap-slashless-dirs']) {
         const { code, output } = runWith(
           'Sitemap lists only pages worth indexing',
           'console.log("CHECKER RAN")\n',
@@ -435,10 +448,10 @@ describe('verification-gate composite action', () => {
       }
     })
 
-    it('runs the sitemap step when any of the four sitemap inputs is set, and for no caller that sets none', () => {
+    it('runs the sitemap step when any sitemap input is set, and for no caller that sets none', () => {
       const guard = text.match(/- name: Sitemap lists only pages worth indexing\n\s+if: (.*)\n/)
       assert.ok(guard, 'sitemap step has no if:')
-      for (const input of ['sitemap-origin', 'sitemap-files', 'sitemap-allow-thin', 'sitemap-min-words']) {
+      for (const input of ['sitemap-origin', 'sitemap-files', 'sitemap-allow-thin', 'sitemap-min-words', 'sitemap-slashless-dirs']) {
         assert.ok(guard[1].includes(`inputs.${input} != ''`), `${input} does not opt the step in`)
       }
       assert.ok(!guard[1].includes('inputs.publish-root'), 'publish-root alone must not opt a caller in')

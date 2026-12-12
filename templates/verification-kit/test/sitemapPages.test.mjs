@@ -114,10 +114,28 @@ describe('check-sitemap-pages', () => {
     const dir = site(about({ canonical: `${ORIGIN}/about` }), { sitemap: urlset(`${ORIGIN}/about`) })
     const result = run(dir, ['--slashless-dirs'])
     assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /1 passed on --slashless-dirs/)
     // Near miss: the same build on a server that 301s /about to /about/ (the default).
     const strict = run(dir)
     assert.equal(strict.status, 1)
     assert.match(strict.stderr, /\[slash\] .*301/)
+  })
+
+  it('still passes the slash form under --slashless-dirs, and counts nothing on the flag', () => {
+    const dir = site(about(), { sitemap: urlset(`${ORIGIN}/about/`) })
+    const result = run(dir, ['--slashless-dirs'])
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /0 passed on --slashless-dirs/)
+  })
+
+  it('reads x/index.html, not x.html, for /x under --slashless-dirs', () => {
+    const files = {
+      ...about({ canonical: `${ORIGIN}/about`, robots: 'noindex' }),
+      'about.html': page({ canonical: `${ORIGIN}/about` }),
+    }
+    const dir = site(files, { sitemap: urlset(`${ORIGIN}/about`) })
+    assert.match(run(dir, ['--slashless-dirs']).stderr, /\[noindex\]/)
+    assert.equal(run(dir).status, 0)
   })
 
   // Near miss: the flag says how a directory is served. It excuses neither a
@@ -254,7 +272,9 @@ describe('check-sitemap-pages', () => {
     assert.match(result.stderr, /\[noindex\]/)
   })
 
-  // process.exit() after a large write cut piped output at the pipe buffer.
+  // process.exit() after a large write cut piped output at the pipe buffer. That
+  // happens where pipe writes are asynchronous (macOS); Linux writes them
+  // synchronously, so CI cannot turn this one red.
   it('prints the whole JSON report when it is larger than a pipe buffer', () => {
     const locs = Array.from({ length: 800 }, (_, i) => `${ORIGIN}/ghost-${i}/`)
     const result = run(site({}, { sitemap: urlset(...locs) }), ['--json'])

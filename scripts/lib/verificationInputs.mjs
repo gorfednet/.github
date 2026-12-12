@@ -182,6 +182,14 @@ export const VERIFICATION_INPUTS = {
         type: string
         default: ""`,
 
+  'sitemap-slashless-dirs': `      sitemap-slashless-dirs:
+        description: >-
+          "true" when the server answers /x with 200 from x/index.html
+          (--slashless-dirs). Set expect-sitemap on the live healthcheck too.
+        required: false
+        type: string
+        default: ""`,
+
   'privacy-date-config': `      privacy-date-config:
         description: >-
           Path to the site's privacy-date config (JSON). Opts the site in to
@@ -249,6 +257,7 @@ export const GATE_ARGUMENTS = {
   'sitemap-files': 'sitemap-files',
   'sitemap-allow-thin': 'sitemap-allow-thin',
   'sitemap-min-words': 'sitemap-min-words',
+  'sitemap-slashless-dirs': 'sitemap-slashless-dirs',
   'privacy-date-config': 'privacy-date-config',
   'footer-align-config': 'footer-align-config',
   'require-ai-use-spec': 'require-ai-use-spec',

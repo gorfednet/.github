@@ -618,6 +618,14 @@
       "replace": "} else if (canonicals[0].replace(/\\/+$/, '') !== loc.replace(/\\/+$/, '')) {"
     },
     {
+      "id": "sitemap-slashless-on-by-default",
+      "guards": "A slashless directory URL passes only when the site declares --slashless-dirs. On by default, the /x/ and /x redirect loop (V77) passes on every server that 301s.",
+      "command": "node --test 'templates/verification-kit/test/sitemapPages.test.mjs'",
+      "file": "templates/verification-kit/bin/check-sitemap-pages.mjs",
+      "find": "} else if (args.slashlessDirs && isFile(asIndex)) {",
+      "replace": "} else if (isFile(asIndex)) {"
+    },
+    {
       "id": "rules-drift-excuses-everything-retired",
       "guards": "check-rules-drift fails on a retired term in a rule, skill, agent or memory file. Excusing every line that names a retired term turns the guard into a list of files it read and nothing else (plan row 5.4).",
       "command": "node --test 'test/rulesDrift.test.mjs'",

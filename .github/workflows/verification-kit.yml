@@ -82,11 +82,11 @@ jobs:
       # One TAP run gives the kit suite's result and its executed count
       # (plan row 1.219). The counts come from node:test's own summary, never a
       # grep of `ok` lines, and the same script runs the other suites in
-      # tool-tests.yml. Floor: 5 under the 611 tests a real run reports
+      # tool-tests.yml. Floor: 5 under the 613 tests a real run reports
       # (29 files). An empty glob, a failure, a cancel or a todo fails it.
       - name: Unit and behavioural tests
         if: ${{ !cancelled() }}
-        run: bash scripts/ci-tool-tests.sh templates/verification-kit 606 0
+        run: bash scripts/ci-tool-tests.sh templates/verification-kit 608 0
 
       # No workflow here may install Playwright without an exact version (plan row 1.250).
       - name: Playwright installs are pinned
