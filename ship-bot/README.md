@@ -336,7 +336,8 @@ Every site deploys through the bot, in observation first (`live` false: the log 
 | 4thcltr.com | `deploy`, observation, release tags | **Mon 23 Nov**, if the release-tag change (below) lands by Thu 19 Nov | `make deploy` refuses any HEAD that is not on an exact release tag; the bot tags the merge commit it deploys |
 | bindercurve.com | `merge-only`, no deploy | not before the 1.0 plan (week of 2 Feb 2027) | release hold; it deploys through its own release workflow |
 | assess, career-portfolio, .github | `merge-only` | stay merge-only | not websites: assess is a command-line engine with no published site, career-portfolio a tool, .github the fleet's shared CI |
-| intake, propose | no row yet | when each has a pull-request CI and a deploy command | services with no site-deploy path and no DNS yet; a row needs `expectedChecks`, and these two have no CI posted to sample |
+| intake | `deploy` on merge (row 1.104); observation once the owner applies its patch | after the owner moves the host to intake's release route, records that deploy and the log shows a would-deploy line | a service with its own deploy script, which smokes the live health route and rolls back; a merge that changes its container, network or timer files pauses for the owner |
+| propose | `merge-only` | stays merge-only | a command-line tool, not a website |
 
 Each flip needs all of this, read from the log and `--validate`, not remembered:
 
