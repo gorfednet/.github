@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-11T22:32:30.201Z",
-  "renderedAt": "2026-12-11T22:32:30.201Z",
+  "generatedAt": "2026-12-12T00:53:46.827Z",
+  "renderedAt": "2026-12-12T00:53:46.827Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 15,
+      "openPrCount": 18,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
       "idlePrCount": 9,
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 56,
       "noPrCount": 47,
       "idlePrCount": 1,
@@ -237,7 +237,7 @@
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
-          "ageDays": 7,
+          "ageDays": 8,
           "labels": [
             "hold"
           ],
@@ -872,7 +872,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 5,
-      "lapsedBacklogCount": 2,
+      "lapsedBacklogCount": 3,
       "noPrCount": 55,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
@@ -1198,11 +1198,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-11T22:32:30.201Z",
+    "measuredAt": "2026-12-12T00:53:46.827Z",
     "counts": {
       "pr": {
-        "total": 64,
-        "orphans": 25
+        "total": 68,
+        "orphans": 27
       },
       "session": null,
       "worktree": null,
@@ -1422,12 +1422,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 22,
+    "hiddenPrivate": 24,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-11T22:33:18.494Z",
+    "measuredAt": "2026-12-12T00:54:25.129Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
