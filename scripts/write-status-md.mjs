@@ -246,12 +246,14 @@ export function renderReportIssues(status) {
     out.push('| Label | Age | Repository | Issue |', '|---|---|---|---|')
     for (const i of r.issues) {
       const label = `${i.problem ? `**${i.problem}** ` : ''}${cell(i.label ?? '')}`.trim()
-      const repo = i.slug === null ? 'not in this report' : short(i.slug)
+      const repo = i.slug === null ? 'not named' : short(i.slug)
       const issue = i.number === null ? '' : `[#${i.number}](https://github.com/${i.slug}/issues/${i.number}) ${cell(i.title)}`
       out.push(`| ${label} | ${i.ageDays === null ? 'not read' : `${i.ageDays} d`} | ${repo} | ${issue} |`)
     }
     out.push('')
   }
+  if (r.issues.some((i) => i.slug === null)) out.push('Not named: a private or unlisted repository. `fleet-status` on the Mac names it.', '')
+  out.push('Only repositories in this report are checked against their issue counts.', '')
   if (r.gaps.length > 0) out.push('Gaps:', '', ...r.gaps.map((g) => `- ${g}`), '')
   return out.join('\n')
 }

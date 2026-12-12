@@ -20,8 +20,8 @@
  * keeps the full row (the local wrapper passes it; nothing it prints is published).
  *
  * Fails closed: a repository that cannot be read becomes a row with `unavailable`
- * set to the reason, and the process exits 1 after writing the file, as it does when
- * the issue search fails. Token:
+ * set to the reason, and the process exits 1 after writing the file. A failed issue
+ * search alone exits 5. Token:
  * FLEET_READ_TOKEN or GH_TOKEN.
  */
 import { execFile, execFileSync } from 'node:child_process'
@@ -432,7 +432,7 @@ export function redactRepo(full) {
     idlePrCount: full.idlePrs.length,
     duplicatePrCount: full.duplicatePrs.length,
     dependabotRedCount: full.dependabotRed,
-    // A count. The report-issue search is checked against it.
+    // A count. The report-issue search is checked against it, then it is dropped.
     ...(Number.isInteger(full.openIssueCount) ? { openIssueCount: full.openIssueCount } : {}),
     // A version number is not private; the fleet-wide check needs it from every row.
     kitVersion: full.kitVersion,
@@ -646,6 +646,12 @@ export async function mapLimit(items, limit, fn) {
   return out
 }
 
+/** A repository's open issue count checks the search and is not part of the report: rows are written without it. */
+export const withoutIssueCounts = (rows) => rows.map(({ openIssueCount, ...row }) => row)
+
+/** 1: a repository was unreadable. 5: every repository was read and only the issue search failed. */
+export const exitCode = (failed, issues) => (failed > 0 ? 1 : issues?.measured === false ? 5 : 0)
+
 /**
  * The inventory (plan row 1.17). PRs come from one cached GraphQL search; backlog entries from the rows
  * above; sessions, worktrees and Herdr jobs only on a run that looked at the Mac. Anything that could not
@@ -802,13 +808,16 @@ if (isMain(import.meta.url)) {
     const earlierIssues = JSON.parse(readFileSync(arg('--from'), 'utf8')).reportIssues
     if (earlierIssues) status.reportIssues = earlierIssues
   } else if (!arg('--only')) {
-    status.reportIssues = collectReportIssues(repos, { json: ghJson, now, dormant: status.dormant })
+    status.reportIssues = collectReportIssues(repos, { json: ghJson, now, dormant: status.dormant, includePrivate: process.argv.includes('--include-private') })
+    // A per-repository child keeps the count: it is how the parent gets it.
+    status.repos = withoutIssueCounts(repos)
   }
   if (process.argv.includes('--inventory')) {
     status.inventory = collectInventory(status, { includePrivate: process.argv.includes('--include-private'), local: process.argv.includes('--local'), now })
   }
   writeFileSync(outPath, `${JSON.stringify(status, null, 2)}\n`)
   console.log(`fleet-status: ${repos.length} repositories, ${failed} unavailable -> ${outPath}`)
-  // A search that failed goes red like an unreadable repository, after the file is written.
-  if (failed > 0 || status.reportIssues?.measured === false) process.exit(1)
+  // Red after the file is written.
+  const code = exitCode(failed, status.reportIssues)
+  if (code !== 0) process.exit(code)
 }

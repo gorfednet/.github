@@ -55,6 +55,17 @@ describe('status.json schema', () => {
   })
 })
 
+describe('status.json schema: report issues (plan row 1.441)', () => {
+  const issue = { slug: null, number: null, title: null, label: 'kit-drift', problem: null, ageDays: 3 }
+  const withIssues = (reportIssues) => ({ generatedAt: 'x', renderedAt: 'x', repos: [], reportIssues })
+
+  it('accepts a measured list and an unmeasured one, and refuses an unknown field', () => {
+    assert.deepEqual(validate(withIssues({ measured: true, issues: [issue], gaps: ['g'] }), schema), [])
+    assert.deepEqual(validate(withIssues({ measured: false, why: 'the issue search failed', issues: [], gaps: [] }), schema), [])
+    assert.equal(validate(withIssues({ measured: true, issues: [{ ...issue, body: 'x' }], gaps: [] }), schema).length, 1)
+  })
+})
+
 describe('status.json schema: installed tools', () => {
   const withTools = (list) => ({ ...structuredClone(fixture), local: { ...structuredClone(fixture).local, installedTools: list } })
   it('accepts an aggregate finding with items and an ahead finding (plan row 1.18)', () => {

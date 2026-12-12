@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
-import { collectRepo, redactRepo } from '../scripts/fleet-status.mjs'
+import { collectRepo, exitCode, redactRepo, withoutIssueCounts } from '../scripts/fleet-status.mjs'
 import { collectReportIssues, reportIssues, searchOpenIssues } from '../scripts/lib/reportIssues.mjs'
 import { render, renderReportIssues } from '../scripts/write-status-md.mjs'
 
@@ -36,11 +36,12 @@ describe('report issues', () => {
     assert.deepEqual(got.gaps, [])
   })
 
-  it('keeps number and title only for a public, readable repository', () => {
+  it('names a repository only when its row is public and readable', () => {
     const got = read()
     const text = JSON.stringify(got)
     assert.doesNotMatch(text, /SECRET-TITLE|SECRET-LABEL|SECRET-UNLISTED/)
     assert.equal(got.issues.find((i) => i.label === 'seed-freshness').number, 12)
+    assert.doesNotMatch(JSON.stringify(got.issues), /o\/secret/)
     assert.equal(got.issues.find((i) => i.label === 'kit-drift').number, null)
     assert.equal(got.issues.find((i) => i.label === 'worker-health').slug, null)
     const unread = read(pages, [{ slug: 'o/public', unavailable: 'unreadable' }, rows[1]])
@@ -58,6 +59,24 @@ describe('report issues', () => {
     assert.deepEqual(read(pages, [{ slug: 'o/gone', archived: true, openIssueCount: 2 }]).gaps, [])
   })
 
+  it('names everything in a run that keeps its output on the Mac', () => {
+    const got = read(pages, rows, { includePrivate: true })
+    assert.deepEqual(got.issues.find((i) => i.label === 'kit-drift'), { slug: 'o/secret', number: 71, title: 'SECRET-TITLE drift', label: 'kit-drift', problem: null, ageDays: 10 })
+    assert.equal(got.issues.find((i) => i.label === 'worker-health').slug, 'o/SECRET-UNLISTED')
+  })
+
+  it('publishes no private repository\'s issue count', () => {
+    assert.deepEqual(read(pages, [{ slug: 'o/blind', redacted: true, openIssueCount: 7 }]).gaps, ['o/blind: the search returned fewer open issues than GitHub counts'])
+    assert.deepEqual(withoutIssueCounts([{ slug: 'o/a', openIssueCount: 7 }]), [{ slug: 'o/a' }])
+  })
+
+  it('exits 1 for an unreadable repository and 5 for a failed search alone', () => {
+    assert.equal(exitCode(0, { measured: true }), 0)
+    assert.equal(exitCode(0, undefined), 0)
+    assert.equal(exitCode(0, { measured: false }), 5)
+    assert.equal(exitCode(1, { measured: false }), 1)
+  })
+
   it('says "not measured" when the search fails, never "none", and prints no error text', () => {
     const logged = []
     const got = collectReportIssues(rows, { json: () => { throw Object.assign(new Error('x'), { stderr: 'HTTP 403: API rate limit exceeded for SECRET' }) }, now, log: (l) => logged.push(l) })
@@ -73,7 +92,8 @@ describe('report issues', () => {
     const md = render(status)
     assert.match(md, /## Open report issues/)
     assert.match(md, /\| seed-freshness \| 12 d \| o\/public \| \[#12\]\(https:\/\/github\.com\/o\/public\/issues\/12\) Committed seeds are past the freshness budget \|/)
-    assert.match(md, /\| kit-drift \| 10 d \| o\/secret \|  \|/)
+    assert.match(md, /\| kit-drift \| 10 d \| not named \|  \|/)
+    assert.match(md, /`fleet-status` on the Mac names it/)
     assert.match(md, /\| \*\*unknown label\*\* brand-new-report \| 2 d \|/)
     assert.match(md, /\| \*\*no label\*\* \| 1 d \|/)
   })
