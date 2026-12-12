@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-12T04:36:46.712Z",
-  "renderedAt": "2026-12-12T04:36:46.712Z",
+  "generatedAt": "2026-12-12T06:43:15.323Z",
+  "renderedAt": "2026-12-12T06:43:15.323Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 20,
+      "openPrCount": 17,
       "lapsedBacklogCount": 18,
       "noPrCount": 105,
       "idlePrCount": 9,
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 55,
       "noPrCount": 47,
       "idlePrCount": 1,
@@ -138,7 +138,7 @@
       "openPrCount": 4,
       "lapsedBacklogCount": 5,
       "noPrCount": 25,
-      "idlePrCount": 4,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.88.0",
@@ -1214,11 +1214,11 @@
     }
   },
   "inventory": {
-    "measuredAt": "2026-12-12T04:36:46.712Z",
+    "measuredAt": "2026-12-12T06:43:15.323Z",
     "counts": {
       "pr": {
-        "total": 70,
-        "orphans": 28
+        "total": 66,
+        "orphans": 26
       },
       "session": null,
       "worktree": null,
@@ -1438,12 +1438,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 25,
+    "hiddenPrivate": 23,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-12T04:37:29.047Z",
+    "measuredAt": "2026-12-12T06:44:03.248Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
