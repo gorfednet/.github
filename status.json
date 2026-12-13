@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-13T16:33:48.916Z",
-  "renderedAt": "2026-12-13T16:33:48.916Z",
+  "generatedAt": "2026-12-13T18:35:50.934Z",
+  "renderedAt": "2026-12-13T18:35:50.934Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -39,7 +39,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 10,
       "noPrCount": 13,
       "idlePrCount": 2,
@@ -184,6 +184,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 419,
+          "title": "Row 1.459: lift ws past its high advisory",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "0c94409ba1e6476181446630391695711d3c8197",
+          "ci": "pending",
+          "next": "Merge once CI, the review and the R2 read are clean.",
+          "author": "gorfednet"
+        },
         {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
@@ -880,7 +892,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 11,
       "lapsedBacklogCount": 3,
       "noPrCount": 58,
       "idlePrCount": 3,
@@ -1164,7 +1176,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 16,
+      "openPrCount": 15,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
       "idlePrCount": 11,
@@ -1317,11 +1329,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-13T16:33:48.916Z",
+    "measuredAt": "2026-12-13T18:35:50.934Z",
     "counts": {
       "pr": {
-        "total": 62,
-        "orphans": 22
+        "total": 66,
+        "orphans": 25
       },
       "session": null,
       "worktree": null,
@@ -1549,13 +1561,13 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 18,
+    "hiddenPrivate": 21,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-13T16:34:22.332Z",
-    "branches": 59,
+    "measuredAt": "2026-12-13T18:36:29.078Z",
+    "branches": 60,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
