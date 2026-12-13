@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-13T12:39:21.882Z",
-  "renderedAt": "2026-12-13T12:39:21.882Z",
+  "generatedAt": "2026-12-13T14:32:12.911Z",
+  "renderedAt": "2026-12-13T14:32:12.911Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 9,
       "lapsedBacklogCount": 8,
       "noPrCount": 105,
       "idlePrCount": 6,
@@ -23,8 +23,8 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
-      "lapsedBacklogCount": 55,
+      "openPrCount": 3,
+      "lapsedBacklogCount": 54,
       "noPrCount": 47,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -187,7 +187,7 @@
         {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [],
           "draft": false,
           "review": "clean",
@@ -880,7 +880,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 10,
       "lapsedBacklogCount": 3,
       "noPrCount": 58,
       "idlePrCount": 3,
@@ -1049,7 +1049,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 14
+        "unreleasedDays": 15
       },
       "alertsUnread": "alerts-off"
     },
@@ -1085,7 +1085,7 @@
         {
           "number": 8,
           "title": "README: link how the fleet runs",
-          "ageDays": 21,
+          "ageDays": 22,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1255,7 +1255,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 2
+        "ageDays": 3
       },
       {
         "slug": null,
@@ -1287,7 +1287,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 26
+        "ageDays": 27
       },
       {
         "slug": null,
@@ -1295,7 +1295,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 19
+        "ageDays": 20
       },
       {
         "slug": null,
@@ -1303,7 +1303,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 19
+        "ageDays": 20
       },
       {
         "slug": null,
@@ -1311,17 +1311,17 @@
         "title": null,
         "label": "worker-health",
         "problem": null,
-        "ageDays": 34
+        "ageDays": 35
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-13T12:39:21.882Z",
+    "measuredAt": "2026-12-13T14:32:12.911Z",
     "counts": {
       "pr": {
-        "total": 64,
-        "orphans": 22
+        "total": 61,
+        "orphans": 20
       },
       "session": null,
       "worktree": null,
@@ -1549,12 +1549,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 18,
+    "hiddenPrivate": 16,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-13T12:40:03.398Z",
+    "measuredAt": "2026-12-13T14:32:51.172Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
