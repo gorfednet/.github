@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-13T08:36:58.370Z",
-  "renderedAt": "2026-12-13T08:36:58.370Z",
+  "generatedAt": "2026-12-13T10:32:29.846Z",
+  "renderedAt": "2026-12-13T10:32:29.846Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 12,
       "lapsedBacklogCount": 8,
       "noPrCount": 105,
       "idlePrCount": 6,
@@ -22,8 +22,8 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 4,
+      "mainRed": true,
+      "openPrCount": 5,
       "lapsedBacklogCount": 55,
       "noPrCount": 47,
       "idlePrCount": 1,
@@ -199,7 +199,7 @@
         {
           "number": 401,
           "title": ".github: C2: check-test-clock and check-fail-closed lints in the kit",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1148,7 +1148,7 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 28,
       "noPrCount": 9,
       "idlePrCount": 1,
@@ -1164,7 +1164,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 15,
+      "openPrCount": 19,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
       "idlePrCount": 11,
@@ -1247,7 +1247,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 4
+        "ageDays": 5
       },
       {
         "slug": null,
@@ -1263,7 +1263,7 @@
         "title": null,
         "label": "production-monitor",
         "problem": null,
-        "ageDays": 32
+        "ageDays": 33
       },
       {
         "slug": null,
@@ -1317,11 +1317,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-13T08:36:58.370Z",
+    "measuredAt": "2026-12-13T10:32:29.846Z",
     "counts": {
       "pr": {
-        "total": 64,
-        "orphans": 22
+        "total": 69,
+        "orphans": 24
       },
       "session": null,
       "worktree": null,
@@ -1549,12 +1549,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 18,
+    "hiddenPrivate": 20,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-13T08:37:40.466Z",
+    "measuredAt": "2026-12-13T10:33:17.051Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
