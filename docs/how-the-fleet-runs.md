@@ -91,7 +91,7 @@ Each task goes to the cheapest tier that does it properly. A cheaper tier is wro
 - Each plan item names its agent and model
 - Push, tag and anything irreversible run only in the main session
 - A PR whose 3rd reviewed head still has a finding it can't merge past stops. Its session writes `Stopped: 3-head` and ends. Desk runs 1 design read and starts a fresh session from a new brief.
-- A Low never causes a push, except a Low on code on a Low-strict PR (`shipping.md`; plan row 1.352)
+- A Low never causes a push, except a Low on code on a Low-strict PR, and any Low on a PR ship-bot readied or labelled itself in a deploying repository (`shipping.md`; plan row 1.352)
 
 ## Pull requests and the reviewer
 
