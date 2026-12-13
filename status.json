@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-12-12T22:32:06.885Z",
-  "renderedAt": "2026-12-12T22:32:06.885Z",
+  "generatedAt": "2026-12-13T00:57:38.213Z",
+  "renderedAt": "2026-12-13T00:57:38.213Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 25,
-      "lapsedBacklogCount": 12,
+      "openPrCount": 23,
+      "lapsedBacklogCount": 10,
       "noPrCount": 105,
       "idlePrCount": 6,
       "duplicatePrCount": 0,
@@ -23,8 +23,8 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
-      "lapsedBacklogCount": 50,
+      "openPrCount": 4,
+      "lapsedBacklogCount": 55,
       "noPrCount": 47,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -119,10 +119,10 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 2,
       "noPrCount": 10,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -237,7 +237,7 @@
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
-          "ageDays": 8,
+          "ageDays": 9,
           "labels": [
             "hold"
           ],
@@ -532,6 +532,11 @@
           "id": "sitemap-pages-not-in-gate",
           "status": "landed",
           "reviewBy": "2026-12-01"
+        },
+        {
+          "id": "papers-deploy-verify-fails-under-load",
+          "status": "confirmed-bug",
+          "reviewBy": "2026-12-12"
         },
         {
           "id": "heartbeat-deadman-deliberate-stop-unproven",
@@ -1312,11 +1317,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-12T22:32:06.885Z",
+    "measuredAt": "2026-12-13T00:57:38.213Z",
     "counts": {
       "pr": {
-        "total": 77,
-        "orphans": 28
+        "total": 73,
+        "orphans": 25
       },
       "session": null,
       "worktree": null,
@@ -1544,12 +1549,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 24,
+    "hiddenPrivate": 21,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-12T22:32:57.715Z",
+    "measuredAt": "2026-12-13T00:58:15.638Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
