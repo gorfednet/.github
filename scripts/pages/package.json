@@ -5,5 +5,10 @@
   "description": "Pinned wrangler for scripts/site-deploy.sh (Cloudflare Pages backend). Installed with npm ci --ignore-scripts; never npx.",
   "dependencies": {
     "wrangler": "4.156.1"
+  },
+  "overrides": {
+    "miniflare@5.20261101.0-beta": {
+      "ws": "8.23.2"
+    }
   }
 }
