@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-13T10:32:29.846Z",
-  "renderedAt": "2026-12-13T10:32:29.846Z",
+  "generatedAt": "2026-12-13T12:39:21.882Z",
+  "renderedAt": "2026-12-13T12:39:21.882Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 11,
       "lapsedBacklogCount": 8,
       "noPrCount": 105,
       "idlePrCount": 6,
@@ -22,7 +22,7 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 5,
       "lapsedBacklogCount": 55,
       "noPrCount": 47,
@@ -880,7 +880,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 9,
       "lapsedBacklogCount": 3,
       "noPrCount": 58,
       "idlePrCount": 3,
@@ -1164,7 +1164,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 19,
+      "openPrCount": 14,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
       "idlePrCount": 11,
@@ -1279,7 +1279,7 @@
         "title": null,
         "label": "seed-freshness",
         "problem": null,
-        "ageDays": 12
+        "ageDays": 13
       },
       {
         "slug": null,
@@ -1317,11 +1317,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-13T10:32:29.846Z",
+    "measuredAt": "2026-12-13T12:39:21.882Z",
     "counts": {
       "pr": {
-        "total": 69,
-        "orphans": 24
+        "total": 64,
+        "orphans": 22
       },
       "session": null,
       "worktree": null,
@@ -1549,12 +1549,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 20,
+    "hiddenPrivate": 18,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-13T10:33:17.051Z",
+    "measuredAt": "2026-12-13T12:40:03.398Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
