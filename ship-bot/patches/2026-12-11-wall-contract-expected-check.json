@@ -1,6 +1,6 @@
 {
   "label": "2026-12-11-wall-contract-expected-check",
-  "note": "Plan row 1.375: wall-contract is a per-pull-request check in the private ops repository (merged) and in this repository (wall-contract.yml, this pull request). A patch REPLACES the whole expectedChecks key (no merge), so compare each list with the live row before applying: this repository's list is the live row's current list plus the new name (kit, guard, trailers / trailers, tool-tests), and the ops list held [] on 13 November 2026 (2026-11-13-ops-expected-checks) and may hold more now. If a live row has more names, add wall-contract to that list instead, or the other names' gates are silently dropped. config.example.json carries both rows as they stand after this patch. Apply the .github row after this pull request merges: until the workflow is on main the name cannot have run, hence allowUnseen. Every open pull request in either repository with no push since the workflow merged has no wall-contract run on its head and reads expected-missing until main is merged into it. The check name is the job name, wall-contract, as the live check run shows it.",
+  "note": "The ops half of this patch is superseded (plan row 1.456, 13 December 2026) by a patch in the private ops repository, control/ship-bot-patches/, because the list here would have replaced the live ops list and dropped its other checks. It has been taken out of this file; only the .github row remains. Plan row 1.375: wall-contract is a per-pull-request check in the private ops repository (merged) and in this repository (wall-contract.yml, this pull request). A patch REPLACES the whole expectedChecks key (no merge), so compare each list with the live row before applying: this repository's list is the live row's current list plus the new name (kit, guard, trailers / trailers, tool-tests). If a live row has more names, add wall-contract to that list instead, or the other names' gates are silently dropped. config.example.json carries the row as it stands after this patch. Apply the .github row after this pull request merges: until the workflow is on main the name cannot have run, hence allowUnseen. Every open pull request in either repository with no push since the workflow merged has no wall-contract run on its head and reads expected-missing until main is merged into it. The check name is the job name, wall-contract, as the live check run shows it.",
   "repos": {
     "gorfednet/.github": {
       "expectedChecks": [
@@ -8,11 +8,6 @@
         "guard",
         "trailers / trailers",
         "tool-tests",
-        "wall-contract"
-      ]
-    },
-    "gorfednet/ops": {
-      "expectedChecks": [
         "wall-contract"
       ]
     }
