@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14T18:37:50.488Z",
-  "renderedAt": "2026-12-14T18:37:50.488Z",
+  "generatedAt": "2026-12-14T20:32:34.074Z",
+  "renderedAt": "2026-12-14T20:32:34.074Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -956,7 +956,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 1,
@@ -1096,7 +1096,7 @@
         {
           "number": 9,
           "title": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
-          "ageDays": 22,
+          "ageDays": 23,
           "labels": [],
           "draft": false,
           "review": "clean",
@@ -1186,8 +1186,8 @@
     {
       "slug": "gorfednet/ops",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 15,
+      "mainRed": false,
+      "openPrCount": 16,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
       "idlePrCount": 13,
@@ -1340,11 +1340,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-14T18:37:50.488Z",
+    "measuredAt": "2026-12-14T20:32:34.074Z",
     "counts": {
       "pr": {
-        "total": 63,
-        "orphans": 22
+        "total": 65,
+        "orphans": 23
       },
       "session": null,
       "worktree": null,
@@ -1580,12 +1580,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 18,
+    "hiddenPrivate": 19,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-14T18:38:42.609Z",
+    "measuredAt": "2026-12-14T20:33:17.444Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
