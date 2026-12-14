@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14T08:38:39.827Z",
-  "renderedAt": "2026-12-14T08:38:39.827Z",
+  "generatedAt": "2026-12-14T10:34:44.733Z",
+  "renderedAt": "2026-12-14T10:34:44.733Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 10,
       "lapsedBacklogCount": 8,
       "noPrCount": 105,
-      "idlePrCount": 6,
+      "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.91.1",
@@ -22,7 +22,7 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 2,
       "lapsedBacklogCount": 53,
       "noPrCount": 48,
@@ -199,7 +199,7 @@
         {
           "number": 401,
           "title": ".github: C2: check-test-clock and check-fail-closed lints in the kit",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -861,6 +861,10 @@
       ],
       "idlePrs": [
         {
+          "number": 401,
+          "idleDays": 3
+        },
+        {
           "number": 394,
           "idleDays": 7
         },
@@ -1262,7 +1266,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 5
+        "ageDays": 6
       },
       {
         "slug": null,
@@ -1278,7 +1282,7 @@
         "title": null,
         "label": "production-monitor",
         "problem": null,
-        "ageDays": 33
+        "ageDays": 34
       },
       {
         "slug": null,
@@ -1332,7 +1336,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-14T08:38:39.827Z",
+    "measuredAt": "2026-12-14T10:34:44.733Z",
     "counts": {
       "pr": {
         "total": 62,
@@ -1577,7 +1581,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-14T08:39:16.216Z",
+    "measuredAt": "2026-12-14T10:35:30.463Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
