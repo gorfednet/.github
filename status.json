@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14T14:36:52.988Z",
-  "renderedAt": "2026-12-14T14:36:52.988Z",
+  "generatedAt": "2026-12-14T16:35:09.528Z",
+  "renderedAt": "2026-12-14T16:35:09.528Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 10,
       "lapsedBacklogCount": 8,
       "noPrCount": 105,
-      "idlePrCount": 7,
+      "idlePrCount": 8,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.91.1",
@@ -956,7 +956,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 1,
@@ -1045,7 +1045,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 9
+        "unreleasedDays": 10
       }
     },
     {
@@ -1084,7 +1084,7 @@
         {
           "number": 13,
           "title": "Row 1.403c: regenerate RESUME.md",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1302,7 +1302,7 @@
         "title": null,
         "label": "rules-freshness",
         "problem": null,
-        "ageDays": 104
+        "ageDays": 105
       },
       {
         "slug": null,
@@ -1340,11 +1340,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-14T14:36:52.988Z",
+    "measuredAt": "2026-12-14T16:35:09.528Z",
     "counts": {
       "pr": {
-        "total": 62,
-        "orphans": 21
+        "total": 63,
+        "orphans": 22
       },
       "session": null,
       "worktree": null,
@@ -1580,12 +1580,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 17,
+    "hiddenPrivate": 18,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-14T14:37:39.746Z",
+    "measuredAt": "2026-12-14T16:36:12.810Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
