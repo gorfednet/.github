@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-14T00:58:09.335Z",
-  "renderedAt": "2026-12-14T00:58:09.335Z",
+  "generatedAt": "2026-12-14T02:38:41.337Z",
+  "renderedAt": "2026-12-14T02:38:41.337Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 11,
       "lapsedBacklogCount": 8,
       "noPrCount": 105,
       "idlePrCount": 6,
@@ -25,7 +25,7 @@
       "mainRed": false,
       "openPrCount": 2,
       "lapsedBacklogCount": 53,
-      "noPrCount": 47,
+      "noPrCount": 48,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -866,11 +866,11 @@
         },
         {
           "number": 382,
-          "idleDays": 6
+          "idleDays": 7
         },
         {
           "number": 368,
-          "idleDays": 6
+          "idleDays": 7
         }
       ],
       "duplicatePrs": [],
@@ -941,7 +941,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 54
+        "unreleasedDays": 55
       }
     },
     {
@@ -1133,11 +1133,11 @@
       "idlePrs": [
         {
           "number": 9,
-          "idleDays": 6
+          "idleDays": 7
         },
         {
           "number": 8,
-          "idleDays": 6
+          "idleDays": 7
         }
       ],
       "duplicatePrs": [],
@@ -1197,8 +1197,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-13T02:38:21.699Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-14T02:38:41.337Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1332,10 +1332,10 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-14T00:58:09.335Z",
+    "measuredAt": "2026-12-14T02:38:41.337Z",
     "counts": {
       "pr": {
-        "total": 64,
+        "total": 62,
         "orphans": 21
       },
       "session": null,
@@ -1577,7 +1577,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-14T00:58:45.868Z",
+    "measuredAt": "2026-12-14T02:39:31.485Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
