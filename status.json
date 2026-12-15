@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-15T04:38:16.290Z",
-  "renderedAt": "2026-12-15T04:38:16.290Z",
+  "generatedAt": "2026-12-15T06:47:03.116Z",
+  "renderedAt": "2026-12-15T06:47:03.116Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -138,7 +138,7 @@
       "openPrCount": 4,
       "lapsedBacklogCount": 5,
       "noPrCount": 25,
-      "idlePrCount": 3,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.88.0",
@@ -1345,7 +1345,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-15T04:38:16.290Z",
+    "measuredAt": "2026-12-15T06:47:03.116Z",
     "counts": {
       "pr": {
         "total": 65,
@@ -1598,7 +1598,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-15T04:38:54.831Z",
+    "measuredAt": "2026-12-15T06:47:41.704Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
