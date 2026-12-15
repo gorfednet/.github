@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-15T16:37:06.071Z",
-  "renderedAt": "2026-12-15T16:37:06.071Z",
+  "generatedAt": "2026-12-15T18:39:22.181Z",
+  "renderedAt": "2026-12-15T18:39:22.181Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -1349,7 +1349,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-15T16:37:06.071Z",
+    "measuredAt": "2026-12-15T18:39:22.181Z",
     "counts": {
       "pr": {
         "total": 65,
@@ -1602,7 +1602,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-15T16:37:45.733Z",
+    "measuredAt": "2026-12-15T18:40:04.617Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
