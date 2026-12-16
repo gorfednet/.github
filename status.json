@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-16T18:31:42.882Z",
-  "renderedAt": "2026-12-16T18:31:42.882Z",
+  "generatedAt": "2026-12-16T20:32:09.346Z",
+  "renderedAt": "2026-12-16T20:32:09.346Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -42,7 +42,7 @@
       "openPrCount": 3,
       "lapsedBacklogCount": 13,
       "noPrCount": 13,
-      "idlePrCount": 2,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -106,7 +106,7 @@
       "openPrCount": 1,
       "lapsedBacklogCount": 1,
       "noPrCount": 8,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -122,7 +122,7 @@
       "openPrCount": 1,
       "lapsedBacklogCount": 6,
       "noPrCount": 10,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -1101,7 +1101,7 @@
         {
           "number": 9,
           "title": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
-          "ageDays": 24,
+          "ageDays": 25,
           "labels": [],
           "draft": false,
           "review": "clean",
@@ -1349,7 +1349,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-16T18:31:42.882Z",
+    "measuredAt": "2026-12-16T20:32:09.346Z",
     "counts": {
       "pr": {
         "total": 65,
@@ -1602,7 +1602,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-16T18:32:27.710Z",
+    "measuredAt": "2026-12-16T20:32:51.935Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
