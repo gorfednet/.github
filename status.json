@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-17T12:32:52.009Z",
-  "renderedAt": "2026-12-17T12:32:52.009Z",
+  "generatedAt": "2026-12-17T14:31:41.896Z",
+  "renderedAt": "2026-12-17T14:31:41.896Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -187,7 +187,7 @@
         {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
-          "ageDays": 5,
+          "ageDays": 6,
           "labels": [],
           "draft": false,
           "review": "clean",
@@ -867,7 +867,7 @@
       "idlePrs": [
         {
           "number": 403,
-          "idleDays": 5
+          "idleDays": 6
         },
         {
           "number": 401,
@@ -1077,7 +1077,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 18
+        "unreleasedDays": 19
       },
       "alertsUnread": "alerts-off"
     },
@@ -1113,7 +1113,7 @@
         {
           "number": 8,
           "title": "README: link how the fleet runs",
-          "ageDays": 25,
+          "ageDays": 26,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -1287,7 +1287,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 6
+        "ageDays": 7
       },
       {
         "slug": null,
@@ -1327,7 +1327,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 23
+        "ageDays": 24
       },
       {
         "slug": null,
@@ -1335,7 +1335,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 23
+        "ageDays": 24
       },
       {
         "slug": null,
@@ -1343,13 +1343,13 @@
         "title": null,
         "label": "worker-health",
         "problem": null,
-        "ageDays": 38
+        "ageDays": 39
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-17T12:32:52.009Z",
+    "measuredAt": "2026-12-17T14:31:41.896Z",
     "counts": {
       "pr": {
         "total": 66,
@@ -1602,7 +1602,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-17T12:33:35.154Z",
+    "measuredAt": "2026-12-17T14:32:21.491Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
