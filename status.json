@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-17T14:31:41.896Z",
-  "renderedAt": "2026-12-17T14:31:41.896Z",
+  "generatedAt": "2026-12-17T16:31:49.826Z",
+  "renderedAt": "2026-12-17T16:31:49.826Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -1050,7 +1050,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 12
+        "unreleasedDays": 13
       }
     },
     {
@@ -1089,7 +1089,7 @@
         {
           "number": 13,
           "title": "Row 1.403c: regenerate RESUME.md",
-          "ageDays": 4,
+          "ageDays": 5,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1146,7 +1146,7 @@
       "idlePrs": [
         {
           "number": 13,
-          "idleDays": 4
+          "idleDays": 5
         },
         {
           "number": 9,
@@ -1311,7 +1311,7 @@
         "title": null,
         "label": "rules-freshness",
         "problem": null,
-        "ageDays": 107
+        "ageDays": 108
       },
       {
         "slug": null,
@@ -1349,7 +1349,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-17T14:31:41.896Z",
+    "measuredAt": "2026-12-17T16:31:49.826Z",
     "counts": {
       "pr": {
         "total": 66,
@@ -1602,7 +1602,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-17T14:32:21.491Z",
+    "measuredAt": "2026-12-17T16:32:35.229Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
