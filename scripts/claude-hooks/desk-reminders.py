@@ -3,14 +3,20 @@
 # Desk session = the input's session_id equals "session" in ~/.desk/desk-session.json. Missing, unreadable or
 # non-matching: print nothing. Items = the "- [ ]" lines under "YOU:" up to the first blank line, in file
 # order, at most 8, each cut to 300 characters (the last is an ellipsis when cut). More than 8 add a last line "+N more in the checklist". "- [x]" lines never print. Nothing open prints nothing.
+# Prints only on change (plan row 1.471, cut 7): on UserPromptSubmit the items print only when they differ from what
+# it last recorded for this session, in ~/.desk/desk-reminders-last.json ({"session", "sha"}). SessionStart (a new
+# session, a resume, a compaction) always prints. A missing or unreadable record prints. Every Desk run records the
+# current items, an empty list included, so items that close and open again print again.
 # No network, no gh, no model call. It never blocks, never changes a tool call, and always exits 0.
-# Test overrides: DESK_SESSION_FILE, DESK_CHECKLIST_FILE.
-import json, os, sys
+# Test overrides: DESK_SESSION_FILE, DESK_CHECKLIST_FILE, DESK_REMINDERS_STATE_FILE.
+import hashlib, json, os, sys
 
 MAX_ITEMS = 8
 MAX_CHARS = 300
 HEADER = 'Owner open items (open the reply with these):'
 DEFAULT_CHECKLIST = '~/Developer/gorfednet/ops/.claude/worktrees/desk-log/control/desk/checklist.md'
+DEFAULT_STATE = '~/.desk/desk-reminders-last.json'
+EVENTS = ('UserPromptSubmit', 'SessionStart')
 
 
 def cut(line):
@@ -33,9 +39,29 @@ def open_items(text):
     return items
 
 
+def last_printed(path):
+    try:
+        with open(path, encoding='utf-8') as f:
+            rec = json.load(f)
+        return rec if isinstance(rec, dict) else {}
+    except Exception:
+        return {}
+
+
+def record(path, sid, sha):
+    try:
+        tmp = '%s.%d.tmp' % (path, os.getpid())
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({'session': sid, 'sha': sha}, f)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
 def context_for(inp, env=os.environ):
     sid = inp.get('session_id')
-    if not sid or not isinstance(sid, str):
+    event = inp.get('hook_event_name')
+    if not sid or not isinstance(sid, str) or event not in EVENTS:
         return None
     session_file = env.get('DESK_SESSION_FILE') or os.path.expanduser('~/.desk/desk-session.json')
     with open(session_file, encoding='utf-8') as f:
@@ -45,9 +71,15 @@ def context_for(inp, env=os.environ):
     checklist = env.get('DESK_CHECKLIST_FILE') or os.path.expanduser(DEFAULT_CHECKLIST)
     with open(checklist, encoding='utf-8') as f:
         items = open_items(f.read())
-    if not items:
+    text = HEADER + '\n' + '\n'.join(items) if items else ''
+    sha = hashlib.sha256(text.encode('utf-8')).hexdigest()
+    state = env.get('DESK_REMINDERS_STATE_FILE') or os.path.expanduser(DEFAULT_STATE)
+    last = last_printed(state)
+    unchanged = last.get('session') == sid and last.get('sha') == sha
+    record(state, sid, sha)
+    if not text or (event == 'UserPromptSubmit' and unchanged):
         return None
-    return HEADER + '\n' + '\n'.join(items)
+    return text
 
 
 def main():
@@ -56,9 +88,8 @@ def main():
         text = context_for(inp)
         if text:
             event = inp.get('hook_event_name')
-            if event in ('UserPromptSubmit', 'SessionStart'):
-                out = {'hookSpecificOutput': {'hookEventName': event, 'additionalContext': text}}
-                sys.stdout.write(json.dumps(out) + '\n')
+            out = {'hookSpecificOutput': {'hookEventName': event, 'additionalContext': text}}
+            sys.stdout.write(json.dumps(out) + '\n')
     except Exception:
         pass
     sys.exit(0)

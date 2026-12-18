@@ -44,9 +44,8 @@ exit 1
   return dir;
 }
 
-function run(stub) {
-  const cwd = repoOnFeatureBranch();
-  const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push' }, cwd });
+function run(stub, { cwd = repoOnFeatureBranch(), command = 'git push' } = {}) {
+  const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd });
   const r = spawnSync('python3', ['-I', HOOK], {
     input,
     encoding: 'utf8',
@@ -71,4 +70,63 @@ test('any other gh failure: could-not-check message, not a false "no PR"', () =>
   const msg = run(stubGh({ stderr: 'HTTP 502: Bad Gateway', status: 1 }));
   assert.match(msg, /could not check/);
   assert.doesNotMatch(msg, /has no open GitHub PR/);
+});
+
+// Plan row 1.471 (part 5). Fault 1: the hook read the session's folder, so `git -C <worktree> commit` from a
+// main checkout was told "HEAD is main". Fault 2: it matched text inside a heredoc or a quoted body.
+// One clone: `checkout` on one branch, and a worktree `wt` (inside it, untracked) on the other.
+function cloneWithWorktree({ checkout, worktree }) {
+  const dir = mkdtempSync(join(tmpdir(), 'alwayspr-wt-'));
+  const git = (...a) => {
+    const r = spawnSync('git', a, { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  git('init', '-q', '-b', 'main');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x');
+  git('branch', 'feature-x');
+  if (checkout !== 'main') git('checkout', '-q', checkout);
+  git('worktree', 'add', '-q', join(dir, 'wt'), worktree);
+  return { dir, wt: join(dir, 'wt') };
+}
+
+const openPr = () => stubGh({ stdout: '{"url":"u","state":"OPEN"}' });
+
+test('git -C a feature-branch worktree with an open PR, run from a main checkout: no reminder', () => {
+  const { dir, wt } = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  assert.equal(run(openPr(), { cwd: dir, command: `git -C ${wt} commit -q -m x` }), '');
+  assert.equal(run(openPr(), { cwd: dir, command: 'git -C wt -c core.quotepath=off commit -m "y"' }), '', 'a relative -C reads from the session folder');
+});
+
+test('git -C a worktree whose HEAD is main, run from a feature checkout with an open PR: reminds', () => {
+  const { dir, wt } = cloneWithWorktree({ checkout: 'feature-x', worktree: 'main' });
+  assert.match(run(openPr(), { cwd: dir, command: `git -C ${wt} commit -q -m x` }), /HEAD is main/);
+  assert.equal(run(openPr(), { cwd: dir, command: 'git commit -q -m x' }), '', 'without -C the feature checkout is read');
+});
+
+test('a heredoc, a quoted body or a comment that only mentions a commit or push: no reminder', () => {
+  const { dir } = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  for (const command of [
+    "cat > msg.txt <<'EOF'\nRun git commit -m x, then git push.\nEOF",
+    'cat > msg.txt <<-EOF\n\tgit push origin main\n\tEOF\necho done',
+    'echo "next: git commit and git push"',
+    "printf '%s' 'git push'",
+    'ls # git commit later',
+    'git log --grep commit',
+  ]) {
+    assert.equal(run(openPr(), { cwd: dir, command }), '', JSON.stringify(command));
+  }
+});
+
+test('a plain git commit on main reminds, and so does one after a heredoc', () => {
+  const { dir } = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  assert.match(run(openPr(), { cwd: dir, command: 'git commit -m "msg"' }), /HEAD is main/);
+  assert.match(run(openPr(), { cwd: dir, command: "cat > m <<'EOF'\nbody\nEOF\ngit commit -F m" }), /HEAD is main/);
+  assert.match(run(openPr(), { cwd: dir, command: 'git add . && git commit -m "$(cat m)"' }), /HEAD is main/);
+});
+
+test('a tag push stays quiet; a branch push in the same command still reminds', () => {
+  const { dir } = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  assert.equal(run(openPr(), { cwd: dir, command: 'git push origin v1.2.3' }), '');
+  assert.equal(run(openPr(), { cwd: dir, command: 'git push --tags' }), '');
+  assert.match(run(openPr(), { cwd: dir, command: 'git push origin v1.2.3 && git push' }), /HEAD is main/);
 });
