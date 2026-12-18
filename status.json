@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-17T22:31:19.818Z",
-  "renderedAt": "2026-12-17T22:31:19.818Z",
+  "generatedAt": "2026-12-18T00:42:15.422Z",
+  "renderedAt": "2026-12-18T00:42:15.422Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -24,7 +24,7 @@
       "redacted": true,
       "mainRed": true,
       "openPrCount": 2,
-      "lapsedBacklogCount": 65,
+      "lapsedBacklogCount": 66,
       "noPrCount": 48,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
@@ -40,7 +40,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 3,
-      "lapsedBacklogCount": 13,
+      "lapsedBacklogCount": 14,
       "noPrCount": 13,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
@@ -237,7 +237,7 @@
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
-          "ageDays": 13,
+          "ageDays": 14,
           "labels": [
             "hold"
           ],
@@ -889,7 +889,7 @@
       "duplicatePrs": [],
       "lastDeploy": null,
       "mainSha": "a71f66822f1639b0fdd4c8bc0c671fe25fcfcfe3",
-      "incidents7d": 2,
+      "incidents7d": 1,
       "dependabotRed": 0,
       "kitVersion": "0.91.1",
       "kitPin": {
@@ -1349,7 +1349,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-17T22:31:19.818Z",
+    "measuredAt": "2026-12-18T00:42:15.422Z",
     "counts": {
       "pr": {
         "total": 66,
@@ -1602,7 +1602,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-17T22:31:58.741Z",
+    "measuredAt": "2026-12-18T00:42:58.606Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
