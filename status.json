@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T14:32:01.100Z",
-  "renderedAt": "2026-12-18T14:32:01.100Z",
+  "generatedAt": "2026-12-18T16:31:28.881Z",
+  "renderedAt": "2026-12-18T16:31:28.881Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -888,7 +888,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "a71f66822f1639b0fdd4c8bc0c671fe25fcfcfe3",
+      "mainSha": "388c249df7c33b3e6bce80195dc7716d745437fc",
       "incidents7d": 1,
       "dependabotRed": 0,
       "kitVersion": "0.91.1",
@@ -1050,7 +1050,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 13
+        "unreleasedDays": 14
       }
     },
     {
@@ -1089,7 +1089,7 @@
         {
           "number": 13,
           "title": "Row 1.403c: regenerate RESUME.md",
-          "ageDays": 5,
+          "ageDays": 6,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -1146,7 +1146,7 @@
       "idlePrs": [
         {
           "number": 13,
-          "idleDays": 5
+          "idleDays": 6
         },
         {
           "number": 9,
@@ -1196,10 +1196,10 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 22,
+      "openPrCount": 19,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
-      "idlePrCount": 15,
+      "idlePrCount": 14,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1311,7 +1311,7 @@
         "title": null,
         "label": "rules-freshness",
         "problem": null,
-        "ageDays": 108
+        "ageDays": 109
       },
       {
         "slug": null,
@@ -1349,11 +1349,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-18T14:32:01.100Z",
+    "measuredAt": "2026-12-18T16:31:28.881Z",
     "counts": {
       "pr": {
-        "total": 68,
-        "orphans": 20
+        "total": 65,
+        "orphans": 21
       },
       "session": null,
       "worktree": null,
@@ -1597,12 +1597,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 16,
+    "hiddenPrivate": 17,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-18T14:33:06.809Z",
+    "measuredAt": "2026-12-18T16:32:29.154Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
