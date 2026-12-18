@@ -1,6 +1,26 @@
 # Monthly dependency PRs — copy to each repo as `.github/dependabot.yml`.
 # The `*-security` groups (applies-to: security-updates) make one advisory wave one PR per
 # ecosystem. Drop the npm entry for a repository with no package.json.
+#
+# To hold a package back, hold every version from the first one that fails, never a single
+# major (`versions: ['14.x']` lets 15 straight back into the group). Each hold carries a
+# comment naming the check that fails and a backlog entry to lift it. Pick the form:
+#     ignore:
+#       # bundle budget in scripts/check-build-size.mjs; backlog <id>
+#       - dependency-name: 'motion'
+#         update-types: ['version-update:semver-major']
+# holds every later major and still lets security PRs through. Use it when the next major
+# fails. When the first failing version is inside a major, use an open range instead,
+# `versions: ['>=4.2.0']`. A `versions` range also holds security PRs for that package
+# until it is lifted, so watch its advisories by hand. In `ignore`, `update-types` takes
+# `version-update:semver-major` (or -minor, -patch), not the bare words `groups` takes.
+#
+# Each `directory` entry updates the package.json and lockfile in that directory and its npm
+# workspaces. When another lockfile also records a package through a `file:` dependency, the
+# package's own entry leaves that lockfile stale and `npm ci` fails there. To fix it, make the
+# package an npm workspace of the root, delete its own lockfile and its `directory` entry, so
+# the root entry updates its package.json and the one root lockfile. Otherwise refresh the
+# root lockfile by hand on each such PR.
 
 version: 2
 updates:
