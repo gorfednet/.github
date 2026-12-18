@@ -37,7 +37,7 @@ The web server serves `current` read-only.
 
 Before it reads `.deploy-env` or uploads anything, `deploy` checks the site repository it runs in. It refuses when:
 
-- `HEAD` isn't exactly the default branch of `origin` after a quiet fetch. The message gives both short SHAs and the fix: `git pull --ff-only`, or merge the pull request first. A failed fetch refuses too, after 3 attempts of at most 60 seconds each (`MERGED_TIP_GIT_TRIES`, `MERGED_TIP_GIT_BOUND`, with `MERGED_TIP_GIT_PAUSE` seconds between them), and the refusal quotes git's own error.
+- `HEAD` isn't exactly the default branch of `origin` after a quiet fetch. The message gives both short SHAs and the fix: `git pull --ff-only`, or merge the pull request first. A failed fetch refuses too. Each call to origin (the `ls-remote` and the fetch, for the site and for the helper's own clone) gets 3 attempts of at most 60 seconds each (`MERGED_TIP_GIT_TRIES`, `MERGED_TIP_GIT_BOUND`, with `MERGED_TIP_GIT_PAUSE` seconds between them). Each failed attempt is logged, and the refusal quotes git's own error. The rollback with no id makes one 20-second attempt per call (`SITE_DEPLOY_WARN_GIT_TIMEOUT`).
 - A tracked file has uncommitted changes. Untracked files are left to the publish-set checks.
 - The helper's own clone isn't the merged tip of its repository. The message gives the `git pull --ff-only` fix.
 - The directory being uploaded holds a `.claude` path or a `.git` file or directory at any depth. The paths are named. This refusal has no override.

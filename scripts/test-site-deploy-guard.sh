@@ -183,8 +183,8 @@ printf '#!/bin/bash\nfor a in "$@"; do [[ "$a" == fetch ]] && { echo "simulated 
 chmod +x "${tmp_dir}/gitbin/git"
 expect_refuse "fetch failure" "could not fetch" "${c}" "PATH=${tmp_dir}/gitbin:${PATH}"
 grep -q 'simulated fetch failure' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "fetch failure: the refusal must carry git's own error"; }
-grep -q '3 attempt(s)' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "fetch failure: must try 3 times before refusing"; }
-# One failed fetch, then a good one (2026-12-18, 4thcltr.com #391: a single stalled
+grep -q '3 attempt(s), the last exited 128' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "fetch failure: must try 3 times before refusing, and name git's exit code"; }
+# One failed fetch, then a good one (2026-12-18, 4thcltr.com PR 391: a single stalled
 # fetch blocked ship-bot): the retry passes, because the tip it then reads is real.
 c="$(new_case fetchonce)"
 mkdir -p "${tmp_dir}/gitbin-once"
@@ -192,18 +192,43 @@ printf '#!/bin/bash\nfor a in "$@"; do if [[ "$a" == fetch && ! -e "%s/fetched-o
 chmod +x "${tmp_dir}/gitbin-once/git"
 expect_pass "fetch fails once, then works" "${c}" "PATH=${tmp_dir}/gitbin-once:${PATH}"
 [[ -e "${tmp_dir}/fetched-once" ]] || fail "fetch fails once: the fake git never failed, so the case proved nothing"
+grep -q 'fetch: attempt 1 of 3 exited 128: simulated first fetch failure' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "fetch fails once: a retry that passes must still log the failed attempt"; }
 # The retry still reads the tip it fetched: origin moved on, so it refuses as behind.
 c="$(new_case fetchonce-behind)"
 advance_origin fetchonce-behind
 rm -f "${tmp_dir}/fetched-once"
 expect_refuse "fetch fails once, origin moved" "is behind" "${c}" "PATH=${tmp_dir}/gitbin-once:${PATH}"
+[[ -e "${tmp_dir}/fetched-once" ]] || fail "fetch fails once, origin moved: the fake git never failed, so the case proved nothing"
+# The same for the ls-remote that names the default branch: it makes the same TLS
+# handshake that stalled. Once is retried; always is refused with git's error.
+c="$(new_case lsonce)"
+mkdir -p "${tmp_dir}/gitbin-lsonce" "${tmp_dir}/gitbin-lsfail"
+printf '#!/bin/bash\nfor a in "$@"; do if [[ "$a" == ls-remote && ! -e "%s/ls-once" ]]; then : > "%s/ls-once"; echo "simulated first ls-remote failure" >&2; exit 128; fi; done\nexec "%s" "$@"\n' "${tmp_dir}" "${tmp_dir}" "${real_git}" > "${tmp_dir}/gitbin-lsonce/git"
+printf '#!/bin/bash\nfor a in "$@"; do [[ "$a" == ls-remote ]] && { echo "simulated ls-remote failure" >&2; exit 128; }; done\nexec "%s" "$@"\n' "${real_git}" > "${tmp_dir}/gitbin-lsfail/git"
+chmod +x "${tmp_dir}/gitbin-lsonce/git" "${tmp_dir}/gitbin-lsfail/git"
+expect_pass "ls-remote fails once, then works" "${c}" "PATH=${tmp_dir}/gitbin-lsonce:${PATH}"
+[[ -e "${tmp_dir}/ls-once" ]] || fail "ls-remote fails once: the fake git never failed, so the case proved nothing"
+expect_refuse "ls-remote always fails" "could not read the default branch" "${c}" "PATH=${tmp_dir}/gitbin-lsfail:${PATH}"
+grep -q '3 attempt(s), the last exited 128: simulated ls-remote failure' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "ls-remote always fails: must try 3 times and carry git's error"; }
+# With nothing set, every call to origin is bounded at 60 seconds (the default the
+# 2026-12-18 stall needed): a logging timeout records what each call was given.
+c="$(new_case defaultbound)"
+mkdir -p "${tmp_dir}/timeoutlog"
+printf '#!/bin/bash\necho "$*" >> "%s/timeout.log"\nexec "%s" "$@"\n' "${tmp_dir}" "$(command -v timeout || echo /nonexistent)" > "${tmp_dir}/timeoutlog/timeout"
+chmod +x "${tmp_dir}/timeoutlog/timeout"
+if command -v timeout >/dev/null 2>&1; then
+  expect_pass "default bound" "${c}" "PATH=${tmp_dir}/timeoutlog:${PATH}"
+  grep -q -- '^-k 2 60 git -C .* ls-remote ' "${tmp_dir}/timeout.log" || { cat "${tmp_dir}/timeout.log" >&2 || true; fail "default bound: ls-remote must run under a 60 s bound"; }
+  grep -q -- '^-k 2 60 git -C .* fetch ' "${tmp_dir}/timeout.log" || { cat "${tmp_dir}/timeout.log" >&2 || true; fail "default bound: fetch must run under a 60 s bound"; }
+else
+  echo "note: no timeout command here; the default-bound case runs where one exists (CI)" >&2
+fi
 # A fetch that hangs is cut off at the bound and counts as a failed attempt.
 c="$(new_case fetchstall)"
 mkdir -p "${tmp_dir}/gitbin-stall"
 printf '#!/bin/bash\nfor a in "$@"; do [[ "$a" == fetch ]] && { sleep 30; exit 0; }; done\nexec "%s" "$@"\n' "${real_git}" > "${tmp_dir}/gitbin-stall/git"
 chmod +x "${tmp_dir}/gitbin-stall/git"
-expect_refuse "fetch stalls" "stalled past 1s" "${c}" "PATH=${tmp_dir}/gitbin-stall:${PATH}" MERGED_TIP_GIT_BOUND=1 MERGED_TIP_GIT_TRIES=2
-grep -q '2 attempt(s)' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "fetch stalls: must try MERGED_TIP_GIT_TRIES times"; }
+expect_refuse "fetch stalls" "could not fetch origin/main (2 attempt(s), the last stalled past 1s" "${c}" "PATH=${tmp_dir}/gitbin-stall:${PATH}" MERGED_TIP_GIT_BOUND=1 MERGED_TIP_GIT_TRIES=2
 c="$(new_case noorigin)"
 git_q -C "${c}" remote remove origin
 expect_refuse "no origin at all" "could not" "${c}"
@@ -313,17 +338,19 @@ mkdir -p "${tmp_dir}/stallshim"
 cat > "${tmp_dir}/stallshim/git" <<SHIM
 #!/bin/bash
 for a in "\$@"; do
-  if [[ "\$a" == ls-remote || "\$a" == fetch ]]; then sleep 30; exit 0; fi
+  if [[ "\$a" == ls-remote || "\$a" == fetch ]]; then echo "\$a" >> "${tmp_dir}/stall-calls.log"; sleep 30; exit 0; fi
 done
 exec "${real_git}" "\$@"
 SHIM
 chmod +x "${tmp_dir}/stallshim/git"
 cp "${tmp_dir}/gitshim/curl" "${tmp_dir}/stallshim/curl"
 stall_start=$SECONDS
+rm -f "${tmp_dir}/stall-calls.log"
 if ! ( cd "${c}" && SITE_DEPLOY_WARN_GIT_TIMEOUT=2 PATH="${tmp_dir}/stallshim:${tmp_dir}/bin:${PATH}" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1; then
   cat "${tmp_dir}/out" >&2; fail "stalled git: rollback with no id must still exit 0"
 fi
 (( SECONDS - stall_start < 15 )) || fail "stalled git: warn mode must return within the bound, took $((SECONDS - stall_start))s"
+[[ "$(wc -l < "${tmp_dir}/stall-calls.log" | tr -d ' ')" == 1 ]] || { cat "${tmp_dir}/stall-calls.log" >&2; fail "stalled git: warn mode must make one attempt, never retry"; }
 grep -q 'never blocked by this check' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "stalled git: rollback must warn"; }
 [[ "$(readlink "${rb}/current")" == releases/20260101T000001Z-aaa ]] || fail "stalled git: rollback must still switch"
 # the shell fallback (no timeout command) is bounded too
@@ -339,6 +366,11 @@ ln -sfn releases/20260101T000002Z-bbb "${rb}/current"
 stall_start=$SECONDS
 ( cd "${c}" && SITE_DEPLOY_WARN_GIT_TIMEOUT=2 PATH="${tmp_dir}/stallshim:${tmp_dir}/notimeout" bash "${RUN_HELPER}" rollback ) >"${tmp_dir}/out" 2>&1 || { cat "${tmp_dir}/out" >&2; fail "fallback: rollback must exit 0"; }
 (( SECONDS - stall_start < 15 )) || fail "fallback: warn mode must return within the bound"
+# Refuse mode on the fallback: a stall reads as a stall, and git's own exit 128 is not
+# relabelled as one. The fake git exits 0 once killed would otherwise pass.
+c="$(new_case fallback-refuse)"
+expect_refuse "fallback: fetch stalls" "could not fetch origin/main (2 attempt(s), the last stalled past 1s" "${c}" "PATH=${tmp_dir}/gitbin-stall:${tmp_dir}/notimeout" MERGED_TIP_GIT_BOUND=1 MERGED_TIP_GIT_TRIES=2
+expect_refuse "fallback: fetch fails" "3 attempt(s), the last exited 128: simulated fetch failure" "${c}" "PATH=${tmp_dir}/gitbin:${tmp_dir}/notimeout"
 git -C "${helper_repo}" pull -q --ff-only
 
 echo "site-deploy fresh-tree guard tests passed."
