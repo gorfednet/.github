@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T20:32:06.074Z",
-  "renderedAt": "2026-12-18T20:32:06.074Z",
+  "generatedAt": "2026-12-18T22:31:54.946Z",
+  "renderedAt": "2026-12-18T22:31:54.946Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -26,7 +26,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
-      "idlePrCount": 2,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
@@ -38,7 +38,7 @@
     {
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 13,
@@ -70,7 +70,7 @@
     {
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 0,
       "lapsedBacklogCount": 3,
       "noPrCount": 5,
@@ -134,8 +134,8 @@
     {
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 4,
+      "mainRed": false,
+      "openPrCount": 3,
       "lapsedBacklogCount": 5,
       "noPrCount": 25,
       "idlePrCount": 2,
@@ -185,6 +185,18 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 424,
+          "title": ".github: C5: Inventory and derive declared facts; sync checks only where drift reached users",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "4cdf8e1bc24cdb8e53de53324397698eae202f0a",
+          "ci": "green",
+          "next": "Open the PR, then set the entry to `landed` with its `pr` number",
+          "author": "gorfednet"
+        },
+        {
           "number": 423,
           "title": ".github: C4: Derive the image from lockfiles, report queue depth, decide a second host from data",
           "ageDays": 0,
@@ -211,7 +223,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 11,
+          "ageDays": 12,
           "labels": [
             "hold"
           ],
@@ -636,10 +648,10 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 12,
       "lapsedBacklogCount": 11,
       "noPrCount": 58,
-      "idlePrCount": 4,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -689,7 +701,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 1,
@@ -924,7 +936,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 14,
+      "openPrCount": 13,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
       "idlePrCount": 9,
@@ -1077,11 +1089,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-18T20:32:06.074Z",
+    "measuredAt": "2026-12-18T22:31:54.946Z",
     "counts": {
       "pr": {
-        "total": 53,
-        "orphans": 16
+        "total": 56,
+        "orphans": 12
       },
       "session": null,
       "worktree": null,
@@ -1117,13 +1129,13 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 13,
+    "hiddenPrivate": 9,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-18T20:32:45.841Z",
-    "branches": 60,
+    "measuredAt": "2026-12-18T22:32:47.152Z",
+    "branches": 61,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
