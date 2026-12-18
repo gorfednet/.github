@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T10:31:28.441Z",
-  "renderedAt": "2026-12-18T10:31:28.441Z",
+  "generatedAt": "2026-12-18T12:33:51.133Z",
+  "renderedAt": "2026-12-18T12:33:51.133Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -908,7 +908,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 9,
       "lapsedBacklogCount": 11,
       "noPrCount": 58,
       "idlePrCount": 8,
@@ -961,7 +961,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 2,
@@ -1196,7 +1196,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 17,
+      "openPrCount": 18,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
       "idlePrCount": 15,
@@ -1295,7 +1295,7 @@
         "title": null,
         "label": "kit-drift",
         "problem": null,
-        "ageDays": 3
+        "ageDays": 4
       },
       {
         "slug": null,
@@ -1319,7 +1319,7 @@
         "title": null,
         "label": "seed-freshness",
         "problem": null,
-        "ageDays": 17
+        "ageDays": 18
       },
       {
         "slug": null,
@@ -1349,11 +1349,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-18T10:31:28.441Z",
+    "measuredAt": "2026-12-18T12:33:51.133Z",
     "counts": {
       "pr": {
-        "total": 66,
-        "orphans": 22
+        "total": 64,
+        "orphans": 19
       },
       "session": null,
       "worktree": null,
@@ -1597,12 +1597,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 18,
+    "hiddenPrivate": 15,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-18T10:32:18.191Z",
+    "measuredAt": "2026-12-18T12:34:55.062Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
