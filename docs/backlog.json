@@ -647,7 +647,7 @@
       "status": "confirmed-bug",
       "assignee": "main-model",
       "userSymptom": "The pool image is built by hand and drifts from each repo's pins, forcing hosted-runner flips",
-      "evidence": "Incident patterns 1 and 4, about 19 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: Sonnet builder in ops; main session for the deploy. Re-dated 2026-12-18: still open on main 388c249d: no lockfile-derived runner image or queue-depth report exists in this repository.",
+      "evidence": "Incident patterns 1 and 4, about 19 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: Sonnet builder in ops; main session for the deploy. Re-dated 2026-12-18: still open on main 388c249d: no lockfile-derived runner image or queue-depth report exists in this repository. Checked 2026-12-18 by a builder: the image is built and owned in gorfednet/ops infra/ci-runner (outside this repository, which holds only the pool liveness check in capacity/pool.mjs). No change belongs here; the fix is an ops PR (image derived from lockfiles, then a deploy by the main session). Reassign to ops.",
       "reviewBy": "2027-01-31",
       "created": "2026-11-12",
       "updated": "2026-12-18"
