@@ -776,8 +776,27 @@ anyway, and its `reason` is the pass's own log lines for that pull request.
   a `needs-decision` row on every pass. `--board` counts these in its first
   line, lists them before every other row and marks each `conflicted`. The
   log gets one warning per head, `labelled ready-to-merge but it conflicts
-  with its base`. A conflicted draft, an unlabelled one, a held one and one
-  whose mergeability GitHub hasn't computed yet are not marked.
+  with its base`. A conflicted draft, an unlabelled one and a held one are
+  not marked, nor is one GitHub has given no answer for, unless its last
+  answer was a conflict (next bullet).
+- **No mergeability answer (plan row 1.493).** GitHub works out whether a
+  pull request merges in a background job that a read of that pull request
+  starts, and a push to the base throws the answer away. So a labelled,
+  eligible pull request with no answer is read again in the same pass, up to
+  2 more times 5 seconds apart and past the ETag cache. The read just before
+  a merge skips the cache too, and on every base it refuses a missing answer
+  or a conflict. No answer means `mergeable` is not `true`, and into
+  `desk-log` also `mergeable_state: unknown`: the bot doesn't merge then.
+  A head whose last answer, at either read, was a conflict stays a
+  `conflicted` row through the passes with no answer. Otherwise it waits
+  quietly until no pass has ended on an answer for 60 minutes, and from the
+  next pass on it is a `needs-decision` row on every pass. The log gets one warning per stuck stretch, and the pull
+  request gets one comment per head saying how to check for a hidden
+  conflict. A pass that ends on an answer (a conflict, a merge, or another
+  gate's wait or refusal) starts the hour again. So does a gap of over
+  30 minutes between unanswered reads (a hold, a quota pause, the bot off). A
+  dry pass, or a repository that is not live, keeps no memory, so it never
+  reaches the hour.
 - **Stalled rows join the list.** `--board` also lists a row that has been
   `waiting` for over 6 hours and an `in-progress` draft not updated for over
   3 days, each marked `stalled`. It judges that when it prints.
