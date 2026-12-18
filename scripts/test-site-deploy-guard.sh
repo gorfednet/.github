@@ -21,6 +21,9 @@ trap 'chmod -R u+rwx "${tmp_dir}" 2>/dev/null; rm -rf "${tmp_dir}"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
 unset DEPLOY_ALLOW_UNMERGED DEPLOY_REASON UPLOAD || true
+# No pause between remote_git attempts here: the retries are tested, not the wait.
+export MERGED_TIP_GIT_PAUSE=0
+unset MERGED_TIP_GIT_TRIES MERGED_TIP_GIT_BOUND || true
 
 git_q() { git "$@" >/dev/null 2>&1; }
 
@@ -179,6 +182,28 @@ real_git="$(command -v git)"
 printf '#!/bin/bash\nfor a in "$@"; do [[ "$a" == fetch ]] && { echo "simulated fetch failure" >&2; exit 128; }; done\nexec "%s" "$@"\n' "${real_git}" > "${tmp_dir}/gitbin/git"
 chmod +x "${tmp_dir}/gitbin/git"
 expect_refuse "fetch failure" "could not fetch" "${c}" "PATH=${tmp_dir}/gitbin:${PATH}"
+grep -q 'simulated fetch failure' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "fetch failure: the refusal must carry git's own error"; }
+grep -q '3 attempt(s)' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "fetch failure: must try 3 times before refusing"; }
+# One failed fetch, then a good one (2026-12-18, 4thcltr.com #391: a single stalled
+# fetch blocked ship-bot): the retry passes, because the tip it then reads is real.
+c="$(new_case fetchonce)"
+mkdir -p "${tmp_dir}/gitbin-once"
+printf '#!/bin/bash\nfor a in "$@"; do if [[ "$a" == fetch && ! -e "%s/fetched-once" ]]; then : > "%s/fetched-once"; echo "simulated first fetch failure" >&2; exit 128; fi; done\nexec "%s" "$@"\n' "${tmp_dir}" "${tmp_dir}" "${real_git}" > "${tmp_dir}/gitbin-once/git"
+chmod +x "${tmp_dir}/gitbin-once/git"
+expect_pass "fetch fails once, then works" "${c}" "PATH=${tmp_dir}/gitbin-once:${PATH}"
+[[ -e "${tmp_dir}/fetched-once" ]] || fail "fetch fails once: the fake git never failed, so the case proved nothing"
+# The retry still reads the tip it fetched: origin moved on, so it refuses as behind.
+c="$(new_case fetchonce-behind)"
+advance_origin fetchonce-behind
+rm -f "${tmp_dir}/fetched-once"
+expect_refuse "fetch fails once, origin moved" "is behind" "${c}" "PATH=${tmp_dir}/gitbin-once:${PATH}"
+# A fetch that hangs is cut off at the bound and counts as a failed attempt.
+c="$(new_case fetchstall)"
+mkdir -p "${tmp_dir}/gitbin-stall"
+printf '#!/bin/bash\nfor a in "$@"; do [[ "$a" == fetch ]] && { sleep 30; exit 0; }; done\nexec "%s" "$@"\n' "${real_git}" > "${tmp_dir}/gitbin-stall/git"
+chmod +x "${tmp_dir}/gitbin-stall/git"
+expect_refuse "fetch stalls" "stalled past 1s" "${c}" "PATH=${tmp_dir}/gitbin-stall:${PATH}" MERGED_TIP_GIT_BOUND=1 MERGED_TIP_GIT_TRIES=2
+grep -q '2 attempt(s)' "${tmp_dir}/out" || { cat "${tmp_dir}/out" >&2; fail "fetch stalls: must try MERGED_TIP_GIT_TRIES times"; }
 c="$(new_case noorigin)"
 git_q -C "${c}" remote remove origin
 expect_refuse "no origin at all" "could not" "${c}"

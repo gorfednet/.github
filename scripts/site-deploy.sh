@@ -167,8 +167,8 @@ require_clean_upload() {
   return 0
 }
 
-# Run a command, killing it after MERGED_TIP_GIT_BOUND seconds when that is set (warn
-# mode only; refuse mode leaves it unset and runs unbounded, as before). Exit 124 on a
+# Run a command, killing it after MERGED_TIP_GIT_BOUND seconds when that is set
+# (remote_git always sets it: 60 by default, 20 in warn mode). Exit 124 on a
 # stall. Uses `timeout` where it exists (the pool hosts and this Mac have it), else a
 # background watchdog. Row 1.188: a stalled GitHub must not hold the rollback's exit code.
 bounded_git() {
@@ -184,6 +184,46 @@ bounded_git() {
   kill "${wd}" 2>/dev/null; wait "${wd}" 2>/dev/null
   [[ "${rc}" -ge 128 ]] && rc=124
   return "${rc}"
+}
+
+# Run a git command that talks to origin: each attempt bounded by MERGED_TIP_GIT_BOUND
+# seconds (60 when unset), up to MERGED_TIP_GIT_TRIES attempts (3) with
+# MERGED_TIP_GIT_PAUSE seconds (5) between them. stdout is printed only from the attempt
+# that succeeded. On a final failure it writes why to the file named by $1 (attempt count,
+# exit code or stall, git's last stderr lines) and returns non-zero; the caller still
+# refuses. Incident 2026-12-18: one fetch's TLS handshake to github.com got no answer for
+# libcurl's 300-second connect limit, git's error went to /dev/null, and ship-bot's
+# 4thcltr.com deploy of #391 stopped on "could not fetch origin/main" with nothing to say why.
+remote_git() {
+  local why_file="$1"
+  shift
+  local tries="${MERGED_TIP_GIT_TRIES:-3}" pause="${MERGED_TIP_GIT_PAUSE:-5}"
+  local secs="${MERGED_TIP_GIT_BOUND:-60}"
+  local n=0 rc=0 out="" err
+  err="$(mktemp "${TMPDIR:-/tmp}/site-deploy-git.XXXXXX")" || return 1
+  while (( n < tries )); do
+    n=$((n + 1))
+    rc=0
+    out="$(MERGED_TIP_GIT_BOUND="${secs}" GIT_TERMINAL_PROMPT=0 bounded_git "$@" 2>"${err}")" || rc=$?
+    if [[ "${rc}" -eq 0 ]]; then
+      rm -f "${err}"
+      if [[ -n "${out}" ]]; then printf '%s\n' "${out}"; fi
+      return 0
+    fi
+    if (( n < tries )); then sleep "${pause}"; fi
+  done
+  {
+    if [[ "${rc}" -eq 124 ]]; then
+      printf '%s attempt(s), the last stalled past %ss' "${n}" "${secs}"
+    else
+      printf '%s attempt(s), the last exited %s' "${n}" "${rc}"
+    fi
+    if [[ -s "${err}" ]]; then
+      printf ': %s' "$(tail -3 "${err}" | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+    fi
+  } > "${why_file}"
+  rm -f "${err}"
+  return 1
 }
 
 # Refuse to publish anything but the merged tip of the repository's default
@@ -240,15 +280,19 @@ require_merged_tip() {
     top="$(cd "${top}" && pwd -P)"
     head="$(git -C "${top}" rev-parse HEAD 2>/dev/null)" || head=""
     # The remote names its own default branch; do not assume it is main.
-    local symref
-    symref="$(GIT_TERMINAL_PROMPT=0 bounded_git git -C "${top}" ls-remote --symref origin HEAD 2>/dev/null |
-      sed -n 's|^ref: refs/heads/\(.*\)[[:space:]]HEAD$|\1|p' | head -1)" || symref=""
+    local symref="" ls="" why_file why=""
+    why_file="$(mktemp "${TMPDIR:-/tmp}/site-deploy-why.XXXXXX")" || why_file="/dev/null"
+    if ls="$(remote_git "${why_file}" git -C "${top}" ls-remote --symref origin HEAD)"; then
+      symref="$(printf '%s\n' "${ls}" | sed -n 's|^ref: refs/heads/\(.*\)[[:space:]]HEAD$|\1|p' | head -1)"
+    else
+      why=" ($(cat "${why_file}" 2>/dev/null))"
+    fi
     branch="${symref}"
     if [[ -z "${branch}" ]]; then
-      problems+=("could not read the default branch of origin (is the network up and origin set?). A deploy cannot tell whether this is the latest code.")
-    elif ! GIT_TERMINAL_PROMPT=0 bounded_git git -C "${top}" fetch --quiet origin \
-      "+refs/heads/${branch}:refs/remotes/origin/${branch}" 2>/dev/null; then
-      problems+=("could not fetch origin/${branch}. A deploy cannot tell whether this is the latest code.")
+      problems+=("could not read the default branch of origin (is the network up and origin set?)${why}. A deploy cannot tell whether this is the latest code.")
+    elif ! remote_git "${why_file}" git -C "${top}" fetch --quiet origin \
+      "+refs/heads/${branch}:refs/remotes/origin/${branch}"; then
+      problems+=("could not fetch origin/${branch} ($(cat "${why_file}" 2>/dev/null)). A deploy cannot tell whether this is the latest code.")
     else
       tip="$(git -C "${top}" rev-parse "refs/remotes/origin/${branch}")"
       if [[ "${head}" != "${tip}" ]]; then
@@ -267,6 +311,8 @@ require_merged_tip() {
         problems+=("HEAD ${head:0:7} ${state} origin/${branch} ${tip:0:7}. Fix: ${fix}.")
       fi
     fi
+
+    [[ "${why_file}" == /dev/null ]] || rm -f "${why_file}"
 
     local dirty
     dirty="$(git -C "${top}" status --porcelain --untracked-files=no 2>/dev/null)" || dirty="?"
@@ -1231,8 +1277,10 @@ publish_pages() {
 require_helper_tip() {
   local mode="${1:-refuse}"
   local bound=""
-  [[ "${mode}" == warn ]] && bound="${SITE_DEPLOY_WARN_GIT_TIMEOUT:-20}"
-  if ! MERGED_TIP_GIT_BOUND="${bound}" require_merged_tip "${SCRIPT_DIR}" "" 2>"${TMPDIR:-/tmp}/site-deploy-self.$$"; then
+  local tries=""
+  # warn mode keeps one bounded attempt: the no-id rollback must not wait on retries.
+  [[ "${mode}" == warn ]] && bound="${SITE_DEPLOY_WARN_GIT_TIMEOUT:-20}" && tries=1
+  if ! MERGED_TIP_GIT_BOUND="${bound}" MERGED_TIP_GIT_TRIES="${tries:-${MERGED_TIP_GIT_TRIES:-}}" require_merged_tip "${SCRIPT_DIR}" "" 2>"${TMPDIR:-/tmp}/site-deploy-self.$$"; then
     {
       echo "[site-deploy] The deploy helper itself is not the merged tip of its repository (${SCRIPT_DIR%/scripts}):"
       sed 's/^/  /' "${TMPDIR:-/tmp}/site-deploy-self.$$"
