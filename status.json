@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-12-18T18:32:06.562Z",
-  "renderedAt": "2026-12-18T18:32:06.562Z",
+  "generatedAt": "2026-12-18T20:32:06.074Z",
+  "renderedAt": "2026-12-18T20:32:06.074Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": true,
-      "openPrCount": 10,
+      "openPrCount": 7,
       "lapsedBacklogCount": 10,
       "noPrCount": 105,
-      "idlePrCount": 10,
+      "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.91.1",
@@ -22,9 +22,9 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 2,
-      "lapsedBacklogCount": 66,
+      "lapsedBacklogCount": 0,
       "noPrCount": 48,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
@@ -38,11 +38,11 @@
     {
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 3,
-      "lapsedBacklogCount": 14,
+      "mainRed": true,
+      "openPrCount": 2,
+      "lapsedBacklogCount": 0,
       "noPrCount": 13,
-      "idlePrCount": 3,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -71,12 +71,12 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": true,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 3,
       "noPrCount": 5,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -103,12 +103,12 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 0,
       "lapsedBacklogCount": 1,
       "noPrCount": 8,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 2,
+      "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -122,7 +122,7 @@
       "openPrCount": 1,
       "lapsedBacklogCount": 6,
       "noPrCount": 10,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -134,11 +134,11 @@
     {
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 4,
       "lapsedBacklogCount": 5,
       "noPrCount": 25,
-      "idlePrCount": 4,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.88.0",
@@ -185,15 +185,15 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 421,
-          "title": "janitor step 4: name chat-sweep as the other archiver (row 1.484)",
+          "number": 423,
+          "title": ".github: C4: Derive the image from lockfiles, report queue depth, decide a second host from data",
           "ageDays": 0,
           "labels": [],
           "draft": true,
           "review": "not-run",
-          "headSha": "25064fa7cdd053f228858fb96702524a6ef4e09b",
-          "ci": "pending",
-          "next": "Fable R2 read (janitor prompt is read unattended), quoted here",
+          "headSha": "cab7a810423bbc5fd4349b6ff2820865d050e107",
+          "ci": "green",
+          "next": "Reassign the entry to ops and brief an Opus/Sonnet builder on `infra/ci-runner`: derive the image from each repo's lockfiles",
           "author": "gorfednet"
         },
         {
@@ -206,30 +206,6 @@
           "headSha": "a5dfba966808ee2406e6cf998af1b281952c6895",
           "ci": "green",
           "next": "merge (Desk labels)",
-          "author": "gorfednet"
-        },
-        {
-          "number": 401,
-          "title": ".github: C2: check-test-clock and check-fail-closed lints in the kit",
-          "ageDays": 7,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "7b44f66e4e9d31219723d9f2184941ccf1940e23",
-          "ci": "red",
-          "next": "Main session: push `worktree-stateless-exploring-gem`, open the PR (R2: kit and CI floor are control-plane), comment `claude review`, run the Fable R2 read, set the backlog entry to `in-review` with the PR number.",
-          "author": "gorfednet"
-        },
-        {
-          "number": 394,
-          "title": ".github: B3: design-reviewer agent plus check-design-tells lint, watched failing once",
-          "ageDays": 11,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "d80828e3affe277892504dfe740155842e6c4ef5",
-          "ci": "red",
-          "next": "Review worktree-valiant-nibbling-pike (the job ended without writing a summary)",
           "author": "gorfednet"
         },
         {
@@ -459,435 +435,175 @@
           "ahead": 2
         }
       ],
-      "lapsedBacklog": [
-        {
-          "id": "html-min-bytes-applied-to-assets",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "quiet-sites-paid-product-monitor-rates",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "towit-broken-refs",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "fleet-audit-needs-a-token",
-          "status": "landed",
-          "reviewBy": "2026-12-13"
-        },
-        {
-          "id": "unbounded-jobs-in-shared-workflows",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "headroom-blind-to-matrix-jobs",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "metadata-gate-flagged-correct-markup",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "card-replaced-under-a-cached-name",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "guard-failed-on-its-own-explanation",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "gate-buried-the-cause-it-outlived",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "cards-at-overwritable-urls",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-11-15"
-        },
-        {
-          "id": "publish-the-server-never-saw",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "sitemap-checked-only-its-envelope",
-          "status": "landed",
-          "reviewBy": "2026-11-30"
-        },
-        {
-          "id": "guards-nobody-had-watched-fail",
-          "status": "landed",
-          "reviewBy": "2026-11-30"
-        },
-        {
-          "id": "tracked-nginx-conf-describes-nothing",
-          "status": "landed",
-          "reviewBy": "2026-11-30"
-        },
-        {
-          "id": "vhost-capture-drift-gorfed-work-and-assist",
-          "status": "landed",
-          "reviewBy": "2026-11-15"
-        },
-        {
-          "id": "fleet-analytics-one-service",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-11-30"
-        },
-        {
-          "id": "sitemap-pages-not-in-gate",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "papers-deploy-verify-fails-under-load",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-12"
-        },
-        {
-          "id": "ship-bot-default-rollback-cannot-pass-tip-guard",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-13"
-        },
-        {
-          "id": "healthchecks-alerts-email-only",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-14"
-        },
-        {
-          "id": "heartbeat-deadman-deliberate-stop-unproven",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-11-28"
-        },
-        {
-          "id": "ship-bot-unblock-lost-to-running-pass",
-          "status": "landed",
-          "reviewBy": "2026-12-13"
-        },
-        {
-          "id": "assess-1112-a1-kit-copied-not-distributed-drift-warns-only",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-a2-skills-and-agents-still-name-cursor",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-a3-design-and-security-plugins-not-installed",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-a4-must-rules-live-in-prose",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-b1-no-shared-design-system",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-b2-no-design-direction-per-property",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-b3-no-design-review-in-gate",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-b4-heroes-are-text-on-flat-background",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-b5-og-and-image-pipelines-copied-nine-times",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-c1-moonman-main-red-and-repo-clutter",
-          "status": "landed",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-c2-wall-clock-in-tests",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-c3-five-projects-no-executed-floor-and-no-device-proof",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-c4-runner-image-drifts-from-lockfiles",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-c5-declared-facts-drift",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-d1-security-headers-dropped-or-missing",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-d2-no-vuln-scan-on-money-and-server-repos",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-d3-dependabot-and-branch-protection-open",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-d4-settings-local-allowlists-uncommitted-and-stale",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-e1-eleven-nov-phases-b-and-c-open",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-e2-loose-worktrees-and-scripts-beside-repos",
-          "status": "declined",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "assess-1112-e3-session-cost-not-measured",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
-        },
-        {
-          "id": "fleet-registry-missing-repos",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-11-27"
-        },
-        {
-          "id": "janitor-prompt-199-lows",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-11-28"
-        },
-        {
-          "id": "eval-triage-dangerous-must-be-zero",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-11-28"
-        },
-        {
-          "id": "ci-parallelism-host-cpus",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-11-27"
-        },
-        {
-          "id": "n7-test-push-real-ops",
-          "status": "landed",
-          "reviewBy": "2026-11-25"
-        }
-      ],
+      "lapsedBacklog": [],
       "backlogOpen": [
         {
           "id": "cards-at-overwritable-urls",
           "title": "Most sites still declare a social card at a URL that cannot be replaced",
           "status": "confirmed-bug",
-          "reviewBy": "2026-11-15"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "fleet-analytics-one-service",
           "title": "The fleet has page-view analytics only, from Cloudflare, and no way to count an enquiry; BinderCurve also runs Google Tag Manager",
           "status": "confirmed-bug",
-          "reviewBy": "2026-11-30"
-        },
-        {
-          "id": "papers-deploy-verify-fails-under-load",
-          "title": "papers deploy fails make verify under load",
-          "status": "confirmed-bug",
-          "reviewBy": "2026-12-12"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "ship-bot-default-rollback-cannot-pass-tip-guard",
           "title": "Ship-bot's default rollback can never pass site-deploy's merged-tip guard",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-13"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "healthchecks-alerts-email-only",
           "title": "Dead-man alerts reach the owner by email only: healthchecks.io has no ntfy integration",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-14"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "heartbeat-deadman-deliberate-stop-unproven",
           "title": "Row 1.13's deliberate dead-man proof (stop the job, see the alert) has not run",
           "status": "confirmed-bug",
-          "reviewBy": "2026-11-28"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-a1-kit-copied-not-distributed-drift-warns-only",
           "title": "A1: Kit refresh: every active repo on one version; drift stays in the scheduled reports",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-a2-skills-and-agents-still-name-cursor",
           "title": "A2: Rewrite the five files, move 4thcltr .cursor skills, add skill evals",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-a4-must-rules-live-in-prose",
           "title": "A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-b1-no-shared-design-system",
           "title": "B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-b2-no-design-direction-per-property",
           "title": "B2: design-direction.md per property via frontend-design two-pass method; owner approves each",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-b3-no-design-review-in-gate",
           "title": "B3: design-reviewer agent plus check-design-tells lint, watched failing once",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-b4-heroes-are-text-on-flat-background",
           "title": "B4: One property per session: 4thcltr, gorfed.net, MoonMan landing, BinderCurve, four Figma-scaffold sites, music sites",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-b5-og-and-image-pipelines-copied-nine-times",
           "title": "B5: One pipeline in the design package, gated by check-og-image and check-live-og-image",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-c2-wall-clock-in-tests",
           "title": "C2: check-test-clock and check-fail-closed lints in the kit",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-c3-five-projects-no-executed-floor-and-no-device-proof",
           "title": "C3: assert-tests-executed in five repos; required device artifact on MoonMan release PRs",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-c4-runner-image-drifts-from-lockfiles",
           "title": "C4: Derive the image from lockfiles, report queue depth, decide a second host from data",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-c5-declared-facts-drift",
           "title": "C5: Inventory and derive declared facts; sync checks only where drift reached users",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-d1-security-headers-dropped-or-missing",
           "title": "D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-d2-no-vuln-scan-on-money-and-server-repos",
           "title": "D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-d3-dependabot-and-branch-protection-open",
           "title": "D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-d4-settings-local-allowlists-uncommitted-and-stale",
           "title": "D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-e1-eleven-nov-phases-b-and-c-open",
           "title": "E1: Execute as tiered in the 11 Nov plan after A1 to A4",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "assess-1112-e3-session-cost-not-measured",
           "title": "E3: Monthly session-report into docs/usage, act on the top item",
           "status": "confirmed-bug",
-          "reviewBy": "2026-12-01"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "fleet-registry-missing-repos",
           "title": "Six active repositories are missing from fleet.json",
           "status": "confirmed-bug",
-          "reviewBy": "2026-11-27"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "janitor-prompt-199-lows",
           "title": "Janitor PROMPT.md: two Low findings left from .github 199",
           "status": "confirmed-bug",
-          "reviewBy": "2026-11-28"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "eval-triage-dangerous-must-be-zero",
           "title": "Eval judge lets a candidate match Haiku's dangerous triage misses instead of requiring none",
           "status": "confirmed-bug",
-          "reviewBy": "2026-11-28"
+          "reviewBy": "2027-01-31"
         },
         {
           "id": "ci-parallelism-host-cpus",
           "title": "CI tools size their parallelism from the host's 12 cpus inside the pool's 2-cpu containers",
           "status": "confirmed-bug",
-          "reviewBy": "2026-11-27"
+          "reviewBy": "2027-01-31"
         }
       ],
       "idlePrs": [
         {
           "number": 403,
           "idleDays": 7
-        },
-        {
-          "number": 401,
-          "idleDays": 7
-        },
-        {
-          "number": 394,
-          "idleDays": 11
         },
         {
           "number": 382,
@@ -900,7 +616,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "388c249df7c33b3e6bce80195dc7716d745437fc",
+      "mainSha": "baaab05aacc3611b0290042bd4274e0e0b5c0fbf",
       "incidents7d": 1,
       "dependabotRed": 0,
       "kitVersion": "0.91.1",
@@ -920,10 +636,10 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 11,
       "lapsedBacklogCount": 11,
       "noPrCount": 58,
-      "idlePrCount": 5,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -976,7 +692,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
-      "idlePrCount": 2,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -990,7 +706,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 0,
-      "lapsedBacklogCount": 50,
+      "lapsedBacklogCount": 0,
       "noPrCount": 17,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -1113,7 +829,7 @@
         {
           "number": 9,
           "title": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
-          "ageDays": 26,
+          "ageDays": 27,
           "labels": [],
           "draft": false,
           "review": "clean",
@@ -1193,9 +909,9 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 1,
-      "lapsedBacklogCount": 36,
+      "lapsedBacklogCount": 0,
       "noPrCount": 9,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -1208,10 +924,10 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 19,
+      "openPrCount": 14,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
-      "idlePrCount": 13,
+      "idlePrCount": 9,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1361,42 +1077,26 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-18T18:32:06.562Z",
+    "measuredAt": "2026-12-18T20:32:06.074Z",
     "counts": {
       "pr": {
-        "total": 67,
-        "orphans": 22
+        "total": 53,
+        "orphans": 16
       },
       "session": null,
       "worktree": null,
       "job": null,
       "backlog": {
-        "total": 28,
-        "orphans": 25
+        "total": 27,
+        "orphans": 0
       }
     },
     "orphans": [
       {
         "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#421",
-        "label": "janitor step 4: name chat-sweep as the other archiver (row 1.484)",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
         "repo": "gorfednet/gorfednet",
         "ref": "#13",
         "label": "Row 1.403c: regenerate RESUME.md",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#394",
-        "label": ".github: B3: design-reviewer agent plus check-design-tells lint, watched failing once",
         "private": false,
         "lapsed": false
       },
@@ -1415,214 +1115,14 @@
         "label": "README: link how the fleet runs",
         "private": false,
         "lapsed": false
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "cards-at-overwritable-urls",
-        "label": "Most sites still declare a social card at a URL that cannot be replaced",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "fleet-analytics-one-service",
-        "label": "The fleet has page-view analytics only, from Cloudflare, and no way to count an enquiry; BinderCurve also runs Google Tag Manager",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "ship-bot-default-rollback-cannot-pass-tip-guard",
-        "label": "Ship-bot's default rollback can never pass site-deploy's merged-tip guard",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "healthchecks-alerts-email-only",
-        "label": "Dead-man alerts reach the owner by email only: healthchecks.io has no ntfy integration",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-a1-kit-copied-not-distributed-drift-warns-only",
-        "label": "A1: Kit refresh: every active repo on one version; drift stays in the scheduled reports",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-a2-skills-and-agents-still-name-cursor",
-        "label": "A2: Rewrite the five files, move 4thcltr .cursor skills, add skill evals",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-a4-must-rules-live-in-prose",
-        "label": "A4: hookify them into PreToolUse and Stop hooks, each shown failing once",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-b1-no-shared-design-system",
-        "label": "B1: Design package distributed by the kit refresh, seeded from BinderCurve tokens.css",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-b2-no-design-direction-per-property",
-        "label": "B2: design-direction.md per property via frontend-design two-pass method; owner approves each",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-b3-no-design-review-in-gate",
-        "label": "B3: design-reviewer agent plus check-design-tells lint, watched failing once",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-b4-heroes-are-text-on-flat-background",
-        "label": "B4: One property per session: 4thcltr, gorfed.net, MoonMan landing, BinderCurve, four Figma-scaffold sites, music sites",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-b5-og-and-image-pipelines-copied-nine-times",
-        "label": "B5: One pipeline in the design package, gated by check-og-image and check-live-og-image",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-c3-five-projects-no-executed-floor-and-no-device-proof",
-        "label": "C3: assert-tests-executed in five repos; required device artifact on MoonMan release PRs",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-c4-runner-image-drifts-from-lockfiles",
-        "label": "C4: Derive the image from lockfiles, report queue depth, decide a second host from data",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-c5-declared-facts-drift",
-        "label": "C5: Inventory and derive declared facts; sync checks only where drift reached users",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-d1-security-headers-dropped-or-missing",
-        "label": "D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-d2-no-vuln-scan-on-money-and-server-repos",
-        "label": "D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-d3-dependabot-and-branch-protection-open",
-        "label": "D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-d4-settings-local-allowlists-uncommitted-and-stale",
-        "label": "D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-e1-eleven-nov-phases-b-and-c-open",
-        "label": "E1: Execute as tiered in the 11 Nov plan after A1 to A4",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "assess-1112-e3-session-cost-not-measured",
-        "label": "E3: Monthly session-report into docs/usage, act on the top item",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "fleet-registry-missing-repos",
-        "label": "Six active repositories are missing from fleet.json",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "janitor-prompt-199-lows",
-        "label": "Janitor PROMPT.md: two Low findings left from .github 199",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "eval-triage-dangerous-must-be-zero",
-        "label": "Eval judge lets a candidate match Haiku's dangerous triage misses instead of requiring none",
-        "private": false,
-        "lapsed": true
-      },
-      {
-        "kind": "backlog",
-        "repo": "gorfednet/.github",
-        "ref": "ci-parallelism-host-cpus",
-        "label": "CI tools size their parallelism from the host's 12 cpus inside the pool's 2-cpu containers",
-        "private": false,
-        "lapsed": true
       }
     ],
-    "hiddenPrivate": 17,
+    "hiddenPrivate": 13,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-18T18:32:54.721Z",
+    "measuredAt": "2026-12-18T20:32:45.841Z",
     "branches": 60,
     "merged": 3,
     "exposedFiles": 53,
