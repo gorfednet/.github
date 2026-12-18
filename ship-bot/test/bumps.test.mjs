@@ -1,0 +1,266 @@
+import assert from 'node:assert/strict'
+import { rmSync } from 'node:fs'
+import { describe, it } from 'node:test'
+import { BUMP_GAVE_UP_COMMENT, BUMP_LABEL_COMMENT } from '../lib/bot.mjs'
+import { BUMP_REVIEW_ASKS, BUMP_REVIEW_RETRY_MINUTES, bumpContentProblem, bumpIneligibleReason, nextBumpReviewAsk } from '../lib/drafts.mjs'
+import { FakeGitHub, HEAD, PARENT, SLUG, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
+
+// Plan row 1.492: a green Dependabot bump gets its Claude review asked for, and a label on a clean one, with no person.
+const DEPENDABOT = 'dependabot[bot]'
+const bump = (overrides = {}) => makePr({ title: 'Bump vite from 7.1.0 to 7.1.2', user: { login: DEPENDABOT }, labels: [], body: 'Bumps vite.', changed_files: 2, ...overrides })
+const LOCKS = ['package.json', 'package-lock.json']
+const reviewed = (overrides = {}) => [repoEntry({ claudeReview: true, ...overrides })]
+const mergeOnly = () => [{ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'r', live: true, claudeReview: true, expectedChecks: ['check / check'] }]
+const withBot = { allowedAuthors: ['gorfednet', DEPENDABOT] }
+const isStatus = (cmd) => cmd.args?.[0]?.endsWith('/review-status.mjs')
+const writes = (gh, name) => gh.writes.filter((w) => w.name === name && !(name === 'addLabels' && w.labels?.[0] === 'needs-fix'))
+const asks = (gh) => gh.commentsPosted().filter((c) => /^claude review\n/.test(c.body))
+const commit = (sha, overrides = {}) => ({ sha, author: { login: DEPENDABOT }, parents: [{ sha: PARENT }], commit: { verification: { verified: true } }, ...overrides })
+const notRun = (when = () => true) => makeRunner({ handle: (cmd) => (isStatus(cmd) && when() ? { code: 1, stdout: '#7  not-run  no Claude review of aaaaaaaaa\n' } : undefined) })
+const findings = () => makeRunner({ handle: (cmd) => (isStatus(cmd) ? { code: 1, stdout: '#7  findings  Claude reviewed aaaaaaaaa: 1 finding(s)\n' } : undefined) })
+
+describe('plan row 1.492: what a bump the bot may label is made of', () => {
+  const ok = { files: LOCKS.map((filename) => ({ filename })), commits: [commit(HEAD)], sha: HEAD, slug: SLUG, changedFiles: 2 }
+
+  it('manifests and lockfiles, all Dependabot verified commits ending at the head: nothing in the way', () => {
+    assert.equal(bumpContentProblem(ok), null)
+    assert.equal(bumpContentProblem({ ...ok, files: [{ filename: 'web/yarn.lock' }, { filename: 'api/go.sum' }], changedFiles: 2 }), null)
+  })
+
+  it('refuses any other file, a renamed one by its old name, and a control-plane manifest', () => {
+    assert.match(bumpContentProblem({ ...ok, files: [{ filename: 'package.json' }, { filename: 'src/index.js' }] }), /src\/index\.js, which is not a dependency manifest/)
+    assert.match(bumpContentProblem({ ...ok, files: [{ filename: 'package.json', previous_filename: 'build.js' }], changedFiles: 1 }), /build\.js/)
+    assert.match(bumpContentProblem({ ...ok, files: [{ filename: '.github/workflows/ci.yml' }], changedFiles: 1 }), /control-plane path \(\.github\/workflows\/ci\.yml\)/)
+    assert.match(bumpContentProblem({ ...ok, slug: 'gorfednet/.github', files: [{ filename: 'ship-bot/package.json' }], changedFiles: 1 }), /control-plane path \(ship-bot\/package\.json\)/)
+    assert.match(bumpContentProblem({ ...ok, files: [{ filename: 'Package.json' }], changedFiles: 1 }), /not a dependency manifest/, 'exact case only')
+  })
+
+  it('fails closed on a list it cannot trust', () => {
+    assert.match(bumpContentProblem({ ...ok, files: null }), /file list could not be read/)
+    assert.match(bumpContentProblem({ ...ok, files: [] }), /file list is empty/)
+    assert.match(bumpContentProblem({ ...ok, changedFiles: 3 }), /listed 2 of 3 changed files/)
+    assert.match(bumpContentProblem({ ...ok, files: [{}], changedFiles: 1 }), /has no name/)
+    assert.match(bumpContentProblem({ ...ok, commits: null }), /commit list could not be read/)
+    assert.match(bumpContentProblem({ ...ok, commits: [] }), /commit list is empty/)
+  })
+
+  it('refuses a commit someone else wrote, an unsigned one, a merge, and a list that ends short of the head', () => {
+    assert.match(bumpContentProblem({ ...ok, commits: [commit(PARENT), commit(HEAD, { author: { login: 'gorfednet' } })] }), /commit aaaaaaa is by gorfednet, not Dependabot/)
+    assert.match(bumpContentProblem({ ...ok, commits: [commit(HEAD, { author: null })] }), /an unknown author/)
+    assert.match(bumpContentProblem({ ...ok, commits: [commit(HEAD, { commit: { verification: { verified: false } } })] }), /no verified signature/)
+    assert.match(bumpContentProblem({ ...ok, commits: [commit(HEAD, { parents: [{ sha: PARENT }, { sha: 'd'.repeat(40) }] })] }), /is a merge commit/)
+    assert.match(bumpContentProblem({ ...ok, commits: [commit(PARENT)] }), /does not end at the head/)
+  })
+})
+
+describe('plan row 1.492: which bumps are the bot\'s', () => {
+  const repo = { slug: SLUG, claudeReview: true }
+  const reason = (pr, r = repo) => bumpIneligibleReason(pr, r, 'main', 'ready-to-merge')
+  it('an open, unlabelled Dependabot pull request into main in a repo with the reviewer', () => {
+    assert.equal(reason(bump()), null)
+  })
+  it('nothing else', () => {
+    assert.equal(reason(bump({ user: { login: 'gorfednet' } })), 'not opened by Dependabot')
+    assert.equal(reason(bump({ user: { login: 'dependabot' } })), 'not opened by Dependabot', 'the GraphQL spelling is not the REST login')
+    assert.equal(reason(bump({ draft: true })), 'a draft')
+    assert.match(reason(bump(), { ...repo, claudeReview: false }), /no Claude reviewer/)
+    assert.equal(reason(bump(), { ...repo, dependabotReady: false }), 'dependabotReady is off for this repo')
+    assert.match(reason(bump(), { ...repo, release: { tagPrefix: 'v' } }), /tags a release on merge/)
+    assert.equal(reason(bump({ labels: [{ name: 'hold' }] })), 'labelled hold')
+    assert.equal(reason(bump({ labels: [{ name: 'ready-to-merge' }] })), 'already labelled ready-to-merge')
+    assert.match(reason(bump({ base: { ref: 'dev' } })), /not the default branch/)
+    assert.match(reason(bump({ head: { sha: HEAD, repo: { full_name: 'someone/fork' } } })), /fork/)
+  })
+})
+
+describe('plan row 1.492: asking again when no review lands', () => {
+  const t0 = Date.parse('2026-12-18T19:00:00Z')
+  const at = (min) => new Date(t0 + min * 60000).toISOString()
+  it('asks at once, then an hour after each ask, then gives up an hour after the last', () => {
+    assert.deepEqual(nextBumpReviewAsk({}, t0), { key: 'bump-review-request-1' })
+    assert.deepEqual(nextBumpReviewAsk({ 'bump-review-request-1': at(0) }, t0 + 59 * 60000), { wait: 1 })
+    assert.deepEqual(nextBumpReviewAsk({ 'bump-review-request-1': at(0) }, t0 + BUMP_REVIEW_RETRY_MINUTES * 60000), { key: 'bump-review-request-2' })
+    const all = Object.fromEntries(Array.from({ length: BUMP_REVIEW_ASKS }, (_, i) => [`bump-review-request-${i + 1}`, at(i * 60)]))
+    assert.deepEqual(nextBumpReviewAsk(all, t0 + (BUMP_REVIEW_ASKS - 1) * 3600000 + 1000), { wait: 60 })
+    assert.deepEqual(nextBumpReviewAsk(all, t0 + BUMP_REVIEW_ASKS * 3600000), { exhausted: true })
+  })
+  it('a time it cannot read counts as now', () => {
+    assert.deepEqual(nextBumpReviewAsk({ 'bump-review-request-1': 'dry-run' }, t0), { wait: 60 })
+  })
+})
+
+describe('plan row 1.492: a green Dependabot bump, end to end', () => {
+  it('not reviewed: asks once per hour, three times, then says once that none landed; never labels', async () => {
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS })
+    const s = scenario({ repos: reviewed(), github: gh, runner: notRun(), configOverrides: withBot })
+    await s.run()
+    await s.run()
+    assert.equal(asks(gh).length, 1, 'once for this hour')
+    s.clock.advance(BUMP_REVIEW_RETRY_MINUTES)
+    await s.run()
+    s.clock.advance(BUMP_REVIEW_RETRY_MINUTES)
+    await s.run()
+    assert.equal(asks(gh).length, BUMP_REVIEW_ASKS)
+    s.clock.advance(BUMP_REVIEW_RETRY_MINUTES)
+    await s.run()
+    await s.run()
+    assert.equal(asks(gh).length, BUMP_REVIEW_ASKS, 'no fourth ask')
+    assert.equal(gh.commentsPosted().filter((c) => c.body.startsWith(BUMP_GAVE_UP_COMMENT)).length, 1)
+    assert.equal(writes(gh, 'addLabels').length, 0)
+    assert.equal(writes(gh, 'mergePull').length, 0)
+  })
+
+  it('a new head is asked for afresh', async () => {
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS })
+    const s = scenario({ repos: reviewed(), github: gh, runner: notRun(), configOverrides: withBot })
+    await s.run()
+    gh.pulls[0].head.sha = 'd'.repeat(40)
+    await s.run()
+    assert.equal(asks(gh).length, 2)
+  })
+
+  it('clean: labels it with its own marker, then the merge path merges it', async () => {
+    let state = 'not-run'
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS })
+    const s = scenario({ repos: reviewed(), github: gh, runner: notRun(() => state === 'not-run'), configOverrides: withBot })
+    await s.run()
+    assert.equal(asks(gh).length, 1)
+    state = 'clean'
+    await s.run()
+    assert.deepEqual(writes(gh, 'addLabels'), [{ name: 'addLabels', slug: SLUG, n: 7, labels: ['ready-to-merge'] }])
+    const posted = gh.commentsPosted().filter((c) => c.body.startsWith(BUMP_LABEL_COMMENT))
+    assert.equal(posted.length, 1)
+    assert.match(posted[0].body, new RegExp(`<!-- ship-bot:labelled:${HEAD} -->`))
+    assert.deepEqual({ ...s.state().pr(SLUG, 7).botLabelled, at: 'x' }, { sha: HEAD, at: 'x', bump: true })
+    assert.equal(writes(gh, 'mergePull').length, 0, 'the merge waits for the next pass')
+    await s.run()
+    assert.deepEqual(writes(gh, 'mergePull').map((w) => w.sha), [HEAD])
+  })
+
+  it('findings: no label and no request', async () => {
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS })
+    const s = scenario({ repos: mergeOnly(), github: gh, runner: findings(), configOverrides: withBot })
+    await s.run()
+    assert.equal(writes(gh, 'addLabels').length, 0)
+    assert.equal(asks(gh).length, 0)
+  })
+
+  it('red checks: no request and no label', async () => {
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS, runs: [{ name: 'check / check', status: 'completed', conclusion: 'failure', started_at: '2026-10-09T12:00:00Z' }] })
+    const s = scenario({ repos: reviewed(), github: gh, runner: notRun(), configOverrides: withBot })
+    await s.run()
+    assert.equal(asks(gh).length, 0)
+    assert.equal(writes(gh, 'addLabels').length, 0)
+  })
+
+  it('a file beyond manifests and lockfiles, or a commit by someone else: no request, no label, said in the log', async () => {
+    for (const [files, commits, re] of [
+      [['package.json', 'src/app.js'], undefined, /src\/app\.js, which is not a dependency manifest/],
+      [LOCKS, [commit(HEAD, { author: { login: 'gorfednet' } })], /is by gorfednet, not Dependabot/],
+    ]) {
+      const gh = new FakeGitHub({ pulls: [bump()], files, commits })
+      const s = scenario({ repos: reviewed(), github: gh, runner: notRun(), configOverrides: withBot })
+      await s.run()
+      assert.equal(asks(gh).length, 0)
+      assert.equal(writes(gh, 'addLabels').length, 0)
+      assert.ok(s.logs.some((l) => re.test(l)), s.logs.join('\n'))
+    }
+  })
+
+  it('observed (live false): says what it would do and writes nothing', async () => {
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS })
+    const s = scenario({ repos: reviewed({ live: false }), github: gh, configOverrides: withBot })
+    await s.run()
+    assert.equal(gh.writes.length, 0)
+    assert.ok(s.logs.some((l) => /would add ready-to-merge/.test(l)), s.logs.join('\n'))
+  })
+
+  it('a Dependabot rebase after the bot labelled it: the label comes off, and the new head is reviewed and labelled afresh', async () => {
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS })
+    const s = scenario({ repos: reviewed(), github: gh, configOverrides: withBot })
+    await s.run()
+    assert.equal(writes(gh, 'addLabels').length, 1)
+    gh.pulls[0].head.sha = 'd'.repeat(40)
+    await s.run()
+    assert.equal(writes(gh, 'mergePull').length, 0)
+    assert.equal(writes(gh, 'removeLabel').length, 1)
+    assert.equal(s.state().pr(SLUG, 7).takenBack, undefined, "the bot's own unlabel is no take-back")
+    await s.run()
+    assert.equal(writes(gh, 'addLabels').length, 2, 'labelled again on the new head')
+    assert.equal(s.state().pr(SLUG, 7).botLabelled.sha, 'd'.repeat(40))
+  })
+
+  it("as a GitHub App, only its own [bot] login's unlabel is not a take-back; without a slug every unlabel is one", async () => {
+    const app = { appId: 7, privateKeyFile: '/tmp/x.pem', slug: 'gorfed-ship-bot' }
+    for (const [actor, githubApp, labelled] of [
+      ['gorfed-ship-bot[bot]', app, 1],
+      ['gorfednet', app, 0],
+      ['other-app[bot]', app, 0],
+      ['gorfed-ship-bot[bot]', undefined, 0],
+    ]) {
+      const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS, events: [{ event: 'unlabeled', label: { name: 'ready-to-merge' }, actor: { login: actor } }] })
+      const s = scenario({ repos: reviewed(), github: gh, configOverrides: { ...withBot, ...(githubApp ? { githubApp } : {}) } })
+      await s.run()
+      assert.equal(writes(gh, 'addLabels').length, labelled, `${actor} ${githubApp ? 'with' : 'without'} a slug`)
+    }
+  })
+
+  it('a person who takes the bot\'s label off keeps it off, even with the state file lost', async () => {
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS })
+    const s = scenario({ repos: reviewed(), github: gh, configOverrides: withBot })
+    await s.run()
+    assert.equal(writes(gh, 'addLabels').length, 1)
+    gh.pulls[0].labels = []
+    gh.events.push({ event: 'unlabeled', label: { name: 'ready-to-merge' }, actor: { login: 'gorfednet' } })
+    await s.run()
+    await s.run()
+    assert.equal(writes(gh, 'addLabels').length, 1, 'not labelled again')
+    rmSync(s.statePath)
+    await s.run()
+    assert.equal(writes(gh, 'addLabels').length, 1, 'not labelled again from a lost state file')
+    assert.ok(s.logs.some((l) => /bump left alone \(a person took ready-to-merge off/.test(l)), s.logs.join('\n'))
+  })
+
+  it('a bump the bot labelled merges only on a clean review, even in a merge-only repo with every thread answered', async () => {
+    let state = 'clean'
+    const runner = makeRunner({ handle: (cmd) => (isStatus(cmd) && state === 'findings' ? { code: 1, stdout: '#7  findings  Claude reviewed aaaaaaaaa: 1 finding(s)\n' } : undefined) })
+    const answered = [{ isResolved: false, author: 'github-actions[bot]', path: 'package.json', body: 'Medium: x', comments: [{ author: 'github-actions[bot]', createdAt: '2026-10-09T12:00:00Z', commit: HEAD }, { author: 'gorfednet', createdAt: '2026-10-09T12:05:00Z' }] }]
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS })
+    const s = scenario({ repos: mergeOnly(), github: gh, runner, configOverrides: withBot })
+    await s.run()
+    assert.equal(writes(gh, 'addLabels').length, 1)
+    // A forced re-review of the same head finds something, and a session answers its thread.
+    state = 'findings'
+    gh.threads = answered
+    await s.run()
+    assert.equal(writes(gh, 'mergePull').length, 0)
+    assert.ok(s.logs.some((l) => /labelled this Dependabot bump itself, so nobody read its findings/.test(l)), s.logs.join('\n'))
+  })
+
+  it('with the state file lost after labelling, the bump marker still makes the label the bot\'s and a moved head takes it off', async () => {
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS })
+    const s = scenario({ repos: reviewed(), github: gh, configOverrides: withBot })
+    await s.run()
+    rmSync(s.statePath)
+    gh.pulls[0].head.sha = 'd'.repeat(40)
+    await s.run()
+    assert.equal(writes(gh, 'removeLabel').length, 1)
+    assert.equal(writes(gh, 'mergePull').length, 0)
+    assert.ok(s.logs.some((l) => /rebuilt from its comment marker on aaaaaaa/.test(l)), s.logs.join('\n'))
+  })
+
+  it('a bump a person labelled is theirs: the bump path does not touch it', async () => {
+    const gh = new FakeGitHub({ pulls: [bump({ labels: [{ name: 'ready-to-merge' }] })], files: ['src/app.js'] })
+    const s = scenario({ repos: reviewed(), github: gh, configOverrides: withBot })
+    await s.run()
+    assert.equal(gh.calls.filter((c) => c.name === 'listPullCommits').length, 0)
+    assert.deepEqual(writes(gh, 'mergePull').map((w) => w.sha), [HEAD])
+  })
+
+  it('dependabotReady false keeps the repo out', async () => {
+    const gh = new FakeGitHub({ pulls: [bump()], files: LOCKS })
+    const s = scenario({ repos: reviewed({ dependabotReady: false }), github: gh, runner: notRun(), configOverrides: withBot })
+    await s.run()
+    assert.equal(gh.writes.length, 0)
+  })
+})

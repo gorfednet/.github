@@ -44,7 +44,7 @@ export const greenRuns = (names = ['check / check'], startedAt = '2026-10-09T12:
   names.map((name) => ({ name, status: 'completed', conclusion: 'success', started_at: startedAt }))
 
 export class FakeGitHub {
-  constructor({ pulls = [makePr()], pullsBySlug = undefined, runs = greenRuns(), runsBySha = undefined, statuses = [], reviews = [], comments = [], events = [], threads = [], files = [], mergedPulls = [], mergedPullsBySlug = undefined, workflowRuns = [] } = {}) {
+  constructor({ pulls = [makePr()], pullsBySlug = undefined, runs = greenRuns(), runsBySha = undefined, statuses = [], reviews = [], comments = [], events = [], threads = [], files = [], commits = undefined, mergedPulls = [], mergedPullsBySlug = undefined, workflowRuns = [] } = {}) {
     this.pulls = pulls
     /** Optional: a separate list of pull requests per repository. */
     this.pullsBySlug = pullsBySlug
@@ -62,6 +62,8 @@ export class FakeGitHub {
     this.events = events
     this.threads = threads
     this.files = files
+    /** A pull request's commits (listPullCommits); unset, one verified Dependabot commit at the pull request's head. */
+    this.commits = commits
     this.calls = []
     this.writes = []
     /** Tag names the repository already has, for a release repo's version check. */
@@ -107,6 +109,13 @@ export class FakeGitHub {
   async listPullFiles(slug, n) {
     this.log('listPullFiles', slug, n)
     return this.files.map((f) => (typeof f === 'string' ? { filename: f } : f))
+  }
+
+  async listPullCommits(slug, n) {
+    this.log('listPullCommits', slug, n)
+    if (this.commits) return structuredClone(this.commits)
+    const pr = this.pullsFor(slug).find((p) => p.number === n)
+    return [{ sha: pr.head.sha, author: { login: 'dependabot[bot]' }, parents: [{ sha: PARENT }], commit: { verification: { verified: true } } }]
   }
 
   async listCheckRuns(slug, sha) {

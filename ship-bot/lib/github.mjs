@@ -198,6 +198,8 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
       return merged[0] ?? null
     },
     listPullFiles: (slug, n) => paginate(`/repos/${slug}/pulls/${n}/files`, (d) => d, 3000),
+    /** A pull request's commits, oldest first (GitHub lists at most 250): who wrote each, and its signature (plan row 1.492). */
+    listPullCommits: (slug, n) => paginate(`/repos/${slug}/pulls/${n}/commits`, (d) => d, 250),
     listCheckRuns: (slug, sha) =>
       paginate(`/repos/${slug}/commits/${sha}/check-runs?filter=latest`, (d) => d?.check_runs),
     listWorkflowRuns: (slug, sha) => paginate(`/repos/${slug}/actions/runs?head_sha=${sha}`, (d) => d?.workflow_runs),
