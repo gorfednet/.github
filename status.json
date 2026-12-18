@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T08:31:43.699Z",
-  "renderedAt": "2026-12-18T08:31:43.699Z",
+  "generatedAt": "2026-12-18T10:31:28.441Z",
+  "renderedAt": "2026-12-18T10:31:28.441Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -199,7 +199,7 @@
         {
           "number": 401,
           "title": ".github: C2: check-test-clock and check-fail-closed lints in the kit",
-          "ageDays": 6,
+          "ageDays": 7,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -871,7 +871,7 @@
         },
         {
           "number": 401,
-          "idleDays": 6
+          "idleDays": 7
         },
         {
           "number": 394,
@@ -911,7 +911,7 @@
       "openPrCount": 11,
       "lapsedBacklogCount": 11,
       "noPrCount": 58,
-      "idlePrCount": 11,
+      "idlePrCount": 8,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -961,10 +961,10 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
-      "idlePrCount": 4,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -1196,7 +1196,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 16,
+      "openPrCount": 17,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
       "idlePrCount": 15,
@@ -1279,7 +1279,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 9
+        "ageDays": 10
       },
       {
         "slug": null,
@@ -1303,7 +1303,7 @@
         "title": null,
         "label": "production-monitor",
         "problem": null,
-        "ageDays": 37
+        "ageDays": 38
       },
       {
         "slug": null,
@@ -1349,11 +1349,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-18T08:31:43.699Z",
+    "measuredAt": "2026-12-18T10:31:28.441Z",
     "counts": {
       "pr": {
         "total": 66,
-        "orphans": 23
+        "orphans": 22
       },
       "session": null,
       "worktree": null,
@@ -1597,12 +1597,12 @@
         "lapsed": true
       }
     ],
-    "hiddenPrivate": 19,
+    "hiddenPrivate": 18,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-18T08:32:33.496Z",
+    "measuredAt": "2026-12-18T10:32:18.191Z",
     "branches": 59,
     "merged": 3,
     "exposedFiles": 53,
