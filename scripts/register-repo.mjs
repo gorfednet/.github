@@ -32,13 +32,15 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMain } from './lib/isMain.mjs'
+import { ARCHETYPES } from './lib/fleetFacts.mjs'
+import { MONITOR_CLASSES } from './monitor-class.mjs'
 import { HOLD_LABEL, READY_LABEL, validateConfig } from '../ship-bot/lib/config.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const GITHUB_DIR = join(HERE, '..')
 const SPACE_BY_PRIORITY = { 1: 'Infra', 2: '4th Culture', 3: 'Sites', 4: 'Resumes', 5: 'MoonMan', 6: 'BinderCurve' }
-const ARCHETYPES = ['react-spa-plus-api', 'vite-spa', 'fullstack', 'python-flask', 'static-no-npm', 'static-make-python-esbuild', 'static-node-build', 'org-shared-ci', 'tool']
-const MONITOR_CLASSES = ['active-product', 'active-site', 'static-marketing', 'dormant', 'org-shared', 'tool']
+export { ARCHETYPES }
+export const MONITOR_CLASS_NAMES = Object.keys(MONITOR_CLASSES)
 
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'))
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '')
@@ -53,7 +55,7 @@ export function resolveOptions(input) {
   const tier = Number(input.tier)
   if (![1, 2, 3].includes(tier)) problems.push('--tier: 1, 2 or 3 (tier 0 is not adopted, so not registered)')
   if (!ARCHETYPES.includes(input.archetype)) problems.push(`--archetype: one of ${ARCHETYPES.join(', ')}`)
-  if (!MONITOR_CLASSES.includes(input.monitorClass)) problems.push(`--monitor-class: one of ${MONITOR_CLASSES.join(', ')}`)
+  if (!MONITOR_CLASS_NAMES.includes(input.monitorClass)) problems.push(`--monitor-class: one of ${MONITOR_CLASS_NAMES.join(', ')}`)
   if (!input.summary?.trim()) problems.push('--summary: one line on what the repository is')
   if (!input.repoDir) problems.push('--repo-dir: the new repository\'s clone')
   const mode = input.mode ?? 'merge-only'
