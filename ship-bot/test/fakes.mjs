@@ -378,6 +378,8 @@ export function scenario({ repos = [repoEntry()], configOverrides = {}, github =
     runner,
     clock,
     logs,
+    /** The pauses the bot asked for (lib/bot.mjs settleMergeable), in ms. */
+    slept: [],
     /** What the bot reads as this Mac's load; a test may reassign the fields between passes. */
     machine,
     statePath: join(config.stateDir, 'state.json'),
@@ -398,6 +400,10 @@ export function scenario({ repos = [repoEntry()], configOverrides = {}, github =
         nodePath: '/fake/node',
         machineLoad: () => ({ ...s.machine }),
         log: (level, text) => logs.push(`${level} ${text}`),
+        // No real pause in tests: each mergeability re-read's pause is recorded instead.
+        sleep: async (ms) => {
+          s.slept.push(ms)
+        },
         ...extra,
       })
     },

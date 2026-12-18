@@ -76,6 +76,10 @@ export async function runOnce(deps) {
     nodePath: deps.nodePath ?? process.execPath,
     baseEnv: deps.baseEnv ?? {},
     fetchImpl: deps.fetchImpl ?? globalThis.fetch,
+    /** The pause before a mergeability re-read (settleMergeable). Tests pass their own. */
+    sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    /** `slug#n` to `unanswered` or `conflict`, for each pull request whose read right before the merge said so this pass. */
+    lateAnswer: new Map(),
     /** This Mac's 1-minute load average and core count, for rows marked needsHeadroom. */
     machineLoad: deps.machineLoad ?? (() => ({ load: os.loadavg()[0], cores: os.availableParallelism?.() ?? os.cpus().length })),
     /** cache.mjs ReadCache: gate script answers reused across passes. Optional. */
@@ -365,17 +369,25 @@ async function processRepo(ctx, repo) {
       continue
     }
     checkQuota(ctx)
-    const pr = await ctx.github.getPull(repo.slug, listed.number)
+    const pr = await settleMergeable(ctx, repo, await ctx.github.getPull(repo.slug, listed.number), defaultBranch)
     const skip2 = ineligibleReason(pr, repo, defaultBranch, ctx.config.allowedAuthors) ?? unmergeableReason(pr, repo.slug)
+    // A labelled, eligible pull request: whether GitHub answered on mergeability (trackMergeable). An answer clears the
+    // hour; an answer this pass that the re-read before the merge loses again does not (processPull marks it).
+    const eligible = !ineligibleReason(pr, repo, defaultBranch, ctx.config.allowedAuthors)
+    if (eligible && skip2) trackMergeable(ctx, repo, pr, skip2 === CONFLICTED ? 'conflict' : 'unanswered')
     if (skip2) {
       // Only unmergeableReason answers CONFLICTED, and it is asked only once the full read is eligible: labelled, no hold, not a draft.
       if (skip2 === CONFLICTED) sayConflicted(ctx, repo, pr)
+      else if (NOT_COMPUTED.test(skip2)) await sayNotComputed(ctx, repo, pr, skip2)
       else ctx.say('debug', `${repo.slug}#${pr.number}: ignored (${skip2})`)
       // GitHub's "not computed yet" after a push is transient: keep the label rather than flap it.
       if (!/not computed yet/.test(skip2)) await dropStaleNeedsFix(ctx, repo, pr, skip2)
       continue
     }
+    // The first read answered that it merges: GitHub's last answer is no longer a conflict, whatever the read before the merge finds.
+    forgetConflict(ctx, repo, pr)
     const acted = await processPull(ctx, repo, pr, defaultBranch)
+    if (!ctx.lateAnswer.has(`${repo.slug}#${pr.number}`)) trackMergeable(ctx, repo, pr, 'answered')
     // One merge per repo per run: the next run re-reads everything fresh.
     if (acted) return
   }
@@ -493,6 +505,108 @@ export async function plannedTag(github, repo, pr) {
   if (paused.length > 0) return `paused: would merge and push no tag, because it changes ${paused.join(', ')} (${pauseReason(repo, paused)}; deployed by hand); later merges would wait for --unblock ${repo.name} --deployed <sha>`
   const plan = planVersionFileTag(repo.release, await github.getFileText(repo.slug, repo.release.versionFile, pr.merge_commit_sha ?? pr.head.sha), await github.listTags(repo.slug), pr.title)
   return plan.kind === 'release' ? `planned tag ${plan.tag} ("${plan.message}"); ${repo.release.workflow} would deploy it${(repo.pausedIfChanged ?? []).length > 0 ? `. ${PREVIEW_LIMIT}` : ''}` : `no tag could be planned: ${plan.reason}`
+}
+
+/**
+ * GitHub computes a pull request's mergeability lazily, in a background job a read of that one pull request starts, and
+ * a push to the base throws the answer away. Into ops desk-log, pushed every minute or two, a pass often reads `null`
+ * or `unknown` (plan row 1.493).
+ */
+export const MERGEABILITY_REREADS = 2
+export const MERGEABILITY_REREAD_MS = 5_000
+/** How long a labelled pull request may go with no mergeability answer before the bot says why it waits. */
+export const MERGEABILITY_STUCK_MINUTES = 60
+/**
+ * A gap longer than this between two unanswered reads of a head (a hold, a quota pause, the bot not running) starts the
+ * hour again. Longer than one slow pass (a gate or a deploy runs about 15 minutes, board.mjs BOARD_STALE_MINUTES).
+ */
+export const MERGEABILITY_GAP_MINUTES = 30
+const NOT_COMPUTED = /^mergeability not computed yet/
+
+/**
+ * An eligible pull request with no mergeability answer is read again, at most MERGEABILITY_REREADS times,
+ * MERGEABILITY_REREAD_MS apart, and the last read is what the pass decides on. The re-reads skip the ETag cache: a 304
+ * would hand back the cached unanswered body, and a full read is what starts GitHub's job. It fails closed: a read that
+ * still has no answer is a wait, never a merge, and a re-read that fails (other than on the quota) keeps the last read.
+ */
+async function settleMergeable(ctx, repo, pr, defaultBranch) {
+  let read = pr
+  for (let i = 0; i < MERGEABILITY_REREADS; i += 1) {
+    if (ineligibleReason(read, repo, defaultBranch, ctx.config.allowedAuthors)) return read
+    if (!NOT_COMPUTED.test(unmergeableReason(read, repo.slug) ?? '')) return read
+    await ctx.sleep(MERGEABILITY_REREAD_MS)
+    checkQuota(ctx)
+    try {
+      read = await ctx.github.getPull(repo.slug, pr.number, { fresh: true })
+    } catch (cause) {
+      if (cause instanceof RateLimitError) throw cause
+      ctx.say('info', `${repo.slug}#${pr.number}: a mergeability re-read failed, so the pass keeps the last read: ${ctx.redactor.apply(String(cause.message).split('\n')[0])}`)
+      return read
+    }
+  }
+  return read
+}
+
+/**
+ * Per head: since when the bot has had no mergeability answer to act on, and whether GitHub's last answer was a
+ * conflict. `unanswered`: the pass's last read had no answer; the hour starts if unset or after a gap longer than
+ * MERGEABILITY_GAP_MINUTES. `conflict`: GitHub said it conflicts. `answered`: the pass ended on anything else (a merge,
+ * another gate's wait or refusal). An answer clears the hour. A head with no record gets none for an answer, so a merged
+ * pull request's forgotten state is not made again.
+ */
+function trackMergeable(ctx, repo, pr, answer) {
+  const sha = pr.head?.sha
+  if (!sha) return
+  const now = ctx.clock.now()
+  const nowIso = now.toISOString()
+  if (answer !== 'unanswered') {
+    const headState = answer === 'conflict' ? ctx.state.head(repo.slug, pr.number, sha, nowIso) : ctx.state.data.prs[`${repo.slug}#${pr.number}`]?.heads?.[sha]
+    if (!headState) return
+    delete headState.unknownSince
+    delete headState.unknownLastAt
+    delete headState.unknownSaidAt
+    if (answer === 'conflict') headState.lastAnswerConflict = true
+    else delete headState.lastAnswerConflict
+    return
+  }
+  const headState = ctx.state.head(repo.slug, pr.number, sha, nowIso)
+  const gap = headState.unknownLastAt ? (now.getTime() - new Date(headState.unknownLastAt).getTime()) / 60000 : 0
+  if (!headState.unknownSince || gap > MERGEABILITY_GAP_MINUTES) {
+    headState.unknownSince = nowIso
+    delete headState.unknownSaidAt
+  }
+  headState.unknownLastAt = nowIso
+}
+
+/**
+ * A labelled pull request with no mergeability answer this pass. When GitHub's last answer for the head was a conflict
+ * (ops 543), the board row stays conflicted. Otherwise, under MERGEABILITY_STUCK_MINUTES it is a quiet wait (the
+ * board's `waiting`, which matches "not computed yet"). Past it the row is a decision row on every pass, the log gets
+ * one warning per stuck stretch, and the pull request one comment per head.
+ */
+function forgetConflict(ctx, repo, pr) {
+  const headState = ctx.state.data.prs[`${repo.slug}#${pr.number}`]?.heads?.[pr.head?.sha]
+  if (headState) delete headState.lastAnswerConflict
+}
+
+async function sayNotComputed(ctx, repo, pr, why) {
+  const tag = `${repo.slug}#${pr.number} (${short(pr.head?.sha)})`
+  const nowIso = ctx.clock.now().toISOString()
+  const headState = ctx.state.head(repo.slug, pr.number, pr.head.sha, nowIso)
+  if (headState.lastAnswerConflict) {
+    ctx.board.conflicted(repo.slug, pr.number)
+    return ctx.say('debug', `${tag}: ignored (${why}); GitHub's last answer for this head was that it conflicts with its base`)
+  }
+  const since = headState.unknownSince ?? nowIso
+  const minutes = Math.floor((ctx.clock.now().getTime() - new Date(since).getTime()) / 60000)
+  if (minutes < MERGEABILITY_STUCK_MINUTES) return ctx.say('debug', `${tag}: ignored (${why})`)
+  ctx.board.decide(repo.slug, pr.number)
+  const base = pr.base?.ref ?? 'its base'
+  const text = `not merging: labelled ${READY_LABEL}, but GitHub has given no answer on whether it merges into ${base} for ${minutes} minutes, and the bot does not merge without one. Each push to ${base} restarts GitHub's check, and a conflict can hide behind it: if \`git merge-tree --write-tree origin/${base} ${pr.head.sha}\` reports a conflict, merge ${base} in and push`
+  ctx.say(headState.unknownSaidAt || ctx.dry ? 'debug' : 'warn', `${tag}: ${text}`)
+  if (!ctx.dry) headState.unknownSaidAt ??= nowIso
+  // postOnce keeps to one comment per head itself, so a failed post is tried again next pass.
+  await postOnce(ctx, repo, pr.number, pr.head.sha, 'mergeability-unknown', `Ship bot is ${text}.\n\nIt checks again every couple of minutes. Add the \`${HOLD_LABEL}\` label to make it stop looking.`)
 }
 
 /**
@@ -660,19 +774,29 @@ async function processPull(ctx, repo, pr, defaultBranch) {
 
   // Re-read right before merging: a push or a hold label since the gates ran
   // means start again next run.
-  const again = await ctx.github.getPull(repo.slug, pr.number)
+  // Fresh: a 304 here would hand back the first read's body, mergeability included.
+  const again = await settleMergeable(ctx, repo, await ctx.github.getPull(repo.slug, pr.number, { fresh: true }), defaultBranch)
   // The base counts too: the gates above were the ones for pr.base (an extra base has its own), and the merge pins the head only.
   const changed =
     again.head?.sha !== sha
       ? 'the head moved'
       : again.base?.ref !== pr.base?.ref
         ? `the base changed from ${pr.base?.ref} to ${again.base?.ref}`
-        : (ineligibleReason(again, repo, defaultBranch, ctx.config.allowedAuthors) ?? (target ? unmergeableReason(again, repo.slug) : null))
+        : (ineligibleReason(again, repo, defaultBranch, ctx.config.allowedAuthors) ?? unmergeableReason(again, repo.slug))
   // A bot-labelled pull request re-earns its label here too: a wait written
   // under ## Next while the gates ran (round 8 on #119) must not merge.
   if (!changed && ctx.state.pr(repo.slug, pr.number).botLabelled && !(await botLabelStillEarned(ctx, repo, again, tag))) return false
   if (changed) {
     ctx.say('info', `${tag}: changed while being checked (${changed}); will look again next run`)
+    // An unanswered read before the merge counts toward the hour like the first read's, and a conflict found here is
+    // GitHub's last answer like one found there (settleMergeable, trackMergeable, sayNotComputed).
+    if (NOT_COMPUTED.test(changed) || changed === CONFLICTED) {
+      const answer = changed === CONFLICTED ? 'conflict' : 'unanswered'
+      ctx.lateAnswer.set(`${repo.slug}#${pr.number}`, answer)
+      trackMergeable(ctx, repo, again, answer)
+      if (answer === 'conflict') sayConflicted(ctx, repo, again)
+      else await sayNotComputed(ctx, repo, again, changed)
+    }
     return false
   }
 
