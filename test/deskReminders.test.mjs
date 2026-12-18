@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -172,4 +172,12 @@ test('an unreadable record prints, and a non-Desk session never touches it', () 
   assert.ok(run({ dir, checklist }).ctx);
   assert.equal(run({ dir, checklist, input: prompt('other') }).r.stdout, '');
   assert.equal(run({ dir, checklist }).r.stdout, '');
+});
+
+test('a record that cannot be written leaves no temp file behind, and still prints', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deskreminders-'));
+  mkdirSync(join(dir, 'desk-reminders-last.json'));
+  const { ctx } = run({ dir, checklist: doc('- [ ] one') });
+  assert.ok(ctx);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.tmp')), []);
 });

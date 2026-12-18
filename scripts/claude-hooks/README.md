@@ -74,8 +74,10 @@ A `PreToolUse` hook on every tool. Once a session's context passes 200,000 token
 
 A `PostToolUse` hook on Bash. After a commit or push on a feature branch it reminds the session to open a PR when the branch has none.
 
-- It reads the command's own words (plan row 1.471, part 5): the command splits into simple commands, and text inside a heredoc body, a quoted string or a comment is never read as `git`. A script that only writes a commit message stays quiet.
-- A `git -C <dir> commit` or `push` reads the branch of `<dir>`, each `-C` taken in turn against the session's folder as git does. A tag push (`--tags`, `refs/tags/`, a `vX.Y.Z` word) stays quiet. One message per repository the command touches.
+- It reads the command's own words (plan row 1.471, part 5). The command splits into simple commands. A heredoc body, a quoted string, arithmetic and a comment are never read as a git call. A `$( ... )` inside double quotes is read as the commands it runs, with its own heredoc bodies dropped. A script or PR body that only mentions a commit stays quiet.
+- A git call counts in command position only: after `NAME=value` words and the wrappers `sudo`, `env`, `command`, `time`, `nohup`, `exec`, `nice` and `xargs`, or right after a `--` word (`hc run ... -- git push`). Its subcommand, after git's global options, is `commit` or `push`.
+- A `git -C <dir>` call reads the branch of `<dir>`, each `-C` taken in turn as git does, with `~` and exported variables expanded. A `cd <dir>` earlier in the command moves the folder later calls start from, when that folder exists. A reminder about a folder other than the session's names the repository. A tag push (`--tags`, `refs/tags/`, a `vX.Y.Z` word) stays quiet. One message per repository, at most 3 repositories a command.
+- Not covered: a command inside a quoted string run by another program (`bash -c '...'`, `ssh host "..."`, `gate-run repo '...'`, a heredoc fed to a shell), backticks inside double quotes, `--git-dir`, `--work-tree` and a `GIT_DIR=` prefix (they read the session's folder), a `-C` value from a shell variable the hook can't see (the call is skipped), and a git call after a wrapper whose option takes a value (`sudo -u name git push`).
 - It reads the PR with `gh pr view --json url,state`. Only the "no pull requests found" message from gh means no PR. Any other gh failure says it could not check.
 - Fixed 14 November 2026: the call was `--json url state`, gh took `state` as the PR selector, and open PRs were reported as missing.
 - Tests: `test/alwaysPrRemind.test.mjs`, with a stub `gh` on PATH.
@@ -138,7 +140,7 @@ A hook on `Stop`, `StopFailure`, `Notification` and `PermissionRequest`. It appe
 
 ## desk-reminders.py (plan row 1.263)
 
-A hook on `UserPromptSubmit` and `SessionStart`. In the Desk session only, it prints the owner's open items as additional context, so Desk opens its reply with what is waiting on him.
+A hook on `UserPromptSubmit` and `SessionStart`. In the Desk session only, it prints the owner's open items as additional context when they change, so Desk opens its reply with what is waiting on him.
 
 - Desk session: the input's `session_id` equals `session` in `~/.desk/desk-session.json`. A missing, unreadable or non-matching file prints nothing.
 - Items: the `- [ ]` lines under `YOU:` in the Desk checklist (`control/desk/checklist.md` on the `desk-log` worktree of the private ops repository), up to the first blank line, in file order. At most 8, each cut to 300 characters (a cut line ends with an ellipsis), then a last line `+N more in the checklist` when more are open, under the line `Owner open items (open the reply with these):`. Ticked `- [x]` lines never print. Nothing open prints nothing.

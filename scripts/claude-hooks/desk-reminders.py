@@ -49,13 +49,16 @@ def last_printed(path):
 
 
 def record(path, sid, sha):
+    tmp = '%s.%d.tmp' % (path, os.getpid())
     try:
-        tmp = '%s.%d.tmp' % (path, os.getpid())
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump({'session': sid, 'sha': sha}, f)
         os.replace(tmp, path)
     except Exception:
-        pass
+        try:
+            os.unlink(tmp)
+        except Exception:
+            pass
 
 
 def context_for(inp, env=os.environ):

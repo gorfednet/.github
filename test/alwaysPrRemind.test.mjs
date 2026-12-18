@@ -130,3 +130,63 @@ test('a tag push stays quiet; a branch push in the same command still reminds', 
   assert.equal(run(openPr(), { cwd: dir, command: 'git push --tags' }), '');
   assert.match(run(openPr(), { cwd: dir, command: 'git push origin v1.2.3 && git push' }), /HEAD is main/);
 });
+
+// R2 read fixes (row 1.471 part 5): each assertion below that expects a reminder would be silent, and each that
+// expects silence would remind, with its fix removed.
+const noPr = () => stubGh({ stderr: 'no pull requests found for branch "feature-x"', status: 1 });
+
+test('git -C reads the target in the loud direction too, and names the repository it read', () => {
+  const main = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  assert.match(run(noPr(), { cwd: main.dir, command: 'git -C wt commit -m x' }), /`feature-x` in `[^`]*wt` has no open GitHub PR/);
+  const feat = cloneWithWorktree({ checkout: 'feature-x', worktree: 'main' });
+  assert.match(run(openPr(), { cwd: feat.dir, command: 'git -C wt commit -m x' }), /HEAD is main in `[^`]*wt`/);
+  assert.match(run(openPr(), { cwd: '/', command: `git -C ${feat.dir} -C wt push` }), /HEAD is main in `[^`]*wt`/, 'each -C in turn');
+});
+
+test('a heredoc inside "$( )" that quotes a git push, in a PR comment body: no reminder', () => {
+  const { dir } = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  for (const command of [
+    `gh pr comment 1 --body "$(cat <<'EOF'\nSaid "then git push now" ok\nEOF\n)"`,
+    `gh pr create --body "$(cat <<'EOF'\nRun "cd wt && git commit -m x" (twice)\nEOF\n)"`,
+    'echo git push',
+  ]) {
+    assert.equal(run(openPr(), { cwd: dir, command }), '', JSON.stringify(command));
+  }
+});
+
+test('a real git call inside "$( )", after an assignment, by full path, after arithmetic or after `--` reminds', () => {
+  const { dir } = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  for (const command of [
+    'echo "$(git push 2>&1)"',
+    'X=/usr/bin/git git push',
+    '/usr/bin/git commit -m x',
+    'n=$((1 << 4))\ngit commit -m x',
+    'hc run --bg --name p -- git push',
+    `git commit -m "$(cat <<'EOF'\nbody "q" (x)\nEOF\n)" && echo ok`,
+  ]) {
+    assert.match(run(openPr(), { cwd: dir, command }), /HEAD is main/, JSON.stringify(command));
+  }
+});
+
+test('a cd earlier in the command moves the folder later git calls read', () => {
+  const feat = cloneWithWorktree({ checkout: 'feature-x', worktree: 'main' });
+  assert.match(run(openPr(), { cwd: feat.dir, command: 'cd wt && git commit -m x' }), /HEAD is main/);
+  assert.match(run(openPr(), { cwd: '/', command: `cd ${feat.dir} && git -C wt push` }), /HEAD is main/);
+  // The session already followed the cd: the folder named doesn't exist under it, so it stays put.
+  assert.equal(run(openPr(), { cwd: join(feat.dir, 'wt'), command: 'cd wt-missing && git -C .. status' }), '');
+});
+
+test('two repositories in one command get one message each', () => {
+  const a = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  const b = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  const msg = run(openPr(), { cwd: '/', command: `git -C ${a.dir} commit -m x && git -C ${b.dir} push` });
+  assert.equal(msg.split('\n').filter((l) => l.startsWith('Always-PR: HEAD is main in')).length, 2);
+});
+
+test('malformed or non-object input exits 0 silently', () => {
+  for (const input of ['not json', '[]', '5', '{"tool_input":"git push"}', '{"tool_input":{"command":7}}']) {
+    const r = spawnSync('python3', ['-I', HOOK], { input, encoding: 'utf8' });
+    assert.equal(r.status, 0, input);
+    assert.equal(r.stdout, '', input);
+  }
+});
