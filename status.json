@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T16:31:28.881Z",
-  "renderedAt": "2026-12-18T16:31:28.881Z",
+  "generatedAt": "2026-12-18T18:32:06.562Z",
+  "renderedAt": "2026-12-18T18:32:06.562Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -184,6 +184,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 421,
+          "title": "janitor step 4: name chat-sweep as the other archiver (row 1.484)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "25064fa7cdd053f228858fb96702524a6ef4e09b",
+          "ci": "pending",
+          "next": "Fable R2 read (janitor prompt is read unattended), quoted here",
+          "author": "gorfednet"
+        },
         {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
@@ -908,10 +920,10 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 10,
       "lapsedBacklogCount": 11,
       "noPrCount": 58,
-      "idlePrCount": 8,
+      "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
@@ -1037,7 +1049,7 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "774b683d814764fa7e4bf3ea102b1b7a878a7ea4",
+      "mainSha": "a0e6148fabb3743e47ce0f6b241be64da154d37b",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -1199,7 +1211,7 @@
       "openPrCount": 19,
       "lapsedBacklogCount": 0,
       "noPrCount": 35,
-      "idlePrCount": 14,
+      "idlePrCount": 13,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1349,11 +1361,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-18T16:31:28.881Z",
+    "measuredAt": "2026-12-18T18:32:06.562Z",
     "counts": {
       "pr": {
-        "total": 65,
-        "orphans": 21
+        "total": 67,
+        "orphans": 22
       },
       "session": null,
       "worktree": null,
@@ -1364,6 +1376,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#421",
+        "label": "janitor step 4: name chat-sweep as the other archiver (row 1.484)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/gorfednet",
@@ -1602,8 +1622,8 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-18T16:32:29.154Z",
-    "branches": 59,
+    "measuredAt": "2026-12-18T18:32:54.721Z",
+    "branches": 60,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
