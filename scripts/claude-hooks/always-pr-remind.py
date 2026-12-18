@@ -25,11 +25,18 @@ import sys
 DEFAULT_BRANCHES = {"main", "master"}
 VERSION_TAG = re.compile(r"^v\d+(?:\.\d+){2,}$", re.IGNORECASE)
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-HEREDOC_DELIM = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# An unquoted heredoc delimiter; a quoted one may be any word. `1 << 4` is not a heredoc.
+HEREDOC_DELIM = re.compile(r"^[A-Za-z_][\w.-]*$")
 # Command separators outside quotes, besides parentheses. Backticks start a command too.
 SEPARATORS = set(";&|\n`")
+# Shell words that can stand before a command in the same simple command.
+KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{"}
 # Words that run the command after them (with their own -options).
 WRAPPERS = {"sudo", "env", "command", "time", "nohup", "exec", "nice", "xargs"}
+# Sentinels in the segment list: a subshell or command substitution opens and closes.
+ENTER, LEAVE = "(", ")"
+# At most this many folders are resolved per command (each a `git rev-parse`).
+MAX_TARGETS = 6
 # git global options that take the next word as their value.
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"}
 HEREDOC_DELIM_END = set(" \t\r;&|()<>\n")
@@ -66,8 +73,9 @@ def _arith_end(command: str, i: int) -> int:
     return n
 
 
-def _scan(command: str, i: int, nested: bool, segments: list[list[str]]) -> int:
-    """Append the simple commands from i on to `segments`, each a list of words.
+def _scan(command: str, i: int, nested: bool, segments: list) -> int:
+    """Append the simple commands from i on to `segments`, each a list of words,
+    with ENTER and LEAVE around each subshell or command substitution.
 
     Quotes join a word and never split one, so a quoted body is one word, except
     a `$( ... )` inside double quotes, which is scanned as commands. Heredoc
@@ -126,7 +134,9 @@ def _scan(command: str, i: int, nested: bool, segments: list[list[str]]) -> int:
                     buf.append(command[j:k])
                     j = k
                 elif command.startswith("$(", j):
+                    segments.append(ENTER)
                     j = _scan(command, j + 2, True, segments)
+                    segments.append(LEAVE)
                     buf.append("_")
                 else:
                     buf.append(command[j])
@@ -160,29 +170,29 @@ def _scan(command: str, i: int, nested: bool, segments: list[list[str]]) -> int:
             k = j
             while k < n and command[k] not in HEREDOC_DELIM_END:
                 k += 1
-            delim = re.sub(r"[\"'\\]", "", command[j:k])
-            if HEREDOC_DELIM.match(delim):
+            raw = command[j:k]
+            delim = re.sub(r"[\"'\\]", "", raw)
+            quoted = delim != raw
+            if delim and (quoted or HEREDOC_DELIM.match(delim)):
                 pending.append((delim, strip_tabs))
                 i = k
             else:
                 i += 2
             continue
-        if c == "$" and command[i + 1:i + 2] == "(":
+        if c == "(" or (c == "$" and command[i + 1:i + 2] == "("):
             end_segment()
+            segments.append(ENTER)
             depth += 1
-            i += 2
-            continue
-        if c == "(":
-            end_segment()
-            depth += 1
-            i += 1
+            i += 2 if c == "$" else 1
             continue
         if c == ")":
             end_segment()
             i += 1
             if nested and depth == 0:
                 return i
-            depth = max(0, depth - 1)
+            if depth > 0:
+                depth -= 1
+                segments.append(LEAVE)
             continue
         if c in SEPARATORS:
             end_segment()
@@ -202,8 +212,8 @@ def _scan(command: str, i: int, nested: bool, segments: list[list[str]]) -> int:
     return n
 
 
-def _segments(command: str) -> list[list[str]]:
-    segments: list[list[str]] = []
+def _segments(command: str) -> list:
+    segments: list = []
     _scan(command, 0, False, segments)
     return segments
 
@@ -214,13 +224,18 @@ def _is_git(word: str) -> bool:
 
 def _git_index(words: list[str]) -> int | None:
     """Where git stands in command position in one simple command, if it does."""
-    j = 0
-    while j < len(words) and ASSIGNMENT.match(words[j]):
-        j += 1
-    while j < len(words) and words[j] in WRAPPERS:
-        j += 1
-        while j < len(words) and (words[j].startswith("-") or ASSIGNMENT.match(words[j])):
-            j += 1
+    j, moved = 0, True
+    while moved and j < len(words):
+        moved = False
+        while j < len(words) and (words[j] in KEYWORDS or ASSIGNMENT.match(words[j])):
+            j, moved = j + 1, True
+        if j < len(words) and (words[j] in WRAPPERS or words[j] == "timeout"):
+            duration = words[j] == "timeout"
+            j, moved = j + 1, True
+            while j < len(words) and (words[j].startswith("-") or ASSIGNMENT.match(words[j])):
+                j += 1
+            if duration and j < len(words):
+                j += 1
     if j < len(words) and _is_git(words[j]):
         return j
     for k in range(len(words) - 1):
@@ -230,10 +245,14 @@ def _git_index(words: list[str]) -> int | None:
 
 
 def _events(command: str) -> list[tuple]:
-    """In order: ("cd", dir) for each `cd <dir>`, and ("git", -C values, subcommand, words after it)
-    for each `git ... commit` or `git ... push` in the command's own words."""
+    """In order: ("cd", dir) for each `cd <dir>`, ("git", -C values, subcommand, words after it)
+    for each `git ... commit` or `git ... push` in the command's own words, and (ENTER,) and (LEAVE,)
+    around each subshell or command substitution."""
     events: list[tuple] = []
     for words in _segments(command):
+        if words in (ENTER, LEAVE):
+            events.append((words,))
+            continue
         if words[0] == "cd" and len(words) >= 2 and words[1] != "-":
             events.append(("cd", words[1]))
             continue
@@ -377,6 +396,22 @@ def _message_for(root: str, where: str) -> str | None:
     )
 
 
+def _after_cd(base: str | None, start: str | None, d: str) -> str | None:
+    """The folder after `cd d`. The payload's folder may already be the one after the command, so a
+    relative cd is followed only when it goes down, isn't already the tail of the session's
+    folder, and names a folder that exists."""
+    d = os.path.expandvars(os.path.expanduser(d))
+    if os.path.isabs(d):
+        return d if os.path.isdir(d) else base
+    rel = os.path.normpath(d)
+    if rel == "." or rel.split(os.sep)[0] == ".." or not base:
+        return base
+    if start and base == start and os.path.normpath(start).endswith(os.sep + rel):
+        return base
+    moved = os.path.join(base, rel)
+    return moved if os.path.isdir(moved) else base
+
+
 def _reminders(payload: dict) -> str | None:
     tool_input = payload.get("tool_input") or {}
     command = tool_input.get("command") or "" if isinstance(tool_input, dict) else ""
@@ -389,15 +424,20 @@ def _reminders(payload: dict) -> str | None:
 
     start = _cwd(payload)
     base = start
+    stack: list[str | None] = []
     messages: list[str] = []
+    roots: dict[str, str | None] = {}
     seen: set[str] = set()
     for event in events:
+        if event[0] == ENTER:
+            stack.append(base)
+            continue
+        if event[0] == LEAVE:
+            if stack:
+                base = stack.pop()
+            continue
         if event[0] == "cd":
-            moved = _target(base, [event[1]])
-            # A cd the session already followed leaves the payload's folder there and `moved`
-            # missing: keep the folder.
-            if moved and os.path.isdir(moved):
-                base = moved
+            base = _after_cd(base, start, event[1])
             continue
         _, dirs, sub, rest = event
         if _is_tag_push(sub, rest):
@@ -405,7 +445,11 @@ def _reminders(payload: dict) -> str | None:
         target = _target(base, dirs)
         if not target or not os.path.isdir(target):
             continue
-        root = _git_root(target)
+        if target not in roots:
+            if len(roots) >= MAX_TARGETS:
+                break
+            roots[target] = _git_root(target)
+        root = roots[target]
         if not root or root in seen:
             continue
         if len(seen) >= MAX_ROOTS:

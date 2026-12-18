@@ -44,12 +44,12 @@ exit 1
   return dir;
 }
 
-function run(stub, { cwd = repoOnFeatureBranch(), command = 'git push' } = {}) {
+function run(stub, { cwd = repoOnFeatureBranch(), command = 'git push', env = {} } = {}) {
   const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd });
   const r = spawnSync('python3', ['-I', HOOK], {
     input,
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${stub}:${process.env.PATH}` },
+    env: { ...process.env, ...env, PATH: `${stub}:${process.env.PATH}` },
   });
   assert.equal(r.status, 0, `hook exited ${r.status}: ${r.stderr}`);
   return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '';
@@ -131,8 +131,8 @@ test('a tag push stays quiet; a branch push in the same command still reminds', 
   assert.match(run(openPr(), { cwd: dir, command: 'git push origin v1.2.3 && git push' }), /HEAD is main/);
 });
 
-// R2 read fixes (row 1.471 part 5): each assertion below that expects a reminder would be silent, and each that
-// expects silence would remind, with its fix removed.
+// R2 read fixes (row 1.471 part 5). Each test below fails with its fix removed; a few assertions inside them
+// are positive twins that pass either way.
 const noPr = () => stubGh({ stderr: 'no pull requests found for branch "feature-x"', status: 1 });
 
 test('git -C reads the target in the loud direction too, and names the repository it read', () => {
@@ -162,6 +162,13 @@ test('a real git call inside "$( )", after an assignment, by full path, after ar
     '/usr/bin/git commit -m x',
     'n=$((1 << 4))\ngit commit -m x',
     'hc run --bg --name p -- git push',
+    'if git diff --quiet; then git commit -m x; fi',
+    'while true; do git push && break; done',
+    'timeout 60 git push',
+    'sudo git push',
+    'env A=b git push',
+    'echo $((a << b))\ngit commit -m x',
+    "cat > m <<'END-OF-MSG'\nbody\nEND-OF-MSG\ngit commit -F m",
     `git commit -m "$(cat <<'EOF'\nbody "q" (x)\nEOF\n)" && echo ok`,
   ]) {
     assert.match(run(openPr(), { cwd: dir, command }), /HEAD is main/, JSON.stringify(command));
@@ -172,8 +179,17 @@ test('a cd earlier in the command moves the folder later git calls read', () => 
   const feat = cloneWithWorktree({ checkout: 'feature-x', worktree: 'main' });
   assert.match(run(openPr(), { cwd: feat.dir, command: 'cd wt && git commit -m x' }), /HEAD is main/);
   assert.match(run(openPr(), { cwd: '/', command: `cd ${feat.dir} && git -C wt push` }), /HEAD is main/);
-  // The session already followed the cd: the folder named doesn't exist under it, so it stays put.
-  assert.equal(run(openPr(), { cwd: join(feat.dir, 'wt'), command: 'cd wt-missing && git -C .. status' }), '');
+  // The session already followed the cd, so its folder is `wt` and `wt/wt` doesn't exist: it stays put.
+  assert.match(run(openPr(), { cwd: join(feat.dir, 'wt'), command: 'cd wt && git commit -m x' }), /HEAD is main/);
+  // A relative cd that goes up is not followed: the payload may already be past it.
+  assert.match(run(openPr(), { cwd: join(feat.dir, 'wt'), command: 'cd .. && git commit -m x' }), /HEAD is main/);
+});
+
+test('a cd inside a subshell or a substitution moves only the calls inside it', () => {
+  const feat = cloneWithWorktree({ checkout: 'feature-x', worktree: 'main' });
+  assert.equal(run(openPr(), { cwd: feat.dir, command: '(cd wt && make) && git commit -m x' }), '');
+  assert.equal(run(openPr(), { cwd: feat.dir, command: 'git commit -m "$(cd wt && cat m)"' }), '');
+  assert.match(run(openPr(), { cwd: feat.dir, command: '(cd wt && git commit -m x)' }), /HEAD is main/);
 });
 
 test('two repositories in one command get one message each', () => {
@@ -189,4 +205,23 @@ test('malformed or non-object input exits 0 silently', () => {
     assert.equal(r.status, 0, input);
     assert.equal(r.stdout, '', input);
   }
+});
+
+test('a heredoc with a dashed or dotted delimiter is still a heredoc', () => {
+  const { dir } = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  for (const command of ["cat > m <<'END-OF-MSG'\ngit push\nEND-OF-MSG", "cat > m <<'---'\ngit push\n---", 'cat > m <<EOF.\ngit push\nEOF.']) {
+    assert.equal(run(openPr(), { cwd: dir, command }), '', JSON.stringify(command));
+  }
+});
+
+test('a -C value from an exported variable is expanded', () => {
+  const feat = cloneWithWorktree({ checkout: 'feature-x', worktree: 'main' });
+  const command = 'git -C "$ALWAYSPR_WT" commit -m x';
+  assert.match(run(openPr(), { cwd: feat.dir, command, env: { ALWAYSPR_WT: join(feat.dir, 'wt') } }), /HEAD is main in/);
+});
+
+test('at most 3 repositories are read per command', () => {
+  const dirs = Array.from({ length: 4 }, () => cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' }).dir);
+  const msg = run(openPr(), { cwd: '/', command: dirs.map((d) => `git -C ${d} push`).join(' && ') });
+  assert.equal(msg.split('\n').filter((l) => l.startsWith('Always-PR: HEAD is main in')).length, 3);
 });
