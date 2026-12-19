@@ -24,6 +24,8 @@
  *     [--page /] [--page /assets/app.css]
  *     [--min-pages <n>] [--timeout-ms 30000]
  */
+import { judgeHeaders } from '../lib/securityHeaders.mjs'
+
 function parseArgs(argv) {
   const args = { siteUrl: '', pages: [], minPages: 1, timeoutMs: 30_000 }
   for (let i = 0; i < argv.length; i += 1) {
@@ -42,7 +44,6 @@ function parseArgs(argv) {
 }
 
 const { siteUrl, pages, minPages, timeoutMs } = parseArgs(process.argv.slice(2))
-const MIN_HSTS_AGE = 15_552_000
 
 if (!siteUrl) {
   console.error('\n✗ check-security-headers: --site-url is required.\n')
@@ -62,34 +63,22 @@ for (const page of pages) {
   const url = `${siteUrl}${page.startsWith('/') ? page : `/${page}`}`
   let response
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' })
+    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' })
   } catch (error) {
     unreachable.push(`${url}: ${error.message}`)
     continue
   }
   await response.arrayBuffer().catch(() => {})
-  const h = (name) => response.headers.get(name)
-  const missing = (what) => problems.push(`${url}: ${what}`)
-
+  if (response.status >= 300 && response.status < 400) {
+    problems.push(`${url}: redirects (HTTP ${response.status}); name the final URL, the headers are judged where they are served`)
+    continue
+  }
   if (response.status >= 400) {
     unreachable.push(`${url}: HTTP ${response.status}`)
     continue
   }
-  if ((h('x-content-type-options') ?? '').trim().toLowerCase() !== 'nosniff') {
-    missing('X-Content-Type-Options: nosniff is not served')
-  }
-  if (!(h('referrer-policy') ?? '').trim()) missing('Referrer-Policy is not served')
-  const frame = (h('x-frame-options') ?? '').trim().toLowerCase()
-  const csp = (h('content-security-policy') ?? '').toLowerCase()
-  if (!['deny', 'sameorigin'].includes(frame) && !/frame-ancestors\s/.test(csp)) {
-    missing('neither X-Frame-Options nor CSP frame-ancestors is served')
-  }
-  if (url.startsWith('https://')) {
-    const age = /max-age=(\d+)/i.exec(h('strict-transport-security') ?? '')
-    if (!age) missing('Strict-Transport-Security is not served')
-    else if (Number(age[1]) < MIN_HSTS_AGE) {
-      missing(`Strict-Transport-Security max-age ${age[1]} is below ${MIN_HSTS_AGE}`)
-    }
+  for (const what of judgeHeaders(url, (name) => response.headers.get(name))) {
+    problems.push(`${url}: ${what}`)
   }
 }
 

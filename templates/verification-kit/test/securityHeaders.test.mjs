@@ -8,6 +8,8 @@ import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { describe, it } from 'node:test'
 
+import { judgeHeaders } from '../lib/securityHeaders.mjs'
+
 const CHECKER = fileURLToPath(new URL('../bin/check-security-headers.mjs', import.meta.url))
 
 const GOOD = {
@@ -99,8 +101,39 @@ describe('check-security-headers', () => {
     assert.match(r.out, /at least 2/)
   })
 
+  it('does not follow a redirect to a protected target', async () => {
+    const r = await check({
+      '/': { status: 301, headers: { location: '/b' } },
+      '/b': { headers: GOOD },
+    })
+    assert.equal(r.code, 1)
+    assert.match(r.out, /redirects/)
+  })
+
   it('requires --site-url', async () => {
     const r = await run([])
     assert.equal(r.code, 1)
+  })
+})
+
+describe('judgeHeaders over https (HSTS)', () => {
+  const reader = (extra) => (name) => ({ ...GOOD, ...extra })[name] ?? null
+  const url = 'https://example.test/'
+  it('passes a long max-age, quoted or not', () => {
+    for (const v of ['max-age=31536000; includeSubDomains', 'max-age="31536000"']) {
+      assert.deepEqual(judgeHeaders(url, reader({ 'strict-transport-security': v })), [])
+    }
+  })
+  it('fails a missing header', () => {
+    assert.match(judgeHeaders(url, reader({})).join(), /Strict-Transport-Security is not served/)
+  })
+  it('fails a short max-age', () => {
+    assert.match(
+      judgeHeaders(url, reader({ 'strict-transport-security': 'max-age=60' })).join(),
+      /below/,
+    )
+  })
+  it('does not ask http for HSTS', () => {
+    assert.deepEqual(judgeHeaders('http://example.test/', reader({})), [])
   })
 })

@@ -664,6 +664,8 @@ jobs:
             --max-bytes "${{ inputs.og-max-bytes }}"
       - name: Live pages serve the security headers
         if: ${{ !cancelled() && inputs.expect-security-headers }}
+        env:
+          SECURITY_HEADER_PAGES: ${{ inputs.security-header-pages }}
         run: |
           set -euo pipefail
           checker=verification-kit/bin/check-security-headers.mjs
@@ -675,7 +677,7 @@ jobs:
           fi
           args=()
           count=0
-          IFS=',' read -ra listed <<< "${{ inputs.security-header-pages }}" || true
+          IFS=',' read -ra listed <<< "$SECURITY_HEADER_PAGES" || true
           for path in "${listed[@]}"; do
             path="$(printf '%s' "$path" | xargs)"
             [ -n "$path" ] || continue
