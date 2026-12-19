@@ -38,7 +38,8 @@ from=()
 # view stays full) and no unavailable row (one bad CI read would otherwise exit 1 here all day). Today
 # the published file always redacts the private repositories, so this reads nothing from it; a reuse
 # reads no repository, so it is not counted against the quota.
-if git fetch --quiet origin status 2>/dev/null; then
+# Bounded and retried (scripts/lib/git-net, row 1.511). A fetch that gives up reuses nothing: the run reads live.
+if GIT_NET_BOUND=30 GIT_NET_TRIES=2 "$repo/scripts/lib/git-net" fetch --quiet origin status 2>/dev/null; then
   age=$(( $(date +%s) - $(git log -1 --format=%ct origin/status) ))
   if [ "$age" -lt 86400 ] && git show origin/status:status.json > "$work/prior.json" 2>/dev/null \
     && node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(s.repos.some((r) => r.redacted || r.unavailable) ? 1 : 0)' "$work/prior.json"; then

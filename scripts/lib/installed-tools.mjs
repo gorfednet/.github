@@ -66,6 +66,7 @@ export const GIT_HOOKS = {
     { name: 'public-push-guard.mjs', source: 'scripts/claude-hooks/public-push-guard.mjs' },
     { name: 'privacy-guard.mjs', source: 'scripts/privacy-guard.mjs' },
     { name: 'hook', source: 'scripts/claude-hooks/git-hooks/hook' },
+    { name: 'git-net', source: 'scripts/lib/git-net' },
   ],
 }
 

@@ -49,6 +49,13 @@ const refuse = (message) => {
 
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 40_000, ...opts })
 export const git = (args, opts) => run('git', ['-c', 'core.quotepath=false', ...args], opts)
+// Calls that reach the remote go through git-net (row 1.511): each attempt bounded, then retried, so one stalled TLS
+// handshake doesn't refuse the push. install-git-hooks.sh copies it beside this file; in the repository it is ../lib/git-net.
+// Without it a call keeps its one attempt under `timeout`, as before. Either way a call that gives up exits non-zero.
+const GIT_NET = [join(HERE, 'git-net'), join(HERE, '..', 'lib', 'git-net')].find((p) => existsSync(p))
+const gitRemote = (args, { bound, timeout }) => GIT_NET
+  ? run(GIT_NET, ['-c', 'core.quotepath=false', ...args], { env: { ...process.env, GIT_NET_BOUND: String(bound), GIT_NET_TRIES: '2' }, timeout: 2 * bound * 1000 + 15_000 })
+  : git(args, { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout })
 /** A git call that must work: a failure reads as "can't tell", never as "nothing there". */
 const must = (args, what) => {
   const r = git(args)
@@ -159,12 +166,12 @@ export async function loadGuard(list, allowText = '', head = '') {
 
 /** What the remote holds right now, asked of the remote itself (a tracking ref goes stale, or points at another repository after a set-url): the commits this clone has, and the default branch tip. */
 function remoteState(url, updates) {
-  const r = git(['ls-remote', url], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: 30_000 })
+  const r = gitRemote(['ls-remote', url], { bound: 20, timeout: 30_000 })
   if (r.status !== 0) refuse('git could not read what the remote already holds (git ls-remote failed), so the outgoing commits can\'t be told from published ones. Check the network and credentials, then push again.')
   const lines = r.stdout.split('\n').map((l) => l.split(/\s/))
   const head = lines.find((l) => l[1] === 'HEAD')?.[0] ?? ''
   // The default branch tip is fetched when this clone lacks it (the clone is behind): its history is what a branch cut earlier is measured against, and its allowlist is read.
-  if (/^[0-9a-f]{40,64}$/.test(head) && git(['cat-file', '-e', `${head}^{commit}`]).status !== 0) git(['fetch', '-q', '--no-tags', '--no-write-fetch-head', url, head], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: 60_000 })
+  if (/^[0-9a-f]{40,64}$/.test(head) && git(['cat-file', '-e', `${head}^{commit}`]).status !== 0) gitRemote(['fetch', '-q', '--no-tags', '--no-write-fetch-head', url, head], { bound: 45, timeout: 60_000 })
   const shas = [...lines.map((l) => l[0]), ...updates.map((u) => u.rsha)]
   const holds = [...new Set(shas)].filter((s) => /^[0-9a-f]{40,64}$/.test(s) && !ZERO.test(s) && git(['cat-file', '-e', `${s}^{commit}`]).status === 0)
   return { holds, head }

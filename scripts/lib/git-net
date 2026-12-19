@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# git-net: run one git command that talks to a remote (fetch, push, ls-remote, clone), bounded and retried.
+#   git-net [git arguments...]          for example: git-net -C <clone> fetch -q origin main
+#
+# Each attempt runs `git "$@"` in its own process group and is killed, helpers included, after GIT_NET_BOUND
+# seconds (default 60). Up to GIT_NET_TRIES attempts (default 3), with a pause of GIT_NET_PAUSE seconds (default 5)
+# times a random 0.5 to 1.5 between them. A value that isn't a whole number (above 0; the pause may be 0) takes the
+# default. stdout comes only from the attempt that worked. stderr carries git's own stderr and one line per failed
+# attempt, so a retry that then works still leaves a trace.
+#
+# It fails closed: when every attempt fails it exits non-zero (124 when the last attempt stalled, else git's own
+# code), and the first stderr line says so: "git-net: <subcommand> gave up after N attempt(s), the last ...: <git's
+# last error>". Callers that quote the first stderr line quote that.
+#
+# Why a wall-clock bound and not git config: since 18 Dec 2026 some github.com front ends accept the TLS hello and
+# never answer (ops row 1.506, about 1 in 57 git HTTPS requests). libcurl then waits its 300-second connect limit, and
+# http.lowSpeedLimit/lowSpeedTime don't cover the handshake (the stall test in test/gitNet.test.mjs shows it). Those
+# two are set too (1000 bytes/s for 30 s unless the caller set them), for a transfer that stalls after the handshake.
+# A retry of a push that had landed is harmless: a plain push of the same commit reads "Everything up-to-date".
+#
+# The same file is in gorfednet/.github (scripts/lib/git-net) and gorfednet/ops (scripts/lib/git-net): keep them
+# identical. Plan row 1.511.
+set -u
+
+tries="${GIT_NET_TRIES:-}" bound="${GIT_NET_BOUND:-}" pause="${GIT_NET_PAUSE:-}"
+[[ "${tries}" =~ ^[1-9][0-9]*$ ]] || tries=3
+[[ "${bound}" =~ ^[1-9][0-9]*$ ]] || bound=60
+[[ "${pause}" =~ ^[0-9]+$ ]] || pause=5
+export GIT_TERMINAL_PROMPT=0
+export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1000}" GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-30}"
+
+# The subcommand, for the messages: the first argument that isn't an option or an option's value.
+sub="" skip=0
+for a in "$@"; do
+  if (( skip )); then skip=0; continue; fi
+  case "${a}" in
+    -C | -c | --git-dir | --work-tree | --namespace | --exec-path | --config-env) skip=1 ;;
+    -*) ;;
+    *) sub="${a}"; break ;;
+  esac
+done
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/git-net.XXXXXX")" || {
+  echo "git-net: ${sub:-git} gave up before trying: no temporary directory in ${TMPDIR:-/tmp}" >&2
+  exit 1
+}
+trap 'rm -rf "${work}"' EXIT
+
+# Fork, put git in a new process group, exec it; on the alarm kill the whole group (git-remote-https too) and exit
+# 124. The alarm is the parent's, so an exec'd git can't clear it.
+bounded='
+  my $secs = shift;
+  my $pid = fork;
+  defined $pid or exit 125;
+  if ($pid == 0) { setpgrp(0, 0); exec { $ARGV[0] } @ARGV; exit 127 }
+  setpgrp($pid, $pid);
+  $SIG{ALRM} = sub { kill "KILL", -$pid; waitpid $pid, 0; exit 124 };
+  alarm $secs;
+  waitpid $pid, 0;
+  alarm 0;
+  exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+'
+
+n=0 rc=0 trace=""
+while (( n < tries )); do
+  n=$((n + 1))
+  rc=0
+  perl -e "${bounded}" "${bound}" git "$@" >"${work}/out" 2>"${work}/err" || rc=$?
+  if (( rc == 0 )); then
+    [[ -n "${trace}" ]] && printf '%s' "${trace}" >&2
+    cat "${work}/err" >&2
+    cat "${work}/out"
+    exit 0
+  fi
+  last="$(grep -v '^[[:space:]]*$' "${work}/err" | tail -1)"
+  if (( rc == 124 )); then what="stalled past ${bound}s"; else what="exited ${rc}"; fi
+  trace+="git-net: ${sub:-git}: attempt ${n} of ${tries} ${what}${last:+: ${last}}"$'\n'
+  if (( n < tries )); then
+    sleep "$(awk -v p="${pause}" -v r="${RANDOM}" 'BEGIN { printf "%.2f", p * (0.5 + r / 32767) }')"
+  fi
+done
+printf 'git-net: %s gave up after %s attempt(s), the last %s%s\n' "${sub:-git}" "${n}" "${what}" "${last:+: ${last}}" >&2
+printf '%s' "${trace}" >&2
+cat "${work}/err" >&2
+exit "${rc}"

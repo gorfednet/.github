@@ -1,5 +1,6 @@
 /**
- * Every relative import reachable from the installed gate scripts must
+ * Every relative import reachable from the installed gate scripts, and every
+ * file one names with `new URL('./x', import.meta.url)` (lib/git-net, row 1.511), must
  * resolve inside the copy (install.sh runs this before the swap). A gate that
  * later imports something outside scripts/lib would otherwise fail only when
  * a merge needs it.
@@ -12,6 +13,7 @@ import { INSTALLED_PATHS } from './gate-source.mjs'
 import { isMain } from './isMain.mjs'
 
 const IMPORT = /(?:\bfrom|\bimport\s*\(|^\s*import)\s*['"](\.{1,2}\/[^'"]+)['"]/gm
+const URL_REF = /\bnew URL\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g
 
 /** @returns {string[]} what is missing or outside `root`; empty when every import resolves */
 export function unresolvedGateImports(root) {
@@ -25,7 +27,10 @@ export function unresolvedGateImports(root) {
     seen.add(f)
     if (!f.startsWith(top + sep)) problems.push(`outside the copy: ${f}`)
     else if (!existsSync(f)) problems.push(`missing: ${f}`)
-    else for (const m of readFileSync(f, 'utf8').matchAll(IMPORT)) todo.push(resolve(dirname(f), m[1]))
+    else if (f.endsWith('.mjs') || f.endsWith('.js')) {
+      const text = readFileSync(f, 'utf8')
+      for (const m of [...text.matchAll(IMPORT), ...text.matchAll(URL_REF)]) todo.push(resolve(dirname(f), m[1]))
+    }
   }
   return problems
 }

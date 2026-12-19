@@ -121,4 +121,16 @@ describe('plan row 1.12: where the gate scripts run from', () => {
     rmSync(join(dir, 'lib/reviewVerdict.mjs'))
     assert.match(unresolvedGateImports(dir).join('\n'), /missing: .*lib\/reviewVerdict\.mjs/)
   })
+
+  it('a file a gate script names with new URL(..., import.meta.url) must be in the copy too (lib/git-net, row 1.511)', () => {
+    const scripts = join(dirname(fileURLToPath(import.meta.url)), '../../scripts')
+    const dir = mkdtempSync(join(tmpdir(), 'ship-bot-urlrefs-'))
+    mkdirSync(join(dir, 'gates'))
+    cpSync(join(scripts, 'review-status.mjs'), join(dir, 'review-status.mjs'))
+    for (const f of ['assert-checks-started.mjs', 'check-closing-keywords.mjs']) cpSync(join(scripts, 'gates', f), join(dir, 'gates', f))
+    cpSync(join(scripts, 'lib'), join(dir, 'lib'), { recursive: true })
+    assert.deepEqual(unresolvedGateImports(dir), [])
+    rmSync(join(dir, 'lib/git-net'))
+    assert.match(unresolvedGateImports(dir).join('\n'), /missing: .*lib\/git-net$/m)
+  })
 })
