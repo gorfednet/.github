@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-19T18:31:40.690Z",
-  "renderedAt": "2026-12-19T18:31:40.690Z",
+  "generatedAt": "2026-12-19T20:31:57.335Z",
+  "renderedAt": "2026-12-19T20:31:57.335Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 7,
       "lapsedBacklogCount": 10,
       "noPrCount": 108,
-      "idlePrCount": 7,
+      "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "kitVersion": "0.91.1",
@@ -38,7 +38,7 @@
     {
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 14,
@@ -189,30 +189,20 @@
           "title": ".github: C5: Inventory and derive declared facts; sync checks only where drift reached users",
           "ageDays": 0,
           "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "4cdf8e1bc24cdb8e53de53324397698eae202f0a",
+          "draft": false,
+          "review": "clean",
+          "headSha": "2ae557c64f5d1f8042aa98dc22c2c0f229ac7734",
           "ci": "green",
-          "next": "Open the PR, then set the entry to `landed` with its `pr` number",
-          "author": "gorfednet"
-        },
-        {
-          "number": 423,
-          "title": ".github: C4: Derive the image from lockfiles, report queue depth, decide a second host from data",
-          "ageDays": 0,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "cab7a810423bbc5fd4349b6ff2820865d050e107",
-          "ci": "green",
-          "next": "Reassign the entry to ops and brief an Opus/Sonnet builder on `infra/ci-runner`: derive the image from each repo's lockfiles",
+          "next": "Held, not labelled. The PR's builder session (or Desk, if gone) fixes the Fable list in one push: M1, L3 to L5 (decide: drop the scan test or justify it), then 1 delta read, `claude review`, label on clean.",
           "author": "gorfednet"
         },
         {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
           "ageDays": 8,
-          "labels": [],
+          "labels": [
+            "ready-to-merge"
+          ],
           "draft": false,
           "review": "clean",
           "headSha": "a5dfba966808ee2406e6cf998af1b281952c6895",
@@ -622,10 +612,6 @@
       ],
       "idlePrs": [
         {
-          "number": 403,
-          "idleDays": 8
-        },
-        {
           "number": 382,
           "idleDays": 12
         },
@@ -636,7 +622,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "566cef39004479ac563555d37c7b0261cfff8cf2",
+      "mainSha": "ed58d07f2b804415485b341d73c942219a448992",
       "incidents7d": 3,
       "dependabotRed": 0,
       "kitVersion": "0.91.1",
@@ -656,12 +642,12 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 15,
-      "lapsedBacklogCount": 11,
+      "openPrCount": 12,
+      "lapsedBacklogCount": 0,
       "noPrCount": 58,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 2,
+      "dependabotRedCount": 1,
       "kitVersion": "0.88.0",
       "kitPin": {
         "version": "0.88.0",
@@ -863,30 +849,6 @@
           "ci": "none",
           "next": "hold: waits for gorfednet/gorfednet#9, which adds the reviewer. Nothing merges here before it.",
           "author": "gorfednet"
-        },
-        {
-          "number": 9,
-          "title": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
-          "ageDays": 27,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "dd8a385df090f53fc5f7550987874dfea6e15ab2",
-          "ci": "green",
-          "next": "Owner sets CLAUDE_CODE_OAUTH_TOKEN on gorfednet/gorfednet (Desk gives him the command). Until then the review job can't authenticate",
-          "author": "gorfednet"
-        },
-        {
-          "number": 8,
-          "title": "README: link how the fleet runs",
-          "ageDays": 28,
-          "labels": [],
-          "draft": false,
-          "review": "not-run",
-          "headSha": "5eff19380244e2aaa4257ae01d84591ba926e857",
-          "ci": "none",
-          "next": "Waits on gorfednet 9 merging (it puts the review caller on main here). Then Desk comments `claude review` on this head once.",
-          "author": "gorfednet"
         }
       ],
       "branchesAhead": [
@@ -913,19 +875,11 @@
         {
           "number": 13,
           "idleDays": 7
-        },
-        {
-          "number": 9,
-          "idleDays": 12
-        },
-        {
-          "number": 8,
-          "idleDays": 12
         }
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "b0c2c83c07d4333c99b495e362c6aefadee43821",
+      "mainSha": "d50aea9536bae425712a4026d18cc1d3a7c7ae19",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -946,12 +900,12 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 9,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -962,10 +916,10 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
       "noPrCount": 43,
-      "idlePrCount": 7,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1123,11 +1077,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-19T18:31:40.690Z",
+    "measuredAt": "2026-12-19T20:31:57.335Z",
     "counts": {
       "pr": {
-        "total": 53,
-        "orphans": 15
+        "total": 43,
+        "orphans": 10
       },
       "session": null,
       "worktree": null,
@@ -1145,30 +1099,14 @@
         "label": "Row 1.403c: regenerate RESUME.md",
         "private": false,
         "lapsed": false
-      },
-      {
-        "kind": "pr",
-        "repo": "gorfednet/gorfednet",
-        "ref": "#9",
-        "label": "Add the Claude reviewer: caller, REVIEW.md, CLAUDE.md",
-        "private": false,
-        "lapsed": false
-      },
-      {
-        "kind": "pr",
-        "repo": "gorfednet/gorfednet",
-        "ref": "#8",
-        "label": "README: link how the fleet runs",
-        "private": false,
-        "lapsed": false
       }
     ],
-    "hiddenPrivate": 12,
+    "hiddenPrivate": 9,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-19T18:32:30.352Z",
+    "measuredAt": "2026-12-19T20:32:28.593Z",
     "branches": 62,
     "merged": 3,
     "exposedFiles": 53,
