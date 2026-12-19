@@ -31,6 +31,10 @@ const minutesBetween = (fromIso, now) => (now.getTime() - new Date(fromIso).getT
  * - `sizeBudget`: a GitHub merge runs no git hook, so the bot makes the check the ops `pre-merge-commit` hook makes on a
  *   local merge into that branch: a change to `file` must leave it at most `key` bytes, as read from `budgetFile` on
  *   the default branch. Anything it can't read is a refusal.
+ * - `docsTriage` (row 1.471 part 6): a head whose every changed path is a `.md` file under one of these folders is
+ *   docs only (docsOnlyChange). It merges on a triaged review instead of `requireClean`: the head's one verdict reads
+ *   blocking=0, and every finding is a Low in a thread answered by an allowlisted reply (reviewGate `lowTriage`). Any
+ *   other path in the diff, a rename from one included, keeps `requireClean`; so does the Desk brief and the plan.
  * Nothing deploys from it, and nothing is advanced after the merge: the default branch did not move.
  */
 export const EXTRA_BASES = Object.freeze({
@@ -39,6 +43,7 @@ export const EXTRA_BASES = Object.freeze({
       expectedChecks: Object.freeze([]),
       requireClean: true,
       sizeBudget: Object.freeze({ file: 'control/desk/brief.md', budgetFile: 'control/claude-home/size-budget.json', key: 'deskBriefBytes' }),
+      docsTriage: Object.freeze(['control/reviews/', 'control/plans/', 'control/handoff/', 'control/briefs/']),
     }),
   }),
 })
@@ -49,6 +54,22 @@ export function extraBase(slug, ref) {
   const bases = Object.hasOwn(EXTRA_BASES, key) ? EXTRA_BASES[key] : null
   if (!bases || typeof ref !== 'string' || !Object.hasOwn(bases, ref)) return null
   return bases[ref]
+}
+
+/**
+ * Is a change docs only for an extra base's `docsTriage` folders? `names` is every path the head changed, a rename's old
+ * name included (github.mjs compareFiles), or null when GitHub's list may be partial. True only when the list is
+ * non-empty and each path is a plain relative path (no empty, `.` or `..` segment, no backslash, no control character)
+ * that starts with one of the folders and ends in `.md`. Anything else, an unreadable list included, is false: the
+ * pull request keeps its base's `requireClean`.
+ */
+export function docsOnlyChange(names, folders) {
+  if (!Array.isArray(folders) || folders.length === 0 || !Array.isArray(names) || names.length === 0) return false
+  return names.every((name) => {
+    if (typeof name !== 'string' || !name.endsWith('.md') || /[\\\u0000-\u001f\u007f]/.test(name)) return false
+    if (name.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return false
+    return folders.some((f) => name.startsWith(f) && name.length > f.length)
+  })
 }
 
 /**
@@ -563,7 +584,7 @@ function threadsOnReviewed(threads, sha, detail) {
 /** The local clone review-status judges merges of main in: a deploy row's sourceDir, else the one under sourceRoot. */
 const cloneDir = (ctx, repo) => repo.sourceDir ?? (ctx.config.sourceRoot && repo.dir ? join(ctx.config.sourceRoot, repo.dir) : null)
 
-async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, requireClean = false, cleanWhy = null, controlPlane = null, seen = null }) {
+async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, requireClean = false, cleanWhy = null, controlPlane = null, lowTriage = false, seen = null }) {
   // Why a clean review is required, for the refusal text: the bot readied it in a deploying repo, or the base asks for it (EXTRA_BASES).
   const whyClean = cleanWhy ?? 'The bot readies or readied this pull request itself and the repo deploys'
   const now = ctx.clock.now()
@@ -580,7 +601,7 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
     // A forced re-review (`claude review force`) can read the SAME head clean while the reviewer's threads from its first review of
     // that head still stand. On a strict pull request those threads were raised on this commit, so a clean verdict doesn't lift them
     // (plan row 1.305). A merge of main reads clean with every thread on an earlier commit, and passes.
-    if (requireClean || controlPlane) {
+    if (requireClean || controlPlane || lowTriage) {
       const threads = (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author))
       // The commit the clean verdict READ, which review-status prints: the head itself, or the older head whose clean review a
       // head of clean merges of main inherits. Comparing to the PR head would let a merge of main shed a forced-clean head's threads.
@@ -589,6 +610,9 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
       // Row 1.352: a control-plane PR's answered prose Lows on that commit don't hold it. A bot-readied PR in a deploying repo still does.
       // Every verdict on this head must carry blocking=0: a Medium or High one review left only in its verdict comment has no thread here.
       const answeredProse = !requireClean && gateTokensOf(status.detail).headBlocking === 0 && onHead.every((t) => isAnsweredProseLow(t, ctx.config.allowedAuthors))
+      if (onHead.length > 0 && !answeredProse && lowTriage && !requireClean) {
+        return { blocks: [{ key: 'review-not-clean', kind: 'fail', reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}). ${DOCS_TRIAGE_WHY}, so each of them must be a Low with a reply after the reviewer's latest comment in it, and every verdict on that commit must read blocking=0. Reply in each Low's thread; a Medium or High takes a push and a clean review of the new commit.` }] }
+      }
       if (onHead.length > 0 && !answeredProse && (requireClean || (threads.some((t) => !opensWithLow(t.body)) && (await controlPlane())))) {
         return {
           blocks: [
@@ -636,13 +660,15 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
   // at 19:08 ET on 13 November 2026 with 5 threads open, each "answered" by the session that wrote it.
   let strict = requireClean
   let proseWhy = null
-  if (!strict && controlPlane) {
+  // A docs-only pull request into an extra base with `docsTriage` (lowTriage) takes the row 1.352 test below on every head,
+  // whatever its paths and thread history: a Medium or High never merges, and each Low is answered in its own thread.
+  if (!strict && (controlPlane || lowTriage)) {
     // Low-strict (shipping.md, "Review in the inner loop"; plan row 1.305): a control-plane PR that EVER had a Medium or High
     // merges only on a clean review, every Low on it fixed with a push. So a resolved Medium or High counts, even one fixed on an
     // earlier commit: the head's findings are then Lows or Mediums, and only a clean review of a new head lifts them.
     // (A clean head returned above, so a resolved earlier Medium never blocks a clean review of a new head.)
     const all = (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author))
-    if (all.some((t) => !opensWithLow(t.body)) && (await controlPlane())) {
+    if (lowTriage || (all.some((t) => !opensWithLow(t.body)) && (await controlPlane()))) {
       strict = true
       // Rule 1.350 (e), plan row 1.352: Low-strict covers code. When every finding this head's review raised is a Low on a
       // Markdown file answered in its thread, the PR merges on those replies. Fail closed, in this order:
@@ -668,6 +694,9 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
       if (why === null) return { blocks: [] }
       proseWhy = why
     }
+  }
+  if (strict && lowTriage && !requireClean) {
+    return { blocks: [{ key: 'review-not-clean', kind: 'fail', reason: `The Claude reviewer reported findings on this head (${ctx.redactor.apply(status.detail)}). ${DOCS_TRIAGE_WHY}, so it merges when this head's one verdict reads blocking=0 and every finding is a Low with a reply in its thread, but not here: ${proseWhy}. Reply in each Low's thread. A Medium or High takes a push and a clean review of the new commit; resolving a thread does not answer it.` }] }
   }
   if (strict) {
     return {
@@ -712,6 +741,9 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
   }
   return { blocks: [] }
 }
+
+/** Why a docs-only pull request merges on answered Lows, for the refusal text (EXTRA_BASES `docsTriage`). */
+const DOCS_TRIAGE_WHY = "Every file this pull request changes is Markdown under its base's docs folders"
 
 /**
  * The comment Desk posts on a pull request when it starts the fresh session after a 3-head stop (rule 1.350, plan row 1.373):
@@ -877,7 +909,7 @@ export async function evaluateReview(ctx, repo, pr, sha, opts) {
  *
  * @returns {Promise<{ready: boolean, blocks: object[], cached: boolean, checks: string, review: string|null}>}
  */
-export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, draft = false, requireClean = false, cleanWhy = null, waitForRuns = false, controlPlane = null, skipReview = false }) {
+export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, draft = false, requireClean = false, cleanWhy = null, waitForRuns = false, controlPlane = null, lowTriage = false, skipReview = false }) {
   const sha = pr.head.sha
   const now = ctx.clock.now()
   const memo = { inputs: '', fresh, used: false }
@@ -994,7 +1026,7 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
   if (repo.claudeReview) {
     let result
     try {
-      result = await evaluateReview(ctx, repo, pr, sha, { headSince, memo: scriptMemo, draft, requireClean, cleanWhy, controlPlane, seen })
+      result = await evaluateReview(ctx, repo, pr, sha, { headSince, memo: scriptMemo, draft, requireClean, cleanWhy, controlPlane, lowTriage, seen })
     } catch (cause) {
       if (cause instanceof RateLimitError) throw cause
       seen.review = 'undetermined'

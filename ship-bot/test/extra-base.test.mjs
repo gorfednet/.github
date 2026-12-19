@@ -3,7 +3,7 @@
 // is not enough), the Desk brief's size budget the ops pre-merge-commit hook checks, a merge commit pinned to the head, no deploy.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { EXTRA_BASES, extraBase, ineligibleReason, unmergeableReason } from '../lib/gates.mjs'
+import { EXTRA_BASES, docsOnlyChange, extraBase, ineligibleReason, unmergeableReason } from '../lib/gates.mjs'
 import { RateLimitError, createGitHubClient } from '../lib/github.mjs'
 import { validateExpectedChecks } from '../lib/validate.mjs'
 import { FakeGitHub, HEAD, MERGE, TOKEN, greenRuns, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
@@ -23,8 +23,10 @@ const findings = (cmd) => (isStatus(cmd) ? { code: 1, stdout: '#7  findings  Cla
 /** The reviewer caller's own check, green and an hour old: past the zero-run grace. */
 const reviewRun = () => [{ name: 'review / review', status: 'completed', conclusion: 'success', started_at: '2026-10-09T11:00:00Z' }]
 /** File texts by `path@ref`; a missing key is a missing file. The brief's size is its text's byte length (the API's `size`). */
-function opsGitHub({ pr = deskPr(), runs = reviewRun(), changed = ['control/desk/log.md'], texts = {}, threads = [] } = {}) {
+function opsGitHub({ pr = deskPr(), runs = reviewRun(), changed = ['control/desk/log.md'], texts = {}, threads = [], compared } = {}) {
   const gh = new FakeGitHub({ pulls: [pr], runs, files: changed, threads })
+  // The docs-only test (row 1.471 part 6) reads GitHub's compare of the base with the head: the same paths, a rename's old name too.
+  gh.compareFileLists[`${pr.base.ref}...${pr.head.sha}`] = compared !== undefined ? compared : changed.flatMap((f) => (typeof f === 'string' ? [f] : [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]))
   const at = (path, ref) => {
     const t = texts[`${path}@${ref}`]
     if (t instanceof Error) throw t
@@ -70,6 +72,7 @@ describe('extraBase: only ops desk-log', () => {
   }
   it('is frozen: no code path can add a base at run time', () => {
     assert.ok(Object.isFrozen(EXTRA_BASES) && Object.isFrozen(EXTRA_BASES[OPS]) && Object.isFrozen(EXTRA_BASES[OPS]['desk-log']))
+    assert.ok(Object.isFrozen(EXTRA_BASES[OPS]['desk-log'].docsTriage))
   })
   it('ineligibleReason passes ops desk-log and still refuses any other non-default base', () => {
     const repo = { slug: OPS }
@@ -365,5 +368,121 @@ describe('--validate samples ops on its default branch only', () => {
     const s = scenario({ repos: [opsRow(), repoEntry({ claudeReview: true })], github: gh })
     await validateExpectedChecks({ config: s.config, github: gh, repoNames: [], selectRepos: (repos) => repos })
     assert.deepEqual(asked, [{ slug: OPS, base: 'main' }, { slug: 'gorfednet/site', base: undefined }])
+  })
+})
+
+// Row 1.471 part 6 (decision 10): a desk-log pull request whose every file is Markdown under control/reviews/, plans/, handoff/ or
+// briefs/ merges on a triaged review: the head's one verdict reads blocking=0 and every finding is a Low answered in its thread.
+// Anything else in the diff keeps the clean review, and so do the Desk brief and the plan. The bypass this guards: a change that
+// isn't docs hidden in a docs pull request, so that its Lows are answered instead of fixed.
+describe('docs only into desk-log: answered Lows merge', () => {
+  const DOCS = ['control/reviews/2026-12-19-x.md', 'control/briefs/ops-1-1-x.md']
+  const T = ' [blocking=0 verdicts=1 headBlocking=0]'
+  const verdict = (stdout, code = 1) => makeRunner({ handle: (cmd) => (isStatus(cmd) ? { code, stdout } : undefined) })
+  const oneLow = (tokens = T) => verdict(`#7  findings  Claude reviewed aaaaaaaaa (round 1 of 4): 1 finding(s)${tokens}\n`)
+  const thread = (body, path = DOCS[0], { replied = true, resolved = false } = {}) => ({
+    isResolved: resolved,
+    author: 'github-actions',
+    path,
+    url: 'u1',
+    body,
+    comments: [{ author: 'github-actions', createdAt: '2026-10-09T10:00:00Z', commit: HEAD }, ...(replied ? [{ author: 'gorfednet', createdAt: '2026-10-09T10:30:00Z', commit: HEAD }] : [])],
+  })
+  const run = async ({ changed = DOCS, threads = [thread('Low: the date is in UTC')], runner = oneLow(), compared } = {}) => {
+    const gh = opsGitHub({ changed, threads, compared })
+    const s = scenario({ repos: [opsRow()], github: gh, runner })
+    await s.run()
+    return { gh, s, merged: merges(gh).length }
+  }
+
+  it('a docs-only pull request with an answered Low merges, with a merge commit pinned to the head', async () => {
+    const r = await run()
+    assert.equal(r.merged, 1, r.s.logs.join('\n'))
+    assert.deepEqual(merges(r.gh), [{ name: 'mergePull', slug: OPS, n: 7, sha: HEAD }])
+    assert.ok(r.gh.calls.some((c) => c.name === 'compareFiles' && c.args[1] === 'desk-log' && c.args[2] === HEAD), 'the file list is pinned to the head sha')
+  })
+
+  it('each of the 4 folders, a nested file and a deletion count as docs', async () => {
+    for (const path of ['control/reviews/a.md', 'control/plans/a.md', 'control/handoff/a.md', 'control/briefs/a.md', 'control/reviews/2026/a.md']) {
+      assert.equal((await run({ changed: [path], threads: [thread('Low: x', path)] })).merged, 1, path)
+    }
+    assert.equal((await run({ changed: [{ filename: 'control/handoff/old.md', status: 'removed' }] })).merged, 1)
+  })
+
+  it('a clean review merges a docs-only pull request too', async () => {
+    assert.equal((await run({ threads: [], runner: verdict(`#7  clean  Claude reviewed aaaaaaaaa: no findings${T}\n`, 0) })).merged, 1)
+  })
+
+  it('near miss: one file outside the 4 folders keeps the clean review, and the refusal says why', async () => {
+    for (const extra of ['control/desk/log.md', 'control/queue.json', 'control/reviews/x.json', 'control/reviews/x.md.sh', 'hosts/x/install.sh', 'control/reviewsx/a.md', 'README.md']) {
+      const r = await run({ changed: [...DOCS, extra] })
+      assert.equal(r.merged, 0, extra)
+      assert.match(bodies(r.gh)[0], /only a clean review of the head lets the bot merge/, extra)
+      assert.match(bodies(r.gh)[0], /merges on answered Lows instead; this one changes something else/, extra)
+    }
+  })
+
+  it('the Desk brief and the plan keep the clean review', async () => {
+    for (const extra of ['control/desk/brief.md', 'control/plan/rows.md', 'control/plan-of-record.md']) {
+      assert.equal((await run({ changed: [...DOCS, extra] })).merged, 0, extra)
+      assert.equal((await run({ changed: [extra], threads: [thread('Low: x', extra)] })).merged, 0, `${extra} alone`)
+    }
+  })
+
+  it('a rename from outside the folders counts its old name and keeps the clean review', async () => {
+    const r = await run({ changed: [{ filename: 'control/reviews/log.md', previous_filename: 'control/desk/log.md', status: 'renamed' }] })
+    assert.equal(r.merged, 0)
+    assert.match(bodies(r.gh)[0], /only a clean review of the head lets the bot merge/)
+  })
+
+  it('a path that only looks like one in the folders is not docs', async () => {
+    for (const path of ['control/reviews/../desk/brief.md', 'control/reviews/./a.md', 'control/reviews//a.md', 'control/reviews/a\\..\\b.md', 'control/reviews/a\n.md', 'Control/reviews/a.md', 'control/reviews/a.MD', '/control/reviews/a.md']) {
+      assert.equal(docsOnlyChange([path], EXTRA_BASES[OPS]['desk-log'].docsTriage), false, JSON.stringify(path))
+    }
+    assert.equal(docsOnlyChange(['control/reviews/a.md'], EXTRA_BASES[OPS]['desk-log'].docsTriage), true)
+  })
+
+  it('a file list GitHub may have cut short, an empty one, or one it failed to send keeps the clean review', async () => {
+    assert.equal((await run({ compared: null })).merged, 0, 'compareFiles returns null at 300 files')
+    assert.equal((await run({ compared: [] })).merged, 0, 'no file')
+    assert.equal((await run({ compared: new Error('502') })).merged, 0, 'an error')
+    assert.equal(docsOnlyChange(undefined, ['control/reviews/']), false)
+    assert.equal(docsOnlyChange(['control/reviews/a.md'], []), false, 'no folders')
+  })
+
+  it('a Medium or High never merges, answered or resolved', async () => {
+    for (const body of ['Medium: the brief names the wrong model', 'High: x', 'Low/Medium: x']) {
+      assert.equal((await run({ threads: [thread(body)] })).merged, 0, body)
+      assert.equal((await run({ threads: [thread(body, DOCS[0], { resolved: true })] })).merged, 0, `${body}, resolved`)
+    }
+    // A Medium only in the verdict comment: blocking above 0, or a second verdict on the head, holds the answered Low.
+    for (const tokens of [' [blocking=1 verdicts=1 headBlocking=1]', ' [blocking=0 verdicts=2 headBlocking=0]', ' [blocking=? verdicts=1 headBlocking=?]', '']) {
+      assert.equal((await run({ runner: oneLow(tokens) })).merged, 0, JSON.stringify(tokens))
+    }
+  })
+
+  it('an unanswered Low never merges, and a resolve is not an answer', async () => {
+    const r = await run({ threads: [thread('Low: x', DOCS[0], { replied: false })] })
+    assert.equal(r.merged, 0)
+    assert.match(bodies(r.gh)[0], /Markdown under its base's docs folders/)
+    assert.equal((await run({ threads: [thread('Low: x', DOCS[0], { replied: false, resolved: true })] })).merged, 0)
+  })
+
+  it('a finding with no thread on the reviewed head holds', async () => {
+    const two = verdict(`#7  findings  Claude reviewed aaaaaaaaa (round 1 of 4): 2 finding(s)${T}\n`)
+    assert.equal((await run({ runner: two })).merged, 0)
+  })
+
+  it('a forced clean re-review of the same head: answered Lows on it pass, an unanswered Low or a Medium on it holds', async () => {
+    const clean = verdict(`#7  clean  Claude reviewed aaaaaaaaa: no findings [blocking=0 verdicts=2 headBlocking=0]\n`, 0)
+    assert.equal((await run({ runner: clean })).merged, 1)
+    assert.equal((await run({ runner: clean, threads: [thread('Low: x', DOCS[0], { replied: false })] })).merged, 0)
+    assert.equal((await run({ runner: clean, threads: [thread('Medium: x')] })).merged, 0)
+  })
+
+  it('control: the same answered Low with the docs test off for this base needs a clean review', async () => {
+    const r = await run({ changed: [...DOCS, 'control/desk/log.md'] })
+    assert.equal(r.merged, 0)
+    assert.match(bodies(r.gh)[0], /A reply or resolving a thread does not lift this/)
   })
 })

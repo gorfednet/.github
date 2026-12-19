@@ -57,7 +57,16 @@ widen it): a pull request into `gorfednet/ops` `desk-log`, Desk's working
 branch. That one passes the same gates with three changes. No check is
 expected, since the reviewer caller is the only workflow on that branch, and
 any check that does appear must pass. The review must read **clean** on the
-head: answered findings don't count. And when it changes
+head: answered findings don't count, except on a docs-only pull request (row
+1.471 part 6, `docsTriage`). When every path the head changes, a rename's old
+name included, is a `.md` file under `control/reviews/`, `control/plans/`,
+`control/handoff/` or `control/briefs/`, it merges on a triaged review instead:
+the head's one verdict reads `blocking=0`, and every finding is a Low with a
+reply in its own thread. A Medium or High never merges, and a resolve isn't an
+answer. The file list is GitHub's compare of the base with the head's sha, so a
+later push can't change it. A list that may be partial (300 files or more), or
+one that can't be read, keeps the clean rule, and so does any other file in the
+diff, `control/desk/brief.md` and `control/plan/` included. And when it changes
 `control/desk/brief.md`, the brief at GitHub's test merge must fit
 `deskBriefBytes` in `control/claude-home/size-budget.json` on `main`, the
 check the ops `pre-merge-commit` hook makes on a local merge, which a GitHub
