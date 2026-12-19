@@ -362,6 +362,7 @@ async function processRepo(ctx, repo) {
     }
     // A Dependabot bump with no label yet (plan row 1.492): the bot asks for its review and labels it on a clean one.
     if (listed.user?.login === DEPENDABOT_LOGIN && !labels.includes(READY_LABEL)) {
+      await dropStaleNeedsFix(ctx, repo, listed, `no ${READY_LABEL} label`)
       await processBump(ctx, repo, listed, defaultBranch)
       continue
     }
@@ -1064,6 +1065,17 @@ async function botLabelFromMarker(ctx, repo, pr, prState) {
     .filter((m) => m.sha)
     .pop()
   if (!found) return null
+  // A bump's label the bot took off when the head moved records no take-back, so a label now on a later head may be a
+  // person's: it is, unless the newest `labeled` event is the bot's own App (H1 of the row 1.492 Fable read).
+  if (found.bump && found.sha !== pr.head?.sha) {
+    const lastLabel = (await ctx.github.listIssueEvents(repo.slug, pr.number)).filter((e) => e?.event === 'labeled' && e.label?.name === READY_LABEL).pop()
+    if (!isAppActor(ctx, lastLabel?.actor)) {
+      prState.takenBack = true
+      ctx.state.save()
+      ctx.say('debug', `${repo.slug}#${pr.number}: ${READY_LABEL} on ${short(pr.head?.sha)} is a person's (the bot's bump label was on ${short(found.sha)})`)
+      return null
+    }
+  }
   prState.botLabelled = { sha: found.sha, at: 'rebuilt-from-comment-marker', ...(found.bump ? { bump: true } : {}) }
   ctx.state.save()
   ctx.say('debug', `${repo.slug}#${pr.number}: ${READY_LABEL} is the bot's own (rebuilt from its comment marker on ${short(found.sha)})`)
@@ -1101,7 +1113,7 @@ const isOwnLabelComment = (body) => [DRAFT_READY_COMMENT, BUMP_LABEL_COMMENT].so
  * isn't Dependabot's, has findings, or had the label taken off by a person is left for a person.
  */
 async function processBump(ctx, repo, listed, defaultBranch) {
-  const skip = bumpIneligibleReason(listed, repo, defaultBranch, READY_LABEL)
+  const skip = bumpIneligibleReason(listed, repo, defaultBranch, READY_LABEL, ctx.config.allowedAuthors)
   if (skip) {
     ctx.say('debug', `${repo.slug}#${listed.number}: Dependabot bump ignored (${skip})`)
     return
@@ -1115,10 +1127,32 @@ async function processBump(ctx, repo, listed, defaultBranch) {
   }
 }
 
-/** Did anyone but the bot's own App take `ready-to-merge` off? Without an App slug every take-off counts (fail closed). */
+/**
+ * Is this event actor the bot's own App? By its exact `<slug>[bot]` login; with an App and no slug in the config, any actor of
+ * type Bot (only an App installed on the repository acts as one). With a user token the bot acts as a person's login, so
+ * nothing it does can be told from a person's, and every label change counts as a person's (fail closed).
+ */
+function isAppActor(ctx, actor) {
+  const app = ctx.config.githubApp
+  if (!app) return false
+  if (app.slug) return actor?.login === `${app.slug}[bot]`
+  return actor?.type === 'Bot' && String(actor?.login ?? '').endsWith('[bot]')
+}
+
+/**
+ * Did a person take `ready-to-merge` off after the bot had put it on? Read from the events, so a lost state file doesn't make
+ * the bump the bot's again. A person removing their own label before the bot ever labelled is no take-back, nor is any other label.
+ */
 function labelTakenOffByPerson(ctx, events) {
-  const slug = ctx.config.githubApp?.slug
-  return (events ?? []).some((e) => e?.event === 'unlabeled' && e.label?.name === READY_LABEL && !(slug && e.actor?.login === `${slug}[bot]`))
+  // With a user token the bot's own label changes look like a person's: every take-off counts (fail closed).
+  if (!ctx.config.githubApp) return (events ?? []).some((e) => e?.event === 'unlabeled' && e.label?.name === READY_LABEL)
+  let botLabelled = false
+  for (const e of events ?? []) {
+    if (e?.label?.name !== READY_LABEL) continue
+    if (e.event === 'labeled' && isAppActor(ctx, e.actor)) botLabelled = true
+    if (e.event === 'unlabeled' && botLabelled && !isAppActor(ctx, e.actor)) return true
+  }
+  return false
 }
 
 async function takeBump(ctx, repo, listed, defaultBranch) {
@@ -1126,15 +1160,19 @@ async function takeBump(ctx, repo, listed, defaultBranch) {
   const pr = await ctx.github.getPull(repo.slug, listed.number)
   const sha = pr.head?.sha
   const tag = `${repo.slug}#${pr.number} (${short(sha)}, Dependabot)`
-  const skip2 = bumpIneligibleReason(pr, repo, defaultBranch, READY_LABEL) ?? unmergeableReason(pr)
+  const skip2 = bumpIneligibleReason(pr, repo, defaultBranch, READY_LABEL, ctx.config.allowedAuthors) ?? unmergeableReason(pr)
   if (skip2) {
     ctx.say('debug', `${tag}: bump ignored (${skip2})`)
     return
   }
   // A person who took the label off has taken the bump back, the state file lost or not.
   if (ctx.state.data.prs[`${repo.slug}#${pr.number}`]?.takenBack || labelTakenOffByPerson(ctx, await ctx.github.listIssueEvents(repo.slug, pr.number))) {
-    ctx.say('debug', `${tag}: bump left alone (a person took ${READY_LABEL} off; it is theirs now)`)
+    ctx.say('info', `${tag}: bump left alone (a person took ${READY_LABEL} off after the bot added it; it is theirs now)`)
     return
+  }
+  if (ctx.config.githubApp && !ctx.config.githubApp.slug && !ctx.noSlugSaid) {
+    ctx.noSlugSaid = true
+    ctx.say('warn', `githubApp.slug is not set, so the bot knows its own label changes only as some App's: set it to the App's slug so a Dependabot rebase is told from a person's take-back`)
   }
   const problem = bumpContentProblem({
     files: await ctx.github.listPullFiles(repo.slug, pr.number),
@@ -1176,6 +1214,7 @@ async function askBumpReview(ctx, repo, pr, headState, tag) {
   const next = nextBumpReviewAsk(headState.comments, ctx.clock.now().getTime())
   if (next.wait) return ctx.say('debug', `${tag}: review asked for; asking again in ${next.wait} minute(s) if none has landed`)
   if (next.exhausted) {
+    ctx.board.decide(repo.slug, pr.number)
     ctx.say('info', `${tag}: no Claude review landed after the bot asked ${BUMP_REVIEW_ASKS} times; a person looks`)
     await postOnce(ctx, repo, pr.number, sha, 'bump-review-gave-up', `${BUMP_GAVE_UP_COMMENT} after ${BUMP_REVIEW_ASKS} requests an hour apart. Check the claude-review runs on this repository, then comment \`claude review\` here, or label it yourself after reading the diff.`)
     return
@@ -2342,7 +2381,8 @@ async function postOnce(ctx, repo, number, sha, key, text) {
   }
   // The state file can be lost; the marker in the PR's own comments cannot.
   const existing = await ctx.github.listIssueComments(repo.slug, number)
-  if (!existing.some((c) => (c.body ?? '').includes(marker(key, sha)))) {
+  // Only the bot's own comment counts: anyone can paste a hidden marker (row 1.492 Fable read, L5).
+  if (!existing.some((c) => isBotLogin(ctx, c.user) && (c.body ?? '').includes(marker(key, sha)))) {
     await ctx.github.createComment(repo.slug, number, body)
   }
   headState.comments[key] = ctx.clock.now().toISOString()

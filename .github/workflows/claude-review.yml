@@ -84,11 +84,11 @@ jobs:
   # cancel a real request queued behind a running review).
   # Ship-bot asks for a draft's or a Dependabot bump's review by commenting `claude review`. As a
   # GitHub App it posts as `gorfednet-ship-bot[bot]`, type Bot, association NONE, so the condition
-  # names that one login, exactly as `allowed_bots` does below. The variable SHIP_BOT_LOGIN was meant
-  # to name it, but gorfednet is a user account, which has no organisation variables, and no
-  # repository set it, so until 18 December 2026 the bot's requests started nothing (plan row 1.492).
-  # It still adds a login where a repository sets it. Only the App's private key, on the Mac that
-  # runs ship-bot, posts as that login. No other bot can start a review.
+  # names that one login, exactly as `allowed_bots` does below. It replaces the variable
+  # SHIP_BOT_LOGIN, which was meant to name it: gorfednet is a user account, which has no
+  # organisation variables, and no repository set it, so until 18 December 2026 the bot's requests
+  # started nothing (plan row 1.492). Only the App's private key, on the Mac that runs ship-bot,
+  # posts as that login. No other bot, and no login a variable names, can start a review.
   trigger:
     if: >-
       (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
@@ -98,8 +98,7 @@ jobs:
        contains(github.event.comment.body, 'claude review') &&
        ((github.event.comment.user.type != 'Bot' &&
          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
-        (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'gorfednet-ship-bot[bot]') ||
-        (vars.SHIP_BOT_LOGIN != '' && github.event.comment.user.login == vars.SHIP_BOT_LOGIN)))
+        (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'gorfednet-ship-bot[bot]')))
     runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON) }}
     timeout-minutes: 2
     permissions:

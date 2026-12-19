@@ -731,7 +731,7 @@ describe('the trigger accepts a `claude review` comment from the ship-bot App by
     return body
   }
   const botLogins = (text) => [...conditionOf(text).matchAll(/github\.event\.comment\.user\.login == '([^']+)'/g)].map((m) => m[1])
-  const LINE = /^\s+\(github\.event\.comment\.user\.type == 'Bot' && github\.event\.comment\.user\.login == 'gorfednet-ship-bot\[bot\]'\) \|\|\n/m
+  const LINE = /^\s+\(github\.event\.comment\.user\.type == 'Bot' && github\.event\.comment\.user\.login == 'gorfednet-ship-bot\[bot\]'\)/m
 
   it('without the clause no literal bot login is accepted (the workflow as it was before the fix)', () => {
     const before = workflow.replace(LINE, '')
@@ -745,8 +745,10 @@ describe('the trigger accepts a `claude review` comment from the ship-bot App by
     assert.equal(/^\s+allowed_bots: (.*)$/m.exec(workflow)?.[1]?.trim(), 'gorfednet-ship-bot')
   })
 
-  it('matches no login by pattern: no startsWith, endsWith or contains on a commenter login', () => {
+  it('matches no login by pattern or by variable: no startsWith, endsWith or contains on a commenter login, no vars', () => {
     assert.doesNotMatch(conditionOf(workflow), /(startsWith|endsWith|contains)\(\s*github\.event\.comment\.user\.login/)
+    assert.doesNotMatch(conditionOf(workflow), /github\.event\.comment\.user\.login == vars\./)
+    assert.doesNotMatch(conditionOf(workflow), /SHIP_BOT_LOGIN/)
   })
 })
 

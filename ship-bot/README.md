@@ -501,23 +501,27 @@ passing every gate may merge unattended (`allowedAuthors` holds
 `dependabot[bot]`, ops `control/ship-bot-patches/2026-12-02-1-195-dependabot-allowlist.json`).
 The bot now takes an open bump with no `ready-to-merge` label like this:
 
-- **Which.** Opened by `dependabot[bot]`, not a draft, no `hold`, into the
-  default branch from the same repository, in a row with the Claude reviewer,
-  no `release` block (a release's sentence is a person's) and
-  `dependabotReady` not false. Its changed files (old names too) are all
+- **Which.** Opened by `dependabot[bot]`, which `allowedAuthors` must hold,
+  not a draft, no `hold`, into the default branch from the same repository,
+  in a row with the Claude reviewer, no `release` block (a release's sentence
+  is a person's) and `dependabotReady` not false. Its changed files (old names too) are all
   dependency manifests and lockfiles by exact basename (`DEPENDENCY_FILES` in
   `lib/drafts.mjs`) and no control-plane path, so a workflow bump stays a
-  person's. Every commit is Dependabot's, verified, not a merge, and the last
-  is the head. Nobody has taken `ready-to-merge` off it: a person's unlabel
-  (any actor but the App's own `<slug>[bot]`, or any actor when the config
-  has no App slug) keeps it a person's, state file or not.
+  person's. Every commit has Dependabot as author and GitHub (`web-flow`) as
+  committer, a verified signature, one parent, and the last is the head: a
+  person's amend or rebase signs as that person and is refused. Nobody took
+  `ready-to-merge` off it after the bot added it: read from the issue events,
+  so a lost state file changes nothing. The bot's own actor is its App's
+  `<slug>[bot]` (any type Bot actor when the config has no slug; with a user
+  token every unlabel counts, and a rebased bump then waits for a person).
 - **Review.** When every check is green and the head has no review, it
   comments `claude review` (a line by itself and the hidden marker). The
   reviewer runs on `issue_comment`, from the base branch's workflow with its
-  read-only tool list, the same run a person's comment starts; no workflow
-  changes. A review run can die before its verdict (five bumps' requests
+  narrow tool list, the same run a person's comment starts. The workflow's
+  trigger names the App's login, `gorfednet-ship-bot[bot]`. A review run can die before its verdict (five bumps' requests
   failed on a GitHub 503 on 18 December 2026), so it asks again an hour
-  later, 3 times in all, then says once on the pull request that none landed.
+  later, 3 times in all, then says once on the pull request that none landed
+  and the board row turns to a person's decision.
 - **Label.** On a clean review of that head with no reviewer thread on it,
   it comments once, "Ship-bot: Dependabot bump with green checks and a clean
   Claude review; labelling, merges on the next pass", with a
@@ -526,7 +530,11 @@ The bot now takes an open bump with no `ready-to-merge` label like this:
 - **Merge.** The ordinary merge path takes it, re-reading every gate, and
   needs a clean review in every mode: nobody read its findings. If the head
   moves (a Dependabot rebase), the label comes off and the new head goes
-  round again. A label a person adds is theirs, as before.
+  round again. A label a person adds is theirs, as before, also on a head
+  after one the bot labelled: the newest `labeled` event says whose it is.
+  A bump the bot labelled is under the same guards as a draft it readied, so
+  in a deploying repository even a person's later label merges only on a clean
+  review.
 
 To keep a repository out, set `"dependabotReady": false` on its row.
 

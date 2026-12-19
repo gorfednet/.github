@@ -170,8 +170,8 @@ export function draftClaim(pr) {
  * or labelled a clean one: green bumps sat 4 to 15 days (triage 3, 18 December 2026). The owner said on 2 December 2026
  * that a Dependabot pull request passing every gate may merge unattended (ops control/ship-bot-patches
  * 2026-12-02-1-195-dependabot-allowlist.json). The bot asks for the review with a `claude review` comment, which runs the
- * shared reviewer on `issue_comment` from the base branch's workflow, with its read-only tool list (no workflow change), and
- * labels the head only on a clean review. Everything here is pure; the gates and the writes are in bot.mjs.
+ * shared reviewer on `issue_comment` from the base branch's workflow, with its narrow tool list (the trigger names the bot's
+ * App login), and labels the head only on a clean review. Everything here is pure; the gates and the writes are in bot.mjs.
  */
 export const DEPENDABOT_LOGIN = 'dependabot[bot]'
 
@@ -199,8 +199,19 @@ export const DEPENDENCY_FILES = new Set([
   'go.sum',
   'composer.json',
   'composer.lock',
+  'bun.lock',
+  'Podfile',
+  'Podfile.lock',
 ])
-export const isDependencyFile = (path) => typeof path === 'string' && DEPENDENCY_FILES.has(path.split('/').pop())
+/** Pip's requirements files: requirements.txt and requirements-<name>.txt or .in, which Dependabot also edits. */
+const REQUIREMENTS = /^requirements(?:[-_.][\w.-]+)?\.(?:txt|in)$/
+export const isDependencyFile = (path) => {
+  if (typeof path !== 'string') return false
+  const base = path.split('/').pop()
+  return DEPENDENCY_FILES.has(base) || REQUIREMENTS.test(base)
+}
+/** The committer GitHub names on the commits it creates and signs for Dependabot (read from a live bump, 18 December 2026). */
+export const GITHUB_COMMITTER = 'web-flow'
 
 /** How many times the bot asks for a review of one bump head, and how long it waits between asks. */
 export const BUMP_REVIEW_ASKS = 3
@@ -210,12 +221,14 @@ export const BUMP_REVIEW_RETRY_MINUTES = 60
  * Cheap filters on an open Dependabot pull request without `ready-to-merge`. Returns why it isn't the bot's to label, or null.
  * A bump with the label is on the merge path like any other; one a person labelled stays theirs.
  */
-export function bumpIneligibleReason(pr, repo, defaultBranch, readyLabel) {
+export function bumpIneligibleReason(pr, repo, defaultBranch, readyLabel, allowedAuthors) {
   const labels = (pr.labels ?? []).map((l) => l.name)
   if (pr.state && pr.state !== 'open') return 'not open'
   if (pr.draft) return 'a draft'
   if (pr.user?.login !== DEPENDABOT_LOGIN) return 'not opened by Dependabot'
   if (repo.dependabotReady === false) return 'dependabotReady is off for this repo'
+  // The merge path takes only allowlisted authors: a label it would ignore helps nobody (ops patch 1.195 adds the login).
+  if (!(allowedAuthors ?? []).includes(DEPENDABOT_LOGIN)) return `${DEPENDABOT_LOGIN} is not in allowedAuthors`
   if (!repo.claudeReview) return 'the repo has no Claude reviewer, and a bump is labelled only on a clean review'
   // A row that tags a release from a merge takes its sentence from the title or a Release: line a person writes (lib/release.mjs).
   if (repo.release) return 'the repo tags a release on merge, whose sentence a person writes'
@@ -229,13 +242,14 @@ export function bumpIneligibleReason(pr, repo, defaultBranch, readyLabel) {
 
 /**
  * Is this head still nothing but Dependabot's bump? Every changed file (old and new name) is a dependency manifest or
- * lockfile and no control-plane path, the file list is whole, and every commit is Dependabot's, verified, not a merge, with
- * the last one at the head. Returns why not, or null. Anything unreadable is a reason (fail closed).
+ * lockfile and no control-plane path, the file list is whole, and every commit is Dependabot's, committed and signed by GitHub,
+ * not a merge, with the last one at the head. Returns why not, or null. Anything unreadable is a reason (fail closed).
  */
 export function bumpContentProblem({ files, commits, sha, slug, changedFiles }) {
   if (!Array.isArray(files)) return 'the file list could not be read'
   if (files.length === 0) return 'the file list is empty'
-  if (Number.isInteger(changedFiles) && changedFiles !== files.length) return `GitHub listed ${files.length} of ${changedFiles} changed files`
+  if (!Number.isInteger(changedFiles)) return 'GitHub gave no changed-file count to check the list against'
+  if (changedFiles !== files.length) return `GitHub listed ${files.length} of ${changedFiles} changed files`
   for (const f of files) {
     const names = [f?.filename, f?.previous_filename].filter((n) => typeof n === 'string' && n)
     if (names.length === 0) return 'a changed file has no name'
@@ -250,6 +264,9 @@ export function bumpContentProblem({ files, commits, sha, slug, changedFiles }) 
     const id = String(c?.sha ?? '?').slice(0, 7)
     if (c?.author?.login !== DEPENDABOT_LOGIN) return `commit ${id} is by ${c?.author?.login ?? 'an unknown author'}, not Dependabot`
     if (c?.commit?.verification?.verified !== true) return `commit ${id} has no verified signature`
+    // The signature is the committer's: GitHub signs as web-flow the commits it makes for Dependabot. An amend or rebase by
+    // a person keeps Dependabot as author and signs as them.
+    if (c?.committer?.login !== GITHUB_COMMITTER) return `commit ${id} was committed by ${c?.committer?.login ?? 'an unknown committer'}, not by GitHub for Dependabot`
     if (!Array.isArray(c?.parents) || c.parents.length !== 1) return `commit ${id} is a merge commit`
   }
   if (commits.at(-1)?.sha !== sha) return 'the commit list does not end at the head'
