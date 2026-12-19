@@ -12,7 +12,7 @@ import { createGitHubClient } from '../lib/github.mjs'
 import { FakeGitHub, HEAD, TOKEN, makePr, makeRunner, scenario } from './fakes.mjs'
 
 const OPS = 'gorfednet/ops'
-const opsRow = () => ({ slug: OPS, dir: 'ops', mode: 'merge-only', reason: 'host configuration', live: true, claudeReview: true, expectedChecks: ['wall-contract'] })
+const opsRow = () => ({ slug: OPS, dir: 'ops', mode: 'merge-only', reason: 'host configuration', live: true, claudeReview: true, expectedChecks: ['test', 'trailers / trailers', 'wall-contract', 'root-suite'] })
 const reviewRun = () => [{ name: 'review / review', status: 'completed', conclusion: 'success', started_at: '2026-10-09T11:00:00Z' }]
 const deskPr = (overrides = {}) => makePr({ base: { ref: 'desk-log' }, head: { sha: HEAD, repo: { full_name: OPS } }, merge_commit_sha: 'e'.repeat(40), ...overrides })
 const UNKNOWN = { mergeable: null, mergeable_state: 'unknown' }
