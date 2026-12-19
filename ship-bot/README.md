@@ -508,7 +508,7 @@ The bot now takes an open bump with no `ready-to-merge` label like this:
   `pausedIfChanged` path (a paused server path, the owner's to merge) is a
   person's. Its changed files (old names too) are all
   dependency manifests and lockfiles by exact basename (`DEPENDENCY_FILES` in
-  `lib/drafts.mjs`) and no control-plane path, so a workflow bump stays a
+  `lib/drafts.mjs`, plus `requirements*.txt` and `.in` by pattern) and no control-plane path, so a workflow bump stays a
   person's. Every commit has Dependabot as author and GitHub (`web-flow`) as
   committer, a verified signature, one parent, and the last is the head: a
   person's amend or rebase signs as that person and is refused. Nobody took
@@ -516,6 +516,9 @@ The bot now takes an open bump with no `ready-to-merge` label like this:
   so a lost state file changes nothing. The bot's own actor is its App's
   `<slug>[bot]` (any type Bot actor when the config has no slug; with a user
   token every unlabel counts, and a rebased bump then waits for a person).
+  Set `githubApp.slug` to `gorfednet-ship-bot`, the login the review trigger
+  names: a wrong slug reads the bot's own unlabel as a person's, and the
+  first rebase then waits for a person.
 - **Review.** When every check is green and the head has no review, it
   comments `claude review` (a line by itself and the hidden marker). The
   reviewer runs on `issue_comment`, from the base branch's workflow with its

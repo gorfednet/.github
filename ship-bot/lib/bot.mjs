@@ -733,9 +733,11 @@ async function processPull(ctx, repo, pr, defaultBranch) {
   const target = pr.base?.ref === defaultBranch ? null : extraBase(repo.slug, pr.base?.ref)
   const gateRepo = target ? { ...repo, expectedChecks: [...target.expectedChecks] } : repo
   // A bump the bot labelled (plan row 1.492) merges only on a clean review in every mode: nobody read its findings.
-  const bump = Boolean(ctx.state.pr(repo.slug, pr.number).botLabelled?.bump)
+  const prRecord = ctx.state.pr(repo.slug, pr.number)
+  const bump = Boolean(prRecord.botLabelled?.bump)
   const requireClean = (repo.mode === 'deploy' && byBot) || bump || Boolean(target?.requireClean)
-  const cleanWhy = bump && !(repo.mode === 'deploy' && byBot) ? BUMP_CLEAN_WHY : target?.requireClean && !(repo.mode === 'deploy' && byBot) ? `It merges into ${pr.base.ref}, where only a clean review of the head lets the bot merge` : null
+  // A bump the bot once labelled says so in the refusal, not the readied-draft reason (row 1.492 delta read, finding 8).
+  const cleanWhy = bump || (byBot && prRecord.botReadied?.bump) ? BUMP_CLEAN_WHY : target?.requireClean && !(repo.mode === 'deploy' && byBot) ? `It merges into ${pr.base.ref}, where only a clean review of the head lets the bot merge` : null
   const controlPlane = async () => controlPlaneFiles(await ctx.github.listPullFiles(repo.slug, pr.number), repo.slug).length > 0
   const waitForRuns = Boolean(target)
   let result = await evaluatePull(ctx, gateRepo, pr, { headState, requireClean, cleanWhy, waitForRuns, controlPlane })
@@ -1036,9 +1038,11 @@ async function botReadiedIt(ctx, repo, pr) {
   const prState = ctx.state.pr(repo.slug, pr.number)
   if (prState.botLabelled || prState.botReadied) return true
   const comments = await ctx.github.listIssueComments(repo.slug, pr.number)
-  const found = comments.some((c) => isBotLogin(ctx, c.user) && isOwnLabelComment(c.body))
+  const own = comments.filter((c) => isBotLogin(ctx, c.user) && isOwnLabelComment(c.body))
+  const found = own.length > 0
   if (found) {
-    prState.botReadied = { sha: null, at: 'rebuilt-from-draft-ready-comment' }
+    const bump = own.some((c) => String(c.body ?? '').startsWith(BUMP_LABEL_COMMENT))
+    prState.botReadied = { sha: null, at: 'rebuilt-from-draft-ready-comment', ...(bump ? { bump: true } : {}) }
     ctx.state.save()
   }
   return found
@@ -1067,7 +1071,8 @@ async function botLabelFromMarker(ctx, repo, pr, prState) {
   if (!found) return null
   // A bump's label the bot took off when the head moved records no take-back, so a label now on a later head may be a
   // person's: it is, unless the newest `labeled` event is the bot's own App (H1 of the row 1.492 Fable read).
-  if (found.bump && found.sha !== pr.head?.sha) {
+  // With a user token the bot's own label can't be told from a person's: keep the record, so a moved head is stripped once (fail closed).
+  if (found.bump && found.sha !== pr.head?.sha && ctx.config.githubApp) {
     const lastLabel = (await ctx.github.listIssueEvents(repo.slug, pr.number)).filter((e) => e?.event === 'labeled' && e.label?.name === READY_LABEL).pop()
     if (!isAppActor(ctx, lastLabel?.actor)) {
       prState.takenBack = true
@@ -1167,7 +1172,7 @@ async function takeBump(ctx, repo, listed, defaultBranch) {
   }
   // A person who took the label off has taken the bump back, the state file lost or not.
   if (ctx.state.data.prs[`${repo.slug}#${pr.number}`]?.takenBack || labelTakenOffByPerson(ctx, await ctx.github.listIssueEvents(repo.slug, pr.number))) {
-    ctx.say('info', `${tag}: bump left alone (a person took ${READY_LABEL} off after the bot added it; it is theirs now)`)
+    ctx.say('debug', `${tag}: bump left alone (a person took ${READY_LABEL} off after the bot added it; it is theirs now)`)
     return
   }
   if (ctx.config.githubApp && !ctx.config.githubApp.slug && !ctx.noSlugSaid) {

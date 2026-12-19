@@ -311,7 +311,7 @@ describe('plan row 1.492: a green Dependabot bump, end to end', () => {
   it('a bump the bot labelled merges only on a clean review, even in a merge-only repo with every thread answered', async () => {
     let state = 'clean'
     const runner = makeRunner({ handle: (cmd) => (isStatus(cmd) && state === 'findings' ? { code: 1, stdout: '#7  findings  Claude reviewed aaaaaaaaa: 1 finding(s)\n' } : undefined) })
-        const gh = fake()
+    const gh = fake()
     const s = scenario({ repos: mergeOnly(), github: gh, runner, configOverrides: withBot })
     await s.run()
     assert.equal(writes(gh, 'addLabels').length, 1)
@@ -354,6 +354,26 @@ describe('plan row 1.492: a green Dependabot bump, end to end', () => {
     const s2 = scenario({ repos: reviewed({ pausedIfChanged: ['server/'] }), github: gh2, runner: notRun(), configOverrides: withBot })
     await s2.run()
     assert.equal(asks(gh2).length, 1)
+  })
+
+  it('an App with no slug is said once a pass, at warn', async () => {
+    const gh = fake()
+    const s = scenario({ repos: reviewed(), github: gh, runner: notRun(), configOverrides: { ...withBot, githubApp: { appId: 1, privateKeyFile: '/tmp/x.pem' } } })
+    await s.run()
+    assert.equal(s.logs.filter((l) => /githubApp\.slug is not set/.test(l)).length, 1, s.logs.join('\n'))
+  })
+
+  it('with a user token and a lost state file, the bot\'s bump label on a moved head comes off once', async () => {
+    const gh = fake()
+    gh.labelActor = null
+    const s = scenario({ repos: reviewed(), github: gh, configOverrides: { allowedAuthors: withBot.allowedAuthors } })
+    await s.run()
+    assert.equal(writes(gh, 'addLabels').length, 1)
+    rmSync(s.statePath)
+    gh.pulls[0].head.sha = 'd'.repeat(40)
+    await s.run()
+    assert.equal(writes(gh, 'removeLabel').length, 1)
+    assert.equal(writes(gh, 'mergePull').length, 0)
   })
 
   it('dependabotReady false keeps the repo out', async () => {

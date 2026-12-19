@@ -176,8 +176,8 @@ export function draftClaim(pr) {
 export const DEPENDABOT_LOGIN = 'dependabot[bot]'
 
 /**
- * Manifests and lockfiles Dependabot edits, by exact basename. A bump that changes anything else (a workflow, a Dockerfile,
- * a source file someone pushed onto the branch) is a person's to label. Matching is exact and case-sensitive: fail closed.
+ * Manifests and lockfiles Dependabot edits, by exact basename, plus pip's requirements files by pattern (REQUIREMENTS). A bump that changes anything else (a workflow, a Dockerfile,
+ * a source file someone pushed onto the branch) is a person's to label. Matching is case-sensitive: fail closed.
  */
 export const DEPENDENCY_FILES = new Set([
   'package.json',
