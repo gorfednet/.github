@@ -96,6 +96,24 @@ on:
         required: false
         type: boolean
         default: false
+      expect-security-headers:
+        description: >-
+          When true, every path in security-header-pages is fetched live and must
+          serve X-Content-Type-Options, Referrer-Policy, a frame guard and (https)
+          Strict-Transport-Security. A header declared in a repository says nothing
+          about what a deploy serves: ssatcy.com's were all dropped and anal0g.org
+          sent none. Default false so no caller goes red unannounced; a caller turns
+          it on once its site serves them. Needs verification-kit/bin vendored.
+        required: false
+        type: boolean
+        default: false
+      security-header-pages:
+        description: >-
+          Comma-separated paths to check. Include a static asset, because nginx
+          drops inherited add_header in any location that sets its own.
+        required: false
+        type: string
+        default: "/"
       og-pages:
         description: >-
           Comma-separated page paths whose card to fetch. Deliberately not
@@ -644,6 +662,34 @@ jobs:
             "${args[@]}" \
             --min-pages "$count" \
             --max-bytes "${{ inputs.og-max-bytes }}"
+      - name: Live pages serve the security headers
+        if: ${{ !cancelled() && inputs.expect-security-headers }}
+        run: |
+          set -euo pipefail
+          checker=verification-kit/bin/check-security-headers.mjs
+          if [ ! -f "$checker" ]; then
+            echo "::error::expect-security-headers is true but $checker is not vendored." \
+                 "Refresh the verification kit, or set expect-security-headers: false and" \
+                 "accept that nothing is checking the live headers."
+            exit 1
+          fi
+          args=()
+          count=0
+          IFS=',' read -ra listed <<< "${{ inputs.security-header-pages }}" || true
+          for path in "${listed[@]}"; do
+            path="$(printf '%s' "$path" | xargs)"
+            [ -n "$path" ] || continue
+            args+=(--page "$path")
+            count=$((count + 1))
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "::error::security-header-pages was given but parsed to nothing."
+            exit 1
+          fi
+          node "$checker" \
+            --site-url "${{ inputs.site-url }}" \
+            "${args[@]}" \
+            --min-pages "$count"
       # `!cancelled()` on these two, matching the steps that need them. Without
       # it a failure in the HTTP checks skipped the install while the smoke below
       # still ran — it carries `!cancelled()` — so the run's second error was
