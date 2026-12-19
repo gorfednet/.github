@@ -13,7 +13,7 @@ const BRIEF = 'control/desk/brief.md'
 const BUDGET = 'control/claude-home/size-budget.json'
 const TEST_MERGE = 'e'.repeat(40)
 
-const opsRow = (overrides = {}) => ({ slug: OPS, dir: 'ops', mode: 'merge-only', reason: 'host configuration', live: true, claudeReview: true, expectedChecks: ['wall-contract'], ...overrides })
+const opsRow = (overrides = {}) => ({ slug: OPS, dir: 'ops', mode: 'merge-only', reason: 'host configuration', live: true, claudeReview: true, expectedChecks: ['test', 'trailers / trailers', 'root-suite', 'wall-contract'], ...overrides })
 const deskPr = (overrides = {}) => makePr({ base: { ref: 'desk-log' }, head: { sha: HEAD, repo: { full_name: OPS } }, merge_commit_sha: TEST_MERGE, ...overrides })
 const merges = (gh) => gh.writes.filter((w) => w.name === 'mergePull')
 const bodies = (gh) => gh.commentsPosted().map((w) => w.body)
@@ -91,7 +91,7 @@ describe('a pull request into ops desk-log', () => {
     await s.run()
     assert.deepEqual(merges(gh), [{ name: 'mergePull', slug: OPS, n: 7, sha: HEAD }])
     const started = s.runner.ofKind('gate').find((c) => c.args[0].endsWith('assert-checks-started.mjs'))
-    assert.deepEqual(started.args.slice(1), ['--pr', '7', '--repo', OPS, '--min-runs', '0'], 'wall-contract runs on main only, so desk-log expects no check')
+    assert.deepEqual(started.args.slice(1), ['--pr', '7', '--repo', OPS, '--min-runs', '0'], 'the per-PR checks run on main only, so desk-log expects none')
     assert.deepEqual(s.runner.ofKind('workspace'), [], 'tools-main follows main, which did not move')
     assert.equal(s.runner.ofKind('deploy').length, 0)
     assert.match(bodies(gh).at(-1), /^Merged into `desk-log` as bbbbbbb; nothing deploys from `desk-log`\.\n/)
@@ -99,7 +99,7 @@ describe('a pull request into ops desk-log', () => {
   })
 
   it('control: a merge into ops main still advances tools-main (the desk-log test above is not vacuous)', async () => {
-    const gh = opsGitHub({ pr: deskPr({ base: { ref: 'main' } }), runs: greenRuns(['wall-contract']) })
+    const gh = opsGitHub({ pr: deskPr({ base: { ref: 'main' } }), runs: greenRuns(['test', 'trailers / trailers', 'root-suite', 'wall-contract']) })
     const s = scenario({ repos: [opsRow()], github: gh })
     await s.run()
     assert.equal(merges(gh).length, 1)
@@ -143,7 +143,7 @@ describe('a pull request into ops desk-log', () => {
 
   it('control: the same answered findings into ops main merge (triage counts there)', async () => {
     const thread = { isResolved: true, author: 'github-actions', path: 'control/desk/log.md', url: 'u1' }
-    const gh = opsGitHub({ pr: deskPr({ base: { ref: 'main' } }), runs: greenRuns(['wall-contract']), threads: [thread] })
+    const gh = opsGitHub({ pr: deskPr({ base: { ref: 'main' } }), runs: greenRuns(['test', 'trailers / trailers', 'root-suite', 'wall-contract']), threads: [thread] })
     const s = scenario({ repos: [opsRow()], github: gh, runner: makeRunner({ handle: findings }) })
     await s.run()
     assert.equal(merges(gh).length, 1)
@@ -163,7 +163,7 @@ describe('a pull request into ops desk-log', () => {
   it('does not merge when the base is changed while the gates run, either way', async () => {
     for (const [from, to, runs] of [
       ['desk-log', 'main', reviewRun()],
-      ['main', 'desk-log', greenRuns(['wall-contract'])],
+      ['main', 'desk-log', greenRuns(['test', 'trailers / trailers', 'root-suite', 'wall-contract'])],
     ]) {
       const pr = deskPr({ base: { ref: from } })
       const gh = opsGitHub({ pr, runs })
@@ -356,7 +356,7 @@ describe('the real client reads a file size from the contents API', () => {
 
 describe('--validate samples ops on its default branch only', () => {
   it('asks for merged pull requests into main, so desk-log merges do not read as missing wall-contract', async () => {
-    const gh = new FakeGitHub({ runs: greenRuns(['wall-contract']) })
+    const gh = new FakeGitHub({ runs: greenRuns(['test', 'trailers / trailers', 'root-suite', 'wall-contract']) })
     const asked = []
     gh.listMergedPulls = async (slug, limit, label, base) => {
       asked.push({ slug, base })
