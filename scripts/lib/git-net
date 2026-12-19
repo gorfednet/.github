@@ -3,9 +3,11 @@
 #   git-net [git arguments...]          for example: git-net -C <clone> fetch -q origin main
 #
 # Each attempt runs `git "$@"` in its own process group and is killed, helpers included, after GIT_NET_BOUND
-# seconds (default 60). Up to GIT_NET_TRIES attempts (default 3), with a pause of GIT_NET_PAUSE seconds (default 5)
-# times a random 0.5 to 1.5 between them. A value that isn't a whole number (above 0; the pause may be 0) takes the
-# default. stdout comes only from the attempt that worked. stderr carries git's own stderr and one line per failed
+# seconds. Up to GIT_NET_TRIES attempts, with a pause of GIT_NET_PAUSE seconds (default 5) times a random 0.5 to 1.5
+# between them. A value that isn't a whole number (above 0; the pause may be 0) takes the default. The defaults go by
+# subcommand: ls-remote 30 s, fetch and pull 120 s, clone 600 s, anything else 60 s, each 3 attempts; push 180 s and 2
+# attempts, because a push runs the pre-push hooks first (the public-push guard's own remote calls take up to about
+# 150 s when both stall), and a retried push runs them again. A caller whose hooks take longer sets GIT_NET_BOUND. stdout comes only from the attempt that worked. stderr carries git's own stderr and one line per failed
 # attempt, so a retry that then works still leaves a trace.
 #
 # It fails closed: when every attempt fails it exits non-zero (124 when the last attempt stalled, else git's own
@@ -22,14 +24,10 @@
 # identical. Plan row 1.511.
 set -u
 
-tries="${GIT_NET_TRIES:-}" bound="${GIT_NET_BOUND:-}" pause="${GIT_NET_PAUSE:-}"
-[[ "${tries}" =~ ^[1-9][0-9]*$ ]] || tries=3
-[[ "${bound}" =~ ^[1-9][0-9]*$ ]] || bound=60
-[[ "${pause}" =~ ^[0-9]+$ ]] || pause=5
 export GIT_TERMINAL_PROMPT=0
 export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1000}" GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-30}"
 
-# The subcommand, for the messages: the first argument that isn't an option or an option's value.
+# The subcommand, for the messages and the defaults: the first argument that isn't an option or an option's value.
 sub="" skip=0
 for a in "$@"; do
   if (( skip )); then skip=0; continue; fi
@@ -39,6 +37,18 @@ for a in "$@"; do
     *) sub="${a}"; break ;;
   esac
 done
+
+case "${sub}" in
+  ls-remote) def_bound=30 def_tries=3 ;;
+  fetch | pull) def_bound=120 def_tries=3 ;;
+  clone) def_bound=600 def_tries=3 ;;
+  push) def_bound=180 def_tries=2 ;;
+  *) def_bound=60 def_tries=3 ;;
+esac
+tries="${GIT_NET_TRIES:-}" bound="${GIT_NET_BOUND:-}" pause="${GIT_NET_PAUSE:-}"
+[[ "${tries}" =~ ^[1-9][0-9]*$ ]] || tries="${def_tries}"
+[[ "${bound}" =~ ^[1-9][0-9]*$ ]] || bound="${def_bound}"
+[[ "${pause}" =~ ^[0-9]+$ ]] || pause=5
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/git-net.XXXXXX")" || {
   echo "git-net: ${sub:-git} gave up before trying: no temporary directory in ${TMPDIR:-/tmp}" >&2

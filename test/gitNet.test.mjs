@@ -11,6 +11,7 @@ import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, describe, it } from 'node:test'
+import { GIT_NET as LIB_GIT_NET, gitSpawn, subcommand } from '../scripts/lib/gitNet.mjs'
 
 const GIT_NET = resolve(import.meta.dirname, '../scripts/lib/git-net')
 const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
@@ -109,5 +110,34 @@ describe('git-net', () => {
     const r = await gitNet(['ls-remote', 'origin'], { ...env, GIT_NET_TRIES: 'many', GIT_NET_BOUND: '-1' })
     assert.equal(r.code, 128)
     assert.match(r.stderr.split('\n')[0], /gave up after 3 attempt\(s\)/)
+  })
+
+  it('gives a push 2 attempts by default: its pre-push hooks run again on each', async () => {
+    const env = flakyGit('push', 99)
+    const r = await gitNet(['-C', work, 'push', 'origin', 'HEAD'], env)
+    assert.equal(r.code, 128)
+    assert.match(r.stderr.split('\n')[0], /^git-net: push gave up after 2 attempt\(s\)/)
+  })
+})
+
+describe('gitSpawn', () => {
+  it('finds the subcommand after global options', () => {
+    assert.equal(subcommand(['-C', '/x', '-c', 'a=b', '--no-replace-objects', 'fetch', '-q']), 'fetch')
+    assert.equal(subcommand(['-C', 'push', 'status']), 'status')
+    assert.equal(subcommand(['-q']), '')
+  })
+
+  it('leaves a local command on git with its own options', () => {
+    const opts = { timeout: 5000 }
+    assert.deepEqual(gitSpawn(['-C', '/x', 'rev-parse', 'HEAD'], opts), ['git', ['-C', '/x', 'rev-parse', 'HEAD'], opts])
+  })
+
+  it('sends a remote command through git-net with a timeout that covers every attempt', () => {
+    const [cmd, args, o] = gitSpawn(['-C', '/x', 'ls-remote', 'origin'], { timeout: 20_000, env: { A: '1' } }, { bound: 20, tries: 2 })
+    assert.equal(cmd, LIB_GIT_NET)
+    assert.equal(cmd, GIT_NET)
+    assert.deepEqual(args, ['-C', '/x', 'ls-remote', 'origin'])
+    assert.deepEqual([o.env.A, o.env.GIT_NET_BOUND, o.env.GIT_NET_TRIES], ['1', '20', '2'])
+    assert.ok(o.timeout >= 2 * 20_000 + 2 * 7_500, `timeout ${o.timeout} would cut a retry short`)
   })
 })
