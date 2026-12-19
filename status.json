@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-19T20:31:57.335Z",
-  "renderedAt": "2026-12-19T20:31:57.335Z",
+  "generatedAt": "2026-12-19T22:31:24.034Z",
+  "renderedAt": "2026-12-19T22:31:24.034Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 5,
       "noPrCount": 48,
       "idlePrCount": 1,
@@ -185,15 +185,27 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 424,
-          "title": ".github: C5: Inventory and derive declared facts; sync checks only where drift reached users",
+          "number": 436,
+          "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
           "ageDays": 0,
           "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "2ae557c64f5d1f8042aa98dc22c2c0f229ac7734",
+          "draft": true,
+          "review": "not-run",
+          "headSha": "ffd256ecf02715975caaec01115e6a7366eadb20",
           "ci": "green",
-          "next": "Held, not labelled. The PR's builder session (or Desk, if gone) fixes the Fable list in one push: M1, L3 to L5 (decide: drop the scan test or justify it), then 1 delta read, `claude review`, label on clean.",
+          "next": "Open a PR from the branch, merge-only repository",
+          "author": "gorfednet"
+        },
+        {
+          "number": 434,
+          "title": ".github: D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "a04ae8ce8a0da400c482384e2c4062705a114db5",
+          "ci": "green",
+          "next": "Push, open the PR, then label (the main session decides).",
           "author": "gorfednet"
         },
         {
@@ -213,7 +225,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 12,
+          "ageDays": 13,
           "labels": [
             "hold"
           ],
@@ -622,7 +634,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "ed58d07f2b804415485b341d73c942219a448992",
+      "mainSha": "27dbf9c1b4dbe3be496176b859c9fc397412736b",
       "incidents7d": 3,
       "dependabotRed": 0,
       "kitVersion": "0.91.1",
@@ -647,7 +659,7 @@
       "noPrCount": 58,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "version": "0.88.0",
@@ -879,7 +891,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "d50aea9536bae425712a4026d18cc1d3a7c7ae19",
+      "mainSha": "4eb6fb654e7848da9d221c13a96c1782e15e2172",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": null,
@@ -1077,11 +1089,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-19T20:31:57.335Z",
+    "measuredAt": "2026-12-19T22:31:24.034Z",
     "counts": {
       "pr": {
         "total": 43,
-        "orphans": 10
+        "orphans": 11
       },
       "session": null,
       "worktree": null,
@@ -1092,6 +1104,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#436",
+        "label": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/gorfednet",
@@ -1106,7 +1126,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-19T20:32:28.593Z",
+    "measuredAt": "2026-12-19T22:31:54.373Z",
     "branches": 62,
     "merged": 3,
     "exposedFiles": 53,
