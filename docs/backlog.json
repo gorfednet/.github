@@ -655,14 +655,13 @@
     {
       "id": "assess-1112-c5-declared-facts-drift",
       "title": "C5: Inventory and derive declared facts; sync checks only where drift reached users",
-      "status": "landed",
+      "status": "confirmed-bug",
       "assignee": "main-model",
       "userSymptom": "Two sources of the same fact drift apart and reach visitors",
-      "evidence": "Incident pattern 6, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: scout inventories; runner converts; reviewer reads guards. Re-dated 2026-12-19: fixed in PR 424. Inventory for this repository: the archetype list (typed in check-fleet.mjs and register-repo.mjs) and the monitor classes (typed in monitor-class.mjs and register-repo.mjs) were each declared twice. Now one source each (scripts/lib/fleetFacts.mjs, monitor-class.mjs), guarded by test/declaredFacts.test.mjs. Other repositories' declared facts are not swept here; that stays with their own backlogs.",
+      "evidence": "Incident pattern 6, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: scout inventories; runner converts; reviewer reads guards. Re-dated 2026-12-19: PR 424 gives the fleet archetypes and the monitor classes one source each (scripts/lib/fleetFacts.mjs, monitor-class.mjs); a PR does not close this entry. Still typed in more than one place: the dormant class in 3 files, static-no-npm, the pages-row rules in check-fleet.mjs and site-deploy.sh, the registry floor in two places, and a list in scripts/lib/prCost.mjs. Other repositories are not swept. Next: convert or decline each, and add a sync check only where drift reached users.",
       "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-19",
-      "pr": 424
+      "updated": "2026-12-19"
     },
     {
       "id": "assess-1112-d1-security-headers-dropped-or-missing",
