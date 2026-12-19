@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-19T14:31:48.264Z",
-  "renderedAt": "2026-12-19T14:31:48.264Z",
+  "generatedAt": "2026-12-19T16:31:22.279Z",
+  "renderedAt": "2026-12-19T16:31:22.279Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 7,
       "lapsedBacklogCount": 10,
       "noPrCount": 108,
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 5,
       "noPrCount": 48,
       "idlePrCount": 1,
@@ -656,7 +656,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 13,
       "lapsedBacklogCount": 11,
       "noPrCount": 58,
       "idlePrCount": 3,
@@ -816,7 +816,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 14
+        "unreleasedDays": 15
       }
     },
     {
@@ -855,7 +855,7 @@
         {
           "number": 13,
           "title": "Row 1.403c: regenerate RESUME.md",
-          "ageDays": 6,
+          "ageDays": 7,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -912,7 +912,7 @@
       "idlePrs": [
         {
           "number": 13,
-          "idleDays": 6
+          "idleDays": 7
         },
         {
           "number": 9,
@@ -962,7 +962,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 13,
+      "openPrCount": 11,
       "lapsedBacklogCount": 0,
       "noPrCount": 43,
       "idlePrCount": 7,
@@ -1035,6 +1035,14 @@
         "slug": null,
         "number": null,
         "title": null,
+        "label": "affiliate-terms",
+        "problem": null,
+        "ageDays": 0
+      },
+      {
+        "slug": null,
+        "number": null,
+        "title": null,
         "label": "ci-alert",
         "problem": null,
         "ageDays": 11
@@ -1077,7 +1085,7 @@
         "title": null,
         "label": "rules-freshness",
         "problem": null,
-        "ageDays": 109
+        "ageDays": 110
       },
       {
         "slug": null,
@@ -1115,11 +1123,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-19T14:31:48.264Z",
+    "measuredAt": "2026-12-19T16:31:22.279Z",
     "counts": {
       "pr": {
-        "total": 54,
-        "orphans": 16
+        "total": 52,
+        "orphans": 15
       },
       "session": null,
       "worktree": null,
@@ -1155,13 +1163,13 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 13,
+    "hiddenPrivate": 12,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-19T14:32:41.769Z",
-    "branches": 61,
+    "measuredAt": "2026-12-19T16:31:58.369Z",
+    "branches": 62,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
