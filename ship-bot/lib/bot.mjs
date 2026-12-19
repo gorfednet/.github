@@ -1174,15 +1174,19 @@ async function takeBump(ctx, repo, listed, defaultBranch) {
     ctx.noSlugSaid = true
     ctx.say('warn', `githubApp.slug is not set, so the bot knows its own label changes only as some App's: set it to the App's slug so a Dependabot rebase is told from a person's take-back`)
   }
+  const files = await ctx.github.listPullFiles(repo.slug, pr.number)
   const problem = bumpContentProblem({
-    files: await ctx.github.listPullFiles(repo.slug, pr.number),
+    files,
     commits: await ctx.github.listPullCommits(repo.slug, pr.number),
     sha,
     slug: repo.slug,
     changedFiles: pr.changed_files,
   })
-  if (problem) {
-    ctx.say('info', `${tag}: not labelling the bump: ${problem}; a person labels it`)
+  // A paused server path (pausedIfChanged: promptboi, ssatcy) is the owner's to merge (shipping.md "Push, tag and deploy").
+  const paused = problem ? [] : pausingFiles(repo, files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)))
+  const why = problem ?? (paused.length > 0 ? `it changes paused paths (${listPaths(paused)}), whose merge is the owner's` : null)
+  if (why) {
+    ctx.say('info', `${tag}: not labelling the bump: ${why}; a person labels it`)
     return
   }
   const headState = ctx.state.head(repo.slug, pr.number, sha, ctx.clock.now().toISOString())

@@ -504,7 +504,9 @@ The bot now takes an open bump with no `ready-to-merge` label like this:
 - **Which.** Opened by `dependabot[bot]`, which `allowedAuthors` must hold,
   not a draft, no `hold`, into the default branch from the same repository,
   in a row with the Claude reviewer, no `release` block (a release's sentence
-  is a person's) and `dependabotReady` not false. Its changed files (old names too) are all
+  is a person's) and `dependabotReady` not false. A bump that changes a
+  `pausedIfChanged` path (a paused server path, the owner's to merge) is a
+  person's. Its changed files (old names too) are all
   dependency manifests and lockfiles by exact basename (`DEPENDENCY_FILES` in
   `lib/drafts.mjs`) and no control-plane path, so a workflow bump stays a
   person's. Every commit has Dependabot as author and GitHub (`web-flow`) as

@@ -343,6 +343,19 @@ describe('plan row 1.492: a green Dependabot bump, end to end', () => {
     assert.deepEqual(writes(gh, 'mergePull').map((w) => w.sha), [HEAD])
   })
 
+  it('a bump that changes a pausedIfChanged path is a person\'s: no request, no label', async () => {
+    const gh = fake({ files: ['server/package.json', 'server/package-lock.json'] })
+    const s = scenario({ repos: reviewed({ pausedIfChanged: ['server/'] }), github: gh, runner: notRun(), configOverrides: withBot })
+    await s.run()
+    assert.equal(gh.writes.length, 0)
+    assert.ok(s.logs.some((l) => /changes paused paths \(server\/package\.json, server\/package-lock\.json\), whose merge is the owner's/.test(l)), s.logs.join('\n'))
+    // The near miss: a root lockfile in the same repo is not paused.
+    const gh2 = fake()
+    const s2 = scenario({ repos: reviewed({ pausedIfChanged: ['server/'] }), github: gh2, runner: notRun(), configOverrides: withBot })
+    await s2.run()
+    assert.equal(asks(gh2).length, 1)
+  })
+
   it('dependabotReady false keeps the repo out', async () => {
     const gh = fake()
     const s = scenario({ repos: reviewed({ dependabotReady: false }), github: gh, runner: notRun(), configOverrides: withBot })
