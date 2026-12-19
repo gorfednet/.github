@@ -60,13 +60,24 @@ any check that does appear must pass. The review must read **clean** on the
 head: answered findings don't count, except on a docs-only pull request (row
 1.471 part 6, `docsTriage`). When every path the head changes, a rename's old
 name included, is a `.md` file under `control/reviews/`, `control/plans/`,
-`control/handoff/` or `control/briefs/`, it merges on a triaged review instead:
-the head's one verdict reads `blocking=0`, and every finding is a Low with a
-reply in its own thread. A Medium or High never merges, and a resolve isn't an
-answer. The file list is GitHub's compare of the base with the head's sha, so a
-later push can't change it. A list that may be partial (300 files or more), or
-one that can't be read, keeps the clean rule, and so does any other file in the
-diff, `control/desk/brief.md` and `control/plan/` included. And when it changes
+`control/handoff/` or `control/briefs/` and no control-plane path (a `CLAUDE.md`,
+`AGENTS.md`, `SKILL.md` or `REVIEW.md` there is one), it merges on a triaged
+review instead. Either the head's newest review is clean, or the head has exactly
+one verdict, it reads `blocking=0`, and every finding is a Low with a reply in
+its own thread after the reviewer's latest comment. Either way, each thread raised
+on the reviewed commit is such an answered Low. A Medium or High never merges, a
+finding with no thread can't be answered, and resolving a thread raised on that
+commit isn't an answer (one from an earlier commit may be resolved or answered).
+The file list is GitHub's compare of the base with the head's sha, read only once
+the head reaches the review gate, so it answers for that head, and a push is a new
+head that is read again. A list that may be partial (300 files or more), or that
+names no file, keeps the clean rule, and so does any other file in the diff,
+`control/desk/brief.md` and `control/plan/` included; the refusal names the first
+such path. A compare that fails is a wait for the next pass, never a refusal. A
+docs-only pull request is never Low-strict for the 3-head stop, so one stopped at
+its third head for a Low while it changed something else is released by a later
+head that changes only docs: what merges is then docs only, under this rule (a
+blocking third head still stops it). And when it changes
 `control/desk/brief.md`, the brief at GitHub's test merge must fit
 `deskBriefBytes` in `control/claude-home/size-budget.json` on `main`, the
 check the ops `pre-merge-commit` hook makes on a local merge, which a GitHub
@@ -428,7 +439,8 @@ bot now takes a draft itself when **all** of these hold:
   `gorfednet/.github` all of `scripts/`, `templates/`, `fleet.json` and the old
   `docs/claude-home/`, and in `gorfednet/ops` `control/claude-home/` (the
   reviewed copy of `~/.claude`, which Desk copies into it after merge), `control/ship-bot-patches/` (rows the owner
-  applies to the live ship-bot config) and everything an install puts on a host: `hosts/`,
+  applies to the live ship-bot config), `control/phases.json` (each repository's review route, row
+  1.471 part 6) and everything an install puts on a host: `hosts/`,
   `infra/`, `scripts/`, `inventory-patches/`, `credentials.json`, `rotations.json`, `crawler-policy.json` and `cta-sites.json`
   (plan row 3.20f).
   Matching ignores case, and a rename counts by its old name too. Such a draft

@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { HOLD_LABEL, READY_LABEL } from './config.mjs'
+import { touchesControlPlane } from './drafts.mjs'
 import { RateLimitError } from './github.mjs'
 import { succeeded } from './runner.mjs'
 
@@ -31,10 +32,12 @@ const minutesBetween = (fromIso, now) => (now.getTime() - new Date(fromIso).getT
  * - `sizeBudget`: a GitHub merge runs no git hook, so the bot makes the check the ops `pre-merge-commit` hook makes on a
  *   local merge into that branch: a change to `file` must leave it at most `key` bytes, as read from `budgetFile` on
  *   the default branch. Anything it can't read is a refusal.
- * - `docsTriage` (row 1.471 part 6): a head whose every changed path is a `.md` file under one of these folders is
- *   docs only (docsOnlyChange). It merges on a triaged review instead of `requireClean`: the head's one verdict reads
- *   blocking=0, and every finding is a Low in a thread answered by an allowlisted reply (reviewGate `lowTriage`). Any
- *   other path in the diff, a rename from one included, keeps `requireClean`; so does the Desk brief and the plan.
+ * - `docsTriage` (row 1.471 part 6): a head whose every changed path is a `.md` file under one of these folders, and
+ *   not a control-plane path (drafts.mjs touchesControlPlane: a `CLAUDE.md`, `AGENTS.md`, `SKILL.md` or `REVIEW.md`
+ *   at any depth), is docs only (docsOnlyChange). It merges on a triaged review instead of `requireClean`: the head's
+ *   one verdict reads blocking=0, and every finding is a Low in a thread answered by an allowlisted reply (reviewGate
+ *   `lowTriage`). Any other path in the diff, a rename from one included, keeps `requireClean`; so does the Desk
+ *   brief and the plan. Such a pull request is never Low-strict for the 3-head stop (evaluateReview).
  * Nothing deploys from it, and nothing is advanced after the merge: the default branch did not move.
  */
 export const EXTRA_BASES = Object.freeze({
@@ -60,16 +63,31 @@ export function extraBase(slug, ref) {
  * Is a change docs only for an extra base's `docsTriage` folders? `names` is every path the head changed, a rename's old
  * name included (github.mjs compareFiles), or null when GitHub's list may be partial. True only when the list is
  * non-empty and each path is a plain relative path (no empty, `.` or `..` segment, no backslash, no control character)
- * that starts with one of the folders and ends in `.md`. Anything else, an unreadable list included, is false: the
- * pull request keeps its base's `requireClean`.
+ * that starts with one of the folders, ends in `.md` and is not control plane in `slug` (drafts.mjs touchesControlPlane).
+ * Anything else, an unreadable list included, is false: the pull request keeps its base's `requireClean`.
+ * GitHub's compare carries no file mode, so a symlink named `*.md` counts as Markdown here; nothing reads these files as
+ * code (Desk and sessions read them as text), so that is accepted.
  */
-export function docsOnlyChange(names, folders) {
-  if (!Array.isArray(folders) || folders.length === 0 || !Array.isArray(names) || names.length === 0) return false
-  return names.every((name) => {
-    if (typeof name !== 'string' || !name.endsWith('.md') || /[\\\u0000-\u001f\u007f]/.test(name)) return false
-    if (name.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return false
-    return folders.some((f) => name.startsWith(f) && name.length > f.length)
-  })
+export function docsOnlyChange(names, folders, slug = '') {
+  return notDocsReason(names, folders, slug) === null
+}
+
+/** Why a change is not docs only (docsOnlyChange), for the refusal text, or null when it is. Names the first path that isn't. */
+export function notDocsReason(names, folders, slug = '') {
+  if (!Array.isArray(folders) || folders.length === 0) return 'its base has no docs folders'
+  if (!Array.isArray(names)) return 'its file list could not be read in full (GitHub lists at most 300 files)'
+  if (names.length === 0) return 'its file list is empty'
+  const other = names.find((name) => !isDocsPath(name, folders, slug))
+  if (other === undefined) return null
+  const shown = typeof other === 'string' && !/[`\u0000-\u001f\u007f]/.test(other) ? `\`${other}\`` : JSON.stringify(String(other))
+  return `it changes ${shown}`
+}
+
+function isDocsPath(name, folders, slug) {
+  if (typeof name !== 'string' || !name.endsWith('.md') || /[\\\u0000-\u001f\u007f]/.test(name)) return false
+  if (name.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return false
+  if (touchesControlPlane(name, slug)) return false
+  return folders.some((f) => name.startsWith(f) && name.length > f.length)
 }
 
 /**
@@ -611,7 +629,12 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
       // Every verdict on this head must carry blocking=0: a Medium or High one review left only in its verdict comment has no thread here.
       const answeredProse = !requireClean && gateTokensOf(status.detail).headBlocking === 0 && onHead.every((t) => isAnsweredProseLow(t, ctx.config.allowedAuthors))
       if (onHead.length > 0 && !answeredProse && lowTriage && !requireClean) {
-        return { blocks: [{ key: 'review-not-clean', kind: 'fail', reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}). ${DOCS_TRIAGE_WHY}, so each of them must be a Low with a reply after the reviewer's latest comment in it, and every verdict on that commit must read blocking=0. Reply in each Low's thread; a Medium or High takes a push and a clean review of the new commit.` }] }
+        const headBlocking = gateTokensOf(status.detail).headBlocking
+        const fix =
+          headBlocking !== 0
+            ? `A verdict on that commit read blocking=${headBlocking ?? '?'} (a Medium or High, or a count ship-bot can't read), so a reply lifts nothing: push a fix and get a clean review of the new commit.`
+            : DOCS_FIX.threads
+        return { blocks: [{ key: DOCS_KEY, kind: 'fail', reason: `The Claude reviewer reads this head clean, but ${onHead.length} of its thread(s) were raised on the commit it reviewed (${reviewed.slice(0, 7)}). ${DOCS_TRIAGE_WHY}, so each of them must be a Low with a reply after the reviewer's latest comment in it, and every verdict on that commit must read blocking=0. ${fix}` }] }
       }
       if (onHead.length > 0 && !answeredProse && (requireClean || (threads.some((t) => !opensWithLow(t.body)) && (await controlPlane())))) {
         return {
@@ -660,6 +683,8 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
   // at 19:08 ET on 13 November 2026 with 5 threads open, each "answered" by the session that wrote it.
   let strict = requireClean
   let proseWhy = null
+  // What lifts the refusal on a docs-only pull request (lowTriage), named per reason: a reply lifts only an unanswered Low.
+  let docsFix = null
   // A docs-only pull request into an extra base with `docsTriage` (lowTriage) takes the row 1.352 test below on every head,
   // whatever its paths and thread history: a Medium or High never merges, and each Low is answered in its own thread.
   if (!strict && (controlPlane || lowTriage)) {
@@ -681,22 +706,23 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
       const { onHead } = threadsOnReviewed(all, sha, status.detail)
       const tokens = gateTokensOf(status.detail)
       const count = /(\d+)\s+(?:Low\s+)?finding\(s\)/.exec(status.detail ?? '')?.[1]
-      const why =
+      const [why, fix] =
         tokens.blocking !== 0 || tokens.verdicts !== 1
-          ? `the verdict must be this head's only one and read blocking=0 (read blocking=${tokens.blocking ?? '?'}, verdicts=${tokens.verdicts ?? '?'})`
+          ? [`the verdict must be this head's only one and read blocking=0 (read blocking=${tokens.blocking ?? '?'}, verdicts=${tokens.verdicts ?? '?'})`, tokens.blocking === 0 ? DOCS_FIX.verdicts : DOCS_FIX.blocking]
           : count === undefined || Number(count) === 0 || Number(count) > onHead.length
-            ? `the verdict's ${count ?? '?'} finding(s) don't all have a thread raised on the reviewed commit (${onHead.length})`
+            ? [`the verdict's ${count ?? '?'} finding(s) don't all have a thread raised on the reviewed commit (${onHead.length})`, DOCS_FIX.noThread]
             : !onHead.every((t) => isAnsweredProseLow(t, ctx.config.allowedAuthors))
-              ? 'a finding on this head is a Medium, a High, a Low on code, or a Markdown Low with no reply after the reviewer\'s latest comment'
+              ? ['a finding on this head is a Medium, a High, a Low on code, or a Markdown Low with no reply after the reviewer\'s latest comment', DOCS_FIX.threads]
               : !all.every((t) => isTriaged(t, ctx.config.allowedAuthors))
-                ? 'a reviewer thread from an earlier commit has no reply after the reviewer\'s latest comment and is not resolved'
-                : null
+                ? ['a reviewer thread from an earlier commit has no reply after the reviewer\'s latest comment and is not resolved', DOCS_FIX.earlier]
+                : [null, null]
       if (why === null) return { blocks: [] }
       proseWhy = why
+      docsFix = fix
     }
   }
   if (strict && lowTriage && !requireClean) {
-    return { blocks: [{ key: 'review-not-clean', kind: 'fail', reason: `The Claude reviewer reported findings on this head (${ctx.redactor.apply(status.detail)}). ${DOCS_TRIAGE_WHY}, so it merges when this head's one verdict reads blocking=0 and every finding is a Low with a reply in its thread, but not here: ${proseWhy}. Reply in each Low's thread. A Medium or High takes a push and a clean review of the new commit; resolving a thread does not answer it.` }] }
+    return { blocks: [{ key: DOCS_KEY, kind: 'fail', reason: `The Claude reviewer reported findings on this head (${ctx.redactor.apply(status.detail)}). ${DOCS_TRIAGE_WHY}, so it merges when this head's one verdict reads blocking=0 and every finding is a Low with a reply in its thread, but not here: ${proseWhy}. ${docsFix}` }] }
   }
   if (strict) {
     return {
@@ -744,6 +770,19 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
 
 /** Why a docs-only pull request merges on answered Lows, for the refusal text (EXTRA_BASES `docsTriage`). */
 const DOCS_TRIAGE_WHY = "Every file this pull request changes is Markdown under its base's docs folders"
+/**
+ * The docs-only refusal's own comment key (postOnce keys on it), so a head first refused under the clean rule still gets
+ * this text. bot.mjs syncNeedsFix reads it as a review block; evaluateReview's 3-head stop doesn't count it as Low-strict.
+ */
+export const DOCS_KEY = 'docs-not-triaged'
+/** What lifts a docs-only refusal, by reason. */
+const DOCS_FIX = Object.freeze({
+  blocking: 'A Medium or High (or a verdict ship-bot cannot read) takes a push and a clean review of the new commit; a reply lifts nothing.',
+  verdicts: 'This head has more than one verdict, so a reply lifts nothing: push a new commit and answer the Lows its one review raises.',
+  noThread: 'A finding with no thread (one only in the verdict comment or about the pull request body) cannot be answered by a reply: fix it and push, or, for a pull request body Low that is the head\'s only finding, edit the body and comment `claude review force`.',
+  threads: "Reply in each Low's thread after the reviewer's latest comment; resolving a thread raised on this head does not answer it. A Medium or High takes a push and a clean review of the new commit.",
+  earlier: 'Reply in that thread or resolve it: a thread from an earlier commit takes either.',
+})
 
 /**
  * The comment Desk posts on a pull request when it starts the fresh session after a 3-head stop (rule 1.350, plan row 1.373):
@@ -863,6 +902,9 @@ export async function evaluateReview(ctx, repo, pr, sha, opts) {
   }
   if (found.distinct < 3) return result
   // Low-strict (requireClean, or a control-plane PR that ever had a Medium or High) widens "can't merge past" to any finding.
+  // A docs-only head (lowTriage) is never Low-strict (row 1.471 part 6, decided): so a pull request stopped at its third head
+  // for a Low while it changed something else is released by a later head that changes only docs. What merges is then docs
+  // only, under the docs rule, and a blocking third head still stops it.
   let threads = null
   const reviewerThreads = async () => (threads ??= (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author)))
   const strict = opts.requireClean || Boolean(opts.controlPlane && (await reviewerThreads()).some((t) => !opensWithLow(t.body)) && (await opts.controlPlane()))
@@ -904,12 +946,15 @@ export async function evaluateReview(ctx, repo, pr, sha, opts) {
  * control-plane draft ready so that its review starts (bot.mjs readyForReview): such a result is never a reason
  * to label or merge.
  *
+ * `rule`, when given, is an async function called just before gate (d) that returns the review rule, `{requireClean,
+ * cleanWhy, lowTriage}`, in place of those options, or `{block}` to stop there (bot.mjs reviewRule).
+ *
  * `checks` (passing, failing, pending or unread) and `review` (review-status's verdict, or null when no
  * gate got that far) say what was read on the way, for the board (lib/board.mjs). Nothing decides on them.
  *
  * @returns {Promise<{ready: boolean, blocks: object[], cached: boolean, checks: string, review: string|null}>}
  */
-export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, draft = false, requireClean = false, cleanWhy = null, waitForRuns = false, controlPlane = null, lowTriage = false, skipReview = false }) {
+export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, draft = false, requireClean = false, cleanWhy = null, waitForRuns = false, controlPlane = null, lowTriage = false, rule = null, skipReview = false }) {
   const sha = pr.head.sha
   const now = ctx.clock.now()
   const memo = { inputs: '', fresh, used: false }
@@ -1020,8 +1065,16 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
   // (d) the Claude reviewer's verdict on this head. A clean review that is
   // required cannot come from a repo with no reviewer: fail closed.
   if (skipReview) return { ready: true, blocks: [], cached: memo.used, ...seen, reviewSkipped: true }
-  if (requireClean && !repo.claudeReview) {
-    return blocked([{ key: 'review-required', kind: 'fail', noStall: true, reason: `${cleanWhy ?? 'The bot readied this pull request itself and the repo deploys'}, so it needs a clean Claude review, but this repo has no Claude reviewer configured. A person labels it.` }])
+  // The review rule may hang on a read only this gate needs (bot.mjs reviewRule: GitHub's compare for a docs-only head), so it
+  // is resolved here, after the cheaper gates: a head with red or pending checks costs no read.
+  if (rule) {
+    const r = await rule()
+    if (r.block) return blocked([r.block])
+    ;({ requireClean, cleanWhy, lowTriage } = r)
+  }
+  if ((requireClean || lowTriage) && !repo.claudeReview) {
+    const why = requireClean ? `${cleanWhy ?? 'The bot readied this pull request itself and the repo deploys'}, so it needs a clean Claude review` : `${DOCS_TRIAGE_WHY}, so it merges on a Claude review whose findings are answered Lows`
+    return blocked([{ key: 'review-required', kind: 'fail', noStall: true, reason: `${why}, but this repo has no Claude reviewer configured. A person labels it.` }])
   }
   if (repo.claudeReview) {
     let result

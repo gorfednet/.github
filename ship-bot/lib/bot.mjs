@@ -15,7 +15,7 @@ import { HOLD_LABEL, READY_LABEL } from './config.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
 import { DeployLog, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
 import { BUMP_REVIEW_ASKS, DEPENDABOT_LOGIN, bumpContentProblem, bumpIneligibleReason, controlPlaneFiles, draftClaim, draftIneligibleReason, nextBumpReviewAsk } from './drafts.mjs'
-import { CONFLICTED, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, docsOnlyChange, evaluatePull, extraBase, ineligibleReason, sizeBudgetBlock, unmergeableReason } from './gates.mjs'
+import { CONFLICTED, DOCS_KEY, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, extraBase, ineligibleReason, notDocsReason, sizeBudgetBlock, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
 import { HOTFIX_LABEL, RELEASE_LABEL, planDeploy } from './deploy-plan.mjs'
 import { isTagRunOf, planVersionFileTag, tagDeployStatus } from './release.mjs'
@@ -655,7 +655,7 @@ function queueDiagnosis(ctx, repo, blocked) {
  */
 async function syncNeedsFix(ctx, repo, pr, result) {
   const labels = (pr.labels ?? []).map((l) => l.name)
-  const wants = result.blocks.some((b) => ['review-threads', 'review-not-clean', 'review-findings-no-threads'].includes(b.key))
+  const wants = result.blocks.some((b) => ['review-threads', 'review-not-clean', 'review-findings-no-threads', DOCS_KEY].includes(b.key))
   const tag = `${repo.slug}#${pr.number}`
   // A PR at the 3-head stop (row 1.373) keeps no needs-fix: a continue-this-PR job is the push loop the stop ends.
   if (result.blocks.some((b) => b.key === 'three-head-stop')) {
@@ -701,19 +701,41 @@ function trackStall(ctx, repo, pr, headState, blocks) {
 
 /**
  * Is this head docs only for its extra base (EXTRA_BASES `docsTriage`, gates.mjs docsOnlyChange)? The file list is GitHub's
- * compare of the base with this head's sha, so a push after the pull request was read can't change the answer for the
- * head the gates judge and the merge pins. A list GitHub may have cut short (300 files or more), an error or no
- * `docsTriage` is false: the base's clean-review rule stands. A rate limit is the pass's to handle.
+ * compare of the base with this head's sha, so the answer is pinned to the head the gates judge and the merge pins; a push
+ * is a new head, read again. Returns `{docs: true}`, `{docs: false, why}` (a list GitHub may have cut short, 300 files or
+ * more, keeps the clean rule), or `{wait}` when the compare failed: a refusal under the wrong rule would post the wrong
+ * text, add needs-fix and count toward the 3-head stop, so the pass waits instead. A rate limit is the pass's to handle.
  */
 async function docsOnlyHead(ctx, repo, pr, sha, target) {
-  if (!target?.docsTriage) return false
   try {
-    return docsOnlyChange(await ctx.github.compareFiles(repo.slug, pr.base.ref, sha), target.docsTriage)
+    const why = notDocsReason(await ctx.github.compareFiles(repo.slug, pr.base.ref, sha), target.docsTriage, repo.slug)
+    return why === null ? { docs: true } : { docs: false, why }
   } catch (cause) {
     if (cause instanceof RateLimitError) throw cause
-    ctx.say('debug', `${repo.slug}#${pr.number}: could not list the changed files (${ctx.redactor.apply(cause.message)}); a clean review stays required`)
-    return false
+    const reason = `could not list the files this head changes (${ctx.redactor.apply(cause.message)}), so whether it is docs only is unknown; the review gate waits for the next pass`
+    ctx.say('info', `${repo.slug}#${pr.number}: ${reason}`)
+    return { wait: { key: 'docs-list-unreadable', kind: 'wait', reason } }
   }
+}
+
+/**
+ * The review rule a labelled pull request merges under (gates.mjs evaluatePull `rule`), or `{block}`. A clean review is
+ * required for a bot-readied pull request in a deploying repo, a bump the bot labelled, and an extra base that asks for one;
+ * a docs-only head into an extra base with `docsTriage` merges on answered Lows instead (`lowTriage`), unless one of the
+ * first two holds. `docs` is called only for an extra base with `docsTriage`, and only once a head reaches the review gate.
+ */
+export async function reviewRule({ deployByBot, bump, bumpWhy, target, baseRef, docs }) {
+  let docsAnswer = { docs: false, why: null }
+  if (target?.requireClean && target.docsTriage) {
+    docsAnswer = await docs()
+    if (docsAnswer.wait) return { block: docsAnswer.wait }
+  }
+  const baseClean = Boolean(target?.requireClean) && !docsAnswer.docs
+  const requireClean = deployByBot || bump || baseClean
+  const folders = target?.docsTriage ? ` (a pull request whose every file is Markdown under ${target.docsTriage.map((f) => `\`${f}\``).join(', ')}, and no rules file such as \`CLAUDE.md\` or \`SKILL.md\`, merges on answered Lows instead, but ${docsAnswer.why})` : ''
+  // A bump the bot once labelled says so in the refusal, not the readied-draft reason (row 1.492 delta read, finding 8).
+  const cleanWhy = bumpWhy ? BUMP_CLEAN_WHY : baseClean && !deployByBot ? `It merges into ${baseRef}, where only a clean review of the head lets the bot merge${folders}` : null
+  return { requireClean, cleanWhy, lowTriage: docsAnswer.docs && !requireClean }
 }
 
 /** A PR the bot has stopped looking at (hold, no ready label, conflicts) keeps no `needs-fix`: Herdr must not keep fixing a PR the owner paused. */
@@ -746,24 +768,22 @@ async function processPull(ctx, repo, pr, defaultBranch) {
     }
   }
   // A base other than the default branch (gates.mjs EXTRA_BASES, plan row 1.431): its own expected checks, a clean review
-  // of the head (every finding answered is not enough), a size budget, and no deploy.
+  // of the head (every finding answered is not enough, except on a docs-only head: reviewRule), a size budget, and no deploy.
   const target = pr.base?.ref === defaultBranch ? null : extraBase(repo.slug, pr.base?.ref)
   const gateRepo = target ? { ...repo, expectedChecks: [...target.expectedChecks] } : repo
   // A bump the bot labelled (plan row 1.492) merges only on a clean review in every mode: nobody read its findings.
   const prRecord = ctx.state.pr(repo.slug, pr.number)
   const bump = Boolean(prRecord.botLabelled?.bump)
-  // Docs only (EXTRA_BASES `docsTriage`, row 1.471 part 6): the base's clean-review rule gives way to answered Lows.
-  const docs = await docsOnlyHead(ctx, repo, pr, sha, target)
-  const baseClean = Boolean(target?.requireClean) && !docs
-  const requireClean = (repo.mode === 'deploy' && byBot) || bump || baseClean
-  // A bump the bot once labelled says so in the refusal, not the readied-draft reason (row 1.492 delta read, finding 8).
-  const cleanWhy = bump || (byBot && prRecord.botReadied?.bump) ? BUMP_CLEAN_WHY : baseClean && !(repo.mode === 'deploy' && byBot) ? `It merges into ${pr.base.ref}, where only a clean review of the head lets the bot merge${target?.docsTriage ? ` (a pull request whose every file is Markdown under ${target.docsTriage.map((f) => `\`${f}\``).join(', ')} merges on answered Lows instead; this one changes something else, or its file list could not be read in full)` : ''}` : null
+  // Docs only (EXTRA_BASES `docsTriage`, row 1.471 part 6): the base's clean-review rule gives way to answered Lows. Read lazily,
+  // once per pass: only a head that reaches the review gate costs GitHub's compare.
+  let docsRead = null
+  const docs = () => (docsRead ??= docsOnlyHead(ctx, repo, pr, sha, target))
+  const rule = () => reviewRule({ deployByBot: repo.mode === 'deploy' && byBot, bump, bumpWhy: bump || Boolean(byBot && prRecord.botReadied?.bump), target, baseRef: pr.base.ref, docs })
   const controlPlane = async () => controlPlaneFiles(await ctx.github.listPullFiles(repo.slug, pr.number), repo.slug).length > 0
   const waitForRuns = Boolean(target)
-  const lowTriage = docs && !requireClean
-  let result = await evaluatePull(ctx, gateRepo, pr, { headState, requireClean, cleanWhy, waitForRuns, controlPlane, lowTriage })
+  let result = await evaluatePull(ctx, gateRepo, pr, { headState, rule, waitForRuns, controlPlane })
   // A merge never rests on a remembered gate answer: run every script again.
-  if (result.ready && result.cached) result = await evaluatePull(ctx, gateRepo, pr, { headState, fresh: true, requireClean, cleanWhy, waitForRuns, controlPlane, lowTriage })
+  if (result.ready && result.cached) result = await evaluatePull(ctx, gateRepo, pr, { headState, fresh: true, rule, waitForRuns, controlPlane })
   // Only readyForReview asks for a result without the review gate. One here would be a bug: nothing merges on it.
   if (result.reviewSkipped) throw new Error('a gate result without the review reached the merge path')
   ctx.board.gated(repo.slug, pr, result, headState)
