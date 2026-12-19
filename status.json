@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-19T10:31:24.720Z",
-  "renderedAt": "2026-12-19T10:31:24.720Z",
+  "generatedAt": "2026-12-19T12:31:43.699Z",
+  "renderedAt": "2026-12-19T12:31:43.699Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -22,12 +22,12 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 3,
+      "mainRed": false,
+      "openPrCount": 5,
       "lapsedBacklogCount": 5,
       "noPrCount": 48,
       "idlePrCount": 1,
-      "duplicatePrCount": 0,
+      "duplicatePrCount": 1,
       "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -656,7 +656,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 13,
+      "openPrCount": 12,
       "lapsedBacklogCount": 11,
       "noPrCount": 58,
       "idlePrCount": 3,
@@ -962,7 +962,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 11,
+      "openPrCount": 12,
       "lapsedBacklogCount": 0,
       "noPrCount": 43,
       "idlePrCount": 7,
@@ -1061,7 +1061,7 @@
         "title": null,
         "label": "kit-drift",
         "problem": null,
-        "ageDays": 4
+        "ageDays": 5
       },
       {
         "slug": null,
@@ -1085,7 +1085,7 @@
         "title": null,
         "label": "seed-freshness",
         "problem": null,
-        "ageDays": 18
+        "ageDays": 19
       },
       {
         "slug": null,
@@ -1115,10 +1115,10 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-19T10:31:24.720Z",
+    "measuredAt": "2026-12-19T12:31:43.699Z",
     "counts": {
       "pr": {
-        "total": 51,
+        "total": 53,
         "orphans": 15
       },
       "session": null,
@@ -1160,7 +1160,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-19T10:32:02.498Z",
+    "measuredAt": "2026-12-19T12:32:16.825Z",
     "branches": 61,
     "merged": 3,
     "exposedFiles": 53,
