@@ -81,23 +81,21 @@ const FOREIGN_HEAD_EVENTS = new Set(['issue_comment', 'workflow_run'])
  * whatever commit triggered them, so they don't speak for that commit. A failed review run leaves the PR's review at
  * not-run. Cost: a gate chained by `workflow_run` on main would be ignored here too (none in the fleet, 6 Dec 2026),
  * and fleet-report.mjs still reads such runs on main (row 1.266, .github 381).
+ * `ignoreSchedule` (main's head only) also drops `schedule` runs; see the comment in the loop.
  */
-export function ciState(runs, status = null, { now = null, scheduleMaxAgeMs = null } = {}) {
+export function ciState(runs, status = null, { ignoreSchedule = false } = {}) {
   const latest = new Map()
   for (const run of Array.isArray(runs) ? runs : []) {
     if (FOREIGN_HEAD_EVENTS.has(run.event)) continue
+    // A scheduled report (weekly audit, monitor) records the head it ran against and keeps that head's latest result for as
+    // long as main doesn't move, so its failure read as main red for days (row 1.531). Reports keep their own open issue
+    // (scripts/lib/reportIssues.mjs), not main's colour. Dropped before the latest run per workflow is picked, so a
+    // workflow that also runs on push still reads its latest push run. Cost: a failing nightly check on main no longer
+    // reads as mainRed here (no date reasoning, so no flapping).
+    if (ignoreSchedule && run.event === 'schedule') continue
     const key = run.workflow_id ?? run.name ?? run.id
     const seen = latest.get(key)
     if (!seen || (run.run_number ?? 0) > (seen.run_number ?? 0) || ((run.run_number ?? 0) === (seen.run_number ?? 0) && (run.run_attempt ?? 1) > (seen.run_attempt ?? 1))) latest.set(key, run)
-  }
-  // A scheduled report (weekly audit, monitor) records the head it ran against and keeps that head's latest result for as long as
-  // main doesn't move, so its failure read as main red for days after anyone could act on it (row 1.531). With `now` and
-  // `scheduleMaxAgeMs` set, a latest scheduled run older than that no longer speaks for the commit: a nightly check on main
-  // still counts until the next night's run replaces it, and fleet-report.mjs lists the scheduled reports.
-  if (now !== null && scheduleMaxAgeMs !== null) {
-    for (const [key, run] of latest) {
-      if (run.event === 'schedule' && now.getTime() - Date.parse(run.created_at ?? run.updated_at ?? 0) > scheduleMaxAgeMs) latest.delete(key)
-    }
   }
   const statuses = Array.isArray(status?.statuses) ? status.statuses : []
   if (latest.size === 0 && statuses.length === 0) return 'none'
@@ -605,7 +603,7 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     kitPin = { error: 'workflow files unreadable' }
   }
   const mainSha = json(['api', `repos/${slug}/commits/${base}`]).sha
-  const mainRed = ciForCommit(slug, mainSha, json, { now, scheduleMaxAgeMs: 36 * HOUR }) === 'red'
+  const mainRed = ciForCommit(slug, mainSha, json, { ignoreSchedule: true }) === 'red'
   const alerts = readAlerts(slug, now, json, log, isPrivate && !includePrivate)
   const full = {
     slug,

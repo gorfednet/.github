@@ -132,15 +132,14 @@ describe('helpers', () => {
     assert.equal(ciState([done('success'), done('cancelled', { workflow_id: 9 })]), 'red')
     assert.equal(ciState([cancelledReview]), 'none')
   })
-  it('ciState with a schedule age cap ignores a stale scheduled failure on an unmoved head (row 1.531)', () => {
-    const now = new Date('2026-12-19T15:00:00Z')
-    const run = (workflow_id, conclusion, event, created_at) => ({ workflow_id, status: 'completed', conclusion, event, run_number: 1, created_at })
-    const runs = [run(1, 'success', 'push', '2026-12-10T10:00:00Z'), run(2, 'success', 'schedule', '2026-12-19T14:00:00Z'), run(3, 'failure', 'schedule', '2026-12-14T11:04:02Z')]
-    assert.equal(ciState(runs), 'red')
-    assert.equal(ciState(runs, null, { now, scheduleMaxAgeMs: 36 * 3_600_000 }), 'green')
-    // A fresh scheduled failure and a failed push run still count.
-    assert.equal(ciState([run(3, 'failure', 'schedule', '2026-12-19T03:00:00Z')], null, { now, scheduleMaxAgeMs: 36 * 3_600_000 }), 'red')
-    assert.equal(ciState([run(4, 'failure', 'push', '2026-12-14T11:04:02Z')], null, { now, scheduleMaxAgeMs: 36 * 3_600_000 }), 'red')
+  it('ciState with ignoreSchedule drops scheduled reports but keeps the same workflow\'s push run (row 1.531)', () => {
+    const run = (workflow_id, conclusion, event, run_number = 1) => ({ workflow_id, status: 'completed', conclusion, event, run_number })
+    const weeklyFail = run(3, 'failure', 'schedule')
+    assert.equal(ciState([run(1, 'success', 'push'), weeklyFail]), 'red')
+    assert.equal(ciState([run(1, 'success', 'push'), weeklyFail], null, { ignoreSchedule: true }), 'green')
+    // Same workflow on push and schedule: the failed push run still reads red, the scheduled one can't hide it.
+    assert.equal(ciState([run(4, 'failure', 'push'), run(4, 'failure', 'schedule', 2)], null, { ignoreSchedule: true }), 'red')
+    assert.equal(ciState([weeklyFail], null, { ignoreSchedule: true }), 'none')
   })
   it('ciState ignores workflow_run runs, which record the default branch head', () => {
     const done = (conclusion, extra = {}) => ({ workflow_id: 1, status: 'completed', conclusion, run_number: 1, ...extra })
@@ -388,6 +387,13 @@ describe('Dependabot alerts past target (plan row 3.20l)', () => {
       for (const leak of ['secret-pkg-name', 'GHSA', 'CVE-', 'secret advisory', 'private/path']) assert.ok(!text.includes(leak), `${visibility} row leaked ${leak}`)
       assert.deepEqual(validate({ generatedAt: 'x', renderedAt: 'x', repos: [row] }, schema), [])
     }
+  })
+  it('mainRed ignores a failed scheduled report on an unmoved head but reads a failed push run (row 1.531)', async () => {
+    const runs = (list) => (args) => (args[args.length - 1].includes('/actions/runs?') ? [{ workflow_runs: list }] : fakeJson('public', () => [[]])(args))
+    const run = (workflow_id, conclusion, event) => ({ workflow_id, status: 'completed', conclusion, event, run_number: 1 })
+    const read = async (list) => (await collectRepo('o/p', now, { json: runs(list), log: () => {} })).mainRed
+    assert.equal(await read([run(1, 'success', 'push'), run(2, 'failure', 'schedule')]), false)
+    assert.equal(await read([run(1, 'failure', 'push'), run(2, 'failure', 'schedule')]), true)
   })
   it('a private archived repository keeps archived: true on its redacted row; a live one carries no flag (plan row 1.200)', async () => {
     const full = fixture.repos[0]
