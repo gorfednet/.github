@@ -19,6 +19,7 @@
  * `[blocking=<m> verdicts=<k> headBlocking=<x>]` (gateTokens), which ship-bot reads to answer a Markdown Low by reply (plan row 1.352). Cursor Bugbot and its gate were retired on 2026-10-16.
  */
 import { execFileSync } from 'node:child_process'
+import { GIT_NET, gitNetEnv } from './lib/gitNet.mjs'
 import { onlyCleanMergesOfMain } from './lib/mergeOfMain.mjs'
 import { claudeReviewVerdict, gateTokens } from './lib/reviewVerdict.mjs'
 
@@ -73,12 +74,13 @@ try {
     if (usable) try {
       const baseRef = gh(['api', `repos/${repo}/pulls/${pr}`, '--jq', '.base.ref']).trim()
       const mainTip = gh(['api', `repos/${repo}/branches/${baseRef}`, '--jq', '.commit.sha']).trim()
-      git(['fetch', '-q', '--no-write-fetch-head', 'origin', mainTip, `refs/pull/${pr}/head`])
+      // Bounded and retried (row 1.511): 2 attempts of 40 s stay inside ship-bot's 180 s gate timeout.
+      execFileSync(GIT_NET, ['--no-replace-objects', '-C', clone, 'fetch', '-q', '--no-write-fetch-head', 'origin', mainTip, `refs/pull/${pr}/head`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitNetEnv({ bound: 40, tries: 2 }) })
       git(['cat-file', '-e', `${mainTip}^{commit}`])
       merged = onlyCleanMergesOfMain({ git, base, head, main: mainTip })
     } catch (e) {
       // Could not read or fetch (a network blip, a git lock) from a usable clone: exit 2, so the bot waits and a not-run is not cached for 10 minutes.
-      console.error(`review-status: could not read main or fetch it into the clone: ${String(e.message).split('\n')[0]}`)
+      console.error(`review-status: could not read main or fetch it into the clone: ${String(e.stderr || e.message).split('\n')[0]}`)
       process.exit(2)
     }
     if (!merged.ok) console.error(`review-status: not accepted as clean merges of main: ${merged.why}`)

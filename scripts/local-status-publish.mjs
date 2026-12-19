@@ -28,6 +28,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
+import { GIT_NET, gitNetEnv } from './lib/gitNet.mjs'
 import { isMain } from './lib/isMain.mjs'
 import { keptCount, reduceStatus } from './lib/localCounts.mjs'
 
@@ -41,6 +42,9 @@ export function assertTarget(remote, branch) {
 }
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } })
+// Calls that reach origin: bounded and retried (scripts/lib/git-net, row 1.511); one that gives up throws, and no push is reported.
+// 2 attempts of 60 s for the reads (the old single bound was 120 s); the push keeps git-net's 180 s for the guard hook.
+const gitNet = (dir, ...args) => execFileSync(GIT_NET, ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: args[0] === 'push' ? process.env : gitNetEnv({ bound: 60, tries: 2 }) })
 
 /** True for the ops repository on github.com, over https, with or without `.git`. */
 export const isOpsUrl = (url) => /^https:\/\/github\.com\/gorfednet\/ops(\.git)?$/.test(String(url).trim())
@@ -59,9 +63,9 @@ export function pushCounts(text, { remote = OPS_REMOTE, branch = OPS_BRANCH, sta
     git(work, 'init', '--quiet')
     git(work, 'remote', 'add', 'origin', remote)
     if (!isOpsUrl(resolveUrl(work))) throw new Error('refusing to push: origin does not resolve to the ops repository')
-    const exists = git(work, 'ls-remote', '--heads', 'origin', branch).trim() !== ''
+    const exists = gitNet(work, 'ls-remote', '--heads', 'origin', branch).trim() !== ''
     if (exists) {
-      git(work, 'fetch', '--quiet', '--depth', '1', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`)
+      gitNet(work, 'fetch', '--quiet', '--depth', '1', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`)
       git(work, 'checkout', '--quiet', '-B', branch, `origin/${branch}`)
     } else {
       git(work, 'checkout', '--quiet', '--orphan', branch)
@@ -70,7 +74,7 @@ export function pushCounts(text, { remote = OPS_REMOTE, branch = OPS_BRANCH, sta
     git(work, 'add', COUNTS_FILE)
     if (git(work, 'status', '--porcelain', '--', COUNTS_FILE).trim() === '') return 'unchanged'
     git(work, '-c', 'user.name=fleet-local', '-c', 'user.email=fleet-local@users.noreply.github.com', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', `local counts ${stamp}`)
-    git(work, 'push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`)
+    gitNet(work, 'push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`)
     return 'pushed'
   } finally {
     rmSync(work, { recursive: true, force: true })
