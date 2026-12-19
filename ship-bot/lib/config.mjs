@@ -53,7 +53,7 @@ const TOP_KEYS = new Set([
 ])
 const SCRIPT_KEYS = ['assertChecksStarted', 'reviewStatus', 'checkClosingKeywords']
 
-const COMMON_REPO_KEYS = ['slug', 'dir', 'mode', 'note', 'todo', 'live', 'claudeReview', 'expectedChecks', 'coveredChecks', 'requireChecksAfterLabel', 'draftReady', 'toolWorktree']
+const COMMON_REPO_KEYS = ['slug', 'dir', 'mode', 'note', 'todo', 'live', 'claudeReview', 'expectedChecks', 'coveredChecks', 'requireChecksAfterLabel', 'draftReady', 'dependabotReady', 'toolWorktree']
 const NTFY_KEYS = new Set(['url', 'topic', 'tokenFile'])
 const GITHUB_APP_KEYS = new Set(['appId', 'privateKeyFile', 'owner', 'installationId', 'slug'])
 const DEPLOY_REPO_KEYS = [
@@ -268,6 +268,7 @@ function validateRepo(repo, i, problems, seen) {
   }
   if (repo.live !== undefined && typeof repo.live !== 'boolean') problems.push(`${label}.live: must be true or false`)
   if (repo.draftReady !== undefined && typeof repo.draftReady !== 'boolean') problems.push(`${label}.draftReady: must be true or false`)
+  if (repo.dependabotReady !== undefined && typeof repo.dependabotReady !== 'boolean') problems.push(`${label}.dependabotReady: must be true or false`)
 
   // coveredChecks only quiets `--validate`; the merge gate never reads it.
   if (repo.coveredChecks !== undefined && !isStringArray(repo.coveredChecks)) {
@@ -530,6 +531,8 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         requireChecksAfterLabel: repo.requireChecksAfterLabel ?? false,
         // false opts a repo out of marking its own drafts ready (lib/drafts.mjs).
         draftReady: repo.draftReady ?? true,
+        // false opts a repo out of asking for reviews of, and labelling, green Dependabot bumps (plan row 1.492, lib/drafts.mjs).
+        dependabotReady: repo.dependabotReady ?? true,
         reason: repo.reason ?? '',
         ...(repo.mode === 'merge-only' && repo.release?.parts === 4 ? { release: releaseOf(repo.release), pausedIfChanged: repo.pausedIfChanged ?? [], notDeployFiles: repo.notDeployFiles ?? [] } : {}),
         // null: no tool runs from this row's clone beyond the built-in ones (lib/gates-worktree.mjs).

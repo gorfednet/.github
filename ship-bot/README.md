@@ -11,7 +11,8 @@ pull request, asks:
 
 1. Did **you** open it, is it **not a draft** (a draft that says merge in its
    `## Next` is marked ready by the bot first: see "Drafts the bot marks ready
-   itself"), does it carry the
+   itself; a green Dependabot bump is labelled by the bot on a clean review:
+   see "Dependabot bumps"), does it carry the
    **`ready-to-merge`** label, and does it **not** carry **`hold`**?
 2. Did **every check pass** on the latest commit, including the specific
    checks that repository is supposed to run? A check that is still running,
@@ -23,7 +24,7 @@ pull request, asks:
    waits, however many earlier commits it reviewed, unless it only adds clean
    merges of `main` (redone with `git merge-tree`, no conflict, same tree) to a
    head whose newest review is clean: `review-status.mjs --clone` reads that as clean. The bot never asks for a
-   review itself: whether a push needs one is a judgement (a clean merge of
+   review of a labelled pull request itself (it does for its own drafts and for Dependabot bumps, below): whether a push needs one is a judgement (a clean merge of
    `main`, a regenerated file, a moved pin or a lint fix does not). After 15
    minutes without one it says so once per commit in a comment: comment
    `claude review` for any other push (code, a regenerated file, a moved pin or a lint fix). A repository without the
@@ -479,14 +480,68 @@ checks the head is the one it labelled. A wait written there afterwards, or a
 new push, takes `ready-to-merge` off and leaves the pull request for a person.
 
 When the bot runs as its GitHub App, its `claude review` comment posts as
-`<slug>[bot]`. The shared `claude-review.yml` accepts that login only through
-the org variable `SHIP_BOT_LOGIN` (set to `<slug>[bot]`), and the bot
+`gorfednet-ship-bot[bot]`. The shared `claude-review.yml` names that one login
+in its trigger (plan row 1.492; the variable `SHIP_BOT_LOGIN` it read before was
+set nowhere, since gorfednet is a user account with no organisation variables,
+so the bot's requests started nothing until 18 December 2026). The bot
 recognises its own comments through `githubApp.slug` in the config; without
 the slug, any `[bot]` login of type Bot counts as the bot's.
 
 To keep a draft a draft, add the **`hold`** label or write the wait under
 `## Next`. To keep a whole repository out of this, set `"draftReady": false`
 on its row in `~/.ship-bot/config.json`.
+
+## Dependabot bumps (plan row 1.492)
+
+Dependabot's own `pull_request` runs get Dependabot secrets, not Actions
+secrets, so the shared reviewer skips a bump when it opens. Until this row
+nothing asked for its review or labelled a clean one, and green bumps sat 4
+to 15 days. The owner said on 2 December 2026 that a Dependabot pull request
+passing every gate may merge unattended (`allowedAuthors` holds
+`dependabot[bot]`, ops `control/ship-bot-patches/2026-12-02-1-195-dependabot-allowlist.json`).
+The bot now takes an open bump with no `ready-to-merge` label like this:
+
+- **Which.** Opened by `dependabot[bot]`, which `allowedAuthors` must hold,
+  not a draft, no `hold`, into the default branch from the same repository,
+  in a row with the Claude reviewer, no `release` block (a release's sentence
+  is a person's) and `dependabotReady` not false. A bump that changes a
+  `pausedIfChanged` path (a paused server path, the owner's to merge) is a
+  person's. Its changed files (old names too) are all
+  dependency manifests and lockfiles by exact basename (`DEPENDENCY_FILES` in
+  `lib/drafts.mjs`, plus `requirements*.txt` and `.in` by pattern) and no control-plane path, so a workflow bump stays a
+  person's. Every commit has Dependabot as author and GitHub (`web-flow`) as
+  committer, a verified signature, one parent, and the last is the head: a
+  person's amend or rebase signs as that person and is refused. Nobody took
+  `ready-to-merge` off it after the bot added it: read from the issue events,
+  so a lost state file changes nothing. The bot's own actor is its App's
+  `<slug>[bot]` (any type Bot actor when the config has no slug; with a user
+  token every unlabel counts, and a rebased bump then waits for a person).
+  Set `githubApp.slug` to `gorfednet-ship-bot`, the login the review trigger
+  names: a wrong slug reads the bot's own unlabel as a person's, and the
+  first rebase then waits for a person.
+- **Review.** When every check is green and the head has no review, it
+  comments `claude review` (a line by itself and the hidden marker). The
+  reviewer runs on `issue_comment`, from the base branch's workflow with its
+  narrow tool list, the same run a person's comment starts. The workflow's
+  trigger names the App's login, `gorfednet-ship-bot[bot]`. A review run can die before its verdict (five bumps' requests
+  failed on a GitHub 503 on 18 December 2026), so it asks again an hour
+  later, 3 times in all, then says once on the pull request that none landed
+  and the board row turns to a person's decision.
+- **Label.** On a clean review of that head with no reviewer thread on it,
+  it comments once, "Ship-bot: Dependabot bump with green checks and a clean
+  Claude review; labelling, merges on the next pass", with a
+  `ship-bot:labelled:<sha>` marker, and adds `ready-to-merge`. Findings of any
+  size leave it for a person.
+- **Merge.** The ordinary merge path takes it, re-reading every gate, and
+  needs a clean review in every mode: nobody read its findings. If the head
+  moves (a Dependabot rebase), the label comes off and the new head goes
+  round again. A label a person adds is theirs, as before, also on a head
+  after one the bot labelled: the newest `labeled` event says whose it is.
+  A bump the bot labelled is under the same guards as a draft it readied, so
+  in a deploying repository even a person's later label merges only on a clean
+  review.
+
+To keep a repository out, set `"dependabotReady": false` on its row.
 
 ## How a change ships
 
@@ -635,6 +690,8 @@ To stop it: add the **`hold`** label to a pull request, or run
 - Merge a pull request without the `ready-to-merge` label, or one with `hold`.
 - Mark a draft ready unless its `## Next` says merge and its gates are clean
   (above).
+- Label a Dependabot bump that changes anything but manifests and lockfiles,
+  carries a commit that isn't Dependabot's, or has any review finding.
 - Retry a deploy that failed. It puts the previous version back and waits for
   a person.
 

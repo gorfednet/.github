@@ -14,7 +14,7 @@ import { Board } from './board.mjs'
 import { HOLD_LABEL, READY_LABEL } from './config.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
 import { DeployLog, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
-import { controlPlaneFiles, draftClaim, draftIneligibleReason } from './drafts.mjs'
+import { BUMP_REVIEW_ASKS, DEPENDABOT_LOGIN, bumpContentProblem, bumpIneligibleReason, controlPlaneFiles, draftClaim, draftIneligibleReason, nextBumpReviewAsk } from './drafts.mjs'
 import { CONFLICTED, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, extraBase, ineligibleReason, sizeBudgetBlock, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
 import { HOTFIX_LABEL, RELEASE_LABEL, planDeploy } from './deploy-plan.mjs'
@@ -358,6 +358,12 @@ async function processRepo(ctx, repo) {
     }
     if (listed.draft) {
       await processDraft(ctx, repo, listed, defaultBranch)
+      continue
+    }
+    // A Dependabot bump with no label yet (plan row 1.492): the bot asks for its review and labels it on a clean one.
+    if (listed.user?.login === DEPENDABOT_LOGIN && !labels.includes(READY_LABEL)) {
+      await dropStaleNeedsFix(ctx, repo, listed, `no ${READY_LABEL} label`)
+      await processBump(ctx, repo, listed, defaultBranch)
       continue
     }
     const skip = ineligibleReason(listed, repo, defaultBranch, ctx.config.allowedAuthors)
@@ -726,8 +732,12 @@ async function processPull(ctx, repo, pr, defaultBranch) {
   // of the head (every finding answered is not enough), a size budget, and no deploy.
   const target = pr.base?.ref === defaultBranch ? null : extraBase(repo.slug, pr.base?.ref)
   const gateRepo = target ? { ...repo, expectedChecks: [...target.expectedChecks] } : repo
-  const requireClean = (repo.mode === 'deploy' && byBot) || Boolean(target?.requireClean)
-  const cleanWhy = target?.requireClean && !(repo.mode === 'deploy' && byBot) ? `It merges into ${pr.base.ref}, where only a clean review of the head lets the bot merge` : null
+  // A bump the bot labelled (plan row 1.492) merges only on a clean review in every mode: nobody read its findings.
+  const prRecord = ctx.state.pr(repo.slug, pr.number)
+  const bump = Boolean(prRecord.botLabelled?.bump)
+  const requireClean = (repo.mode === 'deploy' && byBot) || bump || Boolean(target?.requireClean)
+  // A bump the bot once labelled says so in the refusal, not the readied-draft reason (row 1.492 delta read, finding 8).
+  const cleanWhy = bump || (byBot && prRecord.botReadied?.bump) ? BUMP_CLEAN_WHY : target?.requireClean && !(repo.mode === 'deploy' && byBot) ? `It merges into ${pr.base.ref}, where only a clean review of the head lets the bot merge` : null
   const controlPlane = async () => controlPlaneFiles(await ctx.github.listPullFiles(repo.slug, pr.number), repo.slug).length > 0
   const waitForRuns = Boolean(target)
   let result = await evaluatePull(ctx, gateRepo, pr, { headState, requireClean, cleanWhy, waitForRuns, controlPlane })
@@ -985,8 +995,10 @@ async function botLabelStillEarned(ctx, repo, pr, tag) {
   const prState = ctx.state.pr(repo.slug, pr.number)
   const bl = prState.botLabelled ?? (await botLabelFromMarker(ctx, repo, pr, prState))
   if (!bl) return true
-  const { claim, refused } = draftClaim(pr)
-  const why = bl.sha !== pr.head.sha ? `the head moved from ${short(bl.sha)} to ${short(pr.head.sha)} after the bot labelled it` : claim ? null : refused ?? 'the ## Next merge line is gone'
+  // A bump's label (plan row 1.492) rests on its head and its author, not on ## Next: Dependabot writes none.
+  const { claim, refused } = bl.bump ? { claim: 'a Dependabot bump' } : draftClaim(pr)
+  const moved = bl.sha !== pr.head.sha ? `the head moved from ${short(bl.sha)} to ${short(pr.head.sha)} after the bot labelled it` : null
+  const why = moved ?? (bl.bump && pr.user?.login !== DEPENDABOT_LOGIN ? `the bot labelled it as a Dependabot bump and its author is ${pr.user?.login}` : claim ? null : refused ?? 'the ## Next merge line is gone')
   if (!why) return true
   ctx.say('info', `${tag}: not merging: ${READY_LABEL} was the bot's own and ${why}; removing the label and leaving it for a person`)
   if (ctx.dry) {
@@ -997,7 +1009,9 @@ async function botLabelStillEarned(ctx, repo, pr, tag) {
   delete prState.botLabelled
   // The comment marker stays on the pull request; without this, a label a
   // person adds later would be taken for the bot's again on every pass.
-  prState.takenBack = true
+  // A bump whose head moved (a Dependabot rebase) is the bump path's again: its new head is gated and reviewed afresh, and
+  // the bot's own unlabel is no person's take-back (takeBump reads the events).
+  if (!(bl.bump && moved)) prState.takenBack = true
   ctx.state.save()
   return false
 }
@@ -1024,9 +1038,11 @@ async function botReadiedIt(ctx, repo, pr) {
   const prState = ctx.state.pr(repo.slug, pr.number)
   if (prState.botLabelled || prState.botReadied) return true
   const comments = await ctx.github.listIssueComments(repo.slug, pr.number)
-  const found = comments.some((c) => isBotLogin(ctx, c.user) && (c.body ?? '').startsWith(DRAFT_READY_COMMENT))
+  const own = comments.filter((c) => isBotLogin(ctx, c.user) && isOwnLabelComment(c.body))
+  const found = own.length > 0
   if (found) {
-    prState.botReadied = { sha: null, at: 'rebuilt-from-draft-ready-comment' }
+    const bump = own.some((c) => String(c.body ?? '').startsWith(BUMP_LABEL_COMMENT))
+    prState.botReadied = { sha: null, at: 'rebuilt-from-draft-ready-comment', ...(bump ? { bump: true } : {}) }
     ctx.state.save()
   }
   return found
@@ -1048,14 +1064,26 @@ async function botLabelFromMarker(ctx, repo, pr, prState) {
   // Only the bot's own comment counts: posted as the bot's login and starting
   // with its text. Anyone can comment a hidden marker otherwise.
   const found = comments
-    .filter((c) => isBotLogin(ctx, c.user) && (c.body ?? '').startsWith(DRAFT_READY_COMMENT))
-    .map((c) => re.exec(c.body ?? '')?.[1])
-    .filter(Boolean)
+    .filter((c) => isBotLogin(ctx, c.user) && isOwnLabelComment(c.body))
+    .map((c) => ({ sha: re.exec(c.body ?? '')?.[1], bump: String(c.body ?? '').startsWith(BUMP_LABEL_COMMENT) }))
+    .filter((m) => m.sha)
     .pop()
   if (!found) return null
-  prState.botLabelled = { sha: found, at: 'rebuilt-from-comment-marker' }
+  // A bump's label the bot took off when the head moved records no take-back, so a label now on a later head may be a
+  // person's: it is, unless the newest `labeled` event is the bot's own App (H1 of the row 1.492 Fable read).
+  // With a user token the bot's own label can't be told from a person's: keep the record, so a moved head is stripped once (fail closed).
+  if (found.bump && found.sha !== pr.head?.sha && ctx.config.githubApp) {
+    const lastLabel = (await ctx.github.listIssueEvents(repo.slug, pr.number)).filter((e) => e?.event === 'labeled' && e.label?.name === READY_LABEL).pop()
+    if (!isAppActor(ctx, lastLabel?.actor)) {
+      prState.takenBack = true
+      ctx.state.save()
+      ctx.say('debug', `${repo.slug}#${pr.number}: ${READY_LABEL} on ${short(pr.head?.sha)} is a person's (the bot's bump label was on ${short(found.sha)})`)
+      return null
+    }
+  }
+  prState.botLabelled = { sha: found.sha, at: 'rebuilt-from-comment-marker', ...(found.bump ? { bump: true } : {}) }
   ctx.state.save()
-  ctx.say('debug', `${repo.slug}#${pr.number}: ${READY_LABEL} is the bot's own (rebuilt from its comment marker on ${short(found)})`)
+  ctx.say('debug', `${repo.slug}#${pr.number}: ${READY_LABEL} is the bot's own (rebuilt from its comment marker on ${short(found.sha)})`)
   return prState.botLabelled
 }
 
@@ -1075,6 +1103,135 @@ function isBotLogin(ctx, user) {
 }
 
 export const DRAFT_READY_COMMENT = 'Ship-bot: gates clean, marking ready and labelling; merges on the next pass'
+export const BUMP_LABEL_COMMENT = 'Ship-bot: Dependabot bump with green checks and a clean Claude review; labelling, merges on the next pass'
+export const BUMP_GAVE_UP_COMMENT = 'Ship-bot asked for a Claude review of this Dependabot head and none has landed'
+const BUMP_CLEAN_WHY = 'The bot labelled this Dependabot bump itself, so nobody read its findings'
+/** The bot's own comment that came with a label it added: a readied draft's or a bump's. */
+const isOwnLabelComment = (body) => [DRAFT_READY_COMMENT, BUMP_LABEL_COMMENT].some((p) => String(body ?? '').startsWith(p))
+
+/**
+ * A green Dependabot bump (plan row 1.492; lib/drafts.mjs). The bot asks for the Claude review of its head with a
+ * `claude review` comment (the reviewer runs on `issue_comment` with the base branch's workflow and secrets; Dependabot's own
+ * runs get none), up to BUMP_REVIEW_ASKS times an hour apart, and adds `ready-to-merge` once every check is green and the review
+ * of that head is clean with no thread on it. The merge path then takes it like any labelled pull request, on a clean review
+ * only, and takes the label off if the head moves. A bump that changes anything but manifests and lockfiles, has a commit that
+ * isn't Dependabot's, has findings, or had the label taken off by a person is left for a person.
+ */
+async function processBump(ctx, repo, listed, defaultBranch) {
+  const skip = bumpIneligibleReason(listed, repo, defaultBranch, READY_LABEL, ctx.config.allowedAuthors)
+  if (skip) {
+    ctx.say('debug', `${repo.slug}#${listed.number}: Dependabot bump ignored (${skip})`)
+    return
+  }
+  // A bump that cannot be read or written is logged and left; it must not stop the pull requests after it.
+  try {
+    await takeBump(ctx, repo, listed, defaultBranch)
+  } catch (cause) {
+    if (cause instanceof RateLimitError) throw cause
+    ctx.say('warn', `${repo.slug}#${listed.number}: Dependabot bump left alone after an error: ${ctx.redactor.apply(cause.message)}`)
+  }
+}
+
+/**
+ * Is this event actor the bot's own App? By its exact `<slug>[bot]` login; with an App and no slug in the config, any actor of
+ * type Bot (only an App installed on the repository acts as one). With a user token the bot acts as a person's login, so
+ * nothing it does can be told from a person's, and every label change counts as a person's (fail closed).
+ */
+function isAppActor(ctx, actor) {
+  const app = ctx.config.githubApp
+  if (!app) return false
+  if (app.slug) return actor?.login === `${app.slug}[bot]`
+  return actor?.type === 'Bot' && String(actor?.login ?? '').endsWith('[bot]')
+}
+
+/**
+ * Did a person take `ready-to-merge` off after the bot had put it on? Read from the events, so a lost state file doesn't make
+ * the bump the bot's again. A person removing their own label before the bot ever labelled is no take-back, nor is any other label.
+ */
+function labelTakenOffByPerson(ctx, events) {
+  // With a user token the bot's own label changes look like a person's: every take-off counts (fail closed).
+  if (!ctx.config.githubApp) return (events ?? []).some((e) => e?.event === 'unlabeled' && e.label?.name === READY_LABEL)
+  let botLabelled = false
+  for (const e of events ?? []) {
+    if (e?.label?.name !== READY_LABEL) continue
+    if (e.event === 'labeled' && isAppActor(ctx, e.actor)) botLabelled = true
+    if (e.event === 'unlabeled' && botLabelled && !isAppActor(ctx, e.actor)) return true
+  }
+  return false
+}
+
+async function takeBump(ctx, repo, listed, defaultBranch) {
+  checkQuota(ctx)
+  const pr = await ctx.github.getPull(repo.slug, listed.number)
+  const sha = pr.head?.sha
+  const tag = `${repo.slug}#${pr.number} (${short(sha)}, Dependabot)`
+  const skip2 = bumpIneligibleReason(pr, repo, defaultBranch, READY_LABEL, ctx.config.allowedAuthors) ?? unmergeableReason(pr)
+  if (skip2) {
+    ctx.say('debug', `${tag}: bump ignored (${skip2})`)
+    return
+  }
+  // A person who took the label off has taken the bump back, the state file lost or not.
+  if (ctx.state.data.prs[`${repo.slug}#${pr.number}`]?.takenBack || labelTakenOffByPerson(ctx, await ctx.github.listIssueEvents(repo.slug, pr.number))) {
+    ctx.say('debug', `${tag}: bump left alone (a person took ${READY_LABEL} off after the bot added it; it is theirs now)`)
+    return
+  }
+  if (ctx.config.githubApp && !ctx.config.githubApp.slug && !ctx.noSlugSaid) {
+    ctx.noSlugSaid = true
+    ctx.say('warn', `githubApp.slug is not set, so the bot knows its own label changes only as some App's: set it to the App's slug so a Dependabot rebase is told from a person's take-back`)
+  }
+  const files = await ctx.github.listPullFiles(repo.slug, pr.number)
+  const problem = bumpContentProblem({
+    files,
+    commits: await ctx.github.listPullCommits(repo.slug, pr.number),
+    sha,
+    slug: repo.slug,
+    changedFiles: pr.changed_files,
+  })
+  // A paused server path (pausedIfChanged: promptboi, ssatcy) is the owner's to merge (shipping.md "Push, tag and deploy").
+  const paused = problem ? [] : pausingFiles(repo, files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)))
+  const why = problem ?? (paused.length > 0 ? `it changes paused paths (${listPaths(paused)}), whose merge is the owner's` : null)
+  if (why) {
+    ctx.say('info', `${tag}: not labelling the bump: ${why}; a person labels it`)
+    return
+  }
+  const headState = ctx.state.head(repo.slug, pr.number, sha, ctx.clock.now().toISOString())
+  const result = await evaluatePull(ctx, repo, pr, { headState, draft: true, requireClean: true, cleanWhy: BUMP_CLEAN_WHY })
+  ctx.board.gated(repo.slug, pr, result, headState)
+  if (!result.ready) {
+    for (const block of result.blocks) ctx.say(block.kind === 'wait' || block.kind === 'request' ? 'debug' : 'info', `${tag}: not labelling the bump: ${block.reason}`)
+    if (result.blocks.some((b) => b.kind === 'request')) await askBumpReview(ctx, repo, pr, headState, tag)
+    return
+  }
+  ctx.say('info', `${tag}: checks green and the Claude review is clean: labelling ${READY_LABEL}`)
+  // The marker says the label is the bot's own; it is how the fact survives a lost state file (botLabelFromMarker).
+  await postOnce(ctx, repo, pr.number, sha, 'bump-labelled', `${BUMP_LABEL_COMMENT}\n\n${marker('labelled', sha)}`)
+  if (ctx.dry) {
+    ctx.say('info', `${tag}: would add ${READY_LABEL}`)
+    return
+  }
+  await ctx.github.addLabels(repo.slug, pr.number, [READY_LABEL])
+  // Recorded only once the label is really on: a failed addLabels with a record saved would read as a take-back next pass.
+  const prState = ctx.state.pr(repo.slug, pr.number)
+  prState.botLabelled = { sha, at: ctx.clock.now().toISOString(), bump: true }
+  ctx.state.save()
+  ctx.say('info', `${tag}: labelled ${READY_LABEL}; the merge path takes it next pass`)
+}
+
+/** Ask for the review of a bump head (nextBumpReviewAsk), or say once that the asks ran out. */
+async function askBumpReview(ctx, repo, pr, headState, tag) {
+  const sha = pr.head.sha
+  const next = nextBumpReviewAsk(headState.comments, ctx.clock.now().getTime())
+  if (next.wait) return ctx.say('debug', `${tag}: review asked for; asking again in ${next.wait} minute(s) if none has landed`)
+  if (next.exhausted) {
+    ctx.board.decide(repo.slug, pr.number)
+    ctx.say('info', `${tag}: no Claude review landed after the bot asked ${BUMP_REVIEW_ASKS} times; a person looks`)
+    await postOnce(ctx, repo, pr.number, sha, 'bump-review-gave-up', `${BUMP_GAVE_UP_COMMENT} after ${BUMP_REVIEW_ASKS} requests an hour apart. Check the claude-review runs on this repository, then comment \`claude review\` here, or label it yourself after reading the diff.`)
+    return
+  }
+  ctx.say('info', `${tag}: checks green; asking for the Claude review of this head (${next.key})`)
+  // A plain `claude review` line (the trigger matches a whole line), followed only by the hidden marker.
+  await postOnce(ctx, repo, pr.number, sha, next.key, 'claude review')
+}
 
 /**
  * A draft the bot owns (lib/drafts.mjs) is marked ready and labelled once the
@@ -2233,7 +2390,8 @@ async function postOnce(ctx, repo, number, sha, key, text) {
   }
   // The state file can be lost; the marker in the PR's own comments cannot.
   const existing = await ctx.github.listIssueComments(repo.slug, number)
-  if (!existing.some((c) => (c.body ?? '').includes(marker(key, sha)))) {
+  // Only the bot's own comment counts: anyone can paste a hidden marker (row 1.492 Fable read, L5).
+  if (!existing.some((c) => isBotLogin(ctx, c.user) && (c.body ?? '').includes(marker(key, sha)))) {
     await ctx.github.createComment(repo.slug, number, body)
   }
   headState.comments[key] = ctx.clock.now().toISOString()

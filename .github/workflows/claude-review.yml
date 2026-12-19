@@ -13,7 +13,8 @@
 # that event for dependabot[bot] with read-only secrets, so the review job could not read
 # CLAUDE_CODE_OAUTH_TOKEN and failed on every Dependabot pull request fleet-wide. A `claude review`
 # comment from an owner, member or collaborator still reviews one (the `issue_comment` path is
-# unchanged, and that event carries the secret).
+# unchanged, and that event carries the secret). Ship-bot posts that comment itself on a green bump
+# (plan row 1.492, ship-bot README "Dependabot bumps"), as its App login, which the trigger names below.
 #
 # It authenticates with whatever the caller passes as CLAUDE_CODE_OAUTH_TOKEN: the owner's Claude
 # subscription token (from `claude setup-token`, `sk-ant-oat...`) or an Anthropic API key
@@ -81,10 +82,13 @@ jobs:
   # `claude-review-<repo>-<pr>`, where a newer pending run replaces an older queued one, so a
   # comment that only mentions the words must never reach it (a prose mention would otherwise
   # cancel a real request queued behind a running review).
-  # Ship-bot asks for a draft's review by commenting `claude review`. As a GitHub App it posts
-  # as `<slug>[bot]`, type Bot, association NONE, so the org variable SHIP_BOT_LOGIN names that
-  # login (set it to `<slug>[bot]` once the App exists; unset, nothing matches). No other bot
-  # can start a review.
+  # Ship-bot asks for a draft's or a Dependabot bump's review by commenting `claude review`. As a
+  # GitHub App it posts as `gorfednet-ship-bot[bot]`, type Bot, association NONE, so the condition
+  # names that one login, exactly as `allowed_bots` does below. It replaces the variable
+  # SHIP_BOT_LOGIN, which was meant to name it: gorfednet is a user account, which has no
+  # organisation variables, and no repository set it, so until 18 December 2026 the bot's requests
+  # started nothing (plan row 1.492). Only the App's private key, on the Mac that runs ship-bot,
+  # posts as that login. No other bot, and no login a variable names, can start a review.
   trigger:
     if: >-
       (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
@@ -94,7 +98,7 @@ jobs:
        contains(github.event.comment.body, 'claude review') &&
        ((github.event.comment.user.type != 'Bot' &&
          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
-        (vars.SHIP_BOT_LOGIN != '' && github.event.comment.user.login == vars.SHIP_BOT_LOGIN)))
+        (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'gorfednet-ship-bot[bot]')))
     runs-on: ${{ fromJSON(github.event.repository.visibility == 'public' && '"ubuntu-latest"' || inputs.runs-on == '' && vars.LIGHT_RUNS_ON == '' && vars.HEAVY_RUNS_ON == '' && 'no pool for this repository - set HEAVY_RUNS_ON' || github.event.repository.visibility != '' && (contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'macos-') || contains(inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON, 'windows-')) && 'hosted runner refused for a private repository - use the pool label' || inputs.runs-on != '' && inputs.runs-on || vars.LIGHT_RUNS_ON != '' && vars.LIGHT_RUNS_ON || vars.HEAVY_RUNS_ON) }}
     timeout-minutes: 2
     permissions:
