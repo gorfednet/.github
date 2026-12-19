@@ -36,6 +36,8 @@ export const COPIES = [
   { tool: 'capacity heartbeat helper', copy: '.desk/capacity-app/lib/heartbeat.mjs', clone: 'gorfednet.github', source: 'ship-bot/lib/heartbeat.mjs' },
   { tool: 'capacity drift check', copy: '.desk/capacity-app/lib/installedDrift.mjs', clone: 'gorfednet.github', source: 'scripts/lib/installedDrift.mjs' },
   { tool: 'capacity installed-tools helper', copy: '.desk/capacity-app/lib/installed-tools.mjs', clone: 'gorfednet.github', source: 'scripts/lib/installed-tools.mjs' },
+  { tool: 'capacity git-net helper', copy: '.desk/capacity-app/lib/gitNet.mjs', clone: 'gorfednet.github', source: 'scripts/lib/gitNet.mjs' },
+  { tool: 'capacity git-net', copy: '.desk/capacity-app/lib/git-net', clone: 'gorfednet.github', source: 'scripts/lib/git-net' },
   { tool: 'capacity usage helper', copy: '.desk/capacity-app/lib/usageAlert.mjs', clone: 'gorfednet.github', source: 'scripts/lib/usageAlert.mjs' },
   { tool: 'gh quota sampler', copy: '.desk/gh-quota-app/gh-quota-sample.mjs', clone: 'gorfednet.github', source: 'scripts/gh-quota-sample.mjs' },
   { tool: 'gh quota sampler isMain helper', copy: '.desk/gh-quota-app/lib/isMain.mjs', clone: 'gorfednet.github', source: 'scripts/lib/isMain.mjs' },
@@ -524,6 +526,11 @@ export function gitHookDrift(home, clone) {
     accessSync(join(dir, 'hook'), constants.X_OK)
   } catch {
     if (existsSync(join(dir, 'hook'))) missing.push('hook (not executable)') // git skips a hook it can't run, so it guards nothing
+  }
+  try {
+    accessSync(join(dir, 'git-net'), constants.X_OK)
+  } catch {
+    if (existsSync(join(dir, 'git-net'))) missing.push('git-net (not executable)') // the guard then reaches the remote with one plain attempt
   }
   let worst = 0
   const items = []

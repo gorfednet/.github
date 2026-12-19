@@ -11,7 +11,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'n
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 
-import { GIT_NET } from './gitNet.mjs'
+import { GIT_NET, gitNetEnv } from './gitNet.mjs'
 import { installedTools } from './installed-tools.mjs'
 
 const DAY = 86_400_000
@@ -112,8 +112,8 @@ export function behindClones(root, { fetch = true } = {}) {
     try {
       if (fetch) {
         try {
-          // Bounded and retried (row 1.511); a fetch that gives up is listed in fetchFailed.
-          execFileSync(GIT_NET, ['-C', dir, 'fetch', '--quiet', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+          // Bounded and retried (row 1.511): 2 attempts of 60 s, the old single bound. One that gives up is listed in fetchFailed.
+          execFileSync(GIT_NET, ['-C', dir, 'fetch', '--quiet', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitNetEnv({ bound: 60, tries: 2 }) })
         } catch {
           fetchFailed.push(name)
         }

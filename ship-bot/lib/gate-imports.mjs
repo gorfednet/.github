@@ -7,7 +7,7 @@
  *
  *   node lib/gate-imports.mjs <gate-scripts dir>   exit 0, or 1 naming what is missing
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve, sep } from 'node:path'
 import { INSTALLED_PATHS } from './gate-source.mjs'
 import { isMain } from './isMain.mjs'
@@ -27,9 +27,12 @@ export function unresolvedGateImports(root) {
     seen.add(f)
     if (!f.startsWith(top + sep)) problems.push(`outside the copy: ${f}`)
     else if (!existsSync(f)) problems.push(`missing: ${f}`)
-    else if (f.endsWith('.mjs') || f.endsWith('.js')) {
+    else if (/\.[cm]?js$/.test(f)) {
       const text = readFileSync(f, 'utf8')
       for (const m of [...text.matchAll(IMPORT), ...text.matchAll(URL_REF)]) todo.push(resolve(dirname(f), m[1]))
+    } else if (!/\.json$/.test(f)) {
+      // Anything else a gate names is run (lib/git-net): a copy that lost its executable bit fails every call.
+      try { accessSync(f, constants.X_OK) } catch { problems.push(`not executable: ${f}`) }
     }
   }
   return problems

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -130,6 +130,8 @@ describe('plan row 1.12: where the gate scripts run from', () => {
     for (const f of ['assert-checks-started.mjs', 'check-closing-keywords.mjs']) cpSync(join(scripts, 'gates', f), join(dir, 'gates', f))
     cpSync(join(scripts, 'lib'), join(dir, 'lib'), { recursive: true })
     assert.deepEqual(unresolvedGateImports(dir), [])
+    chmodSync(join(dir, 'lib/git-net'), 0o644)
+    assert.match(unresolvedGateImports(dir).join('\n'), /not executable: .*lib\/git-net$/m)
     rmSync(join(dir, 'lib/git-net'))
     assert.match(unresolvedGateImports(dir).join('\n'), /missing: .*lib\/git-net$/m)
   })

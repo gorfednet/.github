@@ -27,7 +27,7 @@
  * `git push --no-verify` skips every git hook; the deny entry for it lives in ops control/claude-home.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -52,9 +52,11 @@ export const git = (args, opts) => run('git', ['-c', 'core.quotepath=false', ...
 // Calls that reach the remote go through git-net (row 1.511): each attempt bounded, then retried, so one stalled TLS
 // handshake doesn't refuse the push. install-git-hooks.sh copies it beside this file; in the repository it is ../lib/git-net.
 // Without it a call keeps its one attempt under `timeout`, as before. Either way a call that gives up exits non-zero.
-const GIT_NET = [join(HERE, 'git-net'), join(HERE, '..', 'lib', 'git-net')].find((p) => existsSync(p))
+const runnable = (p) => { try { accessSync(p, constants.X_OK); return true } catch { return false } }
+const GIT_NET = [join(HERE, 'git-net'), join(HERE, '..', 'lib', 'git-net')].find(runnable)
+const PAUSE = /^[0-9]+$/.test(process.env.GIT_NET_PAUSE ?? '') ? Number(process.env.GIT_NET_PAUSE) : 5
 const gitRemote = (args, { bound, timeout }) => GIT_NET
-  ? run(GIT_NET, ['-c', 'core.quotepath=false', ...args], { env: { ...process.env, GIT_NET_BOUND: String(bound), GIT_NET_TRIES: '2' }, timeout: 2 * bound * 1000 + 15_000 })
+  ? run(GIT_NET, ['-c', 'core.quotepath=false', ...args], { env: { ...process.env, GIT_NET_BOUND: String(bound), GIT_NET_TRIES: '2' }, timeout: (2 * (bound + 4 + 1.5 * PAUSE) + 5) * 1000 })
   : git(args, { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout })
 /** A git call that must work: a failure reads as "can't tell", never as "nothing there". */
 const must = (args, what) => {

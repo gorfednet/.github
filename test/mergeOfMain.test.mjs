@@ -7,6 +7,9 @@ import { after, describe, it } from 'node:test'
 import { onlyCleanMergesOfMain } from '../scripts/lib/mergeOfMain.mjs'
 import { REVIEW_BOT_LOGIN, claudeReviewVerdict } from '../scripts/lib/reviewVerdict.mjs'
 
+// git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.
+process.env.GIT_NET_PAUSE ??= '0'
+
 const dir = mkdtempSync(join(tmpdir(), 'mom-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
 const git = (args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })

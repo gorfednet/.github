@@ -28,7 +28,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
-import { GIT_NET } from './lib/gitNet.mjs'
+import { GIT_NET, gitNetEnv } from './lib/gitNet.mjs'
 import { isMain } from './lib/isMain.mjs'
 import { keptCount, reduceStatus } from './lib/localCounts.mjs'
 
@@ -43,7 +43,8 @@ export function assertTarget(remote, branch) {
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } })
 // Calls that reach origin: bounded and retried (scripts/lib/git-net, row 1.511); one that gives up throws, and no push is reported.
-const gitNet = (dir, ...args) => execFileSync(GIT_NET, ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+// 2 attempts of 60 s for the reads (the old single bound was 120 s); the push keeps git-net's 180 s for the guard hook.
+const gitNet = (dir, ...args) => execFileSync(GIT_NET, ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: args[0] === 'push' ? process.env : gitNetEnv({ bound: 60, tries: 2 }) })
 
 /** True for the ops repository on github.com, over https, with or without `.git`. */
 export const isOpsUrl = (url) => /^https:\/\/github\.com\/gorfednet\/ops(\.git)?$/.test(String(url).trim())

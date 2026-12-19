@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url'
 
 export const GIT_NET = fileURLToPath(new URL('./git-net', import.meta.url))
 
-/** git subcommands that reach a remote. */
+/** git subcommands that reach a remote. `remote update` and `submodule` aren't recognised: call GIT_NET for those. */
 export const NET_COMMANDS = new Set(['fetch', 'pull', 'push', 'ls-remote', 'clone'])
-const TAKES_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env'])
+const TAKES_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env'])
 
 /** The git subcommand in `args` (after -C <dir>, -c <k=v> and other global options), or ''. */
 export function subcommand(args) {
@@ -20,6 +20,12 @@ export function subcommand(args) {
   }
   return ''
 }
+
+/**
+ * For a push into a fleet repository, whose own pre-push hook may run a test suite for many minutes before anything
+ * reaches the network: one attempt of 45 minutes. The public-push guard bounds its own remote calls.
+ */
+export const PUSH_THROUGH_HOOKS = Object.freeze({ bound: 2700, tries: 1 })
 
 /** Environment for a git-net call: the caller's, plus the bound it wants (seconds per attempt, attempts). */
 export const gitNetEnv = ({ bound, tries } = {}, base = process.env) => ({
@@ -38,5 +44,7 @@ export function gitSpawn(args, opts = {}, net = {}) {
   const env = gitNetEnv(net, opts.env ?? process.env)
   const tries = Number(env.GIT_NET_TRIES) || 3
   const bound = Number(env.GIT_NET_BOUND) || 600
-  return [GIT_NET, args, { ...opts, env, timeout: Math.max(opts.timeout ?? 0, (tries * (bound + 8) + 5) * 1000) }]
+  const pause = /^[0-9]+$/.test(env.GIT_NET_PAUSE ?? '') ? Number(env.GIT_NET_PAUSE) : 5
+  // Each attempt: the bound, 3 s from TERM to KILL, and at most 1.5 pauses before the next one.
+  return [GIT_NET, args, { ...opts, env, timeout: Math.max(opts.timeout ?? 0, (tries * (bound + 4 + 1.5 * pause) + 5) * 1000) }]
 }
