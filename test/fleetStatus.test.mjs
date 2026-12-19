@@ -15,6 +15,9 @@ import { fourCounts } from '../scripts/lib/fourCounts.mjs'
 import { workflowTriggers } from '../scripts/lib/workflowTriggers.mjs'
 import { digest, etStamp, faceGaps, hygiene, lowerMeridiem, render, renderFace, renderFourCounts, summaryLine } from '../scripts/write-status-md.mjs'
 
+// git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.
+process.env.GIT_NET_PAUSE ??= '0'
+
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/status.fixture.json', import.meta.url), 'utf8'))
 const schema = JSON.parse(readFileSync(new URL('../scripts/lib/status.schema.json', import.meta.url), 'utf8'))
 

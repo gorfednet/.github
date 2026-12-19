@@ -11,8 +11,8 @@
 # the pause between them, times a random 0.5 to 1.5. A value that isn't a whole number (above 0; the pause may be 0)
 # takes the default.
 #
-# Only a stall (exit 124) or git's fatal exit (128 and above: network, TLS, a dropped connection) is retried. An exit
-# under 128 is git refusing (a rejected push, a pre-push hook that said no, ls-remote --exit-code finding nothing), and
+# Only a stall (exit 124) or git's fatal exit (128 and above: network, TLS, a dropped connection) is retried; so a
+# `pull` whose fetch fails (exit 1) or a push that breaks mid-send (exit 1) is not. An exit under 128 is mostly git refusing (a rejected push, a pre-push hook that said no, ls-remote --exit-code finding nothing), and
 # a retry would get the same answer, so it is reported at once. stdout comes only from the attempt that worked. stderr
 # carries git's own stderr and one line per failed attempt, so a retry that then works still leaves a trace.
 #
@@ -61,6 +61,8 @@ tries="${GIT_NET_TRIES:-}" bound="${GIT_NET_BOUND:-}" pause="${GIT_NET_PAUSE:-}"
 [[ "${tries}" =~ ^[1-9][0-9]*$ ]] || tries="${def_tries}"
 [[ "${bound}" =~ ^[1-9][0-9]*$ ]] || bound="${def_bound}"
 [[ "${pause}" =~ ^[0-9]+$ ]] || pause=5
+# Read once: a pre-push hook (and any git-net it runs) must not inherit this call's bound.
+unset GIT_NET_BOUND GIT_NET_TRIES GIT_NET_PAUSE
 
 case "${sub}" in
   fetch | pull | clone | ls-remote)
@@ -100,7 +102,7 @@ bounded='
   my $secs = shift;
   my $pid = fork;
   defined $pid or exit 125;
-  if ($pid == 0) { setpgrp(0, 0); exec { $ARGV[0] } @ARGV; exit 127 }
+  if ($pid == 0) { setpgrp(0, 0); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec { $ARGV[0] } @ARGV; exit 127 }
   setpgrp($pid, $pid);
   my ($stalled, $sig) = (0, "");
   $SIG{ALRM} = sub { if ($stalled || $sig) { kill "KILL", -$pid } else { $stalled = 1; kill "TERM", -$pid; alarm 3 } };
@@ -113,7 +115,10 @@ bounded='
     last unless $!{EINTR};
   }
   alarm 0;
-  kill "KILL", -$pid if $stalled || $sig;
+  if ($stalled || $sig) {
+    for (1 .. 30) { last unless kill 0, -$pid; select(undef, undef, undef, 0.1) }
+    kill "KILL", -$pid;
+  }
   exit 128 + { TERM => 15, INT => 2, HUP => 1 }->{$sig} if $sig;
   my $code = $st & 127 ? 128 + ($st & 127) : $st >> 8;
   exit($stalled && $code != 0 ? 124 : $code);
