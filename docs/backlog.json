@@ -655,13 +655,14 @@
     {
       "id": "assess-1112-c5-declared-facts-drift",
       "title": "C5: Inventory and derive declared facts; sync checks only where drift reached users",
-      "status": "confirmed-bug",
+      "status": "landed",
       "assignee": "main-model",
       "userSymptom": "Two sources of the same fact drift apart and reach visitors",
-      "evidence": "Incident pattern 6, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: scout inventories; runner converts; reviewer reads guards. Re-dated 2026-12-18: fix on branch worktree-sleepy-nibbling-badger, set landed with the PR number when it opens. Inventory for this repository: the archetype list (typed in check-fleet.mjs and register-repo.mjs) and the monitor classes (typed in monitor-class.mjs and register-repo.mjs) were each declared twice. Now one source each (scripts/lib/fleetFacts.mjs, monitor-class.mjs), guarded by test/declaredFacts.test.mjs. Other repositories' declared facts are not swept here; that stays with their own backlogs.",
+      "evidence": "Incident pattern 6, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: scout inventories; runner converts; reviewer reads guards. Re-dated 2026-12-19: fixed in PR 424. Inventory for this repository: the archetype list (typed in check-fleet.mjs and register-repo.mjs) and the monitor classes (typed in monitor-class.mjs and register-repo.mjs) were each declared twice. Now one source each (scripts/lib/fleetFacts.mjs, monitor-class.mjs), guarded by test/declaredFacts.test.mjs. Other repositories' declared facts are not swept here; that stays with their own backlogs.",
       "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-19",
+      "pr": 424
     },
     {
       "id": "assess-1112-d1-security-headers-dropped-or-missing",
