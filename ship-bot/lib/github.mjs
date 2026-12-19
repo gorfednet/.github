@@ -163,8 +163,9 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     /** The `limit` most recently merged pull requests (closed-but-unmerged ones are skipped), only those carrying `label` when given. Used by --validate only. */
     /**
      * Every path that changed between base and head (a rename counts as both names), for the --record-deployed
-     * paused-path proof. Returns null when the list may be partial: GitHub caps a compare at 300 files, so a list
-     * that reaches the cap is unusable and the caller refuses.
+     * paused-path proof and the docs-only test into an extra base (bot.mjs docsOnlyHead). Returns null when the list may
+     * be partial: GitHub caps a compare at 300 files, so a list that reaches the cap is unusable and the caller refuses.
+     * An entry with no file name is null too: a list that drops a path can't prove what it lacks.
      */
     async compareFiles(slug, base, head) {
       // The changed-file list is on the first page only and holds at most 300 files for the whole comparison.
@@ -173,8 +174,9 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
       if (!Array.isArray(files) || files.length >= 300) return null
       const names = new Set()
       for (const f of files) {
-        if (f?.filename) names.add(f.filename)
-        if (f?.previous_filename) names.add(f.previous_filename)
+        if (typeof f?.filename !== 'string' || f.filename === '') return null
+        names.add(f.filename)
+        if (f.previous_filename) names.add(f.previous_filename)
       }
       return [...names]
     },
