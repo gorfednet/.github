@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-19T00:40:54.378Z",
-  "renderedAt": "2026-12-19T00:40:54.378Z",
+  "generatedAt": "2026-12-19T02:32:05.461Z",
+  "renderedAt": "2026-12-19T02:32:05.461Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -8,7 +8,7 @@
       "mainRed": true,
       "openPrCount": 7,
       "lapsedBacklogCount": 10,
-      "noPrCount": 105,
+      "noPrCount": 108,
       "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
@@ -23,7 +23,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 3,
       "lapsedBacklogCount": 5,
       "noPrCount": 48,
       "idlePrCount": 1,
@@ -38,13 +38,13 @@
     {
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 2,
+      "mainRed": true,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
-      "noPrCount": 13,
+      "noPrCount": 14,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -119,12 +119,12 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 6,
       "noPrCount": 10,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -184,18 +184,6 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 429,
-          "title": "ship-bot: review and label green Dependabot bumps; trigger accepts the bot's own request (row 1.492)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "b341e23f2670959bf9204d77b09706d4d4223cad",
-          "ci": "red",
-          "next": "Clean Claude review of the final head",
-          "author": "gorfednet"
-        },
         {
           "number": 424,
           "title": ".github: C5: Inventory and derive declared facts; sync checks only where drift reached users",
@@ -451,12 +439,20 @@
           "ahead": 1
         },
         {
+          "branch": "worktree-stateless-exploring-gem",
+          "ahead": 2
+        },
+        {
           "branch": "worktree-synthetic-orbiting-blossom",
           "ahead": 1
         },
         {
           "branch": "worktree-toasty-yawning-marshmallow",
           "ahead": 2
+        },
+        {
+          "branch": "worktree-valiant-nibbling-pike",
+          "ahead": 1
         }
       ],
       "lapsedBacklog": [],
@@ -631,16 +627,16 @@
         },
         {
           "number": 382,
-          "idleDays": 11
+          "idleDays": 12
         },
         {
           "number": 368,
-          "idleDays": 11
+          "idleDays": 12
         }
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "278d0f09f89dd36ad01ff5791fcf8d602791cb89",
+      "mainSha": "5584585a72d7966f2c8d8c8e40efb42cb06fa287",
       "incidents7d": 3,
       "dependabotRed": 0,
       "kitVersion": "0.91.1",
@@ -659,19 +655,19 @@
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 11,
+      "mainRed": true,
+      "openPrCount": 14,
       "lapsedBacklogCount": 11,
       "noPrCount": 58,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 2,
       "kitVersion": "0.88.0",
       "kitPin": {
         "version": "0.88.0",
         "vendored": true
       },
-      "alertsOverdue": 4
+      "alertsOverdue": 0
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -706,19 +702,19 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 59
+        "unreleasedDays": 60
       }
     },
     {
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 2,
       "lapsedBacklogCount": 0,
-      "noPrCount": 4,
+      "noPrCount": 3,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 2,
+      "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -774,6 +770,10 @@
         {
           "branch": "claude/ai-use-cli",
           "ahead": 4
+        },
+        {
+          "branch": "row-4-6",
+          "ahead": 1
         },
         {
           "branch": "spec/footer-mark-and-long-tool-lists",
@@ -916,11 +916,11 @@
         },
         {
           "number": 9,
-          "idleDays": 11
+          "idleDays": 12
         },
         {
           "number": 8,
-          "idleDays": 11
+          "idleDays": 12
         }
       ],
       "duplicatePrs": [],
@@ -962,9 +962,9 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 11,
       "lapsedBacklogCount": 0,
-      "noPrCount": 35,
+      "noPrCount": 43,
       "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -980,8 +980,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-18T02:31:38.552Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-19T02:32:05.461Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1115,11 +1115,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-19T00:40:54.378Z",
+    "measuredAt": "2026-12-19T02:32:05.461Z",
     "counts": {
       "pr": {
-        "total": 51,
-        "orphans": 12
+        "total": 52,
+        "orphans": 17
       },
       "session": null,
       "worktree": null,
@@ -1155,13 +1155,13 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 9,
+    "hiddenPrivate": 14,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-19T00:41:28.449Z",
-    "branches": 62,
+    "measuredAt": "2026-12-19T02:33:02.793Z",
+    "branches": 61,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
