@@ -23,6 +23,11 @@ function launchdPath(env) {
   return spawnSync('/bin/bash', ['-c', `source "${repo}capacity/launchd-path.sh"; capacity_launchd_path`], { encoding: 'utf8', env })
 }
 
+// Every file install.sh sources or copies, read from install.sh itself: a hand-kept list missed git-net's two files
+// (.github 430), so the real install stopped here while this test, macOS-only and never run by the Linux pool, stayed quiet.
+const INSTALL_INPUTS = ['capacity/install.sh', ...new Set([...readFileSync(join(repo, 'capacity/install.sh'), 'utf8')
+  .matchAll(/^(?:source|cp(?: -p)?) "\$\{HERE\}\/([^"]+)"/gm)].map((m) => join('capacity', m[1])))]
+
 /** The installer in a scratch tree: the real install.sh and helper, a stub check.sh (the real one runs these tests), a fake launchctl. */
 function scratch({ gh }) {
   const root = tmp()
@@ -30,7 +35,7 @@ function scratch({ gh }) {
   const bin = join(root, 'bin')
   mkdirSync(home, { recursive: true })
   const copy = (rel) => { mkdirSync(join(root, 'tree', rel, '..'), { recursive: true }); cpSync(join(repo, rel), join(root, 'tree', rel)) }
-  for (const f of ['capacity/install.sh', 'capacity/launchd-path.sh', 'capacity/capacity.mjs', 'capacity/pool.mjs', 'ship-bot/lib/heartbeat.mjs', 'scripts/lib/usageAlert.mjs', 'scripts/lib/installedDrift.mjs', 'scripts/lib/installed-tools.mjs', 'scripts/lib/resolve-node.sh']) copy(f)
+  for (const f of INSTALL_INPUTS) copy(f)
   exe(join(root, 'tree', 'capacity', 'check.sh'))
   exe(join(bin, 'launchctl'))
   if (gh) exe(join(gh, 'gh'))
