@@ -140,7 +140,12 @@
   "hc run -- 'claude -p hi'",
   "env kill $(sudo pgrep x)",
   "kill $(pgrep -l x)",
-  "hc run -- caffeinate -i claude"
+  "hc run -- caffeinate -i claude",
+  "pgrep x | xargs kill $(true)",
+  "echo $(pgrep x) | xargs kill",
+  "printf '%s\\n' \"$(pgrep -f foo)\" | xargs kill",
+  "pgrep x | xargs -r kill -9",
+  "pgrep x | xargs -n1 kill"
  ],
  "killNearMiss": [
   "hc run -- claude --outlive-parent",
@@ -184,6 +189,10 @@
   "hc run -- caffeinate -t 3600 claude --version",
   "hc run -- claude auth status",
   "hc run -- command -v claude",
-  "hc run -- bash script.sh -c 'claude'"
+  "hc run -- bash script.sh -c 'claude'",
+  "kill -0 $(pgrep -x node) && echo up",
+  "pgrep x | xargs -r kill -0",
+  "pgrep x | xargs echo kill",
+  "pgrep x || xargs kill"
  ]
 }

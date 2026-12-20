@@ -57,7 +57,7 @@ test('the kill lists are the size row 1.565 names', () => {
 for (const command of cases.kill) {
   test(`refuses the kill case: ${command}`, () => blocked(command, /refused this command: `(pkill|kill|pgrep|hc run)/));
 }
-test('the claude-launch check never voids the rest of the line', () => {
+test('a shell script with a non-option word first is not read as -c, so the other commands on the line are still judged', () => {
   blocked(`hc run -- bash run.sh -c "it's"; git push --force`, /force push/);
 });
 test('the kill refusal names what to do instead, not the git advice', () => {

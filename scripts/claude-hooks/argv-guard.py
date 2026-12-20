@@ -104,6 +104,7 @@ class Cmd(list):
     """The words of one simple command; `piped` when its stdin is the previous command's output."""
 
     piped = False
+    nested = False  # came out of a $(...), backticks or <<heredoc inside another command
 
 
 class Unparsed(Exception):
@@ -249,6 +250,9 @@ def parse(text: str, out: list, depth: int = 0) -> None:
         nonlocal cur
         sub: list = []
         parse(inner, sub, depth + 1)
+        for c in sub:
+            if isinstance(c, Cmd):
+                c.nested = True
         out.extend(sub)
         cur = (cur or []) + [DYN] + ([PGREP] if any(_head(w) == "pgrep" for w in sub) else [])
 
@@ -725,7 +729,7 @@ def judge(words: list[str], depth: int = 0) -> str | None:
         return None  # looks the name up, runs nothing
     if name == "pkill":
         return "KILL:`pkill` matches processes by pattern and can signal other sessions (BSD pkill reads every word after the pattern as one more pattern)"
-    if name == "kill" and any(PGREP in a for a in args):
+    if name == "kill" and "-0" not in args and any(PGREP in a for a in args):
         return "KILL:`kill` of a `pgrep` result signals every process the pattern matches, other sessions included"
     if name == "git":
         return judge_git(args)
@@ -766,6 +770,19 @@ def judge(words: list[str], depth: int = 0) -> str | None:
     return None
 
 
+_XARGS_VALUE = {"-I", "-n", "-L", "-P", "-s", "-E", "-d", "-a", "--max-args", "--max-procs", "--replace", "--delimiter"}
+
+
+def _xargs_kills(args: list[str]) -> bool:
+    """xargs runs `kill` with signal-sending arguments: its command word, after its own options, is kill and not the `-0` probe."""
+    j = 0
+    while j < len(args) and args[j].startswith("-"):
+        j += 2 if args[j] in _XARGS_VALUE else 1
+    if j >= len(args) or args[j].rsplit("/", 1)[-1] != "kill":
+        return False
+    return "-0" not in args[j + 1 :]
+
+
 def judge_text(text: str, depth: int = 0) -> str | None:
     commands: list = []
     parse(text, commands, depth)
@@ -773,14 +790,16 @@ def judge_text(text: str, depth: int = 0) -> str | None:
         why = judge(words, depth)
         if why:
             return why
-    seen_pgrep = False  # a pgrep earlier in this pipeline
+    seen_pgrep = False  # a pgrep earlier in this pipeline, or a pgrep substitution in one of its words
     for words in commands:
+        if getattr(words, "nested", False):
+            continue  # a substitution's own commands neither start nor end the pipeline around it
         name, args = _split_head(words)
         if not getattr(words, "piped", False):
             seen_pgrep = False
-        if name == "xargs" and seen_pgrep and "kill" in [a.rsplit("/", 1)[-1] for a in args]:
+        if name == "xargs" and seen_pgrep and _xargs_kills(args):
             return "KILL:`pgrep ... | xargs kill` signals every process the pattern matches, other sessions included"
-        seen_pgrep = seen_pgrep or name == "pgrep"
+        seen_pgrep = seen_pgrep or name == "pgrep" or any(PGREP in w for w in words)
     return None
 
 
