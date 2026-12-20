@@ -30,8 +30,9 @@ export function heartbeatUrl(name, { home = homedir(), read = (p) => readFileSyn
  */
 export function failure(label, e, secrets, { log = console.error, now = () => new Date() } = {}) {
   const code = e?.cause?.code ?? e?.code ?? null
-  let message = String(e?.cause?.message || e?.message || e).split('\n')[0].slice(0, 300)
+  let message = String(e?.cause?.message || e?.message || e).split('\n')[0]
   for (const v of secrets) if (v) message = message.split(v).join('[REDACTED]')
+  message = message.slice(0, 300) // cut last: a cut first would leave half a secret that no longer matches
   const at = now().toISOString()
   log(`${at} heartbeat: ${label} failed: ${e?.name ?? 'Error'}${code ? ` (cause ${code})` : ''}: ${message}`)
   return { sent: false, reason: e?.name ?? 'Error', code, message, at }

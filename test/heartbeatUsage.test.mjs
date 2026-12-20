@@ -71,6 +71,11 @@ describe('heartbeat', () => {
     const agg = await ping('x', { home, fetchImpl: async () => { throw Object.assign(new Error('fetch failed'), { cause: Object.assign(new AggregateError([], ''), { code: 'ETIMEDOUT' }) }) }, log, now })
     assert.equal(agg.code, 'ETIMEDOUT'); assert.equal(agg.message, 'fetch failed')
   })
+  it('a secret that runs across the 300-character cut is still removed', async () => {
+    const home = tmp(); enrol(home, 'ntfy-topic', 'a-long-secret-topic-1234'); const lines = []
+    const r = await pushOffbox('t', { home, log: (l) => lines.push(l), fetchImpl: async () => { throw new Error('x'.repeat(280) + ' https://ntfy.sh/a-long-secret-topic-1234') } })
+    for (const t of [r.message, lines[0]]) { assert.ok(!t.includes('a-l'), t.slice(-40)); assert.ok(t.length < 400) }
+  })
 })
 
 describe('usage alerts', () => {
