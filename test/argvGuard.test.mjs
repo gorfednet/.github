@@ -55,8 +55,11 @@ test('the kill lists are the size row 1.565 names', () => {
   assert.ok(cases.kill.length >= 25, `kill ${cases.kill.length}`);
 });
 for (const command of cases.kill) {
-  test(`refuses the kill case: ${command}`, () => blocked(command, /pkill|kill|--outlive-parent/));
+  test(`refuses the kill case: ${command}`, () => blocked(command, /refused this command: `(pkill|kill|pgrep|hc run)/));
 }
+test('the claude-launch check never voids the rest of the line', () => {
+  blocked(`hc run -- bash run.sh -c "it's"; git push --force`, /force push/);
+});
 test('the kill refusal names what to do instead, not the git advice', () => {
   const reason = blocked('env pkill -f x');
   assert.match(reason, /pgrep -fl/);

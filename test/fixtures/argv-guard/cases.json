@@ -137,7 +137,10 @@
   "hc run -- timeout 3600 claude",
   "hc run -- env -u X claude",
   "hc run --outlive-parent=false -- claude",
-  "hc run -- 'claude -p hi'"
+  "hc run -- 'claude -p hi'",
+  "env kill $(sudo pgrep x)",
+  "kill $(pgrep -l x)",
+  "hc run -- caffeinate -i claude"
  ],
  "killNearMiss": [
   "hc run -- claude --outlive-parent",
@@ -173,6 +176,14 @@
   "command -v pkill",
   "command -V killall",
   "pgrep -f x | wc -l",
-  "xargs kill < pids.txt"
+  "xargs kill < pids.txt",
+  "pgrep -fl node; lsof -ti:3000 | xargs kill",
+  "pgrep -fl 'next dev'\nlsof -ti:3000 | xargs kill -9",
+  "if pgrep -q vite; then echo up; fi; cat .pid | xargs kill",
+  "hc run -- timeout 5 claude --version",
+  "hc run -- caffeinate -t 3600 claude --version",
+  "hc run -- claude auth status",
+  "hc run -- command -v claude",
+  "hc run -- bash script.sh -c 'claude'"
  ]
 }

@@ -36,7 +36,7 @@ Refused (the classes settings.json already denies, nothing new):
 Refused (plan row 1.565, the kill spellings the settings globs miss): `pkill` in
 any spelling (`env pkill`, `sh -c 'pkill ...'`; BSD pkill reads every
 word after the pattern as one more pattern, and on 18 Dec 2026 one SIGTERMed 3
-sessions); `kill` given the output of `pgrep` or `pkill` (`kill $(pgrep x)`, the
+sessions); `kill` given the output of `pgrep` (`kill $(pgrep x)`, the
 backtick form, `pgrep x | xargs kill`); `hc run ... -- claude` without
 `--outlive-parent` (on hc or on claude; `claude --version` and `claude mcp` pass).
 `pgrep` alone, `killall`, `kill 123` and `grep pkill file` pass.
@@ -56,7 +56,7 @@ import re
 import sys
 
 DYN = "\x00"  # stands for text only the shell knows: $(...), `...`, ${...}
-PGREP = "\x01"  # follows DYN when the substitution ran pgrep or pkill: its output is a list of pids
+PGREP = "\x01"  # follows DYN when the substitution ran pgrep: its output is a list of pids
 MAX_DEPTH = 6
 
 _HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|(\\?)([A-Za-z_][\w.-]*))")
@@ -70,6 +70,7 @@ _PREFIX_VALUES = {
     "nice": {"-n", "--adjustment"},
     "sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-D", "-T", "-U", "--user", "--group", "--host", "--chdir"},
     "timeout": {"-s", "-k", "--signal", "--kill-after"},
+    "caffeinate": {"-t", "-w"},
 }
 
 
@@ -79,6 +80,8 @@ def _split_head(words: list[str]) -> tuple[str, list[str]]:
     while i < len(words):
         w = words[i]
         name = w.rsplit("/", 1)[-1]
+        if name == "command" and words[i + 1 : i + 2] in (["-v"], ["-V"]):
+            return "", []  # looks the name up, runs nothing
         if w in _KEYWORDS or _ASSIGN.match(w):
             i += 1
         elif name in _PREFIXES:
@@ -95,6 +98,12 @@ def _split_head(words: list[str]) -> tuple[str, list[str]]:
 
 def _head(words: list[str]) -> str:
     return _split_head(words)[0]
+
+
+class Cmd(list):
+    """The words of one simple command; `piped` when its stdin is the previous command's output."""
+
+    piped = False
 
 
 class Unparsed(Exception):
@@ -213,6 +222,7 @@ def parse(text: str, out: list, depth: int = 0) -> None:
     cur: list[str] | None = None
     skip_word = False  # the next word is a redirection target
     pending: list[tuple[str, bool, bool, bool]] = []  # heredocs opened on this line
+    pipe_next = False  # the next command reads this one's output
 
     def end_word() -> None:
         nonlocal cur, skip_word
@@ -225,11 +235,14 @@ def parse(text: str, out: list, depth: int = 0) -> None:
         cur = None
 
     def end_command() -> None:
-        nonlocal words, skip_word
+        nonlocal words, skip_word, pipe_next
         end_word()
         skip_word = False
         if words:
-            out.append(words)
+            cmd = Cmd(words)
+            cmd.piped = pipe_next
+            pipe_next = False
+            out.append(cmd)
         words = []
 
     def substitution(inner: str) -> None:
@@ -336,6 +349,8 @@ def parse(text: str, out: list, depth: int = 0) -> None:
             i += 1  # the `>` branch below reads the redirection
         elif c in ";&|()":
             end_command()
+            if c == "|" and text[i + 1 : i + 2] != "|" and text[i - 1 : i] != "|":
+                pipe_next = True
             i += 1
         elif c in "<>":
             if cur is not None and "".join(cur).isdigit():
@@ -634,7 +649,7 @@ def judge_gh(args: list[str]) -> str | None:
     return None
 
 
-_CLAUDE_NO_SESSION = {"--version", "-v", "--help", "-h", "mcp", "update", "doctor", "install", "plugin", "config", "setup-token"}
+_CLAUDE_NO_SESSION = {"--version", "-v", "--help", "-h", "mcp", "update", "doctor", "install", "plugin", "config", "setup-token", "auth"}
 
 
 def _claude_launches(cmds: list, depth: int) -> list[list[str]]:
@@ -648,17 +663,36 @@ def _claude_launches(cmds: list, depth: int) -> list[list[str]]:
             if not any(a in _CLAUDE_NO_SESSION for a in args[:1]) and not any(a in ("--version", "-v", "--help", "-h") for a in args):
                 found.append(args)
         elif name in _SHELLS:
-            for j, a in enumerate(args):
-                if a.startswith("-") and not a.startswith("--") and "c" in a and j + 1 < len(args):
-                    sub: list = []
-                    parse(args[j + 1], sub, depth + 1)
-                    found += _claude_launches(sub, depth + 1)
-                    break
+            script = _shell_script(args)
+            if script:
+                sub: list = []
+                try:
+                    parse(script, sub, depth + 1)
+                except Unparsed:
+                    continue  # this check never voids the rest of the line
+                found += _claude_launches(sub, depth + 1)
     return found
 
 
 def _outlive(args: list[str]) -> bool:
     return any(a == "--outlive-parent" or (a.startswith("--outlive-parent=") and a.split("=", 1)[1].lower() not in ("false", "0", "no")) for a in args)
+
+
+def _shell_script(args: list[str]) -> str | None:
+    """The `-c` script of a shell's arguments, found as `judge` does: option words only, up to the first non-option word."""
+    j = 0
+    while j < len(args):
+        a = args[j]
+        if not a:
+            break
+        if a.startswith("-") and not a.startswith("--") and "c" in a:
+            return args[j + 1] if j + 1 < len(args) else ""
+        if a[:1] in "-+" and not a.startswith(("--", "++")) and a[-1:] in "oO":
+            j += 1  # -o pipefail, -euo pipefail, -O extglob: the next word is the option's value
+        elif a[:1] not in "-+":
+            break
+        j += 1
+    return None
 
 
 def _hc_claude(hc_args: list[str], inner: list[str], depth: int) -> str | None:
@@ -692,7 +726,7 @@ def judge(words: list[str], depth: int = 0) -> str | None:
     if name == "pkill":
         return "KILL:`pkill` matches processes by pattern and can signal other sessions (BSD pkill reads every word after the pattern as one more pattern)"
     if name == "kill" and any(PGREP in a for a in args):
-        return "KILL:`kill` of a `pgrep` or `pkill` result signals every process the pattern matches, other sessions included"
+        return "KILL:`kill` of a `pgrep` result signals every process the pattern matches, other sessions included"
     if name == "git":
         return judge_git(args)
     if name == "gh":
@@ -706,19 +740,8 @@ def judge(words: list[str], depth: int = 0) -> str | None:
             j += 1  # the duration
         return judge(args[j:], depth + 1)
     if name in _SHELLS:
-        j = 0
-        while j < len(args):
-            a = args[j]
-            if not a:
-                break
-            if a.startswith("-") and not a.startswith("--") and "c" in a:
-                return judge_text(args[j + 1] if j + 1 < len(args) else "", depth + 1)
-            if a[:1] in "-+" and not a.startswith(("--", "++")) and a[-1:] in "oO":
-                j += 1  # -o pipefail, -euo pipefail, -O extglob: the next word is the option's value
-            elif a[:1] not in "-+":
-                break
-            j += 1
-        return None
+        script = _shell_script(args)
+        return judge_text(script, depth + 1) if script is not None else None
     if name == "eval":
         return judge_text(" ".join(args), depth + 1)
     if name == "ssh":
@@ -750,10 +773,14 @@ def judge_text(text: str, depth: int = 0) -> str | None:
         why = judge(words, depth)
         if why:
             return why
-    heads = [_split_head(w) for w in commands]
-    for k, (name, args) in enumerate(heads):
-        if name == "xargs" and "kill" in [a.rsplit("/", 1)[-1] for a in args] and any(h[0] == "pgrep" for h in heads[:k]):
+    seen_pgrep = False  # a pgrep earlier in this pipeline
+    for words in commands:
+        name, args = _split_head(words)
+        if not getattr(words, "piped", False):
+            seen_pgrep = False
+        if name == "xargs" and seen_pgrep and "kill" in [a.rsplit("/", 1)[-1] for a in args]:
             return "KILL:`pgrep ... | xargs kill` signals every process the pattern matches, other sessions included"
+        seen_pgrep = seen_pgrep or name == "pgrep"
     return None
 
 
