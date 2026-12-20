@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse the git and gh commands settings.json denies, in every argv spelling (plan row 5.14).
+"""Refuse the git and gh commands settings.json denies, in every argv spelling (plan row 5.14), and the kill class (row 1.565).
 
 Claude Code user-level PreToolUse hook on Bash and Monitor. Live copy:
 ~/.claude/hooks/argv-guard.py. Record copy: scripts/claude-hooks/ in
@@ -33,12 +33,13 @@ Refused (the classes settings.json already denies, nothing new):
   gh api        `--hostname`, method DELETE, a write to `pulls/N/merge` or
                 `merges`, a merge mutation on `graphql`, `force` on `git/refs`
 
-Refused (plan row 1.565, the kill spellings the settings globs miss): `pkill` and
-`killall` in any spelling (`env pkill`, `sh -c 'pkill ...'`; BSD pkill reads every
+Refused (plan row 1.565, the kill spellings the settings globs miss): `pkill` in
+any spelling (`env pkill`, `sh -c 'pkill ...'`; BSD pkill reads every
 word after the pattern as one more pattern, and on 18 Dec 2026 one SIGTERMed 3
 sessions); `kill` given the output of `pgrep` or `pkill` (`kill $(pgrep x)`, the
-backtick form); `hc run ... -- claude` without `--outlive-parent`. `pgrep` alone,
-`kill 123` and `grep pkill file` pass.
+backtick form, `pgrep x | xargs kill`); `hc run ... -- claude` without
+`--outlive-parent` (on hc or on claude; `claude --version` and `claude mcp` pass).
+`pgrep` alone, `killall`, `kill 123` and `grep pkill file` pass.
 
 A long option counts when what was typed is a prefix of the refused name: that
 is how git resolves it, and a prefix git finds ambiguous fails in git anyway.
@@ -72,20 +73,28 @@ _PREFIX_VALUES = {
 }
 
 
-def _head(words: list[str]) -> str:
-    """Basename of the command a simple command runs, behind assignments, keywords and `env`-style wrappers; "" when none."""
+def _split_head(words: list[str]) -> tuple[str, list[str]]:
+    """(basename, arguments) of the command a simple command runs, behind assignments, keywords and `env`-style wrappers; ("", []) when none."""
     i = 0
     while i < len(words):
         w = words[i]
+        name = w.rsplit("/", 1)[-1]
         if w in _KEYWORDS or _ASSIGN.match(w):
             i += 1
-        elif w.rsplit("/", 1)[-1] in _PREFIXES:
+        elif name in _PREFIXES:
             i += 1
+            takes = _PREFIX_VALUES.get(name, ())
             while i < len(words) and (words[i].startswith("-") or _ASSIGN.match(words[i])):
-                i += 1
+                i += 2 if words[i] in takes else 1
+            if name == "timeout":
+                i += 1  # the duration
         else:
-            return w.rsplit("/", 1)[-1]
-    return ""
+            return name, words[i + 1 :]
+    return "", []
+
+
+def _head(words: list[str]) -> str:
+    return _split_head(words)[0]
 
 
 class Unparsed(Exception):
@@ -228,7 +237,7 @@ def parse(text: str, out: list, depth: int = 0) -> None:
         sub: list = []
         parse(inner, sub, depth + 1)
         out.extend(sub)
-        cur = (cur or []) + [DYN] + ([PGREP] if any(_head(w) in ("pgrep", "pkill") for w in sub) else [])
+        cur = (cur or []) + [DYN] + ([PGREP] if any(_head(w) == "pgrep" for w in sub) else [])
 
     while i < n:
         c = text[i]
@@ -625,18 +634,46 @@ def judge_gh(args: list[str]) -> str | None:
     return None
 
 
+_CLAUDE_NO_SESSION = {"--version", "-v", "--help", "-h", "mcp", "update", "doctor", "install", "plugin", "config", "setup-token"}
+
+
+def _claude_launches(cmds: list, depth: int) -> list[list[str]]:
+    """Arguments of every interactive `claude` the commands start, reading through `sh -c` strings."""
+    found: list[list[str]] = []
+    if depth > MAX_DEPTH:
+        return found
+    for c in cmds:
+        name, args = _split_head(c)
+        if name == "claude":
+            if not any(a in _CLAUDE_NO_SESSION for a in args[:1]) and not any(a in ("--version", "-v", "--help", "-h") for a in args):
+                found.append(args)
+        elif name in _SHELLS:
+            for j, a in enumerate(args):
+                if a.startswith("-") and not a.startswith("--") and "c" in a and j + 1 < len(args):
+                    sub: list = []
+                    parse(args[j + 1], sub, depth + 1)
+                    found += _claude_launches(sub, depth + 1)
+                    break
+    return found
+
+
+def _outlive(args: list[str]) -> bool:
+    return any(a == "--outlive-parent" or (a.startswith("--outlive-parent=") and a.split("=", 1)[1].lower() not in ("false", "0", "no")) for a in args)
+
+
 def _hc_claude(hc_args: list[str], inner: list[str], depth: int) -> str | None:
-    """`hc run ... -- claude` starts a session as a child of the terminal; without `--outlive-parent` it dies with it."""
+    """`hc run ... -- claude` starts a session as a child of the terminal; without `--outlive-parent` (on hc or on claude) it dies with it."""
     if len(inner) == 1 and re.search(r"\s", inner[0]):
         cmds: list = []
         parse(inner[0], cmds, depth + 1)
     else:
         cmds = [inner]
-    if not any(_head(c) == "claude" for c in cmds):
+    launches = _claude_launches(cmds, depth + 1)
+    if not launches or _outlive(hc_args):
         return None
-    if any(a == "--outlive-parent" or a.startswith("--outlive-parent=") for a in hc_args):
+    if all(_outlive(a) for a in launches):
         return None
-    return "`hc run ... -- claude` without `--outlive-parent` ends the session with the terminal that started it"
+    return "KILL:`hc run ... -- claude` without `--outlive-parent` ends the session with the terminal that started it"
 
 
 def judge(words: list[str], depth: int = 0) -> str | None:
@@ -650,10 +687,12 @@ def judge(words: list[str], depth: int = 0) -> str | None:
     if not words:
         return None
     name, args = words[0].rsplit("/", 1)[-1], words[1:]
-    if name in ("pkill", "killall"):
-        return f"`{name}` matches processes by pattern and can signal other sessions (BSD pkill reads every word after the pattern as one more pattern)"
+    if name == "command" and any(a in ("-v", "-V") for a in args[:1]):
+        return None  # looks the name up, runs nothing
+    if name == "pkill":
+        return "KILL:`pkill` matches processes by pattern and can signal other sessions (BSD pkill reads every word after the pattern as one more pattern)"
     if name == "kill" and any(PGREP in a for a in args):
-        return "`kill` of a `pgrep` or `pkill` result signals every process the pattern matches, other sessions included"
+        return "KILL:`kill` of a `pgrep` or `pkill` result signals every process the pattern matches, other sessions included"
     if name == "git":
         return judge_git(args)
     if name == "gh":
@@ -711,6 +750,10 @@ def judge_text(text: str, depth: int = 0) -> str | None:
         why = judge(words, depth)
         if why:
             return why
+    heads = [_split_head(w) for w in commands]
+    for k, (name, args) in enumerate(heads):
+        if name == "xargs" and "kill" in [a.rsplit("/", 1)[-1] for a in args] and any(h[0] == "pgrep" for h in heads[:k]):
+            return "KILL:`pgrep ... | xargs kill` signals every process the pattern matches, other sessions included"
     return None
 
 
@@ -733,6 +776,14 @@ MESSAGE = (
 )
 
 
+KILL_MESSAGE = (
+    "argv-guard (plan row 5.14) refused this command: {why}. "
+    "Instead: read the pid first (`pgrep -fl <name>`), then `kill <pid>` for a process this session started. "
+    "Start a long-lived session with `hc run --outlive-parent -- claude`. "
+    "If this was text you were writing, keep it inside quotes as an argument."
+)
+
+
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
@@ -743,13 +794,15 @@ def main() -> int:
     except Exception:  # fail open: a broken guard must not block every session
         return 0
     if why:
+        kill = why.startswith("KILL:")
+        why = why.removeprefix("KILL:")
         print(
             json.dumps(
                 {
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
                         "permissionDecision": "deny",
-                        "permissionDecisionReason": MESSAGE.format(why=why),
+                        "permissionDecisionReason": (KILL_MESSAGE if kill else MESSAGE).format(why=why),
                     }
                 }
             )

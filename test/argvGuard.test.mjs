@@ -51,9 +51,17 @@ for (const command of cases.residual) {
 }
 
 // Plan row 1.565: the kill spellings the settings globs miss.
+test('the kill lists are the size row 1.565 names', () => {
+  assert.ok(cases.kill.length >= 25, `kill ${cases.kill.length}`);
+});
 for (const command of cases.kill) {
-  test(`refuses the kill case: ${command}`, () => blocked(command));
+  test(`refuses the kill case: ${command}`, () => blocked(command, /pkill|kill|--outlive-parent/));
 }
+test('the kill refusal names what to do instead, not the git advice', () => {
+  const reason = blocked('env pkill -f x');
+  assert.match(reason, /pgrep -fl/);
+  assert.doesNotMatch(reason, /ship-bot|add the label/);
+});
 
 test('kill near misses: text, read-only pgrep, a plain pid and a launch with --outlive-parent pass', () => {
   assert.ok(cases.killNearMiss.length >= 20);

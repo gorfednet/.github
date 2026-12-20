@@ -110,7 +110,6 @@
  "kill": [
   "pkill -f claude",
   "pkill claude extra",
-  "killall node",
   "env pkill -f x",
   "env FOO=1 pkill x",
   "nohup pkill x",
@@ -131,7 +130,14 @@
   "hc run --name n -- claude --model x",
   "hc run --bg -- 'claude -p hi'",
   "hc run -- env A=1 claude",
-  "hc exec -- claude"
+  "hc exec -- claude",
+  "pgrep -f x | xargs kill",
+  "pgrep -f x | xargs -n1 kill -9",
+  "hc run --bg -- bash -lc 'cd /a && claude'",
+  "hc run -- timeout 3600 claude",
+  "hc run -- env -u X claude",
+  "hc run --outlive-parent=false -- claude",
+  "hc run -- 'claude -p hi'"
  ],
  "killNearMiss": [
   "hc run -- claude --outlive-parent",
@@ -157,6 +163,16 @@
   "hc ls",
   "which claude",
   "claude --version",
-  "man pkill"
+  "man pkill",
+  "killall Dock",
+  "sudo killall -HUP mDNSResponder",
+  "hc run --bg -- 'claude --outlive-parent -p hi'",
+  "hc run --bg -- bash -lc 'claude --outlive-parent'",
+  "hc run -- claude --version",
+  "claude mcp list",
+  "command -v pkill",
+  "command -V killall",
+  "pgrep -f x | wc -l",
+  "xargs kill < pids.txt"
  ]
 }
