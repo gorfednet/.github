@@ -7,7 +7,7 @@ A LaunchAgent (`net.gorfed.capacity`, every 15 minutes) that makes local reads, 
 | `headroom` | 1-minute load under 0.7 x cores, at least 4 GB free, fewer than `maxWorking` working sessions | `maxWorking` minus working, capped at `maxBuilders` |
 | `hold` | load over cores, or under 4 GB free | 0 |
 | during a backup | CPU idle under 40% or under 4 GB free is `hold`; load is ignored. Otherwise `headroom` if fewer than `maxWorking` sessions are working | as `headroom` |
-| `hold` on usage | weekly usage at 90% or over (`reason` says so) | 0 |
+| `hold` on usage | weekly usage at the hold line or over: 90, or the owner's weekly target (`reason` says so) | 0 |
 | `steady` | anything between | 0 |
 
 Inputs: `os.loadavg()` against `sysctl -n hw.ncpu`; free plus inactive pages from `vm_stat`; working sessions = non-archived files under the Claude app's `claude-code-sessions` store with `lastActivityAt` in the last 10 minutes (the store has no explicit running flag, so this is a proxy), plus Herdr sessions: Claude Code terminals with status `working` in `~/.local/bin/hc ls` (absolute path, since launchd's PATH lacks it). If either count can't be read, `working` is `null` and the state is at most `steady`.
@@ -44,3 +44,13 @@ One ntfy line on each change of state or of the set of queued repositories, so a
 Install: `capacity/install.sh` (runs the tests first), from the gates-main worktree only. The script refuses any other checkout, because a copy installed from a working checkout drifts behind main (13 November 2026: 3 commits behind). fleet-status's "Installed tools behind main" row reports a stale copy. Remove: `capacity/install.sh --uninstall`. Tests: `capacity/check.sh`.
 
 Failure handling: if a run throws, it writes `state: "unknown"` with an `error` and exits 1. If the session store is missing or empty, `working` is `null` and the state is at most `steady`. Desk treats a missing file, `unknown`, or `at` older than 30 minutes as unknown. A push is retried each run until it succeeds (`lastPushedState`). The installed plist sets no `CAPACITY_QUEUE_CMD`; add it to the plist's EnvironmentVariables by hand and note that re-running `install.sh` overwrites it. This job is a standing automation; the owner asked for the scheduled check on 13 November 2026.
+
+## Owner weekly usage target (row 1.576)
+
+`limits.holdUsagePct` is the hold line `classify` uses: 90 by default. The owner moves it for one week with one file, `~/.desk/limits.json` (chosen because `~/.desk/` already holds `capacity.json` and the other Desk-local state; no other local config is read by capacity):
+
+```json
+{ "holdUsagePct": 97, "until": "2026-12-25T10:00:00Z" }
+```
+
+It applies only while now is before `until`. `until` is optional and is capped at the first Friday 05:00 America/Toronto refill after the file was written (the file's mtime; from the time-zone database, no fixed offset), so a file with no `until` lapses at that refill and never rolls into the next week. Expired, unreadable, not valid JSON, `holdUsagePct` not a number from 50 to 100, an unreadable `until`, or a file dated in the future: the line stays 90 and `limits.holdUsagePctSource` says why (`default: ...`). A missing file is `default: no override file`. Any error keeps 90, never a higher line. While an override applies, `limits.holdUsagePctSource` is `override file` and `limits.holdUsagePctUntil` is its ISO end; otherwise that is `null`. `desk-pass` shows both on its CAPACITY line.
