@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-19T22:31:24.034Z",
-  "renderedAt": "2026-12-19T22:31:24.034Z",
+  "generatedAt": "2026-12-20T00:42:14.372Z",
+  "renderedAt": "2026-12-20T00:42:14.372Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -135,10 +135,10 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 5,
       "noPrCount": 25,
-      "idlePrCount": 2,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "kitVersion": "0.88.0",
@@ -239,7 +239,7 @@
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
-          "ageDays": 15,
+          "ageDays": 16,
           "labels": [
             "hold"
           ],
@@ -654,7 +654,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 14,
       "lapsedBacklogCount": 0,
       "noPrCount": 58,
       "idlePrCount": 3,
@@ -928,10 +928,10 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 43,
-      "idlePrCount": 4,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1089,11 +1089,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-19T22:31:24.034Z",
+    "measuredAt": "2026-12-20T00:42:14.372Z",
     "counts": {
       "pr": {
-        "total": 43,
-        "orphans": 11
+        "total": 45,
+        "orphans": 13
       },
       "session": null,
       "worktree": null,
@@ -1121,12 +1121,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 9,
+    "hiddenPrivate": 11,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-19T22:31:54.373Z",
+    "measuredAt": "2026-12-20T00:42:45.912Z",
     "branches": 62,
     "merged": 3,
     "exposedFiles": 53,
