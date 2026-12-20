@@ -363,6 +363,28 @@ export function productionDeps({ home, pushOps, helpers = null, now = Date.now()
   return deps
 }
 
+/** What a failed ntfy fetch says: the error name, its message and its cause's code (undici hides ECONNREFUSED, ENOTFOUND, a timeout, a TLS fault there), never the request. */
+export function ntfyErrorText(e) {
+  const parts = [e?.name ?? 'Error']
+  if (e?.message) parts.push(String(e.message).split('\n')[0])
+  const c = e?.cause
+  if (c) parts.push(`cause ${[c.code, c.name !== e?.name ? c.name : null, c.message && c.message !== e?.message ? String(c.message).split('\n')[0] : null].filter(Boolean).join(' ') || 'unknown'}`)
+  return parts.join(': ').replace(/\bBearer\s+\S+/g, 'Bearer [REDACTED]')
+}
+
+/** One stderr line for a capacity failure, led by its ISO time (a log line with no time can't be matched to a run). */
+export function stamped(text, now = () => new Date()) { return `${now().toISOString()} ${text}` }
+
+/** The box's own ntfy topic; resolves false on a failure and says why (time, HTTP status or error cause code), undefined on success. */
+export async function opsPush(text, { tokenFile, fetchImpl = fetch, readFile = (f) => fs.readFileSync(f, 'utf8'), err = console.error, now = () => new Date() }) {
+  const headers = { Title: 'capacity', 'User-Agent': 'gorfednet-capacity' }
+  try { const t = readFile(tokenFile).trim(); if (t) headers.Authorization = `Bearer ${t}` } catch { /* no token file: topic may refuse */ }
+  try {
+    const res = await fetchImpl('https://ntfy.gorfed.net/ops-report', { method: 'POST', headers, body: text, signal: AbortSignal.timeout(15000) })
+    if (!res.ok) { err(stamped(`capacity: ntfy answered HTTP ${res.status}`, now)); return false }
+  } catch (e) { err(stamped(`capacity: ntfy failed: ${ntfyErrorText(e)}`, now)); return false }
+}
+
 async function main() {
   const home = os.homedir()
   const cfgFile = path.join(home, '.ship-bot', 'ntfy.token')
@@ -372,14 +394,7 @@ async function main() {
   const done = await afterRun({ helpers, home, pushOps })
   console.log(JSON.stringify(done))
 
-  async function pushOps(text) {
-      const headers = { Title: 'capacity', 'User-Agent': 'gorfednet-capacity' }
-      try { const t = fs.readFileSync(cfgFile, 'utf8').trim(); if (t) headers.Authorization = `Bearer ${t}` } catch { /* no token file: topic may refuse */ }
-      try {
-        const res = await fetch('https://ntfy.gorfed.net/ops-report', { method: 'POST', headers, body: text, signal: AbortSignal.timeout(15000) })
-        if (!res.ok) { console.error(`capacity: ntfy answered HTTP ${res.status}`); return false }
-      } catch (e) { console.error(`capacity: ntfy failed: ${e.name}`); return false }
-  }
+  function pushOps(text) { return opsPush(text, { tokenFile: cfgFile }) }
 }
 
 // Same approach as ship-bot/lib/isMain.mjs, inlined so the installed copy needs only its two helpers.
