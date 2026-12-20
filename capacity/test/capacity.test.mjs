@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { THRESHOLDS, LIMIT_KEYS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
+import { THRESHOLDS, LIMIT_KEYS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers, opsPush, ntfyErrorText } from '../capacity.mjs'
 
 const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
 
@@ -453,4 +453,29 @@ test('errorRecord keeps limits (row 1.300): a failed run must not make every cei
   const r = errorRecord('headroom', new Error('boom'), Date.now())
   assert.equal(r.state, 'unknown')
   assert.deepEqual(r.limits, limits())
+})
+
+test('ntfy failure line names the cause code and carries an ISO time (row 1.572), never the token', async () => {
+  const lines = []
+  const now = () => new Date('2026-12-20T15:04:05.000Z')
+  const cause = Object.assign(new Error('connect ECONNREFUSED 192.0.2.1:443'), { code: 'ECONNREFUSED' })
+  const fetchImpl = async () => { throw Object.assign(new TypeError('fetch failed Bearer tk_secret123'), { cause }) }
+  const r = await opsPush('hi', { tokenFile: 'x', fetchImpl, readFile: () => 'tk_secret123\n', err: (l) => lines.push(l), now })
+  assert.equal(r, false)
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /^2026-12-20T15:04:05\.000Z capacity: ntfy failed: TypeError: fetch failed Bearer \[REDACTED\] cause ECONNREFUSED/)
+  assert.ok(!lines[0].includes('tk_secret123'))
+  assert.match(ntfyErrorText(new DOMException('timed out', 'TimeoutError')), /TimeoutError: timed out/)
+})
+test('ntfy HTTP refusal line is timed too; success logs nothing', async () => {
+  const lines = []
+  const now = () => new Date('2026-12-20T15:04:05.000Z')
+  const mk = (res) => opsPush('hi', { tokenFile: 'x', fetchImpl: async () => res, readFile: () => { throw new Error('none') }, err: (l) => lines.push(l), now })
+  assert.equal(await mk({ ok: false, status: 503 }), false)
+  assert.equal(lines[0], '2026-12-20T15:04:05.000Z capacity: ntfy answered HTTP 503')
+  assert.equal(await mk({ ok: true, status: 200 }), undefined)
+  assert.equal(lines.length, 1)
+})
+test('ntfyErrorText removes the token value even without a Bearer prefix', () => {
+  assert.ok(!ntfyErrorText(new Error('bad header "tk_abc"'), ['tk_abc']).includes('tk_abc'))
 })
