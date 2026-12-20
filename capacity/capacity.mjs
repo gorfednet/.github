@@ -282,7 +282,7 @@ export async function loadHelpers(here = path.dirname(fileURLToPath(import.meta.
   // The installed-tools check is the one helper that may fail to load: a broken import of it must never cost the dead-man ping,
   // so it is isolated and logged, and the run goes on without it (plan row 1.18).
   const safe = async (installed, repo) => {
-    try { return await pick(installed, repo) } catch (cause) { console.error(`capacity: ${installed} failed to load: ${String(cause?.message ?? cause).split('\n')[0]}`); return null }
+    try { return await pick(installed, repo) } catch (cause) { console.error(stamped(`capacity: ${installed} failed to load: ${String(cause?.message ?? cause).split('\n')[0]}`)); return null }
   }
   return { heartbeat: await pick('lib/heartbeat.mjs', '../ship-bot/lib/heartbeat.mjs'), usage: await pick('lib/usageAlert.mjs', '../scripts/lib/usageAlert.mjs'), drift: await safe('lib/installedDrift.mjs', '../scripts/lib/installedDrift.mjs') }
 }
@@ -364,12 +364,14 @@ export function productionDeps({ home, pushOps, helpers = null, now = Date.now()
 }
 
 /** What a failed ntfy fetch says: the error name, its message and its cause's code (undici hides ECONNREFUSED, ENOTFOUND, a timeout, a TLS fault there), never the request. */
-export function ntfyErrorText(e) {
+export function ntfyErrorText(e, secrets = []) {
   const parts = [e?.name ?? 'Error']
   if (e?.message) parts.push(String(e.message).split('\n')[0])
   const c = e?.cause
   if (c) parts.push(`cause ${[c.code, c.name !== e?.name ? c.name : null, c.message && c.message !== e?.message ? String(c.message).split('\n')[0] : null].filter(Boolean).join(' ') || 'unknown'}`)
-  return parts.join(': ').replace(/\bBearer\s+\S+/g, 'Bearer [REDACTED]')
+  let text = parts.join(': ').replace(/\bBearer\s+\S+/g, 'Bearer [REDACTED]')
+  for (const v of secrets) if (v) text = text.split(v).join('[REDACTED]')
+  return text
 }
 
 /** One stderr line for a capacity failure, led by its ISO time (a log line with no time can't be matched to a run). */
@@ -378,11 +380,12 @@ export function stamped(text, now = () => new Date()) { return `${now().toISOStr
 /** The box's own ntfy topic; resolves false on a failure and says why (time, HTTP status or error cause code), undefined on success. */
 export async function opsPush(text, { tokenFile, fetchImpl = fetch, readFile = (f) => fs.readFileSync(f, 'utf8'), err = console.error, now = () => new Date() }) {
   const headers = { Title: 'capacity', 'User-Agent': 'gorfednet-capacity' }
-  try { const t = readFile(tokenFile).trim(); if (t) headers.Authorization = `Bearer ${t}` } catch { /* no token file: topic may refuse */ }
+  let token = ''
+  try { const t = readFile(tokenFile).trim(); token = t; if (t) headers.Authorization = `Bearer ${t}` } catch { /* no token file: topic may refuse */ }
   try {
     const res = await fetchImpl('https://ntfy.gorfed.net/ops-report', { method: 'POST', headers, body: text, signal: AbortSignal.timeout(15000) })
     if (!res.ok) { err(stamped(`capacity: ntfy answered HTTP ${res.status}`, now)); return false }
-  } catch (e) { err(stamped(`capacity: ntfy failed: ${ntfyErrorText(e)}`, now)); return false }
+  } catch (e) { err(stamped(`capacity: ntfy failed: ${ntfyErrorText(e, [token])}`, now)); return false }
 }
 
 async function main() {
@@ -402,7 +405,7 @@ function isMain(url) {
   try { return fs.realpathSync(fileURLToPath(url)) === fs.realpathSync(process.argv[1]) } catch { return false }
 }
 if (isMain(import.meta.url)) main().catch((e) => {
-    console.error(e)
+    console.error(stamped('capacity: failed'), e)
     // Leave a file Desk can't mistake for a healthy one.
     try {
       const f = path.join(os.homedir(), '.desk', 'capacity.json')

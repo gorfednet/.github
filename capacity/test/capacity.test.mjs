@@ -476,3 +476,6 @@ test('ntfy HTTP refusal line is timed too; success logs nothing', async () => {
   assert.equal(await mk({ ok: true, status: 200 }), undefined)
   assert.equal(lines.length, 1)
 })
+test('ntfyErrorText removes the token value even without a Bearer prefix', () => {
+  assert.ok(!ntfyErrorText(new Error('bad header "tk_abc"'), ['tk_abc']).includes('tk_abc'))
+})

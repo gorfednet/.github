@@ -2399,7 +2399,7 @@ async function notifyNtfy(ctx, text, loud) {
     if (!res.ok) throw new Error(`ntfy answered HTTP ${res.status}`)
     return true
   } catch (cause) {
-    ctx.say('warn', `ntfy notification failed: ${cause.message}`)
+    ctx.say('warn', `ntfy notification failed: ${cause.message}${cause.cause?.code ? ` (cause ${cause.cause.code})` : ''}`)
     return false
   }
 }
