@@ -23,15 +23,29 @@ export function heartbeatUrl(name, { home = homedir(), read = (p) => readFileSyn
   return /^https:\/\/\S+$/.test(text) ? text.replace(/\/+$/, '') : null
 }
 
+/**
+ * What a failed send reports: the error name (`reason`, as before), the cause code, a one-line message and
+ * an ISO time, and one stderr line with the same. Secrets (the ping URL, the ntfy topic) are cut out of
+ * the text first, so neither the result nor the log line can leak them.
+ */
+export function failure(label, e, secrets, { log = console.error, now = () => new Date() } = {}) {
+  const code = e?.cause?.code ?? e?.code ?? null
+  let message = String(e?.cause?.message ?? e?.message ?? e).split('\n')[0]
+  for (const v of secrets) if (v) message = message.split(v).join('[REDACTED]')
+  const at = now().toISOString()
+  log(`${at} heartbeat: ${label} failed: ${e?.name ?? 'Error'}${code ? ` (cause ${code})` : ''}: ${message}`)
+  return { sent: false, reason: e?.name ?? 'Error', code, message, at }
+}
+
 /** Never throws: a dead ping service must not stop the job it watches. */
-export async function ping(name, { ok = true, fetchImpl = fetch, timeoutMs = 10_000, ...opts } = {}) {
+export async function ping(name, { ok = true, fetchImpl = fetch, timeoutMs = 10_000, log, now, ...opts } = {}) {
   const url = heartbeatUrl(name, opts)
   if (!url) return { sent: false, reason: 'unconfigured' }
   try {
     const res = await fetchImpl(ok ? url : `${url}/fail`, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) })
     return res.ok ? { sent: true } : { sent: false, reason: `HTTP ${res.status}` }
   } catch (cause) {
-    return { sent: false, reason: cause.name }
+    return failure(`ping ${name}`, cause, [url, ...new URL(url).pathname.split('/').filter(Boolean)], { log, now })
   }
 }
 
@@ -39,7 +53,7 @@ export async function ping(name, { ok = true, fetchImpl = fetch, timeoutMs = 10_
  * Second push path that does not touch dapyllil: the public ntfy.sh, on a topic
  * name read from ~/.heartbeats/ntfy-topic (unguessable, so it is the secret).
  */
-export async function pushOffbox(text, { home = homedir(), read = (p) => readFileSync(p, 'utf8'), fetchImpl = fetch, timeoutMs = 15_000 } = {}) {
+export async function pushOffbox(text, { home = homedir(), read = (p) => readFileSync(p, 'utf8'), fetchImpl = fetch, timeoutMs = 15_000, log, now } = {}) {
   let topic
   try { topic = read(join(home, '.heartbeats', 'ntfy-topic')).trim() } catch { return { sent: false, reason: 'unconfigured' } }
   if (!/^[\w-]{12,}$/.test(topic)) return { sent: false, reason: 'topic must be 12 or more letters, digits, dashes' }
@@ -47,6 +61,6 @@ export async function pushOffbox(text, { home = homedir(), read = (p) => readFil
     const res = await fetchImpl(`https://ntfy.sh/${topic}`, { method: 'POST', body: text, headers: { Title: 'gorfednet' }, signal: AbortSignal.timeout(timeoutMs) })
     return res.ok ? { sent: true } : { sent: false, reason: `HTTP ${res.status}` }
   } catch (cause) {
-    return { sent: false, reason: cause.name }
+    return failure('off-box push', cause, [topic], { log, now })
   }
 }

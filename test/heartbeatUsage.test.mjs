@@ -44,6 +44,21 @@ describe('heartbeat', () => {
     assert.equal((await pushOffbox('t', { home, fetchImpl: async (u) => { url = u; return { ok: true } } })).sent, true)
     assert.equal(url, 'https://ntfy.sh/a-long-secret-topic-1234')
   })
+  it('a failed ping or push logs an ISO time, the cause code and no secret', async () => {
+    const home = tmp(); enrol(home, 'x.url', 'https://hc-ping.com/abc-secret-uuid'); enrol(home, 'ntfy-topic', 'a-long-secret-topic-1234')
+    const boom = (secret) => async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`connect ETIMEDOUT ${secret}`), { code: 'ETIMEDOUT' }) }) }
+    const now = () => new Date('2026-12-20T16:00:00.000Z')
+    const lines = []; const log = (l) => lines.push(l)
+    const push = await pushOffbox('t', { home, fetchImpl: boom('https://ntfy.sh/a-long-secret-topic-1234'), log, now })
+    const ping1 = await ping('x', { home, fetchImpl: boom('https://hc-ping.com/abc-secret-uuid'), log, now })
+    for (const r of [push, ping1]) {
+      assert.equal(r.sent, false); assert.equal(r.reason, 'TypeError'); assert.equal(r.code, 'ETIMEDOUT'); assert.equal(r.at, '2026-12-20T16:00:00.000Z')
+    }
+    assert.equal(lines.length, 2)
+    assert.match(lines[0], /^2026-12-20T16:00:00\.000Z heartbeat: off-box push failed: TypeError \(cause ETIMEDOUT\): /)
+    assert.match(lines[1], /^2026-12-20T16:00:00\.000Z heartbeat: ping x failed: TypeError \(cause ETIMEDOUT\)/)
+    for (const l of [...lines, JSON.stringify([push, ping1])]) { assert.ok(!l.includes('a-long-secret-topic-1234')); assert.ok(!l.includes('abc-secret-uuid')) }
+  })
 })
 
 describe('usage alerts', () => {
