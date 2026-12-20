@@ -32,10 +32,19 @@ test('lapses on its own at the refill, and a file with no until does not roll in
   assert.equal(cap.resolveHold(f('{"holdUsagePct":97}'), Date.parse('2026-12-25T09:59:59Z')).holdUsagePct, 97)
   const r = cap.resolveHold(f('{"holdUsagePct":97}'), Date.parse('2026-12-25T10:00:00Z'))
   assert.equal(r.holdUsagePct, 90)
-  assert.equal(r.holdUsagePctSource, 'default: override expired')
+  assert.equal(r.holdUsagePctSource, 'default: override lapsed at its refill')
   assert.equal(cap.resolveHold(f('{"holdUsagePct":97}'), Date.parse('2027-01-20T00:00:00Z')).holdUsagePct, 90)
+  // across a DST change: written Thu 29 Oct (EDT), on until Fri 30 Oct 05:00 EDT = 09:00Z; one written Sat 31 Oct covers to Fri 6 Nov 05:00 EST = 10:00Z
+  const w = Date.parse('2026-10-31T12:00:00Z')
+  assert.equal(cap.resolveHold(f('{"holdUsagePct":97}', w), Date.parse('2026-11-06T09:59:59Z')).holdUsagePct, 97)
+  assert.equal(cap.resolveHold(f('{"holdUsagePct":97}', w), Date.parse('2026-11-06T10:00:00Z')).holdUsagePct, 90)
+  // a future-dated mtime inside the tolerance cannot push the end past this week's refill
+  const near = Date.parse('2026-12-25T09:58:00Z')
+  assert.equal(cap.resolveHold(f('{"holdUsagePct":97}', near + 3 * 60e3), near).holdUsagePctUntil, RESET)
   const old = cap.resolveHold(f('{"holdUsagePct":97,"until":"2026-12-20T14:00:00Z"}'), NOW)
   assert.equal(old.holdUsagePctSource, 'default: override expired')
+  // a copy with an old mtime and a far until is cut at the refill after that mtime
+  assert.equal(cap.resolveHold(f('{"holdUsagePct":97,"until":"2027-06-01T00:00:00Z"}', NOW - 20 * 86400e3), NOW).holdUsagePct, 90)
 })
 test('malformed, out of range, unreadable, missing: 90 and a reason', () => {
   const cases = [
@@ -87,4 +96,30 @@ test('run: no file, a bad file or a throwing read keeps 90 (fail closed)', async
     assert.equal(h.written.limits.holdUsagePct, 90)
     assert.match(h.written.limits.holdUsagePctSource, /^default: /)
   }
+})
+
+test('run: the reading is judged against the effective line (a 93 under a 97 target is valid only for 2 hours; a failed probe then holds, never headroom)', async () => {
+  let seen
+  const h = harness(() => f('{"holdUsagePct":97}'), null)
+  h.deps.usage = (line) => { seen = line; return { pct: null, reason: 'stale' } }
+  await cap.run(h.deps)
+  assert.equal(seen, 97)
+  assert.equal(h.written.state, 'hold')
+  assert.match(h.written.reason, /unknown while the target is 97%/)
+  const lowered = harness(() => f('{"holdUsagePct":80}'), 85)
+  await cap.run(lowered.deps)
+  assert.equal(lowered.written.state, 'hold')
+  const dflt = harness(undefined, null)
+  dflt.deps.usage = () => ({ pct: null, reason: 'stale' })
+  await cap.run(dflt.deps)
+  assert.equal(dflt.written.state, 'headroom') // today's rule: unknown under the default line is unchanged
+})
+test('readWeeklyUsage and the kept reading take the effective line', async () => {
+  const reading = (pct) => () => JSON.stringify({ usage: { pct, at: NOW - 3 * 3600e3 } })
+  assert.equal(cap.readWeeklyUsage('x', reading(93), { now: NOW }).pct, 93) // default 90: valid at any age
+  assert.equal(cap.readWeeklyUsage('x', reading(93), { now: NOW, holdPct: 97 }).reason, 'stale') // under a 97 line the 2-hour rule applies
+  const h = harness(() => f('{"holdUsagePct":97}'), null)
+  h.deps.readPrevious = () => ({ state: 'headroom', weeklyUsage: 93, weeklyUsageAt: NOW - 3 * 3600e3 })
+  await cap.run(h.deps)
+  assert.equal(h.written.weeklyUsage, null) // not kept: stale under the 97 line
 })

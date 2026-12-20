@@ -452,7 +452,7 @@ test('limits (rows 1.300 and 1.355): the ceilings and Desk token points come fro
 test('errorRecord keeps limits (row 1.300): a failed run must not make every ceiling unknown', () => {
   const r = errorRecord('headroom', new Error('boom'), Date.now())
   assert.equal(r.state, 'unknown')
-  assert.deepEqual(r.limits, limits())
+  assert.deepEqual(r.limits, { ...limits(), holdUsagePctSource: 'default: failed run', holdUsagePctUntil: null })
 })
 
 test('ntfy failure line names the cause code and carries an ISO time (row 1.572), never the token', async () => {
@@ -478,4 +478,21 @@ test('ntfy HTTP refusal line is timed too; success logs nothing', async () => {
 })
 test('ntfyErrorText removes the token value even without a Bearer prefix', () => {
   assert.ok(!ntfyErrorText(new Error('bad header "tk_abc"'), ['tk_abc']).includes('tk_abc'))
+})
+
+test('production wiring (row 1.576): holdOverride reads ~/.desk/limits.json with its mtime; missing is null, a directory is unreadable', () => {
+  const home = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-limits-'))
+  try {
+    const d = productionDeps({ home, pushOps: async () => {} })
+    assert.equal(d.holdOverride(), null)
+    fsMod.mkdirSync(pathMod.join(home, '.desk'))
+    assert.equal(d.holdOverride(), null)
+    fsMod.writeFileSync(pathMod.join(home, '.desk', 'limits.json'), '{"holdUsagePct":97}')
+    const got = d.holdOverride()
+    assert.equal(got.text, '{"holdUsagePct":97}')
+    assert.ok(Math.abs(got.mtimeMs - Date.now()) < 60000)
+    fsMod.rmSync(pathMod.join(home, '.desk', 'limits.json'))
+    fsMod.mkdirSync(pathMod.join(home, '.desk', 'limits.json'))
+    assert.equal(d.holdOverride(), undefined)
+  } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
 })

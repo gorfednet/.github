@@ -43,4 +43,4 @@ jobs:
 
       - name: capacity suite
         if: ${{ !cancelled() }}
-        run: scripts/ci-tool-tests.sh capacity 90 2
+        run: scripts/ci-tool-tests.sh capacity 100 2
