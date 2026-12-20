@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-20T20:31:57.371Z",
-  "renderedAt": "2026-12-20T20:31:57.371Z",
+  "generatedAt": "2026-12-20T22:32:14.374Z",
+  "renderedAt": "2026-12-20T22:32:14.374Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -187,7 +187,7 @@
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
-          "ageDays": 0,
+          "ageDays": 1,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -199,7 +199,7 @@
         {
           "number": 434,
           "title": ".github: D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
-          "ageDays": 0,
+          "ageDays": 1,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -225,7 +225,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 13,
+          "ageDays": 14,
           "labels": [
             "hold"
           ],
@@ -669,7 +669,7 @@
         "version": "0.88.0",
         "vendored": true
       },
-      "alertsOverdue": 0
+      "alertsOverdue": 3
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -1093,11 +1093,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-20T20:31:57.371Z",
+    "measuredAt": "2026-12-20T22:32:14.374Z",
     "counts": {
       "pr": {
         "total": 47,
-        "orphans": 16
+        "orphans": 15
       },
       "session": null,
       "worktree": null,
@@ -1125,12 +1125,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 14,
+    "hiddenPrivate": 13,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-20T20:32:26.755Z",
+    "measuredAt": "2026-12-20T22:32:52.508Z",
     "branches": 62,
     "merged": 3,
     "exposedFiles": 53,
