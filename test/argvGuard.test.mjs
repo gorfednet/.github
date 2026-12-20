@@ -50,6 +50,16 @@ for (const command of cases.residual) {
   test(`refuses the residual case: ${command}`, () => blocked(command));
 }
 
+// Plan row 1.565: the kill spellings the settings globs miss.
+for (const command of cases.kill) {
+  test(`refuses the kill case: ${command}`, () => blocked(command));
+}
+
+test('kill near misses: text, read-only pgrep, a plain pid and a launch with --outlive-parent pass', () => {
+  assert.ok(cases.killNearMiss.length >= 20);
+  for (const command of cases.killNearMiss) allowed(command);
+});
+
 test('refuses no everyday case from the settings table', () => {
   for (const command of cases.everyday) allowed(command);
 });

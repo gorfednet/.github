@@ -33,6 +33,13 @@ Refused (the classes settings.json already denies, nothing new):
   gh api        `--hostname`, method DELETE, a write to `pulls/N/merge` or
                 `merges`, a merge mutation on `graphql`, `force` on `git/refs`
 
+Refused (plan row 1.565, the kill spellings the settings globs miss): `pkill` and
+`killall` in any spelling (`env pkill`, `sh -c 'pkill ...'`; BSD pkill reads every
+word after the pattern as one more pattern, and on 18 Dec 2026 one SIGTERMed 3
+sessions); `kill` given the output of `pgrep` or `pkill` (`kill $(pgrep x)`, the
+backtick form); `hc run ... -- claude` without `--outlive-parent`. `pgrep` alone,
+`kill 123` and `grep pkill file` pass.
+
 A long option counts when what was typed is a prefix of the refused name: that
 is how git resolves it, and a prefix git finds ambiguous fails in git anyway.
 
@@ -48,6 +55,7 @@ import re
 import sys
 
 DYN = "\x00"  # stands for text only the shell knows: $(...), `...`, ${...}
+PGREP = "\x01"  # follows DYN when the substitution ran pgrep or pkill: its output is a list of pids
 MAX_DEPTH = 6
 
 _HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|(\\?)([A-Za-z_][\w.-]*))")
@@ -62,6 +70,22 @@ _PREFIX_VALUES = {
     "sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-D", "-T", "-U", "--user", "--group", "--host", "--chdir"},
     "timeout": {"-s", "-k", "--signal", "--kill-after"},
 }
+
+
+def _head(words: list[str]) -> str:
+    """Basename of the command a simple command runs, behind assignments, keywords and `env`-style wrappers; "" when none."""
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if w in _KEYWORDS or _ASSIGN.match(w):
+            i += 1
+        elif w.rsplit("/", 1)[-1] in _PREFIXES:
+            i += 1
+            while i < len(words) and (words[i].startswith("-") or _ASSIGN.match(words[i])):
+                i += 1
+        else:
+            return w.rsplit("/", 1)[-1]
+    return ""
 
 
 class Unparsed(Exception):
@@ -201,8 +225,10 @@ def parse(text: str, out: list, depth: int = 0) -> None:
 
     def substitution(inner: str) -> None:
         nonlocal cur
-        parse(inner, out, depth + 1)
-        cur = (cur or []) + [DYN]
+        sub: list = []
+        parse(inner, sub, depth + 1)
+        out.extend(sub)
+        cur = (cur or []) + [DYN] + ([PGREP] if any(_head(w) in ("pgrep", "pkill") for w in sub) else [])
 
     while i < n:
         c = text[i]
@@ -599,6 +625,20 @@ def judge_gh(args: list[str]) -> str | None:
     return None
 
 
+def _hc_claude(hc_args: list[str], inner: list[str], depth: int) -> str | None:
+    """`hc run ... -- claude` starts a session as a child of the terminal; without `--outlive-parent` it dies with it."""
+    if len(inner) == 1 and re.search(r"\s", inner[0]):
+        cmds: list = []
+        parse(inner[0], cmds, depth + 1)
+    else:
+        cmds = [inner]
+    if not any(_head(c) == "claude" for c in cmds):
+        return None
+    if any(a == "--outlive-parent" or a.startswith("--outlive-parent=") for a in hc_args):
+        return None
+    return "`hc run ... -- claude` without `--outlive-parent` ends the session with the terminal that started it"
+
+
 def judge(words: list[str], depth: int = 0) -> str | None:
     """Why one simple command is refused, or None."""
     if depth > MAX_DEPTH:
@@ -610,6 +650,10 @@ def judge(words: list[str], depth: int = 0) -> str | None:
     if not words:
         return None
     name, args = words[0].rsplit("/", 1)[-1], words[1:]
+    if name in ("pkill", "killall"):
+        return f"`{name}` matches processes by pattern and can signal other sessions (BSD pkill reads every word after the pattern as one more pattern)"
+    if name == "kill" and any(PGREP in a for a in args):
+        return "`kill` of a `pgrep` or `pkill` result signals every process the pattern matches, other sessions included"
     if name == "git":
         return judge_git(args)
     if name == "gh":
@@ -649,8 +693,8 @@ def judge(words: list[str], depth: int = 0) -> str | None:
         if args[:1] and args[0] in ("run", "exec") and "--" in args:
             inner = args[args.index("--") + 1 :]
             if len(inner) == 1 and re.search(r"\s", inner[0]):
-                return judge_text(inner[0], depth + 1)  # hc run -- 'git push -f ...'
-            return judge(inner, depth + 1)
+                return judge_text(inner[0], depth + 1) or _hc_claude(args, [inner[0]], depth)  # hc run -- 'git push -f ...'
+            return judge(inner, depth + 1) or _hc_claude(args, inner, depth)
         return None
     if name == "gate-run":
         inner = args[1:]
