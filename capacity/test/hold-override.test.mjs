@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import * as cap from '../capacity.mjs'
 
 // Row 1.576: the owner's weekly usage target moves the hold for that week only.
@@ -34,7 +37,7 @@ test('lapses on its own at the refill, and a file with no until does not roll in
   assert.equal(r.holdUsagePct, 90)
   assert.equal(r.holdUsagePctSource, 'default: override lapsed at its refill')
   assert.equal(cap.resolveHold(f('{"holdUsagePct":97}'), Date.parse('2027-01-20T00:00:00Z')).holdUsagePct, 90)
-  // across a DST change: written Thu 29 Oct (EDT), on until Fri 30 Oct 05:00 EDT = 09:00Z; one written Sat 31 Oct covers to Fri 6 Nov 05:00 EST = 10:00Z
+  // across a DST change (clocks went back 1 Nov): written Sat 31 Oct, it covers to Fri 6 Nov 05:00 EST = 10:00Z
   const w = Date.parse('2026-10-31T12:00:00Z')
   assert.equal(cap.resolveHold(f('{"holdUsagePct":97}', w), Date.parse('2026-11-06T09:59:59Z')).holdUsagePct, 97)
   assert.equal(cap.resolveHold(f('{"holdUsagePct":97}', w), Date.parse('2026-11-06T10:00:00Z')).holdUsagePct, 90)
@@ -122,4 +125,21 @@ test('readWeeklyUsage and the kept reading take the effective line', async () =>
   h.deps.readPrevious = () => ({ state: 'headroom', weeklyUsage: 93, weeklyUsageAt: NOW - 3 * 3600e3 })
   await cap.run(h.deps)
   assert.equal(h.written.weeklyUsage, null) // not kept: stale under the 97 line
+})
+
+test('production wiring: usage(holdPct) judges the reading against the effective line', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-usage-'))
+  try {
+    fs.mkdirSync(path.join(home, '.herdr-jobs'))
+    fs.writeFileSync(path.join(home, '.herdr-jobs', 'state.json'), JSON.stringify({ usage: { pct: 93, at: Date.now() - 3 * 3600e3 } }))
+    const d = cap.productionDeps({ home, pushOps: async () => {} })
+    // the file's own reading must be after the last refill for the default line to keep it: skip the assertion on a Friday morning before 05:00 ET
+    if (cap.lastWeeklyReset(Date.now()) < Date.now() - 3 * 3600e3) assert.equal(d.usage(90).pct, 93)
+    assert.equal(d.usage(97).reason, 'stale')
+  } finally { fs.rmSync(home, { recursive: true, force: true }) }
+})
+test('errorRecord carries a reading valid under the lowest allowed target (50), so a lowered line does not lose it', () => {
+  const at = NOW - 3 * 3600e3
+  const r = cap.errorRecord(null, new Error('x'), NOW, { weeklyUsage: 85, weeklyUsageAt: at })
+  assert.equal(r.weeklyUsage, 85)
 })
