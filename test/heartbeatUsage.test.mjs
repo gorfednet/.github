@@ -59,6 +59,18 @@ describe('heartbeat', () => {
     assert.match(lines[1], /^2026-12-20T16:00:00\.000Z heartbeat: ping x failed: TypeError \(cause ETIMEDOUT\)/)
     for (const l of [...lines, JSON.stringify([push, ping1])]) { assert.ok(!l.includes('a-long-secret-topic-1234')); assert.ok(!l.includes('abc-secret-uuid')) }
   })
+  it('a malformed url file, an HTTP error and an empty-message cause still return, stamped, and never throw', async () => {
+    const home = tmp(); enrol(home, 'x.url', 'https://hc-ping.com:abc/uuid-1')
+    const now = () => new Date('2026-12-20T16:00:00.000Z'); const lines = []; const log = (l) => lines.push(l)
+    const bad = await ping('x', { home, fetchImpl: async () => { throw new TypeError('Invalid URL') }, log, now })
+    assert.equal(bad.sent, false); assert.equal(bad.at, '2026-12-20T16:00:00.000Z')
+    enrol(home, 'ntfy-topic', 'a-long-secret-topic-1234')
+    const h = await pushOffbox('t', { home, fetchImpl: async () => ({ ok: false, status: 429 }), log, now })
+    assert.deepEqual([h.sent, h.reason, h.at], [false, 'HTTP 429', '2026-12-20T16:00:00.000Z'])
+    assert.ok(lines.some((l) => l === '2026-12-20T16:00:00.000Z heartbeat: off-box push failed: HTTP 429'))
+    const agg = await ping('x', { home, fetchImpl: async () => { throw Object.assign(new Error('fetch failed'), { cause: Object.assign(new AggregateError([], ''), { code: 'ETIMEDOUT' }) }) }, log, now })
+    assert.equal(agg.code, 'ETIMEDOUT'); assert.equal(agg.message, 'fetch failed')
+  })
 })
 
 describe('usage alerts', () => {

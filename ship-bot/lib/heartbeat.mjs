@@ -30,11 +30,18 @@ export function heartbeatUrl(name, { home = homedir(), read = (p) => readFileSyn
  */
 export function failure(label, e, secrets, { log = console.error, now = () => new Date() } = {}) {
   const code = e?.cause?.code ?? e?.code ?? null
-  let message = String(e?.cause?.message ?? e?.message ?? e).split('\n')[0]
+  let message = String(e?.cause?.message || e?.message || e).split('\n')[0].slice(0, 300)
   for (const v of secrets) if (v) message = message.split(v).join('[REDACTED]')
   const at = now().toISOString()
   log(`${at} heartbeat: ${label} failed: ${e?.name ?? 'Error'}${code ? ` (cause ${code})` : ''}: ${message}`)
   return { sent: false, reason: e?.name ?? 'Error', code, message, at }
+}
+
+/** A reply that wasn't 2xx: same shape and the same stamped stderr line as `failure`. */
+export function httpFailure(label, status, { log = console.error, now = () => new Date() } = {}) {
+  const at = now().toISOString()
+  log(`${at} heartbeat: ${label} failed: HTTP ${status}`)
+  return { sent: false, reason: `HTTP ${status}`, code: null, message: `HTTP ${status}`, at }
 }
 
 /** Never throws: a dead ping service must not stop the job it watches. */
@@ -43,9 +50,9 @@ export async function ping(name, { ok = true, fetchImpl = fetch, timeoutMs = 10_
   if (!url) return { sent: false, reason: 'unconfigured' }
   try {
     const res = await fetchImpl(ok ? url : `${url}/fail`, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) })
-    return res.ok ? { sent: true } : { sent: false, reason: `HTTP ${res.status}` }
+    return res.ok ? { sent: true } : httpFailure(`ping ${name}`, res.status, { log, now })
   } catch (cause) {
-    return failure(`ping ${name}`, cause, [url, ...new URL(url).pathname.split('/').filter(Boolean)], { log, now })
+    return failure(`ping ${name}`, cause, [url], { log, now })
   }
 }
 
@@ -59,7 +66,7 @@ export async function pushOffbox(text, { home = homedir(), read = (p) => readFil
   if (!/^[\w-]{12,}$/.test(topic)) return { sent: false, reason: 'topic must be 12 or more letters, digits, dashes' }
   try {
     const res = await fetchImpl(`https://ntfy.sh/${topic}`, { method: 'POST', body: text, headers: { Title: 'gorfednet' }, signal: AbortSignal.timeout(timeoutMs) })
-    return res.ok ? { sent: true } : { sent: false, reason: `HTTP ${res.status}` }
+    return res.ok ? { sent: true } : httpFailure('off-box push', res.status, { log, now })
   } catch (cause) {
     return failure('off-box push', cause, [topic], { log, now })
   }
