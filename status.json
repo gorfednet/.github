@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-20T12:33:21.909Z",
-  "renderedAt": "2026-12-20T12:33:21.909Z",
+  "generatedAt": "2026-12-20T14:32:10.214Z",
+  "renderedAt": "2026-12-20T14:32:10.214Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -185,6 +185,18 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 437,
+          "title": "argv-guard: refuse pkill, kill of pgrep output, hc run claude without --outlive-parent (row 1.565)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "clean",
+          "headSha": "6074cf50fc64a2ed76c8613ad1046adc7c5f1a4e",
+          "ci": "green",
+          "next": "Merge: ship-bot, once the review is clean and `ready-to-merge` is on.",
+          "author": "gorfednet"
+        },
+        {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
           "ageDays": 0,
@@ -211,7 +223,7 @@
         {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
-          "ageDays": 8,
+          "ageDays": 9,
           "labels": [
             "ready-to-merge"
           ],
@@ -711,7 +723,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 1,
@@ -845,7 +857,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 21
+        "unreleasedDays": 22
       },
       "alertsUnread": "alerts-off"
     },
@@ -932,10 +944,10 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 0,
       "noPrCount": 43,
-      "idlePrCount": 3,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1031,7 +1043,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 9
+        "ageDays": 10
       },
       {
         "slug": null,
@@ -1071,7 +1083,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 26
+        "ageDays": 27
       },
       {
         "slug": null,
@@ -1079,7 +1091,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 26
+        "ageDays": 27
       },
       {
         "slug": null,
@@ -1087,17 +1099,17 @@
         "title": null,
         "label": "worker-health",
         "problem": null,
-        "ageDays": 41
+        "ageDays": 42
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-20T12:33:21.909Z",
+    "measuredAt": "2026-12-20T14:32:10.214Z",
     "counts": {
       "pr": {
-        "total": 47,
-        "orphans": 16
+        "total": 45,
+        "orphans": 15
       },
       "session": null,
       "worktree": null,
@@ -1125,13 +1137,13 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 14,
+    "hiddenPrivate": 13,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-20T12:34:02.228Z",
-    "branches": 62,
+    "measuredAt": "2026-12-20T14:32:40.247Z",
+    "branches": 63,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
