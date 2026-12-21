@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { validateConfig } from '../ship-bot/lib/config.mjs'
+import { patchedExpectedChecks } from '../ship-bot/lib/validate.mjs'
 import { applyPatch } from '../ship-bot/patch-config.mjs'
 import { HOLD_LABEL, READY_LABEL } from '../ship-bot/lib/config.mjs'
 import { GITHUB_DIR, herdrJob, labelCommands, plan, resolveOptions } from '../scripts/register-repo.mjs'
@@ -70,6 +71,9 @@ describe('register-repo', () => {
     const live = { ...example, repos: example.repos.filter((r) => r.slug !== 'gorfednet/new-thing') }
     assert.deepEqual(applyPatch(live, patch).problems, [])
     assert.deepEqual(live.repos.at(-1), row)
+    // No merged pull request can have posted the checks yet, so the patch allows them unseen (row 1.181).
+    assert.deepEqual(patch.allowUnseen, { 'gorfednet/new-thing': row.expectedChecks })
+    assert.deepEqual(patchedExpectedChecks(patch).map((c) => ({ allow: [...c.allow], allowBad: c.allowBad })), [{ allow: row.expectedChecks, allowBad: false }])
     // Herdr: a queued job in 1.11's shape and the repository's tab.
     const job = readJson(join(s.ops, 'hosts/gorfpael/herdr/jobs/reg-new-thing-triage.json'))
     assert.equal(job.status, 'queued')
@@ -77,9 +81,13 @@ describe('register-repo', () => {
     assert.ok(job.next)
     assert.match(readFileSync(join(s.ops, 'hosts/gorfpael/herdr/bin/herdr-spaces'), 'utf8'), /"Infra\|ops gorfednet\.github broadcast new-thing"/)
     // The owner's lines.
-    assert.match(out, /Pool token for gorfednet\/new-thing/)
+    assert.match(out, /Pool App for gorfednet\/new-thing/)
     assert.match(out, /CLAUDE_CODE_OAUTH_TOKEN/)
     assert.match(out, /2026-11-13-register-new-thing\.json/)
+    // Applying the patch and going live are Desk's (row 1.500), not the owner's.
+    const [, deskPart, ownerPart] = out.split(/\nFor Desk:|\nFor the owner/)
+    assert.match(deskPart, /patch-config\.mjs[\s\S]*--set-repo-live gorfednet\/new-thing true/)
+    assert.doesNotMatch(ownerPart, /patch-config|set-repo-live/)
   })
 
   // Each register's own duplicate check, with the slug taken out of the other
@@ -88,8 +96,9 @@ describe('register-repo', () => {
     const out = run(sandbox())
     const [sessionPart, ownerPart] = out.split('For the owner')
     for (const name of [READY_LABEL, HOLD_LABEL]) {
-      assert.match(sessionPart, new RegExp(`gh label create ${name} --repo gorfednet/new-thing --color [0-9a-f]{6} --description ".+" --force`))
+      assert.match(sessionPart, new RegExp(`gh label create ${name} --repo gorfednet/new-thing --color [0-9a-f]{6} --description "[^"]+"$`, 'm'))
       assert.doesNotMatch(ownerPart, /gh label create/)
+      assert.doesNotMatch(sessionPart, /--force/)
     }
     assert.equal(labelCommands({ slug: 'gorfednet/new-thing' }).length, 2)
   })
@@ -156,6 +165,12 @@ describe('register-repo', () => {
     assert.equal(existsSync(join(s.repo, 'REVIEW.md')), false)
   })
 
+  it('refuses a --row that is not a plan row id', () => {
+    const base = { slug: 'gorfednet/new-thing', repoDir: '/x', archetype: 'tool', tier: 1, monitorClass: 'tool', summary: 's', visibility: 'public' }
+    assert.match(resolveOptions({ ...base, row: 'row 10.6' }).problems.join('\n'), /--row: a plan row id/)
+    assert.deepEqual(resolveOptions({ ...base, row: '10.6' }).problems, [])
+  })
+
   it('refuses a private repository with no --ops-dir', () => {
     const { problems } = resolveOptions({ slug: 'gorfednet/new-thing', repoDir: '/x', archetype: 'tool', tier: 1, monitorClass: 'tool', summary: 's', visibility: 'private' })
     assert.match(problems.join('\n'), /--ops-dir: required for a private repository/)
@@ -180,6 +195,9 @@ describe('register-repo', () => {
     assert.deepEqual(validateConfig(live), [])
     assert.equal(live.repos.at(-1).slug, 'gorfednet/new-thing')
     assert.match(out, /tools-main\/control\/ship-bot-patches\/2026-11-13-register-new-thing\.json/)
+    assert.deepEqual(patch.allowUnseen, { 'gorfednet/new-thing': live.repos.at(-1).expectedChecks })
+    assert.match(out, /PRIVATE_REPOS secret on gorfednet\/\.github/)
+    assert.doesNotMatch(out, /FLEET_READ_TOKEN/)
     // The new repository and Herdr get the same files as a public one.
     for (const f of ['.github/workflows/claude-review.yml', 'REVIEW.md', 'CLAUDE.md', 'docs/backlog.json']) assert.ok(existsSync(join(s.repo, f)), f)
     assert.ok(existsSync(join(s.ops, 'hosts/gorfpael/herdr/jobs/reg-new-thing-triage.json')))

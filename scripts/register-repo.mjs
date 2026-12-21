@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Register a new repository with the fleet in one run (plan row 5.6). The
- * `verification-bootstrap` skill calls this after it has installed the kit.
+ * Register a new repository with the fleet in one run (plan row 5.6). A session
+ * runs it after installing the kit (ops control/handoff/2026-11-13-bootstrap-registers.md,
+ * step 5; the verification-bootstrap skill, step 5).
  *
  *   node scripts/register-repo.mjs --slug gorfednet/<name> --repo-dir <clone> \
  *     --archetype <a> --tier <n> --monitor-class <c> --summary "<one line>" \
@@ -130,22 +131,34 @@ export function herdrJob(o) {
 }
 
 /** The lines the owner needs, in words; the session gives them at the right moment. */
-export function ownerLines(o, patchFile) {
+export function ownerLines(o) {
   return [
-    `Pool token for ${o.slug}: one fine-grained PAT for that repository (Administration read/write, Actions read, Variables read/write, Metadata read), set on dapyllil with infra/ci-runner/install.sh --set-token ${o.name} while the pool is idle, then restart bc-ci-runner. Until then its CI runs hosted.`,
-    `Review secret for ${o.slug}: CLAUDE_CODE_OAUTH_TOKEN (from claude setup-token). The Claude review cannot run without it, so ship-bot will not merge there.`,
-    o.isPrivate
-      ? `Ship-bot row for ${o.slug}: once the ops pull request has merged, apply it from the tools-main worktree: node ~/.ship-bot/app/patch-config.mjs ~/Developer/gorfednet/ops/.claude/worktrees/tools-main/control/ship-bot-patches/${patchFile}`
-      : `Ship-bot row for ${o.slug}: apply ship-bot/patches/${patchFile} with patch-config.mjs once this pull request has merged and install.sh has copied it.`,
-    `Fleet-status read for ${o.slug}: if FLEET_READ_TOKEN is limited to selected repositories, add this one, or STATUS.md lists it as unavailable.`,
+    `Pool App for ${o.slug}: add it to the gorfednet-ci-runners App's repository access (github.com/organizations/gorfednet/settings/installations, Configure, Repository access). The App is installed for selected repositories, so the pool skips a repository until it is added.`,
+    `Review secret for ${o.slug}: gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${o.slug} (it prompts; the value is the fleet's token from claude setup-token). The Claude review cannot run without it, so ship-bot will not merge there.`,
+    ...(o.isPrivate
+      ? [`Privacy guard for ${o.slug}: add ${o.name} to the PRIVATE_REPOS secret on gorfednet/.github, both the Actions and the Dependabot copy, or its CI guard won't refuse the name there. Only the push guard on this Mac, which reads the live list, covers it until then.`]
+      : [`Fleet-status read for ${o.slug}: if FLEET_READ_TOKEN is limited to selected repositories, add this one, or STATUS.md lists it as unavailable.`]),
     ...(o.opsDir ? [`Herdr job ${o.jobId}: open ${join(o.sourceRoot, o.dir)} once in Claude Code so the folder is trusted, or the job parks at the trust dialog.`] : []),
+  ]
+}
+
+/** The lines for Desk (row 1.500: applying a ship-bot patch and pool installs are Desk's). */
+export function deskLines(o, patchFile) {
+  const live = `then node ~/.ship-bot/app/ship-bot.mjs --set-repo-live ${o.slug} true, since the row ships live: false`
+  return [
+    `Pool for ${o.slug}: a \`pool\` and a \`playwright\` row in ops infra/ci-runner/pools.conf with a label of its own, HEAVY_RUNS_ON ["self-hosted","linux","<label>"] on the repository, then a pool install of the ops merge (bc-ci-pool-install).`,
+    o.isPrivate
+      ? `Ship-bot row for ${o.slug}: once the ops pull request has merged, node ~/.ship-bot/app/patch-config.mjs ~/Developer/gorfednet/ops/.claude/worktrees/tools-main/control/ship-bot-patches/${patchFile}, ${live}.`
+      : `Ship-bot row for ${o.slug}: apply ship-bot/patches/${patchFile} with patch-config.mjs once this pull request has merged and install.sh has copied it, ${live}.`,
+    ...(o.isPrivate ? [`STATUS.md: fleet-status reads only this repository's public registers, so ${o.slug} won't appear there, as for the other private repositories registered through ops patches.`] : []),
   ]
 }
 
 /**
  * The two labels ship-bot reads on a pull request. A new repository has neither,
- * so sessions couldn't label its first merge (21 November 2026). `--force`
- * makes each command safe to run again.
+ * so sessions couldn't label its first merge (21 November 2026). No `--force`:
+ * the settings deny list refuses `gh label create` with it (it would overwrite a
+ * label someone edited), and a second run only fails with "already exists".
  */
 export const SHIP_BOT_LABELS = [
   { name: READY_LABEL, color: '0e8a16', description: 'Gates passed: ship-bot merges this pull request' },
@@ -153,7 +166,7 @@ export const SHIP_BOT_LABELS = [
 ]
 
 export function labelCommands(o) {
-  return SHIP_BOT_LABELS.map((l) => `gh label create ${l.name} --repo ${o.slug} --color ${l.color} --description "${l.description}" --force`)
+  return SHIP_BOT_LABELS.map((l) => `gh label create ${l.name} --repo ${o.slug} --color ${l.color} --description "${l.description}"`)
 }
 
 /** Plan every write. Returns { writes: [{path, content, kind}], kept: [path], problems }. */
@@ -213,7 +226,11 @@ export function plan(o) {
   const note = o.isPrivate
     ? `Plan row ${o.row}: registers ${o.slug} (scripts/register-repo.mjs). A private repository, so the row lives here and not in the public .github's config.example.json.`
     : `Plan row ${o.row}: registers ${o.slug} (scripts/register-repo.mjs). Adds the row config.example.json gained in the same pull request.`
+  // A new repository has no merged pull request, so ship-bot's --check-patch (row 1.181)
+  // would refuse every expected check at apply. Registering is the decision that they
+  // may be unseen.
   const patch = { label, note, add: [row] }
+  if (row.expectedChecks?.length) patch.allowUnseen = { [o.slug]: [...row.expectedChecks] }
   let patchPath = join(o.githubDir, 'ship-bot/patches', patchFile)
   if (o.isPrivate) {
     const dir = join(o.opsDir ?? '', 'control/ship-bot-patches')
@@ -289,8 +306,10 @@ export function main(argv) {
   }
   console.log(`\nFor the session, once ${opts.slug} exists on GitHub (ship-bot needs both labels):`)
   for (const c of labelCommands(opts)) console.log(`- ${c}`)
+  console.log('\nFor Desk:')
+  for (const line of deskLines(opts, patchFile)) console.log(`- ${line}`)
   console.log('\nFor the owner, when each is his next step:')
-  for (const line of ownerLines(opts, patchFile)) console.log(`- ${line}`)
+  for (const line of ownerLines(opts)) console.log(`- ${line}`)
   return 0
 }
 
