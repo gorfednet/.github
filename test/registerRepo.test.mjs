@@ -30,12 +30,13 @@ function sandbox() {
   mkdirSync(join(ops, 'hosts/gorfpael/herdr/jobs'), { recursive: true })
   mkdirSync(join(ops, 'hosts/gorfpael/herdr/bin'), { recursive: true })
   writeFileSync(join(ops, 'hosts/gorfpael/herdr/bin/herdr-spaces'), 'SPACES=(\n  "Sites|gorfed.net ssatcy.com"\n  "Infra|ops gorfednet.github broadcast"\n)\n')
+  mkdirSync(join(ops, 'control/ship-bot-patches'), { recursive: true })
   return { root, gh, repo, ops }
 }
 
 const args = (s, extra = []) => ['--slug', 'gorfednet/new-thing', '--repo-dir', s.repo, '--ops-dir', s.ops, '--github-dir', s.gh,
   '--archetype', 'tool', '--tier', '1', '--monitor-class', 'tool', '--summary', 'A scratch repository.', '--priority', '1',
-  '--date', '2026-11-13', '--source-root', '/src', ...extra]
+  '--date', '2026-11-13', '--source-root', '/src', '--visibility', 'public', ...extra]
 const run = (s, extra) => execFileSync(process.execPath, [SCRIPT, ...args(s, extra)], { encoding: 'utf8', stdio: 'pipe' })
 
 describe('register-repo', () => {
@@ -137,10 +138,51 @@ describe('register-repo', () => {
   })
 
   it('rejects bad options before planning anything', () => {
-    assert.deepEqual(resolveOptions({ slug: 'nope', tier: 0, archetype: 'x', monitorClass: 'y', mode: 'deploy', priority: 9 }).problems.length, 8)
-    const { opts } = resolveOptions({ slug: 'gorfednet/A-very-long.repository.name.here', tier: 1, archetype: 'tool', monitorClass: 'tool', summary: 's', repoDir: '/x' })
+    assert.deepEqual(resolveOptions({ slug: 'nope', tier: 0, archetype: 'x', monitorClass: 'y', mode: 'deploy', priority: 9 }).problems.length, 9)
+    const { opts } = resolveOptions({ slug: 'gorfednet/A-very-long.repository.name.here', tier: 1, archetype: 'tool', monitorClass: 'tool', summary: 's', repoDir: '/x', visibility: 'public' })
     assert.match(opts.jobId, /^[a-z0-9_-]{1,32}$/)
     assert.equal(herdrJob(opts).id, opts.jobId)
+  })
+
+  // Row 10.6 (21 December 2026): a private registration was written into this public
+  // repository, whose privacy guard refuses the name. --visibility has no default.
+  it('refuses to run without --visibility, and writes nothing', () => {
+    const s = sandbox()
+    const before = readFileSync(join(s.gh, 'fleet.json'), 'utf8')
+    const r = spawnSync(process.execPath, [SCRIPT, ...args(s).filter((a, i, all) => a !== '--visibility' && all[i - 1] !== '--visibility')], { encoding: 'utf8' })
+    assert.equal(r.status, 64)
+    assert.match(r.stderr, /--visibility: public or private/)
+    assert.equal(readFileSync(join(s.gh, 'fleet.json'), 'utf8'), before)
+    assert.equal(existsSync(join(s.repo, 'REVIEW.md')), false)
+  })
+
+  it('refuses a private repository with no --ops-dir', () => {
+    const { problems } = resolveOptions({ slug: 'gorfednet/new-thing', repoDir: '/x', archetype: 'tool', tier: 1, monitorClass: 'tool', summary: 's', visibility: 'private' })
+    assert.match(problems.join('\n'), /--ops-dir: required for a private repository/)
+  })
+
+  it('writes nothing to this repository for a private one, and puts its ship-bot patch in ops', () => {
+    const s = sandbox()
+    const watched = ['fleet.json', 'FLEET.md', 'ship-bot/config.example.json']
+    const before = Object.fromEntries(watched.map((f) => [f, readFileSync(join(s.gh, f), 'utf8')]))
+    const patchesBefore = execFileSync('ls', [join(s.gh, 'ship-bot/patches')], { encoding: 'utf8' })
+    const out = run(s, ['--visibility', 'private', '--row', '10.6'])
+    for (const f of watched) assert.equal(readFileSync(join(s.gh, f), 'utf8'), before[f], f)
+    assert.equal(execFileSync('ls', [join(s.gh, 'ship-bot/patches')], { encoding: 'utf8' }), patchesBefore)
+    assert.doesNotMatch(out, /plan-ranking\.json must place/)
+    assert.match(out, /private, so nothing was written to gorfednet\/\.github/)
+    // The patch is in ops, names the row, and adds a valid row to a live config without it.
+    const patch = readJson(join(s.ops, 'control/ship-bot-patches/2026-11-13-register-new-thing.json'))
+    assert.match(patch.note, /^Plan row 10\.6: .*private repository/)
+    const example = readJson(join(s.gh, 'ship-bot/config.example.json'))
+    const live = { ...example, repos: [...example.repos] }
+    assert.deepEqual(applyPatch(live, patch).problems, [])
+    assert.deepEqual(validateConfig(live), [])
+    assert.equal(live.repos.at(-1).slug, 'gorfednet/new-thing')
+    assert.match(out, /tools-main\/control\/ship-bot-patches\/2026-11-13-register-new-thing\.json/)
+    // The new repository and Herdr get the same files as a public one.
+    for (const f of ['.github/workflows/claude-review.yml', 'REVIEW.md', 'CLAUDE.md', 'docs/backlog.json']) assert.ok(existsSync(join(s.repo, f)), f)
+    assert.ok(existsSync(join(s.ops, 'hosts/gorfpael/herdr/jobs/reg-new-thing-triage.json')))
   })
 
   it('stops when herdr-spaces has no such space', () => {
