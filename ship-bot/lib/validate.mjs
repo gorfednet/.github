@@ -10,7 +10,7 @@
  * else, so it runs the same in dry, observe and live.
  */
 import { READY_LABEL } from './config.mjs'
-import { latestPerContext, latestPerName } from './gates.mjs'
+import { EXTRA_BASES, latestPerContext, latestPerName } from './gates.mjs'
 
 export const VALIDATE_SAMPLE = 3
 /** --check-patch reads this many merged PRs (listed by last update, default base branch only) and keeps the newest VALIDATE_SAMPLE by merge date. */
@@ -35,9 +35,13 @@ export async function validateExpectedChecks({ config, github, repoNames, select
       // A repository that runs its full gate only after the ready label is
       // sampled on labelled pull requests alone: an unlabelled merge (a
       // dependency bot's, or a hand merge) never ran the tier the bot waits for.
+      // Only merges into the default branch: one into an extra base (gates.mjs EXTRA_BASES, ops desk-log) runs none of the row's checks.
+      const hasExtra = Object.hasOwn(EXTRA_BASES, repo.slug.toLowerCase())
+      const base = hasExtra ? (await github.getRepo(repo.slug))?.default_branch : undefined
+      if (hasExtra && !base) throw new Error('GitHub did not report a default branch')
       const pulls = repo.requireChecksAfterLabel
-        ? await github.listMergedPulls(repo.slug, sample, READY_LABEL)
-        : await github.listMergedPulls(repo.slug, sample)
+        ? await github.listMergedPulls(repo.slug, sample, READY_LABEL, base)
+        : await github.listMergedPulls(repo.slug, sample, undefined, base)
       if (pulls.length === 0) {
         result.error = 'no merged pull request to sample'
         continue

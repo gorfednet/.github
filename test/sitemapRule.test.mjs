@@ -112,6 +112,7 @@ function runStep({ extraRobots, inputs = {} }) {
       'inputs.sitemap-files': '',
       'inputs.sitemap-allow-thin': '',
       'inputs.sitemap-min-words': '',
+      'inputs.sitemap-slashless-dirs': '',
       ...inputs,
     })) {
       script = script.replaceAll(`\${{ ${key} }}`, value)

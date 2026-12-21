@@ -45,6 +45,7 @@ import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
 import { parseGitHubSlug } from './lib/githubSlug.mjs'
+import { PUSH_THROUGH_HOOKS, gitSpawn, subcommand } from './lib/gitNet.mjs'
 import { keepMap } from './branch-sweep-propose.mjs'
 import { isMain } from './lib/isMain.mjs'
 
@@ -53,8 +54,11 @@ const PROTECTED_BRANCHES = new Set(['main', 'master', 'status', 'desk-log', 'gat
 /** Ignored paths a worktree may hold that are safe to delete with it. Anything else ignored keeps the worktree. */
 const DISPOSABLE = new Set(['node_modules', '.DS_Store'])
 
+// A call that reaches origin runs through git-net (row 1.511): bounded and retried, and one that gives up fails tryGit.
+// A push gets the room a repository's own pre-push hook needs.
 function git(dir, ...args) {
-  return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  const argv = ['-C', dir, ...args]
+  return execFileSync(...gitSpawn(argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, subcommand(argv) === 'push' ? PUSH_THROUGH_HOOKS : {})).trim()
 }
 
 function tryGit(dir, ...args) {

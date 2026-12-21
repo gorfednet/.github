@@ -34,6 +34,41 @@ export function lastWeeklyReset(now, zone = 'America/Toronto') {
   return at(back)
 }
 
+/** The first weekly reset strictly after `now`: the next Friday 05:00 America/Toronto, from the time-zone database. */
+export function nextWeeklyReset(now, zone = 'America/Toronto') {
+  // A week after the last reset, plus 12 hours: far enough past any DST shift to land on the next Friday and read back its 05:00.
+  return lastWeeklyReset(lastWeeklyReset(now, zone) + 7 * 24 * 3600 * 1000 + 12 * 3600 * 1000, zone)
+}
+
+/**
+ * Row 1.576: the owner's weekly usage target. `text` is the content of the one override file (`~/.desk/limits.json`, `{ "holdUsagePct": 97, "until": "<ISO>" }`),
+ * `file` is { text, mtimeMs }, null when missing, undefined when unreadable. It moves the hold line only while now < until; `until` defaults to, and is capped at,
+ * the first Friday 05:00 America/Toronto reset after the file was written. Anything else (expired, unparseable, not a number in 50..100, no readable until) keeps the default and says why. Never raises the hold on an error.
+ */
+export function resolveHold(file, now, base = THRESHOLDS.holdUsagePct) {
+  // `file` is { text, mtimeMs } or null (missing) or undefined (unreadable). The file's mtime is when the owner set it: the week it covers is that one, so a file with no `until` lapses at the first refill after it was written, never rolling on.
+  const text = file === null || file === undefined ? file : file.text
+  const setAt = file?.mtimeMs
+  const dflt = (why) => ({ holdUsagePct: base, holdUsagePctSource: `default: ${why}`, holdUsagePctUntil: null })
+  if (text === null) return dflt('no override file')
+  if (text === undefined) return dflt('override file unreadable')
+  let o
+  try { o = JSON.parse(text) } catch { return dflt('override file is not valid JSON') }
+  const pct = o?.holdUsagePct
+  if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 50 || pct > 100) return dflt('override holdUsagePct is not a number from 50 to 100')
+  if (!Number.isFinite(setAt)) return dflt('override file time unreadable')
+  if (setAt > now + USAGE_MAX_FUTURE_MS) return dflt('override file is dated in the future')
+  const reset = nextWeeklyReset(Math.min(setAt, now))
+  let until = reset
+  if (o.until !== undefined) {
+    const u = typeof o.until === 'string' ? Date.parse(o.until) : NaN
+    if (!Number.isFinite(u)) return dflt('override until is not a readable time')
+    until = Math.min(u, reset)
+  }
+  if (now >= until) return dflt(until === reset ? 'override lapsed at its refill' : 'override expired')
+  return { holdUsagePct: pct, holdUsagePctSource: 'override file', holdUsagePctUntil: new Date(until).toISOString() }
+}
+
 /**
  * Whether a reading still counts. Usage only rises within a week, so a reading at or over the hold line taken after the last reset stays
  * valid at any age (Herdr skips refreshes while its hold file exists). A reading under the line keeps the 2-hour rule. Future-dated: unknown.
@@ -47,15 +82,20 @@ export function usageReadingState(pct, at, now, holdPct = THRESHOLDS.holdUsagePc
 
 // Row 1.291 (5 December 2026): maxWorking 5 to 12 matches Desk's ceiling of 12 (brief.md); in 48 h of readings it never passed 4, so 5 was never the limit.
 // maxBuilders 2 to 3 matches Desk's 3 starts a pass: it was the limit that bound (freeSlots 2 in 109 of 189 samples).
-export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 12, maxBuilders: 3, atMacCeiling: 10, perPassStarts: 3, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
+// Row 1.355: Desk's token points live here too. deskRotateTokens is where Desk rotates on a turn of any kind, deskLeavingTokens where it
+// rotates on a "leaving the Mac" turn, deskHoldTokens where context-cap.py holds its new work. A change to any of them is this one line.
+export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 12, maxBuilders: 3, atMacCeiling: 10, perPassStarts: 3, deskRotateTokens: 220_000, deskLeavingTokens: 210_000, deskHoldTokens: 300_000, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
 
 /**
  * Row 1.300: Desk's ceilings live here once and ship in capacity.json as `limits`. maxWorking is the ceiling with the owner away,
  * atMacCeiling the one while he is at the Mac, maxBuilders the free slots one reading offers, perPassStarts the starts one Desk pass makes.
- * brief.md, the dispatcher, desk-pass and the rules name this file and never a number. A reader that finds no `limits` treats the limit as unknown.
+ * Row 1.355 adds Desk's token points: deskRotateTokens, deskLeavingTokens and deskHoldTokens (THRESHOLDS above).
+ * brief.md, the dispatcher, desk-pass, the rules, the skills and context-cap.py name this file and never a number. A reader that finds no
+ * `limits`, or not the key it needs, treats the limit as unknown.
  */
+export const LIMIT_KEYS = ['holdUsagePct', 'maxWorking', 'maxBuilders', 'atMacCeiling', 'perPassStarts', 'deskRotateTokens', 'deskLeavingTokens', 'deskHoldTokens']
 export function limits(t = THRESHOLDS) {
-  return { maxWorking: t.maxWorking, maxBuilders: t.maxBuilders, atMacCeiling: t.atMacCeiling, perPassStarts: t.perPassStarts }
+  return Object.fromEntries(LIMIT_KEYS.map((k) => [k, t[k]]))
 }
 
 /**
@@ -67,7 +107,7 @@ export function limits(t = THRESHOLDS) {
  * figure could not be read (`backup` falsy, `idlePct` not a finite number), the load rule applies: fail closed.
  */
 export function classify({ load1, cores, freeGb, working, backup = null, idlePct = null, weeklyUsage = null }, t = THRESHOLDS) {
-  // Weekly usage at the limit stops new starts whatever the machine load. Not a finite number (unknown): today's rules apply.
+  // Weekly usage at the limit stops new starts whatever the machine load. Not a finite number (unknown): today's rules apply here; run() holds instead while the target is raised.
   if (typeof weeklyUsage === 'number' && Number.isFinite(weeklyUsage) && weeklyUsage >= t.holdUsagePct) {
     return { state: 'hold', freeSlots: 0, reason: `weekly usage at ${weeklyUsage}%, at or over ${t.holdUsagePct}%` }
   }
@@ -84,9 +124,9 @@ export function classify({ load1, cores, freeGb, working, backup = null, idlePct
 
 /**
  * Weekly usage percent from the Herdr state file (`usage.pct`, the source scripts/lib/usageAlert.mjs reads), or null with a reason.
- * Only a finite number from 0 to 1000 with a usable `usage.at` counts (see usageReadingState: a 90+ reading stays valid after the last Friday 05:00 ET reset, a lower one for 2 hours); a missing file, bad JSON or any other value is unknown, never a guess.
+ * Only a finite number from 0 to 1000 with a usable `usage.at` counts (see usageReadingState: a reading at or over the hold line stays valid after the last Friday 05:00 ET reset, a lower one for 2 hours); a missing file, bad JSON or any other value is unknown, never a guess.
  */
-export function readWeeklyUsage(statePath, readFile = (p) => fs.readFileSync(p, 'utf8'), { now = Date.now() } = {}) {
+export function readWeeklyUsage(statePath, readFile = (p) => fs.readFileSync(p, 'utf8'), { now = Date.now(), holdPct = THRESHOLDS.holdUsagePct } = {}) {
   let usage
   try { usage = JSON.parse(readFile(statePath))?.usage } catch { return { pct: null, reason: 'usage source unreadable' } }
   const pct = usage?.pct
@@ -94,7 +134,7 @@ export function readWeeklyUsage(statePath, readFile = (p) => fs.readFileSync(p, 
   // Age comes from usage.at (epoch ms or ISO text) only. The file's mtime says nothing: the reconciler rewrites the file on every job change.
   let at = typeof usage.at === 'number' ? usage.at : typeof usage.at === 'string' ? Date.parse(usage.at) : NaN
   if (!Number.isFinite(at)) return { pct: null, reason: 'no-timestamp' }
-  const bad = usageReadingState(pct, at, now)
+  const bad = usageReadingState(pct, at, now, holdPct)
   if (bad) return { pct: null, reason: bad }
   return { pct, reason: null, at }
 }
@@ -194,11 +234,11 @@ export function countWorking(root, now, windowMs = THRESHOLDS.workingWindowMs) {
 /** The file left behind by a failed run: unknown, but still remembering what the owner was last told. */
 export function errorRecord(lastPushedState, err, now, prev = null) {
   // Carry the last good usage reading through a failed run, or the next run has nothing to keep and the brake fails open.
-  const usage = typeof prev?.weeklyUsage === 'number' && Number.isFinite(prev.weeklyUsage) && usageReadingState(prev.weeklyUsage, prev.weeklyUsageAt, now) === null
+  const usage = typeof prev?.weeklyUsage === 'number' && Number.isFinite(prev.weeklyUsage) && usageReadingState(prev.weeklyUsage, prev.weeklyUsageAt, now, 50) === null // the lowest target allowed: the next run judges it again against the line then in force
     ? { weeklyUsage: prev.weeklyUsage, weeklyUsageAt: prev.weeklyUsageAt } : {}
   // The pool memo too, or the next good run would say again what the owner was already told.
   const pool = prev?.pool ? { pool: prev.pool } : {}
-  return { state: 'unknown', freeSlots: 0, limits: limits(), lastPushedState, error: String(err.message).slice(0, 200), ...usage, ...pool, at: new Date(now).toISOString() }
+  return { state: 'unknown', freeSlots: 0, limits: { ...limits(), holdUsagePctSource: 'default: failed run', holdUsagePctUntil: null }, lastPushedState, error: String(err.message).slice(0, 200), ...usage, ...pool, at: new Date(now).toISOString() }
 }
 
 export function message({ state, freeSlots, queued, reason }) {
@@ -217,16 +257,23 @@ export async function run(deps) {
   // With the split sources, read each once; `working` is their sum (either unknown makes it unknown).
   const split = deps.workingApp ? { workingApp: deps.workingApp(), workingHerdr: deps.workingHerdr() } : {}
   const inputs = { ...read(), working: deps.workingApp ? addWorking(split.workingApp, split.workingHerdr) : deps.working(), ...split }
-  let usage = deps.usage ? deps.usage() : { pct: null, reason: 'no usage source configured' }
+  // Row 1.576: the owner's weekly target, read first: reading validity and the hold use the same line. A dep that throws is an unreadable file (fail closed: the default).
+  let holdFile
+  try { holdFile = deps.holdOverride ? deps.holdOverride() : null } catch { holdFile = undefined }
+  const hold = resolveHold(holdFile, now)
+  const t = { ...THRESHOLDS, holdUsagePct: hold.holdUsagePct }
+  let usage = deps.usage ? deps.usage(hold.holdUsagePct) : { pct: null, reason: 'no usage source configured' }
   const prev = readPrevious()
   // Herdr writes pct null with a fresh `at` on a failed probe. Keep the last known reading while it is still valid, so one bad probe at 93% cannot read as headroom.
-  if (usage.pct == null && typeof prev?.weeklyUsage === 'number' && Number.isFinite(prev.weeklyUsage) && usageReadingState(prev.weeklyUsage, prev.weeklyUsageAt, now) === null) {
+  if (usage.pct == null && typeof prev?.weeklyUsage === 'number' && Number.isFinite(prev.weeklyUsage) && usageReadingState(prev.weeklyUsage, prev.weeklyUsageAt, now, hold.holdUsagePct) === null) {
     usage = { pct: prev.weeklyUsage, at: prev.weeklyUsageAt, reason: null, kept: true }
   }
   const weeklyUsage = usage.pct ?? null
-  const { state, freeSlots, reason } = classify({ ...inputs, weeklyUsage })
+  let { state, freeSlots, reason } = classify({ ...inputs, weeklyUsage }, t)
+  // A raised line is only safe while usage is visible: unknown usage under it holds, never reads headroom.
+  if (hold.holdUsagePct > THRESHOLDS.holdUsagePct && weeklyUsage === null) { state = 'hold'; freeSlots = 0; reason = `weekly usage unknown while the target is ${hold.holdUsagePct}%` }
   const queued = deps.queue()
-  const out = { state, freeSlots, limits: limits(), load1: inputs.load1, cores: inputs.cores, freeGb: Number(inputs.freeGb.toFixed(2)), backup: inputs.backup ?? null, idlePct: inputs.idlePct ?? null, working: inputs.working, ...(deps.workingApp ? { workingApp: inputs.workingApp, workingHerdr: inputs.workingHerdr } : {}), sessionsKnown: inputs.working !== null, poolQueue: queued, weeklyUsage, weeklyUsageAt: weeklyUsage === null ? null : usage.at ?? null, weeklyUsageReason: weeklyUsage === null ? usage.reason ?? 'unknown' : usage.kept ? 'kept: last reading, the new one was unusable' : null, ...(reason ? { reason } : {}), at: new Date(now).toISOString() }
+  const out = { state, freeSlots, limits: { ...limits(t), holdUsagePctSource: hold.holdUsagePctSource, holdUsagePctUntil: hold.holdUsagePctUntil }, load1: inputs.load1, cores: inputs.cores, freeGb: Number(inputs.freeGb.toFixed(2)), backup: inputs.backup ?? null, idlePct: inputs.idlePct ?? null, working: inputs.working, ...(deps.workingApp ? { workingApp: inputs.workingApp, workingHerdr: inputs.workingHerdr } : {}), sessionsKnown: inputs.working !== null, poolQueue: queued, weeklyUsage, weeklyUsageAt: weeklyUsage === null ? null : usage.at ?? null, weeklyUsageReason: weeklyUsage === null ? usage.reason ?? 'unknown' : usage.kept ? 'kept: last reading, the new one was unusable' : null, ...(reason ? { reason } : {}), at: new Date(now).toISOString() }
   // Compare with the last state a push actually reached, so a failed POST is retried next run.
   let lastPushed = prev && 'lastPushedState' in prev ? prev.lastPushedState : (prev?.state ?? null)
   const text = message({ state, freeSlots, queued, reason })
@@ -277,7 +324,7 @@ export async function loadHelpers(here = path.dirname(fileURLToPath(import.meta.
   // The installed-tools check is the one helper that may fail to load: a broken import of it must never cost the dead-man ping,
   // so it is isolated and logged, and the run goes on without it (plan row 1.18).
   const safe = async (installed, repo) => {
-    try { return await pick(installed, repo) } catch (cause) { console.error(`capacity: ${installed} failed to load: ${String(cause?.message ?? cause).split('\n')[0]}`); return null }
+    try { return await pick(installed, repo) } catch (cause) { console.error(stamped(`capacity: ${installed} failed to load: ${String(cause?.message ?? cause).split('\n')[0]}`)); return null }
   }
   return { heartbeat: await pick('lib/heartbeat.mjs', '../ship-bot/lib/heartbeat.mjs'), usage: await pick('lib/usageAlert.mjs', '../scripts/lib/usageAlert.mjs'), drift: await safe('lib/installedDrift.mjs', '../scripts/lib/installedDrift.mjs') }
 }
@@ -336,7 +383,9 @@ export function productionDeps({ home, pushOps, helpers = null, now = Date.now()
       freeGb: parseVmStat(execFileSync('vm_stat').toString()),
       ...(exec ? backupInputs(exec) : backupInputs()),
     }),
-    usage: () => readWeeklyUsage(path.join(home, '.herdr-jobs', 'state.json'), undefined, { now }),
+    usage: (holdPct) => readWeeklyUsage(path.join(home, '.herdr-jobs', 'state.json'), undefined, { now, holdPct }),
+    // Row 1.576: ~/.desk/limits.json as { text, mtimeMs }, null when missing, undefined when unreadable.
+    holdOverride: () => { try { const f = path.join(home, '.desk', 'limits.json'); return { text: fs.readFileSync(f, 'utf8'), mtimeMs: fs.statSync(f).mtimeMs } } catch (e) { return e?.code === 'ENOENT' ? null : undefined } },
     workingApp: () => (fs.existsSync(sessions) ? countWorking(sessions, now) : null),
     // launchd's PATH has no hc: an absolute path, overridable with HC (the test stub). A failed or non-JSON read is unknown, never zero.
     workingHerdr: () => {
@@ -358,6 +407,31 @@ export function productionDeps({ home, pushOps, helpers = null, now = Date.now()
   return deps
 }
 
+/** What a failed ntfy fetch says: the error name, its message and its cause's code (undici hides ECONNREFUSED, ENOTFOUND, a timeout, a TLS fault there), never the request. */
+export function ntfyErrorText(e, secrets = []) {
+  const parts = [e?.name ?? 'Error']
+  if (e?.message) parts.push(String(e.message).split('\n')[0])
+  const c = e?.cause
+  if (c) parts.push(`cause ${[c.code, c.name !== e?.name ? c.name : null, c.message && c.message !== e?.message ? String(c.message).split('\n')[0] : null].filter(Boolean).join(' ') || 'unknown'}`)
+  let text = parts.join(': ').replace(/\bBearer\s+\S+/g, 'Bearer [REDACTED]')
+  for (const v of secrets) if (v) text = text.split(v).join('[REDACTED]')
+  return text
+}
+
+/** One stderr line for a capacity failure, led by its ISO time (a log line with no time can't be matched to a run). */
+export function stamped(text, now = () => new Date()) { return `${now().toISOString()} ${text}` }
+
+/** The box's own ntfy topic; resolves false on a failure and says why (time, HTTP status or error cause code), undefined on success. */
+export async function opsPush(text, { tokenFile, fetchImpl = fetch, readFile = (f) => fs.readFileSync(f, 'utf8'), err = console.error, now = () => new Date() }) {
+  const headers = { Title: 'capacity', 'User-Agent': 'gorfednet-capacity' }
+  let token = ''
+  try { const t = readFile(tokenFile).trim(); token = t; if (t) headers.Authorization = `Bearer ${t}` } catch { /* no token file: topic may refuse */ }
+  try {
+    const res = await fetchImpl('https://ntfy.gorfed.net/ops-report', { method: 'POST', headers, body: text, signal: AbortSignal.timeout(15000) })
+    if (!res.ok) { err(stamped(`capacity: ntfy answered HTTP ${res.status}`, now)); return false }
+  } catch (e) { err(stamped(`capacity: ntfy failed: ${ntfyErrorText(e, [token])}`, now)); return false }
+}
+
 async function main() {
   const home = os.homedir()
   const cfgFile = path.join(home, '.ship-bot', 'ntfy.token')
@@ -367,14 +441,7 @@ async function main() {
   const done = await afterRun({ helpers, home, pushOps })
   console.log(JSON.stringify(done))
 
-  async function pushOps(text) {
-      const headers = { Title: 'capacity', 'User-Agent': 'gorfednet-capacity' }
-      try { const t = fs.readFileSync(cfgFile, 'utf8').trim(); if (t) headers.Authorization = `Bearer ${t}` } catch { /* no token file: topic may refuse */ }
-      try {
-        const res = await fetch('https://ntfy.gorfed.net/ops-report', { method: 'POST', headers, body: text, signal: AbortSignal.timeout(15000) })
-        if (!res.ok) { console.error(`capacity: ntfy answered HTTP ${res.status}`); return false }
-      } catch (e) { console.error(`capacity: ntfy failed: ${e.name}`); return false }
-  }
+  function pushOps(text) { return opsPush(text, { tokenFile: cfgFile }) }
 }
 
 // Same approach as ship-bot/lib/isMain.mjs, inlined so the installed copy needs only its two helpers.
@@ -382,14 +449,16 @@ function isMain(url) {
   try { return fs.realpathSync(fileURLToPath(url)) === fs.realpathSync(process.argv[1]) } catch { return false }
 }
 if (isMain(import.meta.url)) main().catch((e) => {
-    console.error(e)
+    console.error(stamped('capacity: failed'), e)
     // Leave a file Desk can't mistake for a healthy one.
     try {
       const f = path.join(os.homedir(), '.desk', 'capacity.json')
       fs.mkdirSync(path.dirname(f), { recursive: true })
       let prev = null // keep what the owner was last told, so recovery does not repeat it, and the last good usage reading
       try { prev = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { /* none */ }
-      fs.writeFileSync(f, JSON.stringify(errorRecord(prev?.lastPushedState ?? null, e, Date.now(), prev), null, 2) + '\n')
+      // tmp and rename, as the main path does: a reader mid-write (context-cap.py, row 1.355) must never see half a file.
+      fs.writeFileSync(f + '.tmp', JSON.stringify(errorRecord(prev?.lastPushedState ?? null, e, Date.now(), prev), null, 2) + '\n')
+      fs.renameSync(f + '.tmp', f)
     } catch { /* nothing more to do */ }
     // A failed run tells the dead-man service at once instead of waiting out the grace period.
     loadHelpers().then((h) => h.heartbeat?.ping('capacity', { ok: false })).catch(() => {}).finally(() => process.exit(1))

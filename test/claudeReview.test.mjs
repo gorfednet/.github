@@ -721,6 +721,37 @@ describe('a pull request from a fork is never reviewed', () => {
   })
 })
 
+describe('the trigger accepts a `claude review` comment from the ship-bot App by its exact login (plan row 1.492)', () => {
+  // The clause used to read only vars.SHIP_BOT_LOGIN, which nothing set: gorfednet is a user account, with no organisation
+  // variables, so ship-bot's requests on drafts and Dependabot bumps started no review. Its App comments as this login.
+  const conditionOf = (text) => {
+    const at = text.indexOf('\n  trigger:\n')
+    const body = text.slice(at, text.indexOf('\n    runs-on:', at))
+    assert.match(body, /if: >-/, 'the slice is the trigger job condition')
+    return body
+  }
+  const botLogins = (text) => [...conditionOf(text).matchAll(/github\.event\.comment\.user\.login == '([^']+)'/g)].map((m) => m[1])
+  const LINE = /^\s+\(github\.event\.comment\.user\.type == 'Bot' && github\.event\.comment\.user\.login == 'gorfednet-ship-bot\[bot\]'\)/m
+
+  it('without the clause no literal bot login is accepted (the workflow as it was before the fix)', () => {
+    const before = workflow.replace(LINE, '')
+    assert.notEqual(before, workflow, 'the clause was present to remove')
+    assert.deepEqual(botLogins(before), [])
+  })
+
+  it('names one exact login, the same App allowed_bots lets act, and only with type Bot', () => {
+    assert.deepEqual(botLogins(workflow), ['gorfednet-ship-bot[bot]'])
+    assert.match(conditionOf(workflow), /github\.event\.comment\.user\.type == 'Bot' && github\.event\.comment\.user\.login == 'gorfednet-ship-bot\[bot\]'/)
+    assert.equal(/^\s+allowed_bots: (.*)$/m.exec(workflow)?.[1]?.trim(), 'gorfednet-ship-bot')
+  })
+
+  it('matches no login by pattern or by variable: no startsWith, endsWith or contains on a commenter login, no vars', () => {
+    assert.doesNotMatch(conditionOf(workflow), /(startsWith|endsWith|contains)\(\s*github\.event\.comment\.user\.login/)
+    assert.doesNotMatch(conditionOf(workflow), /github\.event\.comment\.user\.login == vars\./)
+    assert.doesNotMatch(conditionOf(workflow), /SHIP_BOT_LOGIN/)
+  })
+})
+
 describe('the action accepts the ship-bot App as actor, and no other bot', () => {
   // claude-code-action refuses a Bot actor that is not in `allowed_bots` ("Add bot to allowed_bots
   // list or use '*'"; ops run 43786723140, ops 105, 15 November 2026). This mirrors the action's
@@ -890,7 +921,7 @@ describe('claude-review model choice', () => {
       }
     })
     it('names each ops and .github extra by path, with a test per path', () => {
-      for (const [path, repo] of [['infra/generated/nginx.conf', 'ops'], ['hosts/web/package-lock.json', 'ops'], ['inventory-patches/generated/x.json', 'ops'], ['control/ship-bot-patches/generated/a.json', 'ops'], ['scripts/package-lock.json', 'ops'], ['templates/yarn.lock', '.github'], ['docs/claude-home/generated/a.json', '.github'], ['scripts/x.generated.mjs', '.github']]) {
+      for (const [path, repo] of [['infra/generated/nginx.conf', 'ops'], ['hosts/web/package-lock.json', 'ops'], ['inventory-patches/generated/x.json', 'ops'], ['control/ship-bot-patches/generated/a.json', 'ops'], ['scripts/package-lock.json', 'ops'], ['templates/yarn.lock', '.github'], ['docs/claude-home/generated/a.json', '.github'], ['scripts/x.generated.mjs', '.github'], ['control/phases.json', 'ops']]) {
         assert.equal(choose(`gorfednet/${repo}`, 'auto', { files: [path] }), opus, `${repo} ${path}`)
       }
     })

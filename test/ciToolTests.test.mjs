@@ -93,8 +93,8 @@ test('the ship-bot row expects tool-tests (a head whose workflow never starts is
   const row = example.repos.find((r) => r.slug === 'gorfednet/.github')
   assert.ok(row.expectedChecks.includes(job))
   assert.ok(row.expectedChecks.includes('trailers / trailers'))
-  const patch = JSON.parse(readFileSync(new URL('../ship-bot/patches/2026-12-03-tool-tests-expected-check.json', import.meta.url), 'utf8'))
-  assert.deepEqual(patch.repos['gorfednet/.github'].expectedChecks, row.expectedChecks, 'the patch replaces the whole key, so it must equal the example row')
+  const patch = JSON.parse(readFileSync(new URL('../ship-bot/patches/2026-12-11-wall-contract-expected-check.json', import.meta.url), 'utf8'))
+  assert.deepEqual(patch.repos['gorfednet/.github'].expectedChecks, row.expectedChecks, 'the newest patch for the row replaces the whole key, so it must equal the example row (the 2026-12-03 patch was the one until row 1.375)')
 })
 
 test('the workflow runs both suites, each step with !cancelled(), no paths filter', () => {

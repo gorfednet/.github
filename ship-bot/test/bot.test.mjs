@@ -1177,7 +1177,7 @@ describe('Mac banner failure log', () => {
   it('names the exit code and timeout when stderr and error are empty (26 Nov 03:41 ET)', async () => {
     const s = failing({ code: null, timedOut: true })
     await s.run()
-    assert.ok(s.logs.some((l) => /notification failed: exit none, timed out$/.test(l)), s.logs.join('\n'))
+    assert.ok(s.logs.some((l) => /notification failed: exit none, timed out after 15s$/.test(l)), s.logs.join('\n'))
   })
   it('keeps stderr beside the exit code', async () => {
     const s = failing({ code: 1, stderr: 'execution error\n' })

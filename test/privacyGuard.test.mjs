@@ -21,6 +21,8 @@ import {
   parseAllowlist,
   parseNewFiles,
   parsePrivateRepos,
+  splitNumstatPatch,
+  parseNumstat,
 } from '../scripts/privacy-guard.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -429,12 +431,34 @@ describe('privacy guard: more shapes that must fail', () => {
 
 describe('privacy guard: it fails closed rather than pass having read nothing', () => {
   it('fails with a message when PRIVATE_REPOS is unset', () => {
-    const r = guard({ after: { 'ok.md': 'clean\n' }, env: { PRIVATE_REPOS: undefined } })
+    const r = guard({ after: { 'ok.md': 'clean\n' }, env: { PRIVATE_REPOS: undefined, GITHUB_ACTOR: 'octocat' } })
     assert.equal(r.status, 2, r.out)
     assert.match(r.out, /PRIVATE_REPOS is unset or empty/)
-    // A Dependabot run sees only Dependabot secrets: the message names that store, or
-    // the next empty-secret failure on a Dependabot PR is read as a fault in the guard.
-    assert.match(r.out, /Dependabot secret PRIVATE_REPOS/)
+    // An ordinary run reads Actions secrets and leads with that store. It also names the
+    // Dependabot store, since a Dependabot pull request on this repository reads only that one.
+    assert.match(r.out, /sets PRIVATE_REPOS as an Actions secret \(Settings, Secrets and variables, Actions, Secrets\)/)
+    assert.match(r.out, /the Dependabot secret PRIVATE_REPOS \(Settings, Secrets and variables, Dependabot\)/)
+    assert.doesNotMatch(r.out, /This run is a Dependabot pull request/)
+  })
+
+  it('leads with the ordinary message for an actor that only looks like Dependabot', () => {
+    // A near miss must not switch the store named: the comparison is exact.
+    for (const actor of ['dependabot', 'x-dependabot[bot]', 'dependabot[bot]x']) {
+      const r = guard({ after: { 'ok.md': 'clean\n' }, env: { PRIVATE_REPOS: undefined, GITHUB_ACTOR: actor } })
+      assert.equal(r.status, 2, r.out)
+      assert.doesNotMatch(r.out, /This run is a Dependabot pull request/, actor)
+      assert.match(r.out, /sets PRIVATE_REPOS as an Actions secret/, actor)
+    }
+  })
+
+  it('names the Dependabot secret when the run is a Dependabot pull request', () => {
+    // The runner reads Dependabot secrets in place of Actions secrets here, so an admin who
+    // sets only the Actions secret gets this same failure again. The message leads with the store.
+    const r = guard({ after: { 'ok.md': 'clean\n' }, env: { PRIVATE_REPOS: undefined, GITHUB_ACTOR: 'dependabot[bot]' } })
+    assert.equal(r.status, 2, r.out)
+    assert.match(r.out, /PRIVATE_REPOS is unset or empty/)
+    assert.match(r.out, /This run is a Dependabot pull request, which reads Dependabot secrets and never Actions secrets/)
+    assert.match(r.out, /Dependabot secret PRIVATE_REPOS \(Settings, Secrets and variables, Dependabot\)/)
   })
 
   it('fails when PRIVATE_REPOS holds only separators', () => {
@@ -1385,6 +1409,24 @@ describe('privacy guard: checkCounts', () => {
     assert.deepEqual(checkCounts(bin('a'), [], [{ status: 'D', path: 'a' }]), [])
     assert.deepEqual(checkCounts(bin('a'), [], [{ status: 'R', similarity: 100, from: 'b', path: 'a' }]), [])
     assert.deepEqual(checkCounts(bin('a'), [{ path: 'a', line: 1, text: 'x' }], [{ status: 'M', path: 'a' }]), [])
+  })
+  it('splits one numstat -z --unified=0 read into its count and its lines (row 1.438)', () => {
+    const out = '1\t1\ta.md\0' + '2\t0\t\0old.md\0new.md\0' + '\0diff --git a/a.md b/a.md\n@@ -1 +1 @@\n-x\n+y\n'
+    const { numstat, diff } = splitNumstatPatch(out)
+    assert.deepEqual(parseNumstat(numstat), [
+      { path: 'a.md', added: 1 },
+      { path: 'new.md', added: 2 },
+    ])
+    assert.ok(diff.startsWith('diff --git a/a.md'))
+    assert.deepEqual(splitNumstatPatch(''), { numstat: '', diff: '' })
+  })
+  it('passes a file whose default-context and --unified=0 counts differ (row 1.438)', () => {
+    const fx = (n) => readFileSync(join(ROOT, 'test', 'fixtures', 'numstat-align', n), 'utf8')
+    const r = guard({ before: { 'notes/a.txt': fx('before.txt') }, after: { 'notes/a.txt': fx('after.txt') } })
+    assert.equal(r.status, 0, r.out)
+  })
+  it('refuses a split with no separator unless the output is empty', () => {
+    assert.throws(() => splitNumstatPatch('1\t1\ta.md\0'), /numstat/)
   })
   it('still throws when the parsed count and git\'s count differ', () => {
     assert.throws(() => checkCounts([{ path: 'a', added: 2 }], [{ path: 'a', line: 1, text: 'x' }], []), /git counts 2/)

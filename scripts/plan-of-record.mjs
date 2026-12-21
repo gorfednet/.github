@@ -24,6 +24,7 @@ import { join } from 'node:path'
 
 import { isMain } from '../templates/verification-kit/lib/isMain.mjs'
 import { repoList } from './fleet-status.mjs'
+import { GIT_NET } from './lib/gitNet.mjs'
 
 const CLOSED = new Set(['landed', 'declined'])
 /** Bugs before suspicions before work already in review. ops says "open" for a confirmed item. */
@@ -137,7 +138,8 @@ function readBacklog(repo, clones, fetch) {
   try {
     if (clones) {
       const dir = join(clones, repo.dir)
-      if (fetch) execFileSync('git', ['-C', dir, 'fetch', '-q', 'origin'], { stdio: 'ignore' })
+      // Bounded and retried (row 1.511); a fetch that gives up throws, and the repository reads as unreadable below.
+      if (fetch) execFileSync(GIT_NET, ['-C', dir, 'fetch', '-q', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] })
       return JSON.parse(execFileSync('git', ['-C', dir, 'show', `origin/HEAD:${path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
     }
     return JSON.parse(execFileSync('gh', ['api', '-H', 'Accept: application/vnd.github.raw', `repos/${repo.slug}/contents/${path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))

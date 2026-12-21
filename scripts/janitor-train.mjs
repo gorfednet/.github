@@ -31,6 +31,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { evaluatePull } from './lib/closing-keywords-lib.mjs'
+import { GIT_NET, PUSH_THROUGH_HOOKS, gitNetEnv } from './lib/gitNet.mjs'
 import { isMain } from './lib/isMain.mjs'
 
 export const KINDS = ['kit', 'backlog', 'drain', 'incident']
@@ -83,6 +84,10 @@ export function select(prs, repo) {
 
 const IDENT = ['-c', 'user.name=fleet-janitor', '-c', 'user.email=janitor@gorfed.net']
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+// Calls that reach origin: bounded and retried (scripts/lib/git-net, row 1.511); a call that gives up throws like git.
+const gitNet = (dir, ...args) => execFileSync(GIT_NET, ['-C', dir, ...IDENT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+// A push into a fleet repository runs its own pre-push hook first, which may take many minutes.
+const gitPush = (dir, ...args) => execFileSync(GIT_NET, ['-C', dir, ...IDENT, 'push', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitNetEnv(PUSH_THROUGH_HOOKS) }).trim()
 
 /**
  * A commit this head brings (not on origin/base) that any other origin branch also holds means
@@ -141,7 +146,7 @@ export function buildTrain({ clone, repo, prs, week = isoWeek(), base = 'main', 
   const carried = []
   if (carry.length === 0) return { branch, carried, left, head: null, applied: false }
 
-  git(clone, 'fetch', '--quiet', '--prune', 'origin')
+  gitNet(clone, 'fetch', '--quiet', '--prune', 'origin')
   const work = mkdtempSync(join(tmpdir(), 'janitor-train-'))
   const tree = join(work, 'tree')
   git(clone, 'worktree', 'add', '--quiet', '--detach', tree, `origin/${base}`)
@@ -149,7 +154,7 @@ export function buildTrain({ clone, repo, prs, week = isoWeek(), base = 'main', 
   try {
     for (const pr of carry) {
       try {
-        git(clone, 'fetch', '--quiet', 'origin', `refs/heads/${pr.headRef}`)
+        gitNet(clone, 'fetch', '--quiet', 'origin', `refs/heads/${pr.headRef}`)
       } catch (error) {
         left.push({ number: pr.number, reason: `head fetch failed: ${String(error.stderr ?? error.message).split('\n')[0]}` })
         continue
@@ -195,18 +200,18 @@ export function buildTrain({ clone, repo, prs, week = isoWeek(), base = 'main', 
     head = git(tree, 'rev-parse', 'HEAD')
     if (!apply) return { branch, carried, left, head, applied: false }
 
-    if (git(clone, 'ls-remote', '--heads', 'origin', branch) !== '') {
+    if (gitNet(clone, 'ls-remote', '--heads', 'origin', branch) !== '') {
       return { branch, carried: [], left: [...left, ...carried.map((p) => ({ number: p.number, reason: `train ${branch} already exists on origin` }))], head, applied: false }
     }
     const body = trainBody({ repo, carried, left, week })
-    git(tree, 'push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`)
+    gitPush(tree, '--quiet', 'origin', `HEAD:refs/heads/${branch}`)
     const bodyFile = join(work, 'body.md')
     writeFileSync(bodyFile, body)
     try {
       gh(['pr', 'create', '--draft', '--repo', repo, '--base', base, '--head', branch, '--title', `Housekeeping train ${week}: ${carried.length} pull requests`, '--body-file', bodyFile])
     } catch (error) {
       // No pull request: take the branch back so a rerun this week can build the train again.
-      try { git(tree, 'push', '--quiet', 'origin', `:refs/heads/${branch}`) } catch { /* nothing more to do */ }
+      try { gitPush(tree, '--quiet', 'origin', `:refs/heads/${branch}`) } catch { /* nothing more to do */ }
       throw error
     }
     for (const pr of carried) {

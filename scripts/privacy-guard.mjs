@@ -610,6 +610,20 @@ export function parseNumstat(numstatZ) {
 }
 
 /**
+ * `git diff --numstat -z --unified=0` prints the numstat records, an empty record, then the
+ * patch. Split it there: a record holds no empty field, so the first double NUL ends the numstat.
+ * An empty output is an empty diff; any other output with no separator is an error (rule 2).
+ */
+export function splitNumstatPatch(out) {
+  const i = out.indexOf('\0\0')
+  if (i === -1) {
+    if (out !== '') throw new Error('cannot split the numstat output from the patch')
+    return { numstat: '', diff: '' }
+  }
+  return { numstat: out.slice(0, i + 1), diff: out.slice(i + 2) }
+}
+
+/**
  * Check the parsed added lines against git's own count, file by file (rule 1: count what
  * ran). Returns the paths git calls binary that gave no readable lines (it does so for a
  * `-diff` attribute even with --text, for a file that only loses lines or is only
@@ -675,11 +689,12 @@ const ADDED = ['A', 'R', 'C']
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '--no-textconv', '--text', '-M']
 
-/** One diff between two revisions, read three ways and checked against git's own count. */
+/** One diff between two revisions, read in two git runs and checked against git's own count. */
 function readDiff(dir, from, to) {
   const pair = [from, to, '--']
-  const diff = git(dir, ['diff', ...DIFF_FLAGS, '--unified=0', ...pair])
-  const numstat = git(dir, ['diff', ...DIFF_FLAGS, '--numstat', '-z', ...pair])
+  // One git run gives both the count and the lines, so they are aligned the same way
+  // (row 1.438: a separate default-context numstat read 65 where --unified=0 read 64).
+  const { numstat, diff } = splitNumstatPatch(git(dir, ['diff', ...DIFF_FLAGS, '--unified=0', '--numstat', '-z', ...pair]))
   const nameStatus = git(dir, ['diff', ...DIFF_FLAGS, '--name-status', '-z', ...pair])
   const added = parseAddedLines(diff)
   const files = parseNameStatus(nameStatus)
@@ -801,13 +816,19 @@ export function run(argv, env = process.env, out = console) {
     return 2
   }
   if (names.length === 0) {
+    // The store this run reads leads. A Dependabot run reads Dependabot secrets and never
+    // Actions secrets; an ordinary run reads Actions secrets. Both messages name both stores,
+    // because a Dependabot pull request on this repository reads the Dependabot one.
+    // GITHUB_ACTOR is the runner's own value.
+    const dependabotRun = env.GITHUB_ACTOR === 'dependabot[bot]'
+    const store = dependabotRun
+      ? 'This run is a Dependabot pull request, which reads Dependabot secrets and never Actions secrets, so a repository admin sets the Dependabot secret PRIVATE_REPOS (Settings, Secrets and variables, Dependabot)'
+      : 'A repository admin sets PRIVATE_REPOS as an Actions secret (Settings, Secrets and variables, Actions, Secrets), and the same names must also be set as the Dependabot secret PRIVATE_REPOS (Settings, Secrets and variables, Dependabot), because a Dependabot pull request reads only that one'
     out.error(
       'privacy-guard: PRIVATE_REPOS is unset or empty, so the private-repo rule cannot run and nothing was checked. ' +
-        'A repository admin sets it as an Actions secret (Settings, Secrets and variables, Actions, Secrets), holding the private repository names ONE PER LINE, ' +
+        `${store}. The value is the private repository names, ONE PER LINE, ` +
         'so the log masks each name on its own (a comma-separated value is read too, but the log masks only the whole string). ' +
-        'A pull request from a fork gets no secrets, so it fails here too. ' +
-        'A Dependabot pull request reads Dependabot secrets, never Actions secrets, so the same names must also be set as the Dependabot secret PRIVATE_REPOS ' +
-        '(Settings, Secrets and variables, Dependabot).',
+        'A pull request from a fork gets no secrets, so it fails here too.',
     )
     return 2
   }

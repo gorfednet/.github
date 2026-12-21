@@ -18,6 +18,8 @@ import { nameReadings, slugOf } from '../scripts/claude-hooks/public-push-guard.
 import * as privacyGuard from '../scripts/privacy-guard.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+// git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.
+process.env.GIT_NET_PAUSE ??= '0'
 const INSTALL = join(ROOT, 'scripts', 'claude-hooks', 'install-git-hooks.sh')
 
 const IP = ['10', '20', '30', '40'].join('.') // an invented private-range address

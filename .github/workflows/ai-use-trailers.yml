@@ -22,7 +22,7 @@
 # passes `runs-on` (the shipped template passes `${{ vars.HEAVY_RUNS_ON }}`) never uses LIGHT_RUNS_ON, so an adopting
 # caller drops that `with: runs-on` block. Set LIGHT_RUNS_ON only after the repository's `classes` row is installed on
 # the pool: a job asking for a class with no row queues until GitHub cancels it at 24 hours, with a fresh heartbeat.
-# The pr-check-* and browser-compat workflows stay on heavy.
+# The pr-check-* and browser-compat workflows stay on heavy, except browser-compat's hosted compat-success roll-up (row 1.389).
 name: ai-use-trailers
 
 on:

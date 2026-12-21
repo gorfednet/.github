@@ -44,7 +44,7 @@ export const greenRuns = (names = ['check / check'], startedAt = '2026-10-09T12:
   names.map((name) => ({ name, status: 'completed', conclusion: 'success', started_at: startedAt }))
 
 export class FakeGitHub {
-  constructor({ pulls = [makePr()], pullsBySlug = undefined, runs = greenRuns(), runsBySha = undefined, statuses = [], reviews = [], comments = [], events = [], threads = [], files = [], mergedPulls = [], mergedPullsBySlug = undefined, workflowRuns = [] } = {}) {
+  constructor({ pulls = [makePr()], pullsBySlug = undefined, runs = greenRuns(), runsBySha = undefined, statuses = [], reviews = [], comments = [], events = [], threads = [], files = [], commits = undefined, mergedPulls = [], mergedPullsBySlug = undefined, workflowRuns = [] } = {}) {
     this.pulls = pulls
     /** Optional: a separate list of pull requests per repository. */
     this.pullsBySlug = pullsBySlug
@@ -62,6 +62,8 @@ export class FakeGitHub {
     this.events = events
     this.threads = threads
     this.files = files
+    /** A pull request's commits (listPullCommits); unset, one verified Dependabot commit at the pull request's head. */
+    this.commits = commits
     this.calls = []
     this.writes = []
     /** Tag names the repository already has, for a release repo's version check. */
@@ -75,6 +77,8 @@ export class FakeGitHub {
     this.compares = {}
     /** Changed paths by `base...head`, for compareFiles (--record-deployed on a pausedIfChanged row); null means GitHub's list is partial, an Error is thrown. */
     this.compareFileLists = {}
+    /** When set, addLabels and removeLabel also record a labeled or unlabeled issue event by this actor (row 1.492). */
+    this.labelActor = null
     /** Called on each getPull; lets a test move the head between reads. */
     this.onGetPull = null
   }
@@ -107,6 +111,13 @@ export class FakeGitHub {
   async listPullFiles(slug, n) {
     this.log('listPullFiles', slug, n)
     return this.files.map((f) => (typeof f === 'string' ? { filename: f } : f))
+  }
+
+  async listPullCommits(slug, n) {
+    this.log('listPullCommits', slug, n)
+    if (this.commits) return structuredClone(this.commits)
+    const pr = this.pullsFor(slug).find((p) => p.number === n)
+    return [{ sha: pr.head.sha, author: { login: 'dependabot[bot]' }, committer: { login: 'web-flow' }, parents: [{ sha: PARENT }], commit: { verification: { verified: true } } }]
   }
 
   async listCheckRuns(slug, sha) {
@@ -234,6 +245,7 @@ export class FakeGitHub {
     this.writes.push({ name: 'addLabels', slug, n, labels })
     const pr = this.pullsFor(slug).find((p) => p.number === n)
     for (const name of labels) if (!pr.labels.some((l) => l.name === name)) pr.labels.push({ name })
+    if (this.labelActor) for (const name of labels) this.events.push({ event: 'labeled', label: { name }, actor: this.labelActor })
     return pr.labels
   }
 
@@ -242,6 +254,7 @@ export class FakeGitHub {
     this.writes.push({ name: 'removeLabel', slug, n, label })
     const pr = this.pullsFor(slug).find((p) => p.number === n)
     pr.labels = pr.labels.filter((l) => l.name !== label)
+    if (this.labelActor) this.events.push({ event: 'unlabeled', label: { name: label }, actor: this.labelActor })
     return pr.labels
   }
 
@@ -378,6 +391,8 @@ export function scenario({ repos = [repoEntry()], configOverrides = {}, github =
     runner,
     clock,
     logs,
+    /** The pauses the bot asked for (lib/bot.mjs settleMergeable), in ms. */
+    slept: [],
     /** What the bot reads as this Mac's load; a test may reassign the fields between passes. */
     machine,
     statePath: join(config.stateDir, 'state.json'),
@@ -398,6 +413,10 @@ export function scenario({ repos = [repoEntry()], configOverrides = {}, github =
         nodePath: '/fake/node',
         machineLoad: () => ({ ...s.machine }),
         log: (level, text) => logs.push(`${level} ${text}`),
+        // No real pause in tests: each mergeability re-read's pause is recorded instead.
+        sleep: async (ms) => {
+          s.slept.push(ms)
+        },
         ...extra,
       })
     },

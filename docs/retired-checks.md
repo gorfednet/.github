@@ -4,6 +4,18 @@ A check taken out on purpose is a recorded decision, not a weakening
 (`~/.claude/rules/shipping.md`, "When CI is red"). Each entry says what the
 check caught, why it went, and what still catches that class. Newest first.
 
+## 2026-12-11: one roll-up exempt from "no hosted job for a private caller" (plan row 1.389)
+
+**One guarantee narrowed.** `browser-compat.yml`'s `compat-success` job runs on `ubuntu-latest` for private callers too. Every other job in the shared workflows still has to carry the pool expression. `test/orgWorkflows.test.mjs` exempts this one job by name, and only while it has `permissions: {}`, a timeout of 5 minutes or less, no checkout, no secret and no caller command.
+
+**What it caught:** a paid hosted job in a private repository (owner, 2026-11-20: free runners only), and with it a hosted job that could run caller code or hold a secret off the pool.
+
+**Why it went:** the roll-up runs seconds of work after every browser has passed, but waited for a pool slot to do it: 12 and 33 minutes on 2 of 8 green private PR runs (7 Dec 2026). The fleet's runner rule allows roll-ups hosted (`docs/how-the-fleet-runs.md`), and other private repositories' roll-ups already run hosted. It bills 1 hosted minute a run, reruns and superseded runs included: 564 `pull_request` runs across the 6 private callers in the 30 days to 11 December 2026.
+
+**What it costs when the Actions budget stops hosted runs:** this job can't start, so every private caller's required `browser-compat / compat-success` check fails or stays unfinished while `plan` and `compat` are green on the pool, and its pull requests wait, as private roll-ups elsewhere already do. Read the job's budget annotation before looking for another cause. Accepted on 11 December 2026 against the pool wait it removes. The recovery is a one-line revert of `runs-on` in this repository, which is public and runs free, so the revert merges during a stop.
+
+**What catches that class now:** the exemption test fails on a secret, a checkout, a build command, token permissions, a long timeout, `continue-on-error`, a dropped `if: always()`, a `name:` or matrix that would rename the check, or a second hosted job (watched red, then green). The `HEAVY_RUNS_ON` refusal of hosted names is unchanged for every other job.
+
 ## 2026-12-11: the kit drift check's one-behind grace has no expiry date (plan row 1.391)
 
 **One failure retired.** `check-kit-drift` no longer fails a kit one release behind after 2026-12-15. It warns and exits 0 on any date. Canary `drift-tolerance-never-expires` went with it.

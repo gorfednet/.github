@@ -50,6 +50,27 @@ for (const command of cases.residual) {
   test(`refuses the residual case: ${command}`, () => blocked(command));
 }
 
+// Plan row 1.565: the kill spellings the settings globs miss.
+test('the kill lists are the size row 1.565 names', () => {
+  assert.ok(cases.kill.length >= 25, `kill ${cases.kill.length}`);
+});
+for (const command of cases.kill) {
+  test(`refuses the kill case: ${command}`, () => blocked(command, /refused this command: `(pkill|kill|pgrep|hc run)/));
+}
+test('a shell script with a non-option word first is not read as -c, so the other commands on the line are still judged', () => {
+  blocked(`hc run -- bash run.sh -c "it's"; git push --force`, /force push/);
+});
+test('the kill refusal names what to do instead, not the git advice', () => {
+  const reason = blocked('env pkill -f x');
+  assert.match(reason, /pgrep -fl/);
+  assert.doesNotMatch(reason, /ship-bot|add the label/);
+});
+
+test('kill near misses: text, read-only pgrep, a plain pid and a launch with --outlive-parent pass', () => {
+  assert.ok(cases.killNearMiss.length >= 20);
+  for (const command of cases.killNearMiss) allowed(command);
+});
+
 test('refuses no everyday case from the settings table', () => {
   for (const command of cases.everyday) allowed(command);
 });

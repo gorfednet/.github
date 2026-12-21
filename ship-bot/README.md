@@ -11,7 +11,8 @@ pull request, asks:
 
 1. Did **you** open it, is it **not a draft** (a draft that says merge in its
    `## Next` is marked ready by the bot first: see "Drafts the bot marks ready
-   itself"), does it carry the
+   itself; a green Dependabot bump is labelled by the bot on a clean review:
+   see "Dependabot bumps"), does it carry the
    **`ready-to-merge`** label, and does it **not** carry **`hold`**?
 2. Did **every check pass** on the latest commit, including the specific
    checks that repository is supposed to run? A check that is still running,
@@ -23,7 +24,7 @@ pull request, asks:
    waits, however many earlier commits it reviewed, unless it only adds clean
    merges of `main` (redone with `git merge-tree`, no conflict, same tree) to a
    head whose newest review is clean: `review-status.mjs --clone` reads that as clean. The bot never asks for a
-   review itself: whether a push needs one is a judgement (a clean merge of
+   review of a labelled pull request itself (it does for its own drafts and for Dependabot bumps, below): whether a push needs one is a judgement (a clean merge of
    `main`, a regenerated file, a moved pin or a lint fix does not). After 15
    minutes without one it says so once per commit in a comment: comment
    `claude review` for any other push (code, a regenerated file, a moved pin or a lint fix). A repository without the
@@ -49,6 +50,46 @@ on the repository:
   through a release step in a session, so the bot just says "Merged; deploying
   is a session's job for this repo".
 - **Off** (TowIt, wychwood): not looked at.
+
+It merges only into a repository's default branch, with one exception (plan
+row 1.431, `EXTRA_BASES` in `lib/gates.mjs`, fixed in code so no config can
+widen it): a pull request into `gorfednet/ops` `desk-log`, Desk's working
+branch. That one passes the same gates with three changes. No check is
+expected, since the reviewer caller is the only workflow on that branch, and
+any check that does appear must pass. The review must read **clean** on the
+head: answered findings don't count, except on a docs-only pull request (row
+1.471 part 6, `docsTriage`). When every path the head changes, a rename's old
+name included, is a `.md` file under `control/reviews/`, `control/plans/`,
+`control/handoff/` or `control/briefs/` and no control-plane path (a `CLAUDE.md`,
+`AGENTS.md`, `SKILL.md` or `REVIEW.md` there is one), it merges on a triaged
+review instead. Either the head's newest review is clean, or the head has exactly
+one verdict, it reads `blocking=0`, and every finding is a Low with a reply in
+its own thread after the reviewer's latest comment. Either way, each thread raised
+on the reviewed commit is such an answered Low. A Medium or High never merges, a
+finding with no thread can't be answered, and resolving a thread raised on that
+commit isn't an answer (one from an earlier commit may be resolved or answered).
+The file list is GitHub's compare of the base with the head's sha, read only once
+the head reaches the review gate, so it answers for that head, and a push is a new
+head that is read again. A list that may be partial (300 files or more), or that
+names no file, keeps the clean rule, and so does any other file in the diff,
+`control/desk/brief.md` and `control/plan/` included; the refusal names the first
+such path. A compare that fails is a wait for the next pass, never a refusal. A
+docs-only pull request is never Low-strict for the 3-head stop, so one stopped at
+its third head for a Low while it changed something else is released by a later
+head that changes only docs: what merges is then docs only, under this rule (a
+blocking third head still stops it). And when it changes
+`control/desk/brief.md`, the brief at GitHub's test merge must fit
+`deskBriefBytes` in `control/claude-home/size-budget.json` on `main`, the
+check the ops `pre-merge-commit` hook makes on a local merge, which a GitHub
+merge skips. The bot reads the brief again on the merge commit, and tells the
+owner if Desk's own push in between took it over. The size comes from the
+contents API's `size` field, so a brief too large to send still counts. A head
+with no check yet waits the checks grace first. GitHub's `unknown` merge state,
+and a base changed while the gates ran, wait for the next pass. `--validate`
+samples ops merges into `main` only. The merge is a merge commit pinned to the head,
+so Desk's own pushes to `desk-log` are never forced or rewritten. Nothing
+deploys and no tool worktree advances. The bot never readies a draft into
+`desk-log`.
 
 promptboi.com is special: the bot only ever publishes its website. If a merge
 changes the API or the database (`server/`), the bot merges it but does **not**
@@ -316,7 +357,8 @@ Every site deploys through the bot, in observation first (`live` false: the log 
 | 4thcltr.com | `deploy`, observation, release tags | **Mon 23 Nov**, if the release-tag change (below) lands by Thu 19 Nov | `make deploy` refuses any HEAD that is not on an exact release tag; the bot tags the merge commit it deploys |
 | bindercurve.com | `merge-only`, no deploy | not before the 1.0 plan (week of 2 Feb 2027) | release hold; it deploys through its own release workflow |
 | assess, career-portfolio, .github | `merge-only` | stay merge-only | not websites: assess is a command-line engine with no published site, career-portfolio a tool, .github the fleet's shared CI |
-| intake, propose | no row yet | when each has a pull-request CI and a deploy command | services with no site-deploy path and no DNS yet; a row needs `expectedChecks`, and these two have no CI posted to sample |
+| intake | `deploy` on merge (row 1.104); observation once the owner applies its patch | after the owner moves the host to intake's release route, records that deploy and the log shows a would-deploy line | a service with its own deploy script, which smokes the live health route and rolls back; a merge that changes its container, network or timer files pauses for the owner |
+| propose | `merge-only` | stays merge-only | a command-line tool, not a website |
 
 Each flip needs all of this, read from the log and `--validate`, not remembered:
 
@@ -397,7 +439,8 @@ bot now takes a draft itself when **all** of these hold:
   `gorfednet/.github` all of `scripts/`, `templates/`, `fleet.json` and the old
   `docs/claude-home/`, and in `gorfednet/ops` `control/claude-home/` (the
   reviewed copy of `~/.claude`, which Desk copies into it after merge), `control/ship-bot-patches/` (rows the owner
-  applies to the live ship-bot config) and everything an install puts on a host: `hosts/`,
+  applies to the live ship-bot config), `control/phases.json` (each repository's review route, row
+  1.471 part 6) and everything an install puts on a host: `hosts/`,
   `infra/`, `scripts/`, `inventory-patches/`, `credentials.json`, `rotations.json`, `crawler-policy.json` and `cta-sites.json`
   (plan row 3.20f).
   Matching ignores case, and a rename counts by its old name too. Such a draft
@@ -458,14 +501,68 @@ checks the head is the one it labelled. A wait written there afterwards, or a
 new push, takes `ready-to-merge` off and leaves the pull request for a person.
 
 When the bot runs as its GitHub App, its `claude review` comment posts as
-`<slug>[bot]`. The shared `claude-review.yml` accepts that login only through
-the org variable `SHIP_BOT_LOGIN` (set to `<slug>[bot]`), and the bot
+`gorfednet-ship-bot[bot]`. The shared `claude-review.yml` names that one login
+in its trigger (plan row 1.492; the variable `SHIP_BOT_LOGIN` it read before was
+set nowhere, since gorfednet is a user account with no organisation variables,
+so the bot's requests started nothing until 18 December 2026). The bot
 recognises its own comments through `githubApp.slug` in the config; without
 the slug, any `[bot]` login of type Bot counts as the bot's.
 
 To keep a draft a draft, add the **`hold`** label or write the wait under
 `## Next`. To keep a whole repository out of this, set `"draftReady": false`
 on its row in `~/.ship-bot/config.json`.
+
+## Dependabot bumps (plan row 1.492)
+
+Dependabot's own `pull_request` runs get Dependabot secrets, not Actions
+secrets, so the shared reviewer skips a bump when it opens. Until this row
+nothing asked for its review or labelled a clean one, and green bumps sat 4
+to 15 days. The owner said on 2 December 2026 that a Dependabot pull request
+passing every gate may merge unattended (`allowedAuthors` holds
+`dependabot[bot]`, ops `control/ship-bot-patches/2026-12-02-1-195-dependabot-allowlist.json`).
+The bot now takes an open bump with no `ready-to-merge` label like this:
+
+- **Which.** Opened by `dependabot[bot]`, which `allowedAuthors` must hold,
+  not a draft, no `hold`, into the default branch from the same repository,
+  in a row with the Claude reviewer, no `release` block (a release's sentence
+  is a person's) and `dependabotReady` not false. A bump that changes a
+  `pausedIfChanged` path (a paused server path, the owner's to merge) is a
+  person's. Its changed files (old names too) are all
+  dependency manifests and lockfiles by exact basename (`DEPENDENCY_FILES` in
+  `lib/drafts.mjs`, plus `requirements*.txt` and `.in` by pattern) and no control-plane path, so a workflow bump stays a
+  person's. Every commit has Dependabot as author and GitHub (`web-flow`) as
+  committer, a verified signature, one parent, and the last is the head: a
+  person's amend or rebase signs as that person and is refused. Nobody took
+  `ready-to-merge` off it after the bot added it: read from the issue events,
+  so a lost state file changes nothing. The bot's own actor is its App's
+  `<slug>[bot]` (any type Bot actor when the config has no slug; with a user
+  token every unlabel counts, and a rebased bump then waits for a person).
+  Set `githubApp.slug` to `gorfednet-ship-bot`, the login the review trigger
+  names: a wrong slug reads the bot's own unlabel as a person's, and the
+  first rebase then waits for a person.
+- **Review.** When every check is green and the head has no review, it
+  comments `claude review` (a line by itself and the hidden marker). The
+  reviewer runs on `issue_comment`, from the base branch's workflow with its
+  narrow tool list, the same run a person's comment starts. The workflow's
+  trigger names the App's login, `gorfednet-ship-bot[bot]`. A review run can die before its verdict (five bumps' requests
+  failed on a GitHub 503 on 18 December 2026), so it asks again an hour
+  later, 3 times in all, then says once on the pull request that none landed
+  and the board row turns to a person's decision.
+- **Label.** On a clean review of that head with no reviewer thread on it,
+  it comments once, "Ship-bot: Dependabot bump with green checks and a clean
+  Claude review; labelling, merges on the next pass", with a
+  `ship-bot:labelled:<sha>` marker, and adds `ready-to-merge`. Findings of any
+  size leave it for a person.
+- **Merge.** The ordinary merge path takes it, re-reading every gate, and
+  needs a clean review in every mode: nobody read its findings. If the head
+  moves (a Dependabot rebase), the label comes off and the new head goes
+  round again. A label a person adds is theirs, as before, also on a head
+  after one the bot labelled: the newest `labeled` event says whose it is.
+  A bump the bot labelled is under the same guards as a draft it readied, so
+  in a deploying repository even a person's later label merges only on a clean
+  review.
+
+To keep a repository out, set `"dependabotReady": false` on its row.
 
 ## How a change ships
 
@@ -614,6 +711,8 @@ To stop it: add the **`hold`** label to a pull request, or run
 - Merge a pull request without the `ready-to-merge` label, or one with `hold`.
 - Mark a draft ready unless its `## Next` says merge and its gates are clean
   (above).
+- Label a Dependabot bump that changes anything but manifests and lockfiles,
+  carries a commit that isn't Dependabot's, or has any review finding.
 - Retry a deploy that failed. It puts the previous version back and waits for
   a person.
 
@@ -755,8 +854,27 @@ anyway, and its `reason` is the pass's own log lines for that pull request.
   a `needs-decision` row on every pass. `--board` counts these in its first
   line, lists them before every other row and marks each `conflicted`. The
   log gets one warning per head, `labelled ready-to-merge but it conflicts
-  with its base`. A conflicted draft, an unlabelled one, a held one and one
-  whose mergeability GitHub hasn't computed yet are not marked.
+  with its base`. A conflicted draft, an unlabelled one and a held one are
+  not marked, nor is one GitHub has given no answer for, unless its last
+  answer was a conflict (next bullet).
+- **No mergeability answer (plan row 1.493).** GitHub works out whether a
+  pull request merges in a background job that a read of that pull request
+  starts, and a push to the base throws the answer away. So a labelled,
+  eligible pull request with no answer is read again in the same pass, up to
+  2 more times 5 seconds apart and past the ETag cache. The read just before
+  a merge skips the cache too, and on every base it refuses a missing answer
+  or a conflict. No answer means `mergeable` is not `true`, and into
+  `desk-log` also `mergeable_state: unknown`: the bot doesn't merge then.
+  A head whose last answer, at either read, was a conflict stays a
+  `conflicted` row through the passes with no answer. Otherwise it waits
+  quietly until no pass has ended on an answer for 60 minutes, and from the
+  next pass on it is a `needs-decision` row on every pass. The log gets one warning per stuck stretch, and the pull
+  request gets one comment per head saying how to check for a hidden
+  conflict. A pass that ends on an answer (a conflict, a merge, or another
+  gate's wait or refusal) starts the hour again. So does a gap of over
+  30 minutes between unanswered reads (a hold, a quota pause, the bot off). A
+  dry pass, or a repository that is not live, keeps no memory, so it never
+  reaches the hour.
 - **Stalled rows join the list.** `--board` also lists a row that has been
   `waiting` for over 6 hours and an `in-progress` draft not updated for over
   3 days, each marked `stalled`. It judges that when it prints.

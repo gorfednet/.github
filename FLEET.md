@@ -55,6 +55,10 @@ gone stale, so someone re-checks the tier or lowers it.
 
 ## Adopting
 
+A new repository is registered before its first pull request: run
+`scripts/register-repo.mjs` (step 5 of the `verification-bootstrap` skill, once) and
+have the steps it prints done first.
+
 Use the `verification-bootstrap` skill, or follow
 [`templates/verification-kit/README.md`](templates/verification-kit/README.md).
 Pick the tier the project can actually run today, not the one it should run:

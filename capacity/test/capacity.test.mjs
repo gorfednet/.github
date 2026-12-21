@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { THRESHOLDS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
+import { THRESHOLDS, LIMIT_KEYS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers, opsPush, ntfyErrorText } from '../capacity.mjs'
 
 const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
 
@@ -433,14 +433,66 @@ test('the default exec runs every probe under LC_ALL=C, so a comma-decimal local
   }
 })
 
-test('limits (row 1.300): the four ceilings come from THRESHOLDS and nowhere else', () => {
-  assert.deepEqual(limits(), { maxWorking: 12, maxBuilders: 3, atMacCeiling: 10, perPassStarts: 3 })
+test('limits (rows 1.300 and 1.355): the ceilings and Desk token points come from THRESHOLDS and nowhere else', () => {
+  // Compared with THRESHOLDS, never with literals, so changing a number is a 1-line change to THRESHOLDS (row 1.355).
+  assert.deepEqual(Object.keys(limits()), LIMIT_KEYS)
+  for (const k of LIMIT_KEYS) assert.ok(Number.isInteger(limits()[k]) && limits()[k] > 0 && limits()[k] === THRESHOLDS[k], k)
   assert.deepEqual(limits({ ...THRESHOLDS, maxWorking: 7 }).maxWorking, 7)
+  assert.deepEqual(limits({ ...THRESHOLDS, deskRotateTokens: 180_000 }).deskRotateTokens, 180_000)
   assert.ok(limits().atMacCeiling < limits().maxWorking)
+  // Desk rotates before it's held, and a "leaving the Mac" turn rotates no later than any turn.
+  assert.ok(limits().deskLeavingTokens <= limits().deskRotateTokens)
+  assert.ok(limits().deskRotateTokens < limits().deskHoldTokens)
+  // context-cap.py reads a hold under its 200,000 chat cap as unread; and no context window here is 1,000,000 deep,
+  // so a hold past that is a typo that would never hold Desk at all.
+  assert.ok(limits().deskHoldTokens >= 200_000 && limits().deskHoldTokens <= 1_000_000, 'deskHoldTokens in 200,000 to 1,000,000')
+  assert.ok(limits().deskLeavingTokens >= 100_000, 'a leaving point under 100,000 is under a fresh Desk')
 })
 
 test('errorRecord keeps limits (row 1.300): a failed run must not make every ceiling unknown', () => {
   const r = errorRecord('headroom', new Error('boom'), Date.now())
   assert.equal(r.state, 'unknown')
-  assert.deepEqual(r.limits, limits())
+  assert.deepEqual(r.limits, { ...limits(), holdUsagePctSource: 'default: failed run', holdUsagePctUntil: null })
+})
+
+test('ntfy failure line names the cause code and carries an ISO time (row 1.572), never the token', async () => {
+  const lines = []
+  const now = () => new Date('2026-12-20T15:04:05.000Z')
+  const cause = Object.assign(new Error('connect ECONNREFUSED 192.0.2.1:443'), { code: 'ECONNREFUSED' })
+  const fetchImpl = async () => { throw Object.assign(new TypeError('fetch failed Bearer tk_secret123'), { cause }) }
+  const r = await opsPush('hi', { tokenFile: 'x', fetchImpl, readFile: () => 'tk_secret123\n', err: (l) => lines.push(l), now })
+  assert.equal(r, false)
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /^2026-12-20T15:04:05\.000Z capacity: ntfy failed: TypeError: fetch failed Bearer \[REDACTED\] cause ECONNREFUSED/)
+  assert.ok(!lines[0].includes('tk_secret123'))
+  assert.match(ntfyErrorText(new DOMException('timed out', 'TimeoutError')), /TimeoutError: timed out/)
+})
+test('ntfy HTTP refusal line is timed too; success logs nothing', async () => {
+  const lines = []
+  const now = () => new Date('2026-12-20T15:04:05.000Z')
+  const mk = (res) => opsPush('hi', { tokenFile: 'x', fetchImpl: async () => res, readFile: () => { throw new Error('none') }, err: (l) => lines.push(l), now })
+  assert.equal(await mk({ ok: false, status: 503 }), false)
+  assert.equal(lines[0], '2026-12-20T15:04:05.000Z capacity: ntfy answered HTTP 503')
+  assert.equal(await mk({ ok: true, status: 200 }), undefined)
+  assert.equal(lines.length, 1)
+})
+test('ntfyErrorText removes the token value even without a Bearer prefix', () => {
+  assert.ok(!ntfyErrorText(new Error('bad header "tk_abc"'), ['tk_abc']).includes('tk_abc'))
+})
+
+test('production wiring (row 1.576): holdOverride reads ~/.desk/limits.json with its mtime; missing is null, a directory is unreadable', () => {
+  const home = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-limits-'))
+  try {
+    const d = productionDeps({ home, pushOps: async () => {} })
+    assert.equal(d.holdOverride(), null)
+    fsMod.mkdirSync(pathMod.join(home, '.desk'))
+    assert.equal(d.holdOverride(), null)
+    fsMod.writeFileSync(pathMod.join(home, '.desk', 'limits.json'), '{"holdUsagePct":97}')
+    const got = d.holdOverride()
+    assert.equal(got.text, '{"holdUsagePct":97}')
+    assert.ok(Math.abs(got.mtimeMs - Date.now()) < 60000)
+    fsMod.rmSync(pathMod.join(home, '.desk', 'limits.json'))
+    fsMod.mkdirSync(pathMod.join(home, '.desk', 'limits.json'))
+    assert.equal(d.holdOverride(), undefined)
+  } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
 })

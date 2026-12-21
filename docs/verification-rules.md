@@ -1057,7 +1057,10 @@ canonicalized to the home page. anal0g's `/legal/` was a meta-refresh stub.
    path is allow-listed with a reason); and is not byte-for-byte the 404 page or
    the home page under another address.
 2. The listed URL is in the form the server answers 200 to. A directory page is
-   listed with its slash, a flat page without.
+   listed with its slash, a flat page without. A server that answers `/x` with
+   200 from `x/index.html` may list `/x`, and its checker run says so with
+   `--slashless-dirs`. A caller that does also sets `expect-sitemap` on its
+   live healthcheck, since the flag is a claim the build cannot show.
 3. A made-up URL and the error pages requested by name (`/404.html`, `/500.html`)
    answer 404, and `www` redirects to the apex with a 301 or 308.
 4. No rule looks for "not found" wording. A good page can say it and a bad page
@@ -1075,7 +1078,8 @@ check that cannot find the build has checked nothing. Optional inputs reach the
 checker one for one: `sitemap-files` (`--sitemap`, default `sitemap.xml`),
 `sitemap-allow-thin` (`--allow-thin`, one path per entry, each with its reason
 written beside it in the caller) and `sitemap-min-words` (`--min-words`, default
-150; never raised to pass). Any one of the four sitemap inputs runs the step, and
+150; never raised to pass). `sitemap-slashless-dirs` (`"true"` passes
+`--slashless-dirs`) is the fifth. Any one of the five sitemap inputs runs the step, and
 `sitemap-origin` missing then fails it. The checker runs from the kit at the ref
 the caller pinned (`verification-gate@main` today), so tightening it turns every
 opted-in caller red when it merges: a checker change needs a fleet dry run first.
@@ -1153,7 +1157,9 @@ another. Nothing measured it, so each fix was a screenshot and a guess.
    hidden item is an error unless the config says where it hides, and a run that
    measured fewer items than the config implies is an error (rule 1).
 3. An item the row wrapped onto its own line has no baseline to share, so it is
-   not compared. The size and line-height rules still apply.
+   not compared, unless the row sets `"sameLine": true`: then an item dropped
+   clear of its neighbour's text height fails as `wrapped`. The size and
+   line-height rules always apply.
 4. The site owns `verification-kit/footer-align.json`. A site that passes runs it
    in `"enforce"` mode. A site that fails runs it in `"warn"` mode with the plan
    row that fixes it, so a finding is visible and never silent.
@@ -1173,6 +1179,9 @@ pinned when the caller sets `footer-align-config`. Needs `playwright-core` and a
 Chromium in the calling repository; without them an enforced site fails and says so.
 Limits: it measures text boxes, so a button's hit area or a background is not seen,
 and a font that has not loaded when the page settles can read as a drift.
+`sameLine` applies at every configured width, so a footer that stacks by design at a
+narrow width cannot use it on that row. An item whose own text wraps to 2 lines
+still passes, since only its first line is measured.
 
 ## Provenance
 

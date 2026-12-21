@@ -213,6 +213,13 @@ on:
         required: false
         type: string
         default: ""
+      sitemap-slashless-dirs:
+        description: >-
+          "true" when the server answers /x with 200 from x/index.html
+          (--slashless-dirs). Set expect-sitemap on the live healthcheck too.
+        required: false
+        type: string
+        default: ""
       privacy-date-config:
         description: >-
           Path to the site's privacy-date config (JSON). Opts the site in to
@@ -296,6 +303,7 @@ jobs:
           sitemap-files: ${{ inputs.sitemap-files }}
           sitemap-allow-thin: ${{ inputs.sitemap-allow-thin }}
           sitemap-min-words: ${{ inputs.sitemap-min-words }}
+          sitemap-slashless-dirs: ${{ inputs.sitemap-slashless-dirs }}
           privacy-date-config: ${{ inputs.privacy-date-config }}
           require-ai-use-spec: ${{ inputs.require-ai-use-spec }}
           footer-align-config: ${{ inputs.footer-align-config }}

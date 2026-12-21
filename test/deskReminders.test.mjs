@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -11,8 +11,8 @@ import { dirname, join } from 'node:path';
 const here = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(here, '..', 'scripts', 'claude-hooks', 'desk-reminders.py');
 
-function run({ input, sessionId = 'desk-1', checklist, raw, event = 'UserPromptSubmit' }) {
-  const dir = mkdtempSync(join(tmpdir(), 'deskreminders-'));
+// `dir` reuses one folder (and so one printed-items record) across calls; each call without it starts fresh.
+function run({ input, sessionId = 'desk-1', checklist, raw, event = 'UserPromptSubmit', dir = mkdtempSync(join(tmpdir(), 'deskreminders-')) }) {
   const sessionFile = join(dir, 'desk-session.json');
   const checklistFile = join(dir, 'checklist.md');
   if (sessionId !== null) writeFileSync(sessionFile, JSON.stringify({ session: sessionId, pid: 1 }));
@@ -20,7 +20,12 @@ function run({ input, sessionId = 'desk-1', checklist, raw, event = 'UserPromptS
   const r = spawnSync('python3', ['-I', HOOK], {
     input: raw ?? JSON.stringify(input ?? { hook_event_name: event, session_id: 'desk-1' }),
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, DESK_SESSION_FILE: sessionFile, DESK_CHECKLIST_FILE: checklistFile },
+    env: {
+      PATH: process.env.PATH,
+      DESK_SESSION_FILE: sessionFile,
+      DESK_CHECKLIST_FILE: checklistFile,
+      DESK_REMINDERS_STATE_FILE: join(dir, 'desk-reminders-last.json'),
+    },
   });
   assert.equal(r.status, 0);
   let ctx = null;
@@ -113,4 +118,66 @@ test('malformed input exits 0 silently', () => {
     assert.equal(r.status, 0);
     assert.equal(r.stdout, '');
   }
+});
+
+// Plan row 1.471, cut 7: print only when the open items changed since the last print in this session.
+const prompt = (session_id = 'desk-1') => ({ hook_event_name: 'UserPromptSubmit', session_id });
+
+test('unchanged items print once, then nothing on the next prompt', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deskreminders-'));
+  const checklist = doc('- [ ] one\n- [ ] two');
+  assert.ok(run({ dir, checklist }).ctx);
+  const again = run({ dir, checklist });
+  assert.equal(again.r.status, 0);
+  assert.equal(again.r.stdout, '');
+  assert.equal(run({ dir, checklist }).r.stdout, '');
+});
+
+test('one changed item prints the whole list again', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deskreminders-'));
+  run({ dir, checklist: doc('- [ ] one\n- [ ] two') });
+  const { ctx } = run({ dir, checklist: doc('- [ ] one\n- [ ] two, now due today') });
+  assert.equal(ctx, 'Owner open items (open the reply with these):\n- [ ] one\n- [ ] two, now due today');
+});
+
+test('a new Desk session prints the unchanged list', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deskreminders-'));
+  const checklist = doc('- [ ] one');
+  run({ dir, checklist });
+  assert.equal(run({ dir, checklist }).r.stdout, '');
+  const { ctx } = run({ dir, checklist, sessionId: 'desk-2', input: prompt('desk-2') });
+  assert.equal(ctx, 'Owner open items (open the reply with these):\n- [ ] one');
+});
+
+test('SessionStart prints even when the list is unchanged, and the next prompt stays quiet', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deskreminders-'));
+  const checklist = doc('- [ ] one');
+  run({ dir, checklist });
+  const start = run({ dir, checklist, input: { hook_event_name: 'SessionStart', session_id: 'desk-1' } });
+  assert.ok(start.ctx);
+  assert.equal(run({ dir, checklist }).r.stdout, '');
+});
+
+test('items that close and open again print again', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deskreminders-'));
+  run({ dir, checklist: doc('- [ ] one') });
+  assert.equal(run({ dir, checklist: doc('- [x] one') }).r.stdout, '');
+  assert.ok(run({ dir, checklist: doc('- [ ] one') }).ctx);
+});
+
+test('an unreadable record prints, and a non-Desk session never touches it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deskreminders-'));
+  writeFileSync(join(dir, 'desk-reminders-last.json'), 'not json');
+  const checklist = doc('- [ ] one');
+  assert.ok(run({ dir, checklist }).ctx);
+  assert.equal(run({ dir, checklist, input: prompt('other') }).r.stdout, '');
+  assert.equal(run({ dir, checklist }).r.stdout, '');
+});
+
+test('a record that cannot be written leaves no temp file behind, and still prints', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deskreminders-'));
+  mkdirSync(join(dir, 'desk-reminders-last.json'));
+  const { ctx } = run({ dir, checklist: doc('- [ ] one') });
+  assert.ok(ctx);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.tmp')), []);
 });
