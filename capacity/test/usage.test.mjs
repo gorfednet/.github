@@ -95,7 +95,7 @@ test('a 90+ reading taken after the reset stays valid at any age; a lower one ke
   const read = (pct, at) => cap.readWeeklyUsage('x', reader(JSON.stringify({ usage: { pct, at } })), { now: SUN })
   assert.equal(read(92, SUN - 40 * H).pct, 92)
   assert.equal(read(90, SUN - 40 * H).pct, 90)
-  assert.deepEqual(read(85, SUN - 40 * H), { pct: null, reason: 'stale' })
+  assert.deepEqual(read(85, SUN - 40 * H), { pct: null, reason: 'stale', last: { pct: 85, at: SUN - 40 * H } })
   assert.equal(read(85, SUN - H).pct, 85)
   assert.deepEqual(read(92, Date.parse('2026-11-20T09:00:00Z')), { pct: null, reason: 'stale' }) // before the 05:00 ET reset
 })
