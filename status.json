@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-21T00:50:29.205Z",
-  "renderedAt": "2026-12-21T00:50:29.205Z",
+  "generatedAt": "2026-12-21T02:32:52.223Z",
+  "renderedAt": "2026-12-21T02:32:52.223Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -629,11 +629,11 @@
       "idlePrs": [
         {
           "number": 382,
-          "idleDays": 13
+          "idleDays": 14
         },
         {
           "number": 368,
-          "idleDays": 13
+          "idleDays": 14
         }
       ],
       "duplicatePrs": [],
@@ -704,7 +704,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 61
+        "unreleasedDays": 62
       }
     },
     {
@@ -934,7 +934,7 @@
       "mainRed": false,
       "openPrCount": 6,
       "lapsedBacklogCount": 0,
-      "noPrCount": 43,
+      "noPrCount": 45,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -950,8 +950,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-20T02:31:15.951Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-21T02:32:52.223Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1093,7 +1093,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-21T00:50:29.205Z",
+    "measuredAt": "2026-12-21T02:32:52.223Z",
     "counts": {
       "pr": {
         "total": 44,
@@ -1130,7 +1130,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-21T00:51:00.407Z",
+    "measuredAt": "2026-12-21T02:33:55.325Z",
     "branches": 62,
     "merged": 3,
     "exposedFiles": 53,
