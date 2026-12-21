@@ -291,7 +291,9 @@ describe('register-repo', () => {
     git('init', '-q', '-b', 'main')
     git('add', '-A')
     git('commit', '-q', '--no-verify', '-m', 'base')
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    // Its own origin: the script fetches main from here.
+    git('remote', 'add', 'origin', s.gh)
+    git('fetch', '-q', 'origin')
     s.env.GH_ANSWER = ''
     return { s, git }
   }
@@ -333,6 +335,20 @@ describe('register-repo', () => {
       assert.equal(registers(s), before)
       assert.equal(existsSync(join(s.repo, 'REVIEW.md')), false)
     }
+  })
+
+  it('--public-name reads main as it is now, not a stale origin/main, and refuses when it cannot fetch', () => {
+    const { s, git } = withAllowlist(`repo ${SITE}\n`)
+    writeFileSync(join(s.gh, '.github/privacy-guard-allow.txt'), '')
+    git('commit', '-qam', 'drop the line')
+    const stale = attempt(s, siteArgs)
+    assert.equal(stale.status, 1)
+    assert.match(stale.stderr, /no line `repo/)
+    const other = withAllowlist(`repo ${SITE}\n`)
+    other.git('remote', 'set-url', 'origin', join(other.s.root, 'gone'))
+    const cut = attempt(other.s, siteArgs)
+    assert.equal(cut.status, 1)
+    assert.match(cut.stderr, /could not read/)
   })
 
   it('--public-name goes with --visibility private only, and needs no ops clone', () => {

@@ -107,7 +107,7 @@ test('run: no file, a bad file or a throwing read keeps 90 (fail closed)', async
   }
 })
 
-test('run: the reading is judged against the effective line (a 93 under a 97 target is valid only for 30 minutes; a failed probe then holds, never headroom)', async () => {
+test('run: the reading is judged against the effective line (a 93 under a 97 target is valid only for 45 minutes; a failed probe then holds, never headroom)', async () => {
   let seen
   const h = harness(() => target(97), null)
   h.deps.usage = (line) => { seen = line; return { pct: null, reason: 'stale' } }
@@ -126,7 +126,7 @@ test('run: the reading is judged against the effective line (a 93 under a 97 tar
 test('readWeeklyUsage and the kept reading take the effective line', async () => {
   const reading = (pct) => () => JSON.stringify({ usage: { pct, at: NOW - 3 * 3600e3 } })
   assert.equal(cap.readWeeklyUsage('x', reading(93), { now: NOW }).pct, 93) // default 90: valid at any age
-  assert.equal(cap.readWeeklyUsage('x', reading(93), { now: NOW, holdPct: 97 }).reason, 'stale') // under a 97 line the 30-minute rule applies
+  assert.equal(cap.readWeeklyUsage('x', reading(93), { now: NOW, holdPct: 97 }).reason, 'stale') // under a 97 line the 45-minute rule applies
   const h = harness(() => target(97), null)
   h.deps.readPrevious = () => ({ state: 'headroom', weeklyUsage: 93, weeklyUsageAt: NOW - 3 * 3600e3 })
   await cap.run(h.deps)
@@ -149,7 +149,7 @@ test('errorRecord carries a reading valid under the lowest allowed target (50), 
   assert.equal(r.weeklyUsage, 85)
 })
 
-// Row 1.568: the last reading of the week outlives its validity, and a raised line trusts a reading for 30 minutes only.
+// Row 1.568: the last reading of the week outlives its validity, and a raised line trusts a reading for 45 minutes only.
 const MIN = 60e3
 const AT99 = () => target(99)
 /** One run over the capacity.json the run before it wrote; `usage` is what the state file holds then. */
@@ -162,8 +162,10 @@ async function step(file, { at, line, usage, push }) {
   })
   return written
 }
-test('under a raised line a reading counts for 30 minutes: at 30 it is headroom, past it the last reading is judged against 90', async () => {
-  const usage = { pct: 96, at: NOW - 30 * MIN }
+test('under a raised line a reading counts for 45 minutes: at 45 it is headroom, past it the last reading is judged against 90', async () => {
+  // Herdr's own cycle is 32 to 36 minutes: a healthy one must not hold.
+  assert.equal((await step(null, { at: NOW, line: AT99, usage: { pct: 96, at: NOW - 36 * MIN } })).state, 'headroom')
+  const usage = { pct: 96, at: NOW - 45 * MIN }
   assert.equal((await step(null, { at: NOW, line: AT99, usage })).state, 'headroom')
   const late = await step(null, { at: NOW + 1, line: AT99, usage })
   assert.equal(late.state, 'hold')
@@ -173,12 +175,12 @@ test('under a raised line a reading counts for 30 minutes: at 30 it is headroom,
   // the default line keeps its 2 hours
   assert.equal(cap.readWeeklyUsage('x', () => JSON.stringify({ usage: { pct: 80, at: NOW - 2 * 3600e3 } }), { now: NOW }).pct, 80)
 })
-test('under a raised line, failed probes after a 96 hold once it is 30 minutes old', async () => {
+test('under a raised line, failed probes after a 96 hold once it is over 45 minutes old', async () => {
   let file = await step(null, { at: NOW, line: AT99, usage: { pct: 96, at: NOW } })
   assert.equal(file.state, 'headroom')
   file = await step(file, { at: NOW + 15 * MIN, line: AT99, usage: { pct: null, at: NOW + 15 * MIN } })
   assert.equal(file.state, 'headroom') // still fresh
-  file = await step(file, { at: NOW + 45 * MIN, line: AT99, usage: { pct: null, at: NOW + 45 * MIN } })
+  file = await step(file, { at: NOW + 60 * MIN, line: AT99, usage: { pct: null, at: NOW + 35 * MIN } })
   assert.equal(file.state, 'hold')
 })
 test('under a raised line, an old reading below 90 leaves the machine rules, and one at exactly 90 holds', async () => {

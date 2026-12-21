@@ -10,8 +10,12 @@ import { productionPool, poolKey, poolMessage, queuePushAllowed } from './pool.m
 
 /** A reading under the hold line older than this is stale: it reads as unknown. */
 export const USAGE_MAX_AGE_MS = 2 * 60 * 60 * 1000
-/** The same, while the line is above the default: usage can climb past the room a raised line leaves in 2 hours. */
-export const RAISED_USAGE_MAX_AGE_MS = 30 * 60 * 1000
+/**
+ * The same, while the line is above the default: usage can climb past the room a raised line leaves in 2 hours. Herdr probes again only once
+ * its reading is over 30 minutes old, on a 5-minute reconcile, so readings come 32 to 36 minutes apart: a limit of 30 would hold and push in
+ * every cycle. 45 covers one cycle, and a failed probe (kept 30 minutes more) still runs past it.
+ */
+export const RAISED_USAGE_MAX_AGE_MS = 45 * 60 * 1000
 /** A reading dated further ahead than this is a bad clock or file: unknown. */
 export const USAGE_MAX_FUTURE_MS = 5 * 60 * 1000
 
@@ -72,7 +76,7 @@ export function resolveHold(file, now, base = THRESHOLDS.holdUsagePct) {
 
 /**
  * Whether a reading still counts. Usage only rises within a week, so a reading at or over the hold line taken after the last reset stays
- * valid at any age (Herdr skips refreshes while its hold file exists). A reading under the line is good for 2 hours, or 30 minutes while the
+ * valid at any age (Herdr skips refreshes while its hold file exists). A reading under the line is good for 2 hours, or 45 minutes while the
  * line is above the default. Future-dated: unknown.
  */
 export function usageReadingState(pct, at, now, holdPct = THRESHOLDS.holdUsagePct) {
@@ -140,7 +144,7 @@ export function classify({ load1, cores, freeGb, working, backup = null, idlePct
 
 /**
  * Weekly usage percent from the Herdr state file (`usage.pct`, the source scripts/lib/usageAlert.mjs reads), or null with a reason.
- * Only a finite number from 0 to 1000 with a usable `usage.at` counts (see usageReadingState: a reading at or over the hold line stays valid after the last Friday 05:00 ET reset, a lower one for 2 hours, or 30 minutes under a raised line); a missing file, bad JSON or any other value is unknown, never a guess.
+ * Only a finite number from 0 to 1000 with a usable `usage.at` counts (see usageReadingState: a reading at or over the hold line stays valid after the last Friday 05:00 ET reset, a lower one for 2 hours, or 45 minutes under a raised line); a missing file, bad JSON or any other value is unknown, never a guess.
  * An expired reading from this week comes back as `last`, for run() to remember.
  */
 export function readWeeklyUsage(statePath, readFile = (p) => fs.readFileSync(p, 'utf8'), { now = Date.now(), holdPct = THRESHOLDS.holdUsagePct } = {}) {

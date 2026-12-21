@@ -113,7 +113,7 @@ export function resolveOptions(input) {
 }
 
 const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 })
-const git = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+const git = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 })
 
 /**
  * Why the name may not be written into this public repository, or null. The caller's word is not enough:
@@ -125,6 +125,8 @@ export function listingProblem(o, { ghRun = gh, gitRun = git } = {}) {
   if (o.isPrivate) {
     let allow
     try {
+      // Fetched first: a line main has since dropped must not clear a name.
+      gitRun(['-C', o.githubDir, 'fetch', '-q', 'origin', 'main'])
       allow = parseAllowlist(gitRun(['-C', o.githubDir, 'show', `origin/main:${ALLOWLIST_PATH}`]))
     } catch (e) {
       return `--public-name: could not read ${ALLOWLIST_PATH} on origin/main (${String(e.message).split('\n')[0]})`
