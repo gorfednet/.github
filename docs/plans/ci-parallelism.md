@@ -35,7 +35,7 @@ The owner asked for the root causes fixed for every current and future repositor
 
 ## Plan
 
-Every pull request gets the Claude reviewer (Fable). Desk labels. Builders run at most 3 at once, after `builder-ok`.
+Every pull request gets the Claude reviewer (Fable). Desk labels. Builders run at most `maxBuilders` at once (`capacity/capacity.mjs`), after `builder-ok`.
 
 **Which model runs what.** Every item is its own session, started from its brief on the model its row names: Fable for 1.2, 2.5, 2.6 and 3.1, Haiku for 2.7, Sonnet for the rest. Each brief states its model, so Desk passes it when it starts the session.
 
