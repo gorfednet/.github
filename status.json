@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-21T10:31:39.421Z",
-  "renderedAt": "2026-12-21T10:31:39.421Z",
+  "generatedAt": "2026-12-21T12:35:05.134Z",
+  "renderedAt": "2026-12-21T12:35:05.134Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -661,7 +661,7 @@
       "openPrCount": 15,
       "lapsedBacklogCount": 2,
       "noPrCount": 58,
-      "idlePrCount": 3,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
@@ -818,7 +818,8 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 16
+        "unreleasedDays": null,
+        "unread": true
       }
     },
     {
@@ -931,11 +932,11 @@
     {
       "slug": "gorfednet/ops",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 45,
-      "idlePrCount": 1,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1039,7 +1040,7 @@
         "title": null,
         "label": "kit-drift",
         "problem": null,
-        "ageDays": 6
+        "ageDays": 7
       },
       {
         "slug": null,
@@ -1063,7 +1064,7 @@
         "title": null,
         "label": "seed-freshness",
         "problem": null,
-        "ageDays": 20
+        "ageDays": 21
       },
       {
         "slug": null,
@@ -1093,7 +1094,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-21T10:31:39.421Z",
+    "measuredAt": "2026-12-21T12:35:05.134Z",
     "counts": {
       "pr": {
         "total": 45,
@@ -1130,7 +1131,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-21T10:32:11.601Z",
+    "measuredAt": "2026-12-21T12:35:43.272Z",
     "branches": 62,
     "merged": 3,
     "exposedFiles": 53,
