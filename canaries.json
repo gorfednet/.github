@@ -10,6 +10,14 @@
       "replace": "    *.md) return 0 ;;"
     },
     {
+      "id": "security-headers-accepts-missing-nosniff",
+      "guards": "check-security-headers fails a live page that does not serve X-Content-Type-Options: nosniff. Without this the checker can lose a header and every case still reads as a pass.",
+      "command": "node --test 'templates/verification-kit/test/securityHeaders.test.mjs'",
+      "file": "templates/verification-kit/lib/securityHeaders.mjs",
+      "find": "!== 'nosniff'",
+      "replace": "!== (get('x-content-type-options') ?? '').trim().toLowerCase()"
+    },
+    {
       "id": "backlog-accepts-vague-symptom",
       "guards": "The backlog validator rejects a symptom too short to act on. Without this an entry can say 'broken' and still count as a tracked bug.",
       "command": "node --test 'templates/verification-kit/test/backlogSchema.test.mjs'",

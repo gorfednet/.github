@@ -670,9 +670,10 @@
       "assignee": "main-model",
       "userSymptom": "ssatcy drops every header it declares and anal0g serves none",
       "evidence": "ssatcy PR 38, anal0g PR 32. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: main session specifies; Sonnet builder; reviewer reads. Re-dated 2026-12-18: still open on main 388c249d: the kit bin has no check-security-headers; only a proposed nginx snippet (infra/nginx/proposed/snippets/security-headers.inc) exists.",
+      "note": "2026-12-19: first half landed on this branch. Kit v0.92.0 adds bin/check-security-headers.mjs (live fetch; nosniff, Referrer-Policy, frame guard, HSTS on https; asset paths catch the nginx location drop; test/securityHeaders.test.mjs fails with the nosniff check removed) and production-healthcheck.yml gains expect-security-headers (default false) and security-header-pages. Still open: each site's caller turning expect-security-headers on once it serves the headers, and the deploy engine carrying them (ssatcy, anal0g). Move to landed when those are done.",
       "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-19"
     },
     {
       "id": "assess-1112-d2-no-vuln-scan-on-money-and-server-repos",

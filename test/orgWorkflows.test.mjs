@@ -850,6 +850,28 @@ describe('production-healthcheck workflow', () => {
     })
   })
 
+  describe('live security headers check', () => {
+    const start = text.indexOf('- name: Live pages serve the security headers')
+    const end = text.indexOf('# `!cancelled()` on these two', start)
+    const step = text.slice(start, end)
+
+    it('is wired in, invokes the checker, and fails closed', () => {
+      assert.notEqual(start, -1, 'the step is gone, so nothing fetches live headers')
+      assert.match(step, /^\s*checker=verification-kit\/bin\/check-security-headers\.mjs\s*$/m)
+      assert.ok(
+        step.split('\n').some((l) => /^\s*node\s/.test(l) && l.includes('"$checker"')),
+        'no line starting with node runs "$checker"',
+      )
+      const before = step.slice(0, step.indexOf('node "$checker"'))
+      assert.match(before, /is not vendored/)
+      assert.doesNotMatch(before, /exit 0/)
+      assert.match(step, /--min-pages "\$count"/)
+      assert.match(step, /parsed to nothing/)
+      assert.notEqual(end, -1, 'end marker moved; the slice would run to the end of the file')
+      assert.match(step, /if: \$\{\{ !cancelled\(\) && inputs\.expect-security-headers \}\}/)
+    })
+  })
+
   /**
    * A step that runs after a failure needs its setup to run too. The install
    * steps were plain `if: inputs.run-playwright`, so a failed HTTP check

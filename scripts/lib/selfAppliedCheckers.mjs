@@ -60,6 +60,8 @@ export const NOT_APPLICABLE = {
     'Compares a vendored copy against upstream. Here the kit IS upstream, so it would compare the canonical copy with itself.',
   'check-live-og-image.mjs':
     'Fetches a card from a running origin. There is no origin for an org repository.',
+  'check-security-headers.mjs':
+    'Fetches headers from a running origin. There is no origin for an org repository.',
   'check-sitemap-pages.mjs':
     'Reads the pages a sitemap lists in a publish root. This repository publishes no site and no sitemap.',
   'check-privacy-date.mjs':
