@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
- * Register a new repository with the fleet in one run (plan row 5.6). The
- * `verification-bootstrap` skill calls this after it has installed the kit.
+ * Register a new repository with the fleet in one run (plan row 5.6). A session
+ * runs it after installing the kit (ops control/handoff/2026-11-13-bootstrap-registers.md,
+ * step 5; the verification-bootstrap skill, step 5).
  *
  *   node scripts/register-repo.mjs --slug gorfednet/<name> --repo-dir <clone> \
  *     --archetype <a> --tier <n> --monitor-class <c> --summary "<one line>" \
- *     [--ops-dir <ops clone>] [--mode merge-only|off] [--expected-checks "check / check,..."] \
- *     [--priority 1-6] [--space <Herdr space>] [--date YYYY-MM-DD] [--dry-run]
+ *     --visibility public|private [--ops-dir <ops clone>] [--mode merge-only|off] \
+ *     [--expected-checks "check / check,..."] [--priority 1-6] [--space <Herdr space>] \
+ *     [--row <plan row>] [--date YYYY-MM-DD] [--dry-run]
  *
  * It writes, and never overwrites (an existing file is kept and reported):
  *   in the new repository: .github/workflows/claude-review.yml, REVIEW.md,
@@ -17,6 +19,14 @@
  *     and a regenerated FLEET.md;
  *   in the ops clone, when given: a queued Herdr job (1.11 format) for the
  *     first triage pass, and the repository's tab in herdr-spaces.
+ *
+ * This repository is public, and its privacy guard refuses a private
+ * repository's name (row 10.6, 21 December 2026: a private registration was
+ * written here and caught only by the R2 read). So --visibility has no default.
+ * A private repository gets nothing in this repository: no fleet.json entry, no
+ * config.example.json row, no FLEET.md line. Its ship-bot patch goes to the ops
+ * clone's control/ship-bot-patches/ instead, where the rows of the other private
+ * repositories live, so --ops-dir is required.
  * Then it prints the lines for the owner: the pool token, the review secret
  * and the patch to apply. Being in ship-bot's repository list is what makes a
  * repository eligible for the headless starter, so the patch is the step that
@@ -66,11 +76,17 @@ export function resolveOptions(input) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) problems.push('--date: YYYY-MM-DD')
   const expectedChecks = (input.expectedChecks ?? 'check / check').split(',').map((s) => s.trim()).filter(Boolean)
   if (expectedChecks.length === 0) problems.push('--expected-checks: at least one check name')
+  const visibility = input.visibility
+  if (!['public', 'private'].includes(visibility)) problems.push('--visibility: public or private (no default: a private name must never reach this public repository)')
+  if (visibility === 'private' && !input.opsDir) problems.push('--ops-dir: required for a private repository, whose ship-bot patch goes to ops control/ship-bot-patches/')
+  const row = input.row ?? '5.6'
+  if (!/^\d+(\.\d+)*[a-z]?$/.test(row)) problems.push('--row: a plan row id such as 10.6')
   const id = name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')
   return {
     problems,
     opts: {
-      slug, name, tier, mode, priority, date, expectedChecks,
+      slug, name, tier, mode, priority, date, expectedChecks, visibility, row,
+      isPrivate: visibility === 'private',
       archetype: input.archetype, monitorClass: input.monitorClass, summary: input.summary?.trim(),
       repoDir: input.repoDir, opsDir: input.opsDir, githubDir: input.githubDir ?? GITHUB_DIR,
       dir: input.dir ?? name,
@@ -115,20 +131,38 @@ export function herdrJob(o) {
 }
 
 /** The lines the owner needs, in words; the session gives them at the right moment. */
-export function ownerLines(o, patchFile) {
+export function ownerLines(o) {
   return [
-    `Pool token for ${o.slug}: one fine-grained PAT for that repository (Administration read/write, Actions read, Variables read/write, Metadata read), set on dapyllil with infra/ci-runner/install.sh --set-token ${o.name} while the pool is idle, then restart bc-ci-runner. Until then its CI runs hosted.`,
-    `Review secret for ${o.slug}: CLAUDE_CODE_OAUTH_TOKEN (from claude setup-token). The Claude review cannot run without it, so ship-bot will not merge there.`,
-    `Ship-bot row for ${o.slug}: apply ship-bot/patches/${patchFile} with patch-config.mjs once this pull request has merged and install.sh has copied it.`,
-    `Fleet-status read for ${o.slug}: if FLEET_READ_TOKEN is limited to selected repositories, add this one, or STATUS.md lists it as unavailable.`,
+    ...(o.isPrivate
+      ? [`Pool App for ${o.slug}: add it to the pool's GitHub App's repository access (github.com/organizations/gorfednet/settings/installations, Configure, Repository access). The App is installed for selected repositories, so the pool skips a repository until it is added.`]
+      : []),
+    `Review secret for ${o.slug}: gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${o.slug} (it prompts; the value is the fleet's token from claude setup-token). The Claude review cannot run without it, so ship-bot will not merge there.`,
+    ...(o.isPrivate
+      ? [`Privacy guard for ${o.slug}: add ${o.name} to the PRIVATE_REPOS secret on gorfednet/.github, both the Actions and the Dependabot copy, or its CI guard won't refuse the name there. Only the push guard on this Mac, which reads the live list, covers it until then.`]
+      : [`Fleet-status read for ${o.slug}: if FLEET_READ_TOKEN is limited to selected repositories, add this one, or STATUS.md lists it as unavailable.`]),
     ...(o.opsDir ? [`Herdr job ${o.jobId}: open ${join(o.sourceRoot, o.dir)} once in Claude Code so the folder is trusted, or the job parks at the trust dialog.`] : []),
+  ]
+}
+
+/** The lines for Desk (row 1.500: applying a ship-bot patch and pool installs are Desk's). */
+export function deskLines(o, patchFile) {
+  const live = `then node ~/.ship-bot/app/ship-bot.mjs --set-repo-live ${o.slug} true, since the row ships live: false`
+  return [
+    o.isPrivate
+      ? `Pool for ${o.slug}: a repository row and a \`playwright\` row in ops infra/ci-runner/pools.conf with a label of its own, HEAVY_RUNS_ON ["self-hosted","linux","<label>"] on the repository, then a pool install of the ops merge (bc-ci-pool-install).`
+      : `Pool for ${o.slug}: none. The pool refuses a public repository (ops infra/ci-runner/README.md), and the shared workflows run it hosted.`,
+    o.isPrivate
+      ? `Ship-bot row for ${o.slug}: once the ops pull request has merged, node ~/.ship-bot/app/patch-config.mjs ~/Developer/gorfednet/ops/.claude/worktrees/tools-main/control/ship-bot-patches/${patchFile}, ${live}.`
+      : `Ship-bot row for ${o.slug}: apply ship-bot/patches/${patchFile} with patch-config.mjs once this pull request has merged and install.sh has copied it, ${live}.`,
+    ...(o.isPrivate ? [`STATUS.md: fleet-status reads only this repository's public registers, so ${o.slug} won't appear there, as for the other private repositories registered through ops patches.`] : []),
   ]
 }
 
 /**
  * The two labels ship-bot reads on a pull request. A new repository has neither,
- * so sessions couldn't label its first merge (21 November 2026). `--force`
- * makes each command safe to run again.
+ * so sessions couldn't label its first merge (21 November 2026). No `--force`:
+ * the settings deny list refuses `gh label create` with it (it would overwrite a
+ * label someone edited), and a second run only fails with "already exists".
  */
 export const SHIP_BOT_LABELS = [
   { name: READY_LABEL, color: '0e8a16', description: 'Gates passed: ship-bot merges this pull request' },
@@ -136,7 +170,7 @@ export const SHIP_BOT_LABELS = [
 ]
 
 export function labelCommands(o) {
-  return SHIP_BOT_LABELS.map((l) => `gh label create ${l.name} --repo ${o.slug} --color ${l.color} --description "${l.description}" --force`)
+  return SHIP_BOT_LABELS.map((l) => `gh label create ${l.name} --repo ${o.slug} --color ${l.color} --description "${l.description}"`)
 }
 
 /** Plan every write. Returns { writes: [{path, content, kind}], kept: [path], problems }. */
@@ -174,12 +208,13 @@ export function plan(o) {
   backlog.entries = []
   put(join(o.repoDir, 'docs/backlog.json'), `${JSON.stringify(backlog, null, 2)}\n`)
 
-  // This repository: fleet.json, ship-bot's example config and the patch.
+  // This repository: fleet.json, ship-bot's example config and the patch. A private
+  // repository writes nothing here; its row is still checked against the example config.
   const fleetPath = join(o.githubDir, 'fleet.json')
   const fleet = readJson(fleetPath)
   if (fleet.projects.some((p) => p.slug === o.slug)) problems.push(`fleet.json already has ${o.slug}`)
   fleet.projects.push(fleetEntry(o))
-  writes.push({ path: fleetPath, content: `${JSON.stringify(fleet, null, 2)}\n` })
+  if (!o.isPrivate) writes.push({ path: fleetPath, content: `${JSON.stringify(fleet, null, 2)}\n` })
 
   const configPath = join(o.githubDir, 'ship-bot/config.example.json')
   const config = readJson(configPath)
@@ -188,12 +223,24 @@ export function plan(o) {
   if (config.repos.some((r) => r.dir === o.dir)) problems.push(`ship-bot/config.example.json already uses dir ${o.dir}`)
   config.repos.push(row)
   if (problems.length === 0) for (const p of validateConfig(config)) problems.push(`ship-bot row: ${p}`)
-  writes.push({ path: configPath, content: `${JSON.stringify(config, null, 2)}\n` })
+  if (!o.isPrivate) writes.push({ path: configPath, content: `${JSON.stringify(config, null, 2)}\n` })
 
   const label = `${o.date}-register-${o.name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`
   const patchFile = `${label}.json`
-  const patch = { label, note: `Plan row 5.6: registers ${o.slug} (scripts/register-repo.mjs). Adds the row config.example.json gained in the same pull request.`, add: [row] }
-  const patchPath = join(o.githubDir, 'ship-bot/patches', patchFile)
+  const note = o.isPrivate
+    ? `Plan row ${o.row}: registers ${o.slug} (scripts/register-repo.mjs). A private repository, so the row lives here and not in the public .github's config.example.json.`
+    : `Plan row ${o.row}: registers ${o.slug} (scripts/register-repo.mjs). Adds the row config.example.json gained in the same pull request.`
+  // A new repository has no merged pull request, so ship-bot's --check-patch (row 1.181)
+  // would refuse every expected check at apply. Registering is the decision that they
+  // may be unseen.
+  const patch = { label, note, add: [row] }
+  if (row.expectedChecks?.length) patch.allowUnseen = { [o.slug]: [...row.expectedChecks] }
+  let patchPath = join(o.githubDir, 'ship-bot/patches', patchFile)
+  if (o.isPrivate) {
+    const dir = join(o.opsDir ?? '', 'control/ship-bot-patches')
+    if (!existsSync(dir)) problems.push(`${dir}: not an ops clone`)
+    patchPath = join(dir, patchFile)
+  }
   if (existsSync(patchPath)) problems.push(`${patchPath} exists`)
   writes.push({ path: patchPath, content: `${JSON.stringify(patch, null, 2)}\n` })
 
@@ -217,7 +264,7 @@ export function plan(o) {
 
 function parseArgs(argv) {
   const out = {}
-  const keys = { '--slug': 'slug', '--repo-dir': 'repoDir', '--ops-dir': 'opsDir', '--archetype': 'archetype', '--tier': 'tier', '--monitor-class': 'monitorClass', '--summary': 'summary', '--mode': 'mode', '--expected-checks': 'expectedChecks', '--priority': 'priority', '--space': 'space', '--date': 'date', '--dir': 'dir', '--source-root': 'sourceRoot', '--github-dir': 'githubDir' }
+  const keys = { '--slug': 'slug', '--repo-dir': 'repoDir', '--ops-dir': 'opsDir', '--archetype': 'archetype', '--tier': 'tier', '--monitor-class': 'monitorClass', '--summary': 'summary', '--mode': 'mode', '--expected-checks': 'expectedChecks', '--priority': 'priority', '--space': 'space', '--visibility': 'visibility', '--row': 'row', '--date': 'date', '--dir': 'dir', '--source-root': 'sourceRoot', '--github-dir': 'githubDir' }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--dry-run') out.dryRun = true
     else if (keys[argv[i]] && i + 1 < argv.length) out[keys[argv[i]]] = argv[++i]
@@ -253,14 +300,20 @@ export function main(argv) {
     }
   }
   for (const k of kept) console.log(`kept ${k}`)
-  if (!opts.dryRun) execFileSync(process.execPath, [join(opts.githubDir, 'scripts/write-fleet-md.mjs')], { cwd: opts.githubDir, stdio: 'inherit' })
+  if (!opts.dryRun && !opts.isPrivate) execFileSync(process.execPath, [join(opts.githubDir, 'scripts/write-fleet-md.mjs')], { cwd: opts.githubDir, stdio: 'inherit' })
   if (!opts.opsDir) console.log('register-repo: no --ops-dir, so no Herdr job or space tab was written')
-  console.log(`register-repo: docs/plan-ranking.json must place ${opts.slug} in a tier too (test/planOfRecord.test.mjs fails without it)`)
-  console.log(`register-repo: ship-bot's tests pin the repository list on purpose. Add ${opts.name} to the modes in ship-bot/test/config.test.mjs and raise the count in ship-bot/test/support.test.mjs`)
+  if (opts.isPrivate) {
+    console.log(`register-repo: private, so nothing was written to gorfednet/.github, which is public. Leave ${opts.name} out of its fleet.json, FLEET.md, docs/plan-ranking.json and ship-bot tests, and out of its commit messages and pull request bodies`)
+  } else {
+    console.log(`register-repo: docs/plan-ranking.json must place ${opts.slug} in a tier too (test/planOfRecord.test.mjs fails without it)`)
+    console.log(`register-repo: ship-bot's tests pin the repository list on purpose. Add ${opts.name} to the modes in ship-bot/test/config.test.mjs and raise the count in ship-bot/test/support.test.mjs`)
+  }
   console.log(`\nFor the session, once ${opts.slug} exists on GitHub (ship-bot needs both labels):`)
   for (const c of labelCommands(opts)) console.log(`- ${c}`)
+  console.log('\nFor Desk:')
+  for (const line of deskLines(opts, patchFile)) console.log(`- ${line}`)
   console.log('\nFor the owner, when each is his next step:')
-  for (const line of ownerLines(opts, patchFile)) console.log(`- ${line}`)
+  for (const line of ownerLines(opts)) console.log(`- ${line}`)
   return 0
 }
 
