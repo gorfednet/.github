@@ -81,7 +81,9 @@ describe('register-repo', () => {
     assert.ok(job.next)
     assert.match(readFileSync(join(s.ops, 'hosts/gorfpael/herdr/bin/herdr-spaces'), 'utf8'), /"Infra\|ops gorfednet\.github broadcast new-thing"/)
     // The owner's lines.
-    assert.match(out, /Pool App for gorfednet\/new-thing/)
+    // The pool refuses a public repository, so it gets no pool steps.
+    assert.doesNotMatch(out, /Pool App for|pools\.conf/)
+    assert.match(out, /Pool for gorfednet\/new-thing: none/)
     assert.match(out, /CLAUDE_CODE_OAUTH_TOKEN/)
     assert.match(out, /2026-11-13-register-new-thing\.json/)
     // Applying the patch and going live are Desk's (row 1.500), not the owner's.
@@ -197,6 +199,8 @@ describe('register-repo', () => {
     assert.match(out, /tools-main\/control\/ship-bot-patches\/2026-11-13-register-new-thing\.json/)
     assert.deepEqual(patch.allowUnseen, { 'gorfednet/new-thing': live.repos.at(-1).expectedChecks })
     assert.match(out, /PRIVATE_REPOS secret on gorfednet\/\.github/)
+    assert.match(out, /Pool App for gorfednet\/new-thing/)
+    assert.match(out, /a repository row and a `playwright` row in ops infra\/ci-runner\/pools\.conf/)
     assert.doesNotMatch(out, /FLEET_READ_TOKEN/)
     // The new repository and Herdr get the same files as a public one.
     for (const f of ['.github/workflows/claude-review.yml', 'REVIEW.md', 'CLAUDE.md', 'docs/backlog.json']) assert.ok(existsSync(join(s.repo, f)), f)

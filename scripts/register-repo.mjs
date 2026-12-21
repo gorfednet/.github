@@ -133,7 +133,9 @@ export function herdrJob(o) {
 /** The lines the owner needs, in words; the session gives them at the right moment. */
 export function ownerLines(o) {
   return [
-    `Pool App for ${o.slug}: add it to the gorfednet-ci-runners App's repository access (github.com/organizations/gorfednet/settings/installations, Configure, Repository access). The App is installed for selected repositories, so the pool skips a repository until it is added.`,
+    ...(o.isPrivate
+      ? [`Pool App for ${o.slug}: add it to the pool's GitHub App's repository access (github.com/organizations/gorfednet/settings/installations, Configure, Repository access). The App is installed for selected repositories, so the pool skips a repository until it is added.`]
+      : []),
     `Review secret for ${o.slug}: gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${o.slug} (it prompts; the value is the fleet's token from claude setup-token). The Claude review cannot run without it, so ship-bot will not merge there.`,
     ...(o.isPrivate
       ? [`Privacy guard for ${o.slug}: add ${o.name} to the PRIVATE_REPOS secret on gorfednet/.github, both the Actions and the Dependabot copy, or its CI guard won't refuse the name there. Only the push guard on this Mac, which reads the live list, covers it until then.`]
@@ -146,7 +148,9 @@ export function ownerLines(o) {
 export function deskLines(o, patchFile) {
   const live = `then node ~/.ship-bot/app/ship-bot.mjs --set-repo-live ${o.slug} true, since the row ships live: false`
   return [
-    `Pool for ${o.slug}: a \`pool\` and a \`playwright\` row in ops infra/ci-runner/pools.conf with a label of its own, HEAVY_RUNS_ON ["self-hosted","linux","<label>"] on the repository, then a pool install of the ops merge (bc-ci-pool-install).`,
+    o.isPrivate
+      ? `Pool for ${o.slug}: a repository row and a \`playwright\` row in ops infra/ci-runner/pools.conf with a label of its own, HEAVY_RUNS_ON ["self-hosted","linux","<label>"] on the repository, then a pool install of the ops merge (bc-ci-pool-install).`
+      : `Pool for ${o.slug}: none. The pool refuses a public repository (ops infra/ci-runner/README.md), and the shared workflows run it hosted.`,
     o.isPrivate
       ? `Ship-bot row for ${o.slug}: once the ops pull request has merged, node ~/.ship-bot/app/patch-config.mjs ~/Developer/gorfednet/ops/.claude/worktrees/tools-main/control/ship-bot-patches/${patchFile}, ${live}.`
       : `Ship-bot row for ${o.slug}: apply ship-bot/patches/${patchFile} with patch-config.mjs once this pull request has merged and install.sh has copied it, ${live}.`,
