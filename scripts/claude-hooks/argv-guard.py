@@ -39,7 +39,8 @@ word after the pattern as one more pattern, and on 18 Dec 2026 one SIGTERMed 3
 sessions); `kill` given the output of `pgrep` (`kill $(pgrep x)`, the
 backtick form, `pgrep x | xargs kill`); `hc run ... -- claude` without
 `--outlive-parent` (on hc or on claude; `claude --version` and `claude mcp` pass).
-`pgrep` alone, `killall`, `kill 123` and `grep pkill file` pass.
+`killall` of claude, node, hc or herdr, or with `-m`, or with `-u` and no name.
+`pgrep` alone, `killall Dock`, `kill 123` and `grep pkill file` pass.
 
 A long option counts when what was typed is a prefix of the refused name: that
 is how git resolves it, and a prefix git finds ambiguous fails in git anyway.
@@ -62,6 +63,7 @@ MAX_DEPTH = 6
 _HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|(\\?)([A-Za-z_][\w.-]*))")
 _ASSIGN = re.compile(r"^[A-Za-z_]\w*\+?=")
 _KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "time", "fi", "done"}
+_CLOSERS = {"}", "fi", "done"}
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 _PREFIXES = {"env", "command", "exec", "nohup", "sudo", "builtin", "nice", "caffeinate", "noglob", "timeout"}
 # options that take the next word as their value, per wrapper (the value is not the command)
@@ -104,7 +106,7 @@ class Cmd(list):
     """The words of one simple command; `piped` when its stdin is the previous command's output."""
 
     piped = False
-    nested = False  # came out of a $(...), backticks or <<heredoc inside another command
+    group = None  # which $(...) or backticks it came out of; None at the top level
 
 
 class Unparsed(Exception):
@@ -250,9 +252,10 @@ def parse(text: str, out: list, depth: int = 0) -> None:
         nonlocal cur
         sub: list = []
         parse(inner, sub, depth + 1)
+        group = object()
         for c in sub:
-            if isinstance(c, Cmd):
-                c.nested = True
+            if isinstance(c, Cmd) and c.group is None:
+                c.group = group  # its own substitution; a deeper one keeps its own
         out.extend(sub)
         cur = (cur or []) + [DYN] + ([PGREP] if any(_head(w) == "pgrep" for w in sub) else [])
 
@@ -729,7 +732,9 @@ def judge(words: list[str], depth: int = 0) -> str | None:
         return None  # looks the name up, runs nothing
     if name == "pkill":
         return "KILL:`pkill` matches processes by pattern and can signal other sessions (BSD pkill reads every word after the pattern as one more pattern)"
-    if name == "kill" and "-0" not in args and any(PGREP in a for a in args):
+    if name == "killall" and _killall_reaches_sessions(args):
+        return "KILL:`killall` of this target signals other sessions too"
+    if name == "kill" and not _probe(args) and any(PGREP in a for a in args):
         return "KILL:`kill` of a `pgrep` result signals every process the pattern matches, other sessions included"
     if name == "git":
         return judge_git(args)
@@ -770,7 +775,34 @@ def judge(words: list[str], depth: int = 0) -> str | None:
     return None
 
 
-_XARGS_VALUE = {"-I", "-n", "-L", "-P", "-s", "-E", "-d", "-a", "--max-args", "--max-procs", "--replace", "--delimiter"}
+_XARGS_VALUE = {"-I", "-n", "-L", "-P", "-s", "-E", "-d", "-a", "--max-args", "--max-procs", "--replace", "--delimiter", "-J", "-R", "-S"}
+
+
+def _probe(args: list[str]) -> bool:
+    """`kill -0` sends nothing. Only the signal position counts: a later `-0` is the caller's process group."""
+    return args[:1] == ["-0"] or args[:2] in (["-s", "0"], ["-n", "0"])
+
+
+# names whose `killall` takes out other sessions; `killall Dock` and the like stay routine
+_SESSION_NAMES = {"claude", "node", "hc", "herdr"}
+
+
+def _killall_reaches_sessions(args: list[str]) -> bool:
+    if any(a in ("-0", "-s") for a in args):
+        return False  # probe, or show only
+    names, j = [], 0
+    while j < len(args):
+        if args[j] in ("-u", "-t"):
+            j += 2
+            continue
+        if not args[j].startswith("-"):
+            names.append(args[j])
+        j += 1
+    if "-m" in args:
+        return True  # names are regular expressions: unreadable reach
+    if "-u" in args and not names:
+        return True  # everything that user runs
+    return any(n in _SESSION_NAMES for n in names)
 
 
 def _xargs_kills(args: list[str]) -> bool:
@@ -778,9 +810,8 @@ def _xargs_kills(args: list[str]) -> bool:
     j = 0
     while j < len(args) and args[j].startswith("-"):
         j += 2 if args[j] in _XARGS_VALUE else 1
-    if j >= len(args) or args[j].rsplit("/", 1)[-1] != "kill":
-        return False
-    return "-0" not in args[j + 1 :]
+    name, rest = _split_head(args[j:])  # `xargs sudo kill`, `xargs env kill`
+    return name == "kill" and not _probe(rest)
 
 
 def judge_text(text: str, depth: int = 0) -> str | None:
@@ -790,16 +821,18 @@ def judge_text(text: str, depth: int = 0) -> str | None:
         why = judge(words, depth)
         if why:
             return why
-    seen_pgrep = False  # a pgrep earlier in this pipeline, or a pgrep substitution in one of its words
+    # a pgrep earlier in this pipeline, or a pgrep substitution in one of its words; kept per substitution,
+    # so a substitution's own commands neither start nor end the pipeline around it
+    seen: dict = {}
     for words in commands:
-        if getattr(words, "nested", False):
-            continue  # a substitution's own commands neither start nor end the pipeline around it
+        if all(w in _CLOSERS for w in words):
+            continue  # `done | xargs kill`: the loop or group's output is what is piped
+        group = getattr(words, "group", None)
         name, args = _split_head(words)
-        if not getattr(words, "piped", False):
-            seen_pgrep = False
-        if name == "xargs" and seen_pgrep and _xargs_kills(args):
+        before = seen.get(group, False) if getattr(words, "piped", False) else False
+        if name == "xargs" and before and _xargs_kills(args):
             return "KILL:`pgrep ... | xargs kill` signals every process the pattern matches, other sessions included"
-        seen_pgrep = seen_pgrep or name == "pgrep" or any(PGREP in w for w in words)
+        seen[group] = before or name == "pgrep" or any(PGREP in w for w in words)
     return None
 
 

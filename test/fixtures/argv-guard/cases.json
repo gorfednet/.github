@@ -145,7 +145,22 @@
   "echo $(pgrep x) | xargs kill",
   "printf '%s\\n' \"$(pgrep -f foo)\" | xargs kill",
   "pgrep x | xargs -r kill -9",
-  "pgrep x | xargs -n1 kill"
+  "pgrep x | xargs -n1 kill",
+  "out=$(pgrep -f vite | xargs kill -9 2>&1)",
+  "echo $(pgrep x | xargs kill)",
+  "echo `pgrep x | xargs kill`",
+  "env killall claude",
+  "sh -c 'killall claude'",
+  "sudo killall -9 node",
+  "timeout 5 killall hc",
+  "nohup killall herdr",
+  "env killall -m 'clau.*'",
+  "for n in vite next; do pgrep -f $n; done | xargs kill",
+  "{ pgrep x; } | xargs kill",
+  "pgrep x | xargs sudo kill -9",
+  "pgrep x | xargs env kill",
+  "pgrep x | xargs -J % kill %",
+  "kill -9 $(pgrep x) -0"
  ],
  "killNearMiss": [
   "hc run -- claude --outlive-parent",
@@ -193,6 +208,13 @@
   "kill -0 $(pgrep -x node) && echo up",
   "pgrep x | xargs -r kill -0",
   "pgrep x | xargs echo kill",
-  "pgrep x || xargs kill"
+  "pgrep x || xargs kill",
+  "echo $(pgrep x) ; echo $(cat p | xargs kill)",
+  "pgrep x; echo $(cat p | xargs kill)",
+  "pgrep -q x; { cat .pid; } | xargs kill",
+  "kill -s 0 $(pgrep x)",
+  "env killall -HUP mDNSResponder",
+  "sh -c 'killall Dock'",
+  "pgrep x | xargs sudo kill -0"
  ]
 }
