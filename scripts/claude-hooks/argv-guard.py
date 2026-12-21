@@ -820,7 +820,10 @@ def _xargs_kills(args: list[str]) -> bool:
     name, rest = _split_head(args[j:])  # `xargs sudo kill`, `xargs env kill`
     if name in _SHELLS:  # `xargs sh -c 'kill {}'`
         commands: list = []
-        parse(_shell_script(rest) or "", commands, 1)
+        try:
+            parse(_shell_script(rest) or "", commands, 1)
+        except Unparsed:
+            return False  # this check never voids the rest of the line
         return any(n == "kill" and not _probe(r) for n, r in map(_split_head, commands))
     return name == "kill" and not _probe(rest)
 

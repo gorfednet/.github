@@ -174,7 +174,9 @@
   "pgrep x | xargs -I{} sh -c 'kill {}'",
   "pgrep x | xargs -n1 bash -c 'kill $0'",
   "pgrep x | xargs -R 1 -S 255 -I % kill %",
-  "if pgrep x; then pgrep y; fi | xargs kill"
+  "if pgrep x; then pgrep y; fi | xargs kill",
+  "pgrep x | xargs sh -c \"echo it's\"; pgrep y | xargs kill",
+  "pgrep x | xargs sh -c \"echo it's\"; env pkill -f y"
  ],
  "killNearMiss": [
   "hc run -- claude --outlive-parent",
