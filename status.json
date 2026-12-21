@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-21T12:35:05.134Z",
-  "renderedAt": "2026-12-21T12:35:05.134Z",
+  "generatedAt": "2026-12-21T14:31:49.682Z",
+  "renderedAt": "2026-12-21T14:31:49.682Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -211,7 +211,7 @@
         {
           "number": 403,
           "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
-          "ageDays": 9,
+          "ageDays": 10,
           "labels": [
             "ready-to-merge"
           ],
@@ -818,8 +818,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": null,
-        "unread": true
+        "unreleasedDays": 16
       }
     },
     {
@@ -846,7 +845,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 22
+        "unreleasedDays": 23
       },
       "alertsUnread": "alerts-off"
     },
@@ -932,7 +931,7 @@
     {
       "slug": "gorfednet/ops",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 45,
@@ -1032,7 +1031,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 10
+        "ageDays": 11
       },
       {
         "slug": null,
@@ -1072,7 +1071,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 27
+        "ageDays": 28
       },
       {
         "slug": null,
@@ -1080,7 +1079,15 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 27
+        "ageDays": 28
+      },
+      {
+        "slug": null,
+        "number": null,
+        "title": null,
+        "label": "weekly-report",
+        "problem": null,
+        "ageDays": 0
       },
       {
         "slug": null,
@@ -1088,13 +1095,13 @@
         "title": null,
         "label": "worker-health",
         "problem": null,
-        "ageDays": 42
+        "ageDays": 43
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-21T12:35:05.134Z",
+    "measuredAt": "2026-12-21T14:31:49.682Z",
     "counts": {
       "pr": {
         "total": 45,
@@ -1131,7 +1138,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-21T12:35:43.272Z",
+    "measuredAt": "2026-12-21T14:32:28.652Z",
     "branches": 62,
     "merged": 3,
     "exposedFiles": 53,
