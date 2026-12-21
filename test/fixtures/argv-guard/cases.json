@@ -160,7 +160,21 @@
   "pgrep x | xargs sudo kill -9",
   "pgrep x | xargs env kill",
   "pgrep x | xargs -J % kill %",
-  "kill -9 $(pgrep x) -0"
+  "kill -9 $(pgrep x) -0",
+  "killall claude -s",
+  "killall -9 node -0",
+  "killall -ugorf",
+  "killall -u$USER",
+  "killall -u gorf",
+  "killall -t ttys003",
+  "killall -cclaude",
+  "killall -c claude",
+  "killall Herdr",
+  "killall -s KILL node",
+  "pgrep x | xargs -I{} sh -c 'kill {}'",
+  "pgrep x | xargs -n1 bash -c 'kill $0'",
+  "pgrep x | xargs -R 1 -S 255 -I % kill %",
+  "if pgrep x; then pgrep y; fi | xargs kill"
  ],
  "killNearMiss": [
   "hc run -- claude --outlive-parent",
@@ -215,6 +229,11 @@
   "kill -s 0 $(pgrep x)",
   "env killall -HUP mDNSResponder",
   "sh -c 'killall Dock'",
-  "pgrep x | xargs sudo kill -0"
+  "pgrep x | xargs sudo kill -0",
+  "killall -0 claude",
+  "killall -u gorf Dock",
+  "pgrep x | xargs -I{} sh -c 'echo {}'",
+  "pgrep x | xargs -n1 bash -c 'kill -0 $0'",
+  "pgrep x | xargs kill -n 0"
  ]
 }

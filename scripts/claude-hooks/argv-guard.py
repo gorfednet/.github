@@ -39,7 +39,7 @@ word after the pattern as one more pattern, and on 18 Dec 2026 one SIGTERMed 3
 sessions); `kill` given the output of `pgrep` (`kill $(pgrep x)`, the
 backtick form, `pgrep x | xargs kill`); `hc run ... -- claude` without
 `--outlive-parent` (on hc or on claude; `claude --version` and `claude mcp` pass).
-`killall` of claude, node, hc or herdr, or with `-m`, or with `-u` and no name.
+`killall` of claude, node, hc or herdr, or with `-m`, or with `-u` or `-t` and no name.
 `pgrep` alone, `killall Dock`, `kill 123` and `grep pkill file` pass.
 
 A long option counts when what was typed is a prefix of the refused name: that
@@ -788,21 +788,28 @@ _SESSION_NAMES = {"claude", "node", "hc", "herdr"}
 
 
 def _killall_reaches_sessions(args: list[str]) -> bool:
-    if any(a in ("-0", "-s") for a in args):
-        return False  # probe, or show only
-    names, j = [], 0
-    while j < len(args):
-        if args[j] in ("-u", "-t"):
-            j += 2
-            continue
-        if not args[j].startswith("-"):
-            names.append(args[j])
+    """BSD killall reads options only up to the first name, so a later `-0` is not the probe."""
+    names, broad, j = [], False, 0
+    while j < len(args) and args[j].startswith("-"):
+        a = args[j]
+        if a == "-0":
+            return False  # sends nothing
+        if a == "-m":
+            return True  # names are regular expressions: unreadable reach
+        if a[:2] in ("-u", "-t", "-c"):  # value attached, or the next word
+            value = a[2:]
+            if not value:
+                j += 1
+                value = args[j] if j < len(args) else ""
+            if a[:2] == "-c":
+                names.append(value)
+            else:
+                broad = True
         j += 1
-    if "-m" in args:
-        return True  # names are regular expressions: unreadable reach
-    if "-u" in args and not names:
-        return True  # everything that user runs
-    return any(n in _SESSION_NAMES for n in names)
+    names += args[j:]
+    if broad and not names:
+        return True  # everything that user or terminal runs
+    return any(n.lower() in _SESSION_NAMES for n in names)
 
 
 def _xargs_kills(args: list[str]) -> bool:
@@ -811,6 +818,10 @@ def _xargs_kills(args: list[str]) -> bool:
     while j < len(args) and args[j].startswith("-"):
         j += 2 if args[j] in _XARGS_VALUE else 1
     name, rest = _split_head(args[j:])  # `xargs sudo kill`, `xargs env kill`
+    if name in _SHELLS:  # `xargs sh -c 'kill {}'`
+        commands: list = []
+        parse(_shell_script(rest) or "", commands, 1)
+        return any(n == "kill" and not _probe(r) for n, r in map(_split_head, commands))
     return name == "kill" and not _probe(rest)
 
 
