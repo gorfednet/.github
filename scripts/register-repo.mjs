@@ -2,7 +2,8 @@
 /**
  * Register a new repository with the fleet in one run (plan row 5.6). A session
  * runs it after installing the kit (ops control/handoff/2026-11-13-bootstrap-registers.md,
- * step 5; the verification-bootstrap skill, step 5).
+ * step 5; the verification-bootstrap skill, step 5), before the new
+ * repository's first pull request.
  *
  *   node scripts/register-repo.mjs --slug gorfednet/<name> --repo-dir <clone> \
  *     --archetype <a> --tier <n> --monitor-class <c> --summary "<one line>" \
@@ -27,8 +28,8 @@
  * config.example.json row, no FLEET.md line. Its ship-bot patch goes to the ops
  * clone's control/ship-bot-patches/ instead, where the rows of the other private
  * repositories live, so --ops-dir is required.
- * Then it prints the lines for the owner: the pool token, the review secret
- * and the patch to apply. Being in ship-bot's repository list is what makes a
+ * Then it prints the steps for the session, Desk and the owner (labels, pool,
+ * review secret, ship-bot patch). Being in ship-bot's repository list is what makes a
  * repository eligible for the headless starter, so the patch is the step that
  * puts it in the autonomous loop.
  *
@@ -134,7 +135,7 @@ export function herdrJob(o) {
 export function ownerLines(o) {
   return [
     ...(o.isPrivate
-      ? [`Pool App for ${o.slug}: add it to the pool's GitHub App's repository access (github.com/organizations/gorfednet/settings/installations, Configure, Repository access). The App is installed for selected repositories, so the pool skips a repository until it is added.`]
+      ? [`Pool App for ${o.slug}: open https://github.com/settings/installations (signed in as gorfednet), click Configure beside the pool's GitHub App, add ${o.name} under Repository access, then Save. If it shows All repositories, nothing to change. Until the App covers it, the pool skips the repository.`]
       : []),
     `Review secret for ${o.slug}: gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${o.slug} (it prompts; the value is the fleet's token from claude setup-token). The Claude review cannot run without it, so ship-bot will not merge there.`,
     ...(o.isPrivate
