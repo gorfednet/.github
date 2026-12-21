@@ -199,7 +199,8 @@ describe('register-repo', () => {
     assert.match(out, /tools-main\/control\/ship-bot-patches\/2026-11-13-register-new-thing\.json/)
     assert.deepEqual(patch.allowUnseen, { 'gorfednet/new-thing': live.repos.at(-1).expectedChecks })
     assert.match(out, /PRIVATE_REPOS secret on gorfednet\/\.github/)
-    assert.match(out, /Pool App for gorfednet\/new-thing/)
+    // gorfednet is a user account, so there is no /organizations/ settings page.
+    assert.ok(out.includes("- Pool App for gorfednet/new-thing: open https://github.com/settings/installations (signed in as gorfednet), click Configure beside the pool's GitHub App, add new-thing under Repository access, then Save. If it shows All repositories, nothing to change.\n"), out)
     assert.match(out, /a repository row and a `playwright` row in ops infra\/ci-runner\/pools\.conf/)
     assert.doesNotMatch(out, /FLEET_READ_TOKEN/)
     // The new repository and Herdr get the same files as a public one.

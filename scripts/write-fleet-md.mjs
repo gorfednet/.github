@@ -64,6 +64,9 @@ ${rows.join('\n')}
 
 ## Adopting
 
+For a new repository, run \`scripts/register-repo.mjs\` and do the steps it prints
+before opening its first pull request.
+
 Use the \`verification-bootstrap\` skill, or follow
 [\`templates/verification-kit/README.md\`](templates/verification-kit/README.md).
 Pick the tier the project can actually run today, not the one it should run:

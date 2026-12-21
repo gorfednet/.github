@@ -134,7 +134,7 @@ export function herdrJob(o) {
 export function ownerLines(o) {
   return [
     ...(o.isPrivate
-      ? [`Pool App for ${o.slug}: add it to the pool's GitHub App's repository access (github.com/organizations/gorfednet/settings/installations, Configure, Repository access). The App is installed for selected repositories, so the pool skips a repository until it is added.`]
+      ? [`Pool App for ${o.slug}: open https://github.com/settings/installations (signed in as gorfednet), click Configure beside the pool's GitHub App, add ${o.name} under Repository access, then Save. If it shows All repositories, nothing to change.`]
       : []),
     `Review secret for ${o.slug}: gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${o.slug} (it prompts; the value is the fleet's token from claude setup-token). The Claude review cannot run without it, so ship-bot will not merge there.`,
     ...(o.isPrivate
