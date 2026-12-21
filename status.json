@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-21T20:32:12.915Z",
-  "renderedAt": "2026-12-21T20:32:12.915Z",
+  "generatedAt": "2026-12-21T22:31:30.463Z",
+  "renderedAt": "2026-12-21T22:31:30.463Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -187,7 +187,7 @@
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -199,7 +199,7 @@
         {
           "number": 434,
           "title": ".github: D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -225,7 +225,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 14,
+          "ageDays": 15,
           "labels": [
             "hold"
           ],
@@ -661,7 +661,7 @@
       "openPrCount": 15,
       "lapsedBacklogCount": 2,
       "noPrCount": 58,
-      "idlePrCount": 7,
+      "idlePrCount": 8,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": "0.88.0",
@@ -1101,7 +1101,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-21T20:32:12.915Z",
+    "measuredAt": "2026-12-21T22:31:30.463Z",
     "counts": {
       "pr": {
         "total": 44,
@@ -1138,7 +1138,7 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-21T20:32:52.865Z",
+    "measuredAt": "2026-12-21T22:32:04.875Z",
     "branches": 62,
     "merged": 3,
     "exposedFiles": 53,
