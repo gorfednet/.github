@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -200,6 +200,21 @@ describe('patch-config: expectedChecks names are read against merged pull reques
     assert.deepEqual(asked, [[file, config]])
     assert.equal(readFileSync(config, 'utf8'), before)
     assert.equal(existsSync(`${config}.bak-t-names`), false)
+  })
+
+  it('keeps an edit made while the names are being checked, and leaves no backup or temporary file', () => {
+    const { config, file } = setup(patch)
+    const edited = JSON.stringify({ ...example(), maxMergesPerPass: 1 })
+    assert.equal(runPatch([file, config], { checkNames: () => (writeFileSync(config, edited), 0) }), 1)
+    assert.equal(readFileSync(config, 'utf8'), edited)
+    assert.deepEqual(readdirSync(dirname(config)).sort(), ['config.json', 'p.json'])
+  })
+
+  it('backs up the exact bytes at mode 600', () => {
+    const { config, file, before } = setup(patch)
+    assert.equal(runPatch([file, config], { checkNames: () => 0 }), 0)
+    assert.equal(readFileSync(`${config}.bak-t-names`, 'utf8'), before)
+    for (const f of [config, `${config}.bak-t-names`]) assert.equal(statSync(f).mode & 0o777, 0o600)
   })
 
   it('writes when the name check passes', () => {

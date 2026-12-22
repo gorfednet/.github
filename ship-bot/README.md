@@ -329,6 +329,64 @@ slug is refused and nothing is written. A remove patch for a repository whose na
 public-push guard refuses lives in ops `control/ship-bot-patches/` too. The archived scratch
 repository's row comes out through `2026-11-21-drop-archived-scratch-repo.json` there.
 
+### Patches the bot applies itself (plan row 1.624)
+
+With `autoPatch` in the config, the last step of a full live pass applies merged patches that only add. Every
+other patch stays a person's to apply with the command above. It is off until the key is set, with one ordinary patch:
+
+```json
+{
+  "label": "<date>-auto-patch-on",
+  "note": "<why, and the plan row>",
+  "set": {
+    "autoPatch": {
+      "folders": {
+        "gorfednet/.github": "ship-bot/patches",
+        "<owner>/<repository>": "<folder of its patches>"
+      }
+    }
+  }
+}
+```
+
+A folder's repository must have a row and a built-in tool worktree (`TOOL_WORKTREES`), and the folder must be a
+control-plane path, since a clean review of its pull request is the only gate a patch passes. Set the key only once the
+installed version knows it and its probation has ended: an older version refuses the whole config, so the bot can't roll
+back to one, and `--check-rollback` says no to every version from before this one. A patch that sets the key to `null` turns it off.
+
+What the bot applies, compared with the live row (`judgePatch` in `lib/auto-patch.mjs`):
+
+| Patch | Result |
+|---|---|
+| `expectedChecks` or `pausedIfChanged` with every live name and at least one more | applied |
+| `reason` on a row that has one, a different non-empty string | applied |
+| A live name missing, nothing added, a repeated name, or `null` | refused |
+| `add`, `remove`, `set`, `allowUnseen` or any other key, even beside an allowed one | refused, the whole patch |
+| Note starts `SUPERSEDED`, `config.json.bak-<label>` exists, or the label was applied or held before | skipped without a word, so a reused label never runs |
+
+- **Where it starts.** The first pass records each folder's commit and applies nothing. A file or content that was there
+  then never runs, whatever is edited later. Turning the key off forgets the start.
+- **What it reads.** The commit at GitHub's main in the tool worktree, never a working file. It applies nothing while the
+  installed bot is behind main, so a patch merged here waits for the bot to install that merge first. A folder it can't
+  read is said once, when that starts.
+- **A refusal** is one log line and is remembered until the file changes. A check name the newest merged pull request
+  did not run is looked at once more in the next pass, then refused. When GitHub can't be read, nothing is written and
+  the next pass tries again.
+- **After it writes** a patch that adds to `expectedChecks`, it compares `--validate` for those repositories before and
+  after. An added name that `--validate` now lists as missing, and did not list at all before, puts the backup back. In
+  practice that is a check the row had quieted with `coveredChecks` or `ignoredChecks` because it runs on some pull
+  requests only. A check that has only just started running was already listed, so it stays.
+- **To undo** one it applied, move `config.json.bak-<label>` back over `config.json`. The bot remembers the label and
+  doesn't apply it again.
+- **A put-back** restores the file byte for byte, removes `config.json.bak-<label>`, holds the label for good and sends
+  one phone message. Apply it by hand, or merge a new patch with a new label.
+- **A pass killed on the way** is finished by the next one, from the hashes saved before the write. A config someone
+  edited since is never overwritten: the label is held and the message says to run `--validate`.
+
+The memory is `autoPatch` in `state.json`: `starts`, `said`, `seen` (files it is done with), `applied`, `held` and
+`pending`. A public patch that adds a name needs that name in `config.example.json` in the same pull request
+(`test/auto-patch.test.mjs`).
+
 ## Rollout schedule
 
 Owner-compressed schedule (9 November 2026), extended 11 November 2026 ("deploy automation for all"):

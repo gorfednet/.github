@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import * as nodeFs from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
+import { runAutoPatch } from './auto-patch.mjs'
 import { Board } from './board.mjs'
 import { HOLD_LABEL, READY_LABEL } from './config.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
@@ -171,7 +172,38 @@ export async function runOnce(deps) {
       ctx.say('warn', `could not build the board: ${String(cause.message).split('\n')[0].slice(0, 300)}`)
     }
   }
+  if (!dry && summary.complete) await autoPatch(ctx, deps)
   return ctx.decisions
+}
+
+/**
+ * The last step of a full live pass (plan row 1.624): apply the merged config patches that only add. The config's path
+ * comes with the version link, so a copy run from a checkout applies nothing. An error is one warning: the pass has done its work.
+ */
+async function autoPatch(ctx, deps) {
+  if (!ctx.selfInstall?.configPath) return
+  try {
+    await runAutoPatch({
+      config: ctx.config,
+      configPath: ctx.selfInstall.configPath,
+      state: ctx.state,
+      // The untapped client: the board is built, and nothing here writes to GitHub.
+      github: guardWrites(deps.github),
+      git: (args) => ctx.runner.run({ kind: 'git-read', cmd: 'git', args, env: ctx.baseEnv, timeoutMs: 15_000 }),
+      selectRepos,
+      installCurrent: ctx.ownInstall.state === 'current',
+      say: (level, text) => ctx.say(level, text),
+      // The queue flushSelfInstallNotices retries until the phone has it. The caller saves the state.
+      queue: (text) => {
+        const memo = (ctx.state.data.ownInstall ??= {})
+        ;(memo.notify ??= []).push({ text, at: ctx.clock.now().toISOString() })
+        ctx.noticesQueued = true
+      },
+    })
+    if (ctx.noticesQueued) await flushSelfInstallNotices(ctx)
+  } catch (cause) {
+    ctx.say('warn', `config patches: stopped on an unexpected error: ${String(cause.message).split('\n')[0].slice(0, 300)}`)
+  }
 }
 
 /**

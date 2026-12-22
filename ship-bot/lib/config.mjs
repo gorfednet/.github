@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { touchesControlPlane } from './drafts.mjs'
 import { TOOL_WORKTREES } from './gates-worktree.mjs'
 
 export const READY_LABEL = 'ready-to-merge'
@@ -48,6 +49,7 @@ const TOP_KEYS = new Set([
   'preflight',
   'ghPath',
   'githubApp',
+  'autoPatch',
   'scripts',
   'repos',
 ])
@@ -237,6 +239,24 @@ function validateToolWorktree(tw, label, problems, seen, repo) {
     problems.push(`${at}.refreshTimeoutMinutes: must be a whole number from 1 to 60`)
   }
   if (tw.refreshTimeoutMinutes !== undefined && tw.refresh === undefined) problems.push(`${at}.refreshTimeoutMinutes: only with refresh`)
+}
+
+/**
+ * `autoPatch: { "folders": { "owner/name": "folder" } }` (lib/auto-patch.mjs, plan row 1.624): where merged config patches
+ * live. Only a repository with a built-in tool worktree has a checkout that ship-bot itself keeps at main. The folder
+ * must be a control-plane path, since the review of its pull request is the only gate a patch passes.
+ */
+function validateAutoPatch(raw, problems) {
+  const folders = isObject(raw.autoPatch) ? raw.autoPatch.folders : undefined
+  if (!isObject(folders) || Object.keys(folders).length === 0) return void problems.push('autoPatch: must be an object { "folders": { "owner/name": "folder" } } with at least one folder')
+  checkUnknownKeys(raw.autoPatch, new Set(['folders']), 'autoPatch', problems)
+  for (const [slug, folder] of Object.entries(folders)) {
+    const at = `autoPatch.folders.${slug}`
+    if (!Object.hasOwn(TOOL_WORKTREES, slug)) problems.push(`${at}: only a repository with a built-in tool worktree (${Object.keys(TOOL_WORKTREES).join(', ')})`)
+    if (!Array.isArray(raw.repos) || !raw.repos.some((r) => r?.slug === slug)) problems.push(`${at}: no such row in repos`)
+    if (!isSafeRelative(folder) || folder.endsWith('/')) problems.push(`${at}: must be a relative folder inside the repository (no "..", no leading or trailing "/")`)
+    else if (!touchesControlPlane(`${folder}/x.json`, slug)) problems.push(`${at}: not a control-plane path, so its pull requests can merge without a clean review`)
+  }
 }
 
 function validateRepo(repo, i, problems, seen) {
@@ -439,6 +459,8 @@ export function validateConfig(raw) {
     }
   }
 
+  if (raw.autoPatch !== undefined) validateAutoPatch(raw, problems)
+
   if (!isObject(raw.scripts)) problems.push(`scripts: required, an object with ${SCRIPT_KEYS.join(', ')}`)
   else {
     checkUnknownKeys(raw.scripts, new Set(SCRIPT_KEYS), 'scripts', problems)
@@ -518,6 +540,8 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
           slug: raw.githubApp.slug ?? null,
         }
       : null,
+    // null: ship-bot applies no config patch itself.
+    autoPatch: raw.autoPatch ? { folders: { ...raw.autoPatch.folders } } : null,
     scripts: Object.fromEntries(SCRIPT_KEYS.map((k) => [k, x(raw.scripts[k])])),
     repos: raw.repos.map((repo) => {
       const base = {
