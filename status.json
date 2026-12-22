@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-21T22:31:30.463Z",
-  "renderedAt": "2026-12-21T22:31:30.463Z",
+  "generatedAt": "2026-12-22T00:42:11.199Z",
+  "renderedAt": "2026-12-22T00:42:11.199Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -24,7 +24,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 4,
-      "lapsedBacklogCount": 6,
+      "lapsedBacklogCount": 8,
       "noPrCount": 48,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -40,7 +40,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 1,
-      "lapsedBacklogCount": 0,
+      "lapsedBacklogCount": 1,
       "noPrCount": 15,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -185,6 +185,30 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 448,
+          "title": "ship-bot: wait for a deploy host that is down instead of blocking the repository (row 3.32)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "4fb378dc39d9ba334cb667912cd218c6f9823d2f",
+          "ci": "pending",
+          "next": "Merge once gates are clean.",
+          "author": "gorfednet"
+        },
+        {
+          "number": 443,
+          "title": "argv-guard: walk substitution pipelines, refuse killall of session names (row 1.568)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "findings",
+          "headSha": "e471c3e28fbb50b90476dc81d05be699f7aa41ed",
+          "ci": "green",
+          "next": "Stopped: 3-head. Head `e471c3e2` (round 3) has no blocking finding and 1 Low that a control-plane PR must push: `scripts/claude-hooks/argv-guard.py:795`, `killall -0 -9 claude` passes because BSD takes the last signal. Fix: track the last signal option up to the first name and treat it as a probe only when that is `-0`; add the case, and fix the delta read's two test and README Lows with it. The 2 Fable Mediums on #437 stay live in the installed hook until this or its successor merges and is installed, so it should not wait for 25 Dec.",
+          "author": "gorfednet"
+        },
+        {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
           "ageDays": 2,
@@ -209,20 +233,6 @@
           "author": "gorfednet"
         },
         {
-          "number": 403,
-          "title": "Dependabot template: hold with an open range; red Dependabot PR causes (row 1.242)",
-          "ageDays": 10,
-          "labels": [
-            "ready-to-merge"
-          ],
-          "draft": false,
-          "review": "clean",
-          "headSha": "a5dfba966808ee2406e6cf998af1b281952c6895",
-          "ci": "green",
-          "next": "merge (Desk labels)",
-          "author": "gorfednet"
-        },
-        {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
           "ageDays": 15,
@@ -239,7 +249,7 @@
         {
           "number": 368,
           "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
-          "ageDays": 17,
+          "ageDays": 18,
           "labels": [
             "hold"
           ],
@@ -624,6 +634,24 @@
           "title": "CI tools size their parallelism from the host's 12 cpus inside the pool's 2-cpu containers",
           "status": "confirmed-bug",
           "reviewBy": "2027-01-31"
+        },
+        {
+          "id": "reviewer-5-6-drops-admitted-gaps",
+          "title": "The 5.6 reviewer drops a real gap when the pull request description admits it",
+          "status": "confirmed-bug",
+          "reviewBy": "2027-01-31"
+        },
+        {
+          "id": "register-repo-private-claude-md",
+          "title": "register-repo tells a private repository it is listed in the public registry files",
+          "status": "confirmed-bug",
+          "reviewBy": "2027-01-31"
+        },
+        {
+          "id": "register-repo-mode-off-go-live",
+          "title": "register-repo --mode off prints a go-live command that always fails",
+          "status": "confirmed-bug",
+          "reviewBy": "2027-01-31"
         }
       ],
       "idlePrs": [
@@ -638,8 +666,8 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "76ec9dc2c56e63993487169d86db051646d7f418",
-      "incidents7d": 3,
+      "mainSha": "8d5a742696bafffa792b57b022638b83ca7e13be",
+      "incidents7d": 4,
       "dependabotRed": 0,
       "kitVersion": "0.91.1",
       "kitPin": {
@@ -804,7 +832,7 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "97388a59e885902e8a49c55d673fd6e8a6151284",
+      "mainSha": "d570c4f956eeb3abbc67c89e4364e7aa3c582be0",
       "incidents7d": 0,
       "dependabotRed": 0,
       "kitVersion": "0.91.1",
@@ -916,7 +944,7 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 9,
       "idlePrCount": 0,
@@ -932,10 +960,10 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
       "noPrCount": 45,
-      "idlePrCount": 2,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "kitVersion": null,
@@ -1101,17 +1129,17 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-21T22:31:30.463Z",
+    "measuredAt": "2026-12-22T00:42:11.199Z",
     "counts": {
       "pr": {
-        "total": 44,
+        "total": 48,
         "orphans": 13
       },
       "session": null,
       "worktree": null,
       "job": null,
       "backlog": {
-        "total": 29,
+        "total": 32,
         "orphans": 0
       }
     },
@@ -1138,8 +1166,8 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-21T22:32:04.875Z",
-    "branches": 62,
+    "measuredAt": "2026-12-22T00:42:39.964Z",
+    "branches": 63,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
