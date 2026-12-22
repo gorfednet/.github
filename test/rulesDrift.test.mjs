@@ -49,7 +49,7 @@ function opsRepo(files) {
     ...Object.fromEntries(['docs/verification-rules.md', 'docs/content-guidelines.md', 'docs/programme-template.md', 'REVIEW.md', 'templates/CLAUDE.snippet.md', 'templates/handoff.md', 'templates/agents/x.md'].map((f) => [f, null])),
     'control/claude-home/CLAUDE.md': 'clean\n',
     'control/claude-home/rules/shipping.md': 'Cursor and Bugbot were retired on 2026-10-16.\n',
-    'control/desk/brief.md': 'Model: Opus 5.5, effort high. 23 jobs held by the retired fleet-coordinator-5 were left held.\n',
+    'control/desk/brief.md': 'Model: Opus 5.5, effort high.\n23 jobs held by the retired fleet-coordinator-5 were left held.\n',
     'control/handoff/2026-11-01-x.md': 'clean\n',
     ...files,
   })
@@ -138,7 +138,7 @@ describe('check-rules-drift', () => {
     assert.equal(r.status, 1, r.out)
     assert.match(r.out, /control\/claude-home\/agents\/desk\.md:1: model Sonnet 4\.5/)
     // Only the exact fragment is excused: another old model in the same file still fails (row 1.590).
-    assert.match(run(opsRepo({ 'control/desk/brief.md': 'Model: Opus 5.5, effort high. Builders: Sonnet 5.5. 23 jobs held by the retired fleet-coordinator-5.\n' }), '--profile', 'ops').out, /model Sonnet 5\.5 outside the roster/)
+    assert.match(run(opsRepo({ 'control/desk/brief.md': 'Model: Opus 5.5, effort high. Builders: Sonnet 5.5.\n23 jobs held by the retired fleet-coordinator-5.\n' }), '--profile', 'ops').out, /model Sonnet 5\.5 outside the roster/)
     assert.match(run(opsRepo({ 'control/desk/brief.md': null }), '--profile', 'ops').out, /control\/desk\/brief\.md is named in scope but is not a tracked file/)
     assert.match(run(opsRepo({ 'control/desk/brief.md': 'Model: Opus 5.6.\n' }), '--profile', 'ops').out, /allowlist entry for control\/desk\/brief\.md matched nothing/)
   })
