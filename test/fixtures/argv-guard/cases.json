@@ -188,7 +188,8 @@
   "bash -c \"echo it's\"; killall claude",
   "pgrep x | xargs -rn 1 kill",
   "echo $((pgrep x | xargs kill) 2>&1)",
-  "killall -0 ${SIG:--9} claude"
+  "killall -0 ${SIG:--9} claude",
+  "pgrep x | grep -v ${SELF:-$(echo $$)} | xargs kill"
  ],
  "killNearMiss": [
   "hc run -- claude --outlive-parent",

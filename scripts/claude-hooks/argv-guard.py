@@ -317,10 +317,16 @@ def _heredoc_substitutions(body: str, out: list, depth: int) -> None:
 
 def _span_substitutions(span: str, out: list, depth: int) -> None:
     """The `$(...)` and backticks inside `((...))` or `${...}`, which the shell runs. What can't be read there is skipped: the span's end is known."""
+    sub: list = []
     try:
-        _heredoc_substitutions(span, out, depth)
+        _heredoc_substitutions(span, sub, depth)
     except Unparsed:
         pass
+    group = object()  # its own group, so it doesn't break the pipeline around it
+    for c in sub:
+        if isinstance(c, Cmd) and c.group is None:
+            c.group = group
+    out.extend(sub)
 
 
 def parse(text: str, out: list, depth: int = 0) -> None:
