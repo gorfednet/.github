@@ -104,7 +104,8 @@ jobs:
         if: ${{ !cancelled() }}
         # Floor: 5% under the 1,788 tests the runner executes (59 files; a local run counts about 26 fewer because the rg half of noSmbGuard skips without rg on PATH), so a
         # deleted file or a skipped suite is red, not green (plan row 1.219).
-        run: bash scripts/ci-tool-tests.sh . 1699 0
+        # 7 lower since row 1.640: test/planOfRecord.test.mjs left with the project ranking it tested.
+        run: bash scripts/ci-tool-tests.sh . 1692 0
 
       # The shared deploy helper's own suite, which nothing ran until now. Every
       # static site in the fleet sources this script from a sibling checkout, so

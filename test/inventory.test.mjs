@@ -10,7 +10,7 @@ import { buildInventory, collectHerdrJobs, collectWorktrees, fetchOpenPrs, janit
 import { openBacklog } from '../scripts/fleet-status.mjs'
 
 const ROWS = ['1.13', '1.17', '3.6', '4.1']
-const base = (over = {}) => ({ rows: ROWS, prs: [], backlog: [], sessions: [], worktrees: [], jobs: [], rankedRepos: [], today: '2026-11-13', ...over })
+const base = (over = {}) => ({ rows: ROWS, prs: [], backlog: [], sessions: [], worktrees: [], jobs: [], fleetRepos: [], today: '2026-11-13', ...over })
 const pr = (over) => ({ repo: 'gorfednet/.github', number: 1, title: 't', branch: 'b', body: '', draft: false, author: 'me', private: false, ...over })
 
 describe('rowRefs', () => {
@@ -205,17 +205,18 @@ describe('buildInventory', () => {
     assert.equal(buildInventory(base({ backlog: [e] })).orphans.length, 1)
   })
 
-  it('a backlog entry is held by a PR, a plan row, or a future review date in a ranked repo; a lapsed one nobody holds is an orphan', () => {
+  it('a backlog entry is held by a PR, a plan row, or a future review date in a fleet repo; a lapsed one nobody holds is an orphan', () => {
     const mk = (id, reviewBy) => ({ repo: 'gorfednet/.github', id, title: 't', status: 'open', reviewBy })
     const inv = buildInventory(
       base({
-        rankedRepos: ['gorfednet/.github'],
+        fleetRepos: ['gorfednet/.github'],
         planText: '... see `held-by-plan-row` ...',
         prs: [pr({ number: 3, title: 'fix held-by-pr-entry' })],
         backlog: [mk('fresh-entry-ahead', '2026-12-01'), mk('lapsed-entry-alone', '2026-11-01'), mk('held-by-pr-entry', '2026-11-01'), mk('held-by-plan-row', '2026-11-01'), mk('undated-entry-x', null)],
       }),
     )
     assert.deepEqual(inv.orphans.filter((o) => o.kind === 'backlog').map((o) => o.ref).sort(), ['lapsed-entry-alone', 'undated-entry-x'])
+    assert.deepEqual(inv.items.find((i) => i.ref === 'fresh-entry-ahead').via, ['review date ahead'])
   })
 
   it('a source that was not read is "not measured", never zero', () => {
