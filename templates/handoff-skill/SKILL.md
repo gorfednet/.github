@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Write docs/handoff/<today>-<topic>.md for this session, stamp touched backlog entries, rewrite the PR's ## Next section, and commit.
+description: "Write docs/handoff/<today>-<topic>.md for this session, stamp touched backlog entries, rewrite the PR's ## Next section, and commit. Use when a session ends, runs long, or hands work on."
 ---
 
 # /handoff <topic>
