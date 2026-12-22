@@ -1,17 +1,18 @@
 {
-  "generatedAt": "2026-12-22T02:32:37.507Z",
-  "renderedAt": "2026-12-22T02:32:37.507Z",
+  "generatedAt": "2026-12-22T04:32:08.009Z",
+  "renderedAt": "2026-12-22T04:32:08.009Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 10,
       "noPrCount": 108,
-      "idlePrCount": 5,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
+      "updaterFailed": 0,
       "kitVersion": "0.91.1",
       "kitPin": {
         "version": "0.91.1",
@@ -23,12 +24,13 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 8,
       "noPrCount": 48,
-      "idlePrCount": 2,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -45,6 +47,7 @@
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -61,6 +64,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -77,6 +81,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -93,6 +98,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -109,6 +115,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -125,6 +132,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -141,6 +149,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -157,6 +166,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -173,6 +183,7 @@
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -184,30 +195,6 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 449,
-          "title": "content rule: Canadian Press numbers, and a check-voice numbers warning (row 1.501)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "findings",
-          "headSha": "77c2c7bf4cfd279191377fce0d718956ef34bd4c",
-          "ci": "pending",
-          "next": "merge",
-          "author": "gorfednet"
-        },
-        {
-          "number": 443,
-          "title": "argv-guard: walk substitution pipelines, refuse killall of session names (row 1.568)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "not-run",
-          "headSha": "ac5514119703f00383bed6d7ecfca0f817c98167",
-          "ci": "green",
-          "next": "The PR's session runs a fresh-context self-review of `git diff e471c3e2 ac551411` (the builder was told to start no agents), pushes `ac551411` to `fable-1568-argv-guard` as head 4, then takes the delta read and the gates. The fix should not wait for 25 Dec: the installed hook still has #437's 2 Mediums.",
-          "author": "gorfednet"
-        },
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
@@ -534,12 +521,6 @@
           "reviewBy": "2027-01-31"
         },
         {
-          "id": "assess-1112-b3-no-design-review-in-gate",
-          "title": "B3: design-reviewer agent plus check-design-tells lint, watched failing once",
-          "status": "confirmed-bug",
-          "reviewBy": "2027-01-31"
-        },
-        {
           "id": "assess-1112-b4-heroes-are-text-on-flat-background",
           "title": "B4: One property per session: 4thcltr, gorfed.net, MoonMan landing, BinderCurve, four Figma-scaffold sites, music sites",
           "status": "confirmed-bug",
@@ -548,12 +529,6 @@
         {
           "id": "assess-1112-b5-og-and-image-pipelines-copied-nine-times",
           "title": "B5: One pipeline in the design package, gated by check-og-image and check-live-og-image",
-          "status": "confirmed-bug",
-          "reviewBy": "2027-01-31"
-        },
-        {
-          "id": "assess-1112-c2-wall-clock-in-tests",
-          "title": "C2: check-test-clock and check-fail-closed lints in the kit",
           "status": "confirmed-bug",
           "reviewBy": "2027-01-31"
         },
@@ -652,6 +627,12 @@
           "title": "register-repo --mode off prints a go-live command that always fails",
           "status": "confirmed-bug",
           "reviewBy": "2027-01-31"
+        },
+        {
+          "id": "runner-fallbacks-outside-the-gate",
+          "title": "BinderCurve and MoonMan still fall back to a hosted runner when HEAVY_RUNS_ON is unset",
+          "status": "confirmed-bug",
+          "reviewBy": "2027-01-31"
         }
       ],
       "idlePrs": [
@@ -666,10 +647,11 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "eba4854317f3d1da450b5c56460fcd8e41c1fcb5",
-      "incidents7d": 4,
+      "mainSha": "c1d313e40ae261d013331a329d18d87c93cef21f",
+      "incidents7d": 5,
       "dependabotRed": 0,
-      "kitVersion": "0.91.1",
+      "updaterFailed": 1,
+      "kitVersion": "0.92.1",
       "kitPin": {
         "ref": "main"
       },
@@ -685,13 +667,14 @@
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 15,
+      "mainRed": false,
+      "openPrCount": 16,
       "lapsedBacklogCount": 2,
       "noPrCount": 58,
-      "idlePrCount": 8,
+      "idlePrCount": 6,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 2,
       "kitVersion": "0.88.0",
       "kitPin": {
         "version": "0.88.0",
@@ -722,6 +705,7 @@
       "mainSha": "c734f5a187324c53ebacba0bfb3f467f1af0135e",
       "incidents7d": 0,
       "dependabotRed": 0,
+      "updaterFailed": 0,
       "kitVersion": null,
       "kitPin": {
         "none": true
@@ -745,6 +729,7 @@
       "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -761,6 +746,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -777,6 +763,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -835,6 +822,7 @@
       "mainSha": "d570c4f956eeb3abbc67c89e4364e7aa3c582be0",
       "incidents7d": 0,
       "dependabotRed": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.91.1",
       "kitPin": {
         "vendored": true,
@@ -863,6 +851,7 @@
       "mainSha": "97882b2147d20bb362321d6166be3a946d35541b",
       "incidents7d": 0,
       "dependabotRed": 0,
+      "updaterFailed": 0,
       "kitVersion": null,
       "kitPin": {
         "none": true
@@ -926,6 +915,7 @@
       "mainSha": "4eb6fb654e7848da9d221c13a96c1782e15e2172",
       "incidents7d": 0,
       "dependabotRed": 0,
+      "updaterFailed": 0,
       "kitVersion": null,
       "kitPin": {
         "none": true
@@ -950,6 +940,7 @@
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
         "ref": "main"
@@ -960,12 +951,13 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
+      "updaterFailed": 0,
       "kitVersion": null,
       "kitPin": {
         "ref": "kit-v0.84.0",
@@ -979,7 +971,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-22T02:32:37.507Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1129,17 +1121,17 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-22T02:32:37.507Z",
+    "measuredAt": "2026-12-22T04:32:08.009Z",
     "counts": {
       "pr": {
-        "total": 49,
+        "total": 47,
         "orphans": 11
       },
       "session": null,
       "worktree": null,
       "job": null,
       "backlog": {
-        "total": 32,
+        "total": 31,
         "orphans": 0
       }
     },
@@ -1166,8 +1158,8 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-22T02:33:37.278Z",
-    "branches": 63,
+    "measuredAt": "2026-12-22T04:32:39.682Z",
+    "branches": 61,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
