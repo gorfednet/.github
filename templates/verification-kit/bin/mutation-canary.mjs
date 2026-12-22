@@ -49,7 +49,7 @@ const DIRTY_RECORD = '.mutation-canary-dirty.json'
  * that and still lets a 20-minute job name several hangs and finish.
  */
 const DEFAULT_TIMEOUT_SECONDS = 120
-const MAX_TIMEOUT_SECONDS = 86_400 // a longer setTimeout can overflow and fire at once
+const MAX_TIMEOUT_SECONDS = 86_400 // one day; past about 24 days setTimeout overflows and fires at once
 const STOP_GRACE_MS = 2_000 // SIGTERM to SIGKILL; a cancelled Actions step gets about 7 s in all
 const KEPT_OUTPUT = 4_000 // characters of output kept to print when a command does not finish
 
@@ -76,8 +76,9 @@ function parseArgs(argv) {
  * would have had to undo it.
  */
 function revert(file) {
-  const result = spawnSync('git', ['checkout', '--', file], { stdio: 'inherit' })
-  return result.status === 0
+  const checkout = () => spawnSync('git', ['checkout', '--', file], { stdio: 'inherit' }).status
+  // A null status is a git that was killed, as a Ctrl-C in a terminal does. That is no answer, so ask again.
+  return (checkout() ?? checkout()) === 0
 }
 
 function recoverAbandonedRun() {
@@ -128,18 +129,23 @@ function isClean(file) {
   return (status.stdout ?? '').trim() === ''
 }
 
-/** Every process under `root`, root included, whichever process group it moved to. */
-function processTree(root) {
-  const ps = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,args='], {
+/** Every running process. One that has ended and only waits to be reaped is not listed. */
+function processes() {
+  const ps = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat=,args='], {
     encoding: 'utf8',
     timeout: 5_000,
     killSignal: 'SIGKILL',
     maxBuffer: 64 * 1024 * 1024,
   })
-  const rows = (ps.stdout ?? '').split('\n').flatMap((line) => {
-    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
-    return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), args: m[3] }] : []
+  return (ps.stdout ?? '').split('\n').flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
+    return m && !m[4].startsWith('Z') ? [{ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), args: m[5] }] : []
   })
+}
+
+/** Every process under `root`, root included, whichever process group it moved to. */
+function processTree(root) {
+  const rows = processes()
   const tree = rows.filter((row) => row.pid === root)
   for (const parent of tree) tree.push(...rows.filter((row) => row.ppid === parent.pid)) // grows as it is walked
   return tree
@@ -158,7 +164,8 @@ function signal(target, name) {
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
 /**
- * End a command and everything it started, and return the pids that would not go.
+ * End a command, its process group and every descendant found when it was
+ * stopped, and return the pids that would not go.
  *
  * Killing the shell alone leaves its children running against a file that is
  * about to be reverted. The command leads its own process group, so the group
@@ -175,7 +182,9 @@ async function endTree(leader, tree) {
       await sleep(50)
     }
   }
-  return left.map(Math.abs)
+  // Signal 0 also finds a process nobody has reaped yet, so ask `ps` before saying one is still there.
+  const known = new Set(tree.map((row) => row.pid))
+  return processes().filter((row) => row.pgid === leader || known.has(row.pid)).map((row) => row.pid)
 }
 
 /** Set by a signal to this runner; the loop below restores the file, then ends by the same signal. */
@@ -187,6 +196,16 @@ for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     interrupted ??= name
     stopCurrent()
   })
+}
+
+/** Called with no file mutated: end by the signal that asked the runner to stop, if one did. */
+async function endIfInterrupted() {
+  await new Promise(setImmediate) // a signal that landed during a synchronous git or node call is handled here
+  if (!interrupted) return
+  console.error(`  ✗ stopped by ${interrupted}; no file is left mutated`)
+  process.removeAllListeners(interrupted)
+  process.kill(process.pid, interrupted)
+  process.exit(1)
 }
 
 /**
@@ -298,6 +317,7 @@ if (selected.length === 0) {
 let failures = 0
 
 for (const canary of selected) {
+  await endIfInterrupted()
   const { id, file, find, replace, command, guards, timeoutSeconds = DEFAULT_TIMEOUT_SECONDS } = canary
   process.stdout.write(`\n▶ ${id}\n  guards: ${guards}\n  command: ${command}\n`)
 
@@ -382,12 +402,7 @@ for (const canary of selected) {
     }
   }
 
-  if (interrupted) {
-    console.error(`  ✗ stopped by ${interrupted}; ${file} is restored`)
-    process.removeAllListeners(interrupted)
-    process.kill(process.pid, interrupted)
-    process.exit(1)
-  }
+  await endIfInterrupted()
 
   if (result.why !== 'exit') {
     console.error(describeUnfinished(id, timeoutSeconds, result))
@@ -406,5 +421,5 @@ for (const canary of selected) {
 console.log(
   `\n${failures === 0 ? '✓' : '✗'} mutation-canary: ${selected.length - failures}/${selected.length} caught\n`,
 )
-// Not process.exit(): on some Node versions it can hang at shutdown (nodejs/node#64274).
+// Not process.exit(): on some Node versions it can hang at shutdown (nodejs/node issue 64274).
 process.exitCode = failures === 0 ? 0 : 1

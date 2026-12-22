@@ -135,31 +135,41 @@ describe('mutation-canary', () => {
       assert.equal(readFileSync(join(dir, 'source.mjs'), 'utf8'), 'export const LIMIT = 20\n')
       assert.equal(existsSync(join(dir, '.mutation-canary-dirty.json')), false)
     }
-    // A shell, a child of its own group and a child that left the group. All
-    // write their pid, and none ends by itself inside the test.
+    // A shell, a child in its group, a child that ignores SIGTERM and a child that
+    // left the group. All write their pid; each ends by itself after a minute.
     const HANGS = [
       'echo LAST WORDS; echo $$ >> pids',
       'sleep 60 & echo $! >> pids',
-      `node -e 'const c = require("child_process").spawn("sleep", ["60"], { detached: true }); require("fs").appendFileSync("pids", process.pid + "\\n" + c.pid + "\\n"); setInterval(() => {}, 1000)'`,
+      `node -e 'process.on("SIGTERM", () => {}); const c = require("child_process").spawn("sleep", ["60"], { detached: true }); require("fs").appendFileSync("pids", process.pid + "\\n" + c.pid + "\\n"); setTimeout(() => {}, 60000)'`,
     ].join('; ')
+    /** So a runner that fails to end them doesn't leave them behind the test. */
+    const sweep = (dir) => {
+      if (!existsSync(join(dir, 'pids'))) return
+      for (const pid of pidsIn(dir).filter(alive)) process.kill(pid, 'SIGKILL')
+    }
 
     it('fails a canary that hangs, by name, leaves no process, restores the file and goes on', () => {
       const dir = scaffold({
         canaries: [
-          { ...CATCHING, id: 'hangs-here', command: HANGS, timeoutSeconds: 2 },
+          { ...CATCHING, id: 'hangs-here', command: HANGS, timeoutSeconds: 5 },
           { ...CATCHING, id: 'after-the-hang' },
         ],
       })
-      const result = run(dir)
-      assert.equal(result.status, 1, result.stdout + result.stderr)
-      assert.match(result.stderr, /TIMED OUT — hangs-here was still running at its limit of 2 s/)
-      assert.match(result.stderr, /Last output:\n\s+LAST WORDS/)
-      assert.match(result.stderr, /Running at the limit:\n(.*\n)*.*sleep 60/)
-      assert.match(result.stdout, /after-the-hang[\s\S]*✓ caught[\s\S]*1\/2 caught/)
-      const pids = pidsIn(dir)
-      assert.equal(pids.length, 4, 'the hanging command did not start all it should have')
-      assert.deepEqual(pids.filter(alive), [])
-      assertRestored(dir)
+      try {
+        const result = run(dir)
+        assert.equal(result.status, 1, result.stdout + result.stderr)
+        assert.match(result.stderr, /TIMED OUT — hangs-here was still running at its limit of 5 s/)
+        assert.match(result.stderr, /Last output:\n\s+LAST WORDS/)
+        assert.match(result.stderr, /Running at the limit:\n(.*\n)*.*sleep 60/)
+        assert.doesNotMatch(result.stderr, /Still there/)
+        assert.match(result.stdout, /after-the-hang[\s\S]*✓ caught[\s\S]*1\/2 caught/)
+        const pids = pidsIn(dir)
+        assert.equal(pids.length, 4, 'the hanging command did not start all it should have')
+        assert.deepEqual(pids.filter(alive), [])
+        assertRestored(dir)
+      } finally {
+        sweep(dir)
+      }
     })
 
     it('still counts a slow command inside its limit as caught', () => {
@@ -220,11 +230,15 @@ describe('mutation-canary', () => {
       const started = () => existsSync(join(dir, 'pids')) && pidsIn(dir).length === 4
       for (let i = 0; i < 200 && !started(); i += 1) await new Promise((r) => setTimeout(r, 50))
       assert.ok(started(), 'the hanging command never started')
-      runner.kill('SIGTERM')
-      assert.equal(await ended, 'SIGTERM')
-      assert.deepEqual(pidsIn(dir).filter(alive), [])
-      assert.doesNotMatch(stdout, /never-reached/)
-      assertRestored(dir)
+      try {
+        runner.kill('SIGTERM')
+        assert.equal(await ended, 'SIGTERM')
+        assert.deepEqual(pidsIn(dir).filter(alive), [])
+        assert.doesNotMatch(stdout, /never-reached/)
+        assertRestored(dir)
+      } finally {
+        sweep(dir)
+      }
     })
   })
 

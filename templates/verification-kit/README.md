@@ -347,8 +347,8 @@ The anchor must appear exactly once. Zero matches mutates nothing and the
 canary passes for the wrong reason; the runner treats both as a failure.
 
 Each command has 120 seconds. Give a slower one its own limit with
-`"timeoutSeconds": 300` in its entry. At the limit the runner ends the command
-and everything it started, prints the canary's id, the processes that were
+`"timeoutSeconds": 300` in its entry. At the limit the runner ends the command,
+its process group and its other descendants, prints the canary's id, the processes that were
 running and the last output, restores the file, counts a failure and goes on to
 the next canary. Only a command that ran to its own non-zero exit counts as
 caught: one that timed out, was killed by a signal (a shell's exit 129 to 159

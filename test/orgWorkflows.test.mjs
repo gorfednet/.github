@@ -854,6 +854,18 @@ describe('production-healthcheck workflow', () => {
    * a lower bound on the floor rather than an exact value so raising it stays
    * easy and lowering it has to come past this assertion.
    */
+  // Row 1.632. A Node that refuses the flag exits before any test runs, and a
+  // canary reads that exit as "caught".
+  it('runs on a Node that takes the flag the whole-file canaries of this suite use', () => {
+    const flag = '--experimental-test-isolation=none'
+    const { canaries } = JSON.parse(readFileSync('canaries.json', 'utf8'))
+    const whole = canaries.filter((c) => /^node --test .*test\/orgWorkflows\.test\.mjs/.test(c.command) && !c.command.includes('--test-name-pattern'))
+    assert.ok(whole.length > 0, 'no whole-file canary found; this assertion has stopped reading what it names')
+    for (const c of whole) assert.ok(c.command.includes(flag), `${c.id} sends this suite's report through a pipe Node 22 can hang on`)
+    const run = spawnSync(process.execPath, [flag, '-e', '0'], { encoding: 'utf8' })
+    assert.equal(run.status, 0, run.stderr)
+  })
+
   it('holds its own suites to a floor near the real count (plan row 1.219)', () => {
     const kit = readFileSync(join(WORKFLOWS, 'verification-kit.yml'), 'utf8')
     // Counts come from node:test's TAP summary inside ci-tool-tests.sh, not a grep of `ok` lines.
