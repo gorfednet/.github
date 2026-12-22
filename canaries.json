@@ -202,6 +202,22 @@
       "replace": "if (false)"
     },
     {
+      "id": "test-history-reads-a-failed-page",
+      "guards": "report-test-history exits 2 on a page that fails. Without this a failed day of runs reads as a day with none, and the report looks like a quiet month.",
+      "command": "node --test 'templates/verification-kit/test/testHistory.test.mjs'",
+      "file": "templates/verification-kit/bin/report-test-history.mjs",
+      "find": "if (response.ok) {",
+      "replace": "if (true) {"
+    },
+    {
+      "id": "test-history-accepts-a-short-list",
+      "guards": "report-test-history exits 2 when a list holds fewer items than it promised.",
+      "command": "node --test 'templates/verification-kit/test/testHistory.test.mjs'",
+      "file": "templates/verification-kit/bin/report-test-history.mjs",
+      "find": "if (items.size < promised)",
+      "replace": "if (false)"
+    },
+    {
       "id": "retries-reported-without-a-name",
       "guards": "assert-tests-executed names each test that only passed on a retry. Without this the run prints a count, exits 0, and the failing test is findable only by reading the JSON report by hand.",
       "command": "node --test 'templates/verification-kit/test/cli.test.mjs'",
@@ -237,7 +253,7 @@
       "id": "flake-detector-fires-on-expected-failure",
       "guards": "A test.fail() case — one asserting something is broken — is not reported as an intermittent failure. Counting any failed attempt as a retry made this check invent flakiness, and a repository with a budget of 0 would go red over tests behaving exactly as written.",
       "command": "node --test 'templates/verification-kit/test/cli.test.mjs'",
-      "file": "templates/verification-kit/bin/assert-tests-executed.mjs",
+      "file": "templates/verification-kit/lib/testReports.mjs",
       "find": "if (status === 'flaky' || (failedEarlier && finalAttempt?.status === 'passed')) {",
       "replace": "if (status === 'flaky' || failedEarlier || finalAttempt?.status === 'failed') {"
     },
@@ -245,7 +261,7 @@
       "id": "retry-detector-ignores-a-timeout",
       "guards": "A test that timed out and passed on the retry is named. The commonest intermittent shape there is, and the first version of the detector looked only for the literal status failed.",
       "command": "node --test 'templates/verification-kit/test/cli.test.mjs'",
-      "file": "templates/verification-kit/bin/assert-tests-executed.mjs",
+      "file": "templates/verification-kit/lib/testReports.mjs",
       "find": "attempt.status === 'failed' || attempt.status === 'timedOut'",
       "replace": "attempt.status === 'failed'"
     },
