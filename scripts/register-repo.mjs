@@ -58,7 +58,7 @@ import { HOLD_LABEL, READY_LABEL, validateConfig } from '../ship-bot/lib/config.
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const GITHUB_DIR = join(HERE, '..')
-// --priority picks a repository's terminal space and usage limit. It is not an order of work.
+// --priority picks the default terminal space, and the queued job carries it as Herdr's usage limit. It is not an order of work.
 const SPACE_BY_PRIORITY = { 1: 'Infra', 2: '4th Culture', 3: 'Sites', 4: 'Resumes', 5: 'MoonMan', 6: 'BinderCurve' }
 export { ARCHETYPES }
 export const MONITOR_CLASS_NAMES = Object.keys(MONITOR_CLASSES)
