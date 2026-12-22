@@ -184,7 +184,11 @@
   "killall -0 -u gorf -9 claude",
   "env killall -0 -TERM node",
   "killall -mx 'clau.*'",
-  "killall -tttys003"
+  "killall -tttys003",
+  "bash -c \"echo it's\"; killall claude",
+  "pgrep x | xargs -rn 1 kill",
+  "echo $((pgrep x | xargs kill) 2>&1)",
+  "killall -0 ${SIG:--9} claude"
  ],
  "killNearMiss": [
   "hc run -- claude --outlive-parent",
@@ -249,6 +253,52 @@
   "killall -0 -v claude",
   "killall -0 -u gorf",
   "killall -m -0 'clau.*'",
-  "killall -9 -I -0 node"
+  "killall -9 -I -0 node",
+  "bash -c \"echo 'its'\"; killall Dock",
+  "pgrep x | xargs -rn 1 echo kill",
+  "pgrep x | xargs -rn 1 kill -0",
+  "echo $((pgrep x | wc -l) 2>&1)",
+  "echo $((2 * (3 + 4)))",
+  "killall -0 ${SIG:--9} Dock",
+  "killall -0 ${NAME:-claude}"
+ ],
+ "nestedUnread": [
+  "bash -c \"echo it's\"",
+  "bash -c \"echo it's\"; git push --force origin x",
+  "eval \"echo it's\"; git reset --hard",
+  "ssh host \"echo it's\"; killall claude",
+  "hc run -- \"echo it's\"; killall claude",
+  "gate-run r \"echo it's\"; killall claude",
+  "env bash -c \"echo it's\"; killall claude",
+  "bash -c \"bash -c \\\"echo it's\\\"\"; killall claude",
+  "bash -c 'cat <<EOF\nno end'; killall claude"
+ ],
+ "nestedReadable": [
+  "bash -c \"echo \\\"it's fine\\\"\" && git status",
+  "bash -c 'echo \"don'\"'\"'t stop\"'",
+  "bash -c $'echo \"it\\'s\"\\ncat <<EOF\\nthe owner\\'s note\\nEOF'",
+  "ssh host \"cat <<'EOF'\nit's a note\nEOF\"",
+  "ssh host 'awk \"{print \\$1}\" /etc/hosts # don'\"'\"'t care'",
+  "gate-run repo 'node --test && echo \"it'\"'\"'s green\"'",
+  "hc run --bg --name n -- 'npm test # it'\"'\"'s slow'",
+  "bash -c 'a=(x); echo ${a[@]+\"${a[@]}\"}'",
+  "bash -c 'n=3; echo $((1<<n)); (( n << 1 ))'",
+  "bash -c 'x=$(\n# it'\"'\"'s a comment\nls)'",
+  "bash -c 'x=${1%\"}\"}; echo \"$x\"'",
+  "git commit -m \"it's fixed\" && bash -c 'npm test'",
+  "cat > notes.md <<'EOF'\nit's the owner's note\nEOF\nbash -c 'ls'",
+  "echo it\\'s; bash -c 'ls'",
+  "npm run test -- --grep \"doesn't fail\"",
+  "node --test test/argvGuard.test.mjs 2>&1 | tail -5"
+ ],
+ "parsedPast": [
+  "echo $((1<<n)); killall claude",
+  "(( x << y )); killall claude",
+  "echo ${a[@]+\"${a[@]}\"}; killall claude",
+  "echo ${x%'}'}; killall claude",
+  "x=$(\n# it's a comment\nls); killall claude",
+  "x=$(echo $'it\\'s'); killall claude",
+  "((killall claude); true)",
+  "bash -c $'ls\\nkillall claude'"
  ]
 }
