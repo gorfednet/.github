@@ -315,9 +315,12 @@ test('afterRun: a stale installed tool pushes once on both paths, a throwing che
   assert.deepEqual(calls2.map((c) => c[0]), ['ping'], 'the dead-man ping is not held back by the check')
 })
 
-test('loadHelpers: a drift helper that fails to import is null and the run still pings', async () => {
+test('loadHelpers: a drift helper that fails to import is null and the run still pings', async (t) => {
   const importer = async (p) => { if (p.includes('installedDrift')) throw new SyntaxError('broken helper\nat line 2'); return {} }
+  const stderr = t.mock.method(console, 'error', () => {})
   const h = await loadHelpers(path.join(import.meta.dirname, '..'), importer)
+  assert.equal(stderr.mock.calls.length, 1)
+  assert.match(stderr.mock.calls[0].arguments[0], /^\d{4}-\d\d-\d\dT[\d:.]+Z capacity: lib\/installedDrift\.mjs failed to load: broken helper$/)
   assert.equal(h.drift, null)
   assert.ok(h.heartbeat && h.usage, 'the other helpers still load')
   const calls = []
@@ -350,6 +353,7 @@ test('loadHelpers: the installed lib/ copy first, the repository path otherwise,
 import fsMod from 'node:fs'
 import osMod from 'node:os'
 import pathMod from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { productionDeps, backupInputs } from '../capacity.mjs'
 function stubHome(script) {
   const home = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-hc-'))
@@ -465,7 +469,7 @@ test('ntfy failure line names the cause code and carries an ISO time (row 1.572)
   const r = await opsPush('hi', { tokenFile: 'x', fetchImpl, readFile: () => 'tk_secret123\n', err: (l) => lines.push(l), now })
   assert.equal(r, false)
   assert.equal(lines.length, 1)
-  assert.match(lines[0], /^2026-12-20T15:04:05\.000Z capacity: ntfy failed: TypeError: fetch failed Bearer \[REDACTED\] cause ECONNREFUSED/)
+  assert.match(lines[0], /^2026-12-20T15:04:05\.000Z capacity: ntfy failed: TypeError: fetch failed Bearer \[REDACTED\]: cause ECONNREFUSED/)
   assert.ok(!lines[0].includes('tk_secret123'))
   assert.match(ntfyErrorText(new DOMException('timed out', 'TimeoutError')), /TimeoutError: timed out/)
 })
@@ -480,6 +484,15 @@ test('ntfy HTTP refusal line is timed too; success logs nothing', async () => {
 })
 test('ntfyErrorText removes the token value even without a Bearer prefix', () => {
   assert.ok(!ntfyErrorText(new Error('bad header "tk_abc"'), ['tk_abc']).includes('tk_abc'))
+})
+test('ntfyErrorText removes a token holding a CR or a newline whole, in the message and in the cause', () => {
+  for (const token of ['tk_abc\rtk_def', 'tk_abc\ntk_def', 'tk_abc tk_def']) {
+    for (const text of [`invalid header value "Bearer ${token}"`, `bad value ${token}`]) {
+      const out = ntfyErrorText(new TypeError('fetch failed', { cause: new Error(text) }), [token]) + ntfyErrorText(new TypeError(text), [token])
+      assert.ok(!/tk_/.test(out), JSON.stringify(out))
+      assert.match(out, /\[REDACTED\]/)
+    }
+  }
 })
 
 test('production wiring (row 1.576): holdOverride reads ~/.desk/limits.json with its mtime; missing is null, a directory is unreadable', () => {
@@ -496,5 +509,16 @@ test('production wiring (row 1.576): holdOverride reads ~/.desk/limits.json with
     fsMod.rmSync(pathMod.join(home, '.desk', 'limits.json'))
     fsMod.mkdirSync(pathMod.join(home, '.desk', 'limits.json'))
     assert.equal(d.holdOverride(), undefined)
+  } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
+})
+
+test('a run that throws exits 1 with a timed stderr line and leaves an unknown capacity.json', () => {
+  const home = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-fail-'))
+  try {
+    // An empty PATH: the first probe (sysctl) can't start. The home has no heartbeat URL, so nothing is sent.
+    const r = spawnSync(process.execPath, [pathMod.join(import.meta.dirname, '..', 'capacity.mjs')], { env: { HOME: home, PATH: pathMod.join(home, 'none') }, encoding: 'utf8' })
+    assert.equal(r.status, 1, r.stderr)
+    assert.match(r.stderr, /^\d{4}-\d\d-\d\dT[\d:.]+Z capacity: failed /m)
+    assert.equal(JSON.parse(fsMod.readFileSync(pathMod.join(home, '.desk', 'capacity.json'), 'utf8')).state, 'unknown')
   } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
 })

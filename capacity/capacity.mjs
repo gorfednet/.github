@@ -10,6 +10,12 @@ import { productionPool, poolKey, poolMessage, queuePushAllowed } from './pool.m
 
 /** A reading under the hold line older than this is stale: it reads as unknown. */
 export const USAGE_MAX_AGE_MS = 2 * 60 * 60 * 1000
+/**
+ * The same, while the line is above the default: usage can climb past the room a raised line leaves in 2 hours. Herdr probes again only once
+ * its reading is over 30 minutes old, on a 5-minute reconcile, so readings come 32 to 36 minutes apart: a limit of 30 would hold and push in
+ * every cycle. 45 covers one cycle, and a failed probe (kept 30 minutes more) still runs past it.
+ */
+export const RAISED_USAGE_MAX_AGE_MS = 45 * 60 * 1000
 /** A reading dated further ahead than this is a bad clock or file: unknown. */
 export const USAGE_MAX_FUTURE_MS = 5 * 60 * 1000
 
@@ -42,11 +48,11 @@ export function nextWeeklyReset(now, zone = 'America/Toronto') {
 
 /**
  * Row 1.576: the owner's weekly usage target. `text` is the content of the one override file (`~/.desk/limits.json`, `{ "holdUsagePct": 97, "until": "<ISO>" }`),
- * `file` is { text, mtimeMs }, null when missing, undefined when unreadable. It moves the hold line only while now < until; `until` defaults to, and is capped at,
- * the first Friday 05:00 America/Toronto reset after the file was written. Anything else (expired, unparseable, not a number in 50..100, no readable until) keeps the default and says why. Never raises the hold on an error.
+ * `file` is { text, mtimeMs }, null when missing, undefined when unreadable. It moves the hold line, up or down, only while now < until; `until` is required, and is capped at
+ * the first Friday 05:00 America/Toronto reset after the file was written. Anything else (expired, unparseable, not a number in 50..100, no until or an unreadable one) keeps the default and says why. Never raises the hold on an error.
  */
 export function resolveHold(file, now, base = THRESHOLDS.holdUsagePct) {
-  // `file` is { text, mtimeMs } or null (missing) or undefined (unreadable). The file's mtime is when the owner set it: the week it covers is that one, so a file with no `until` lapses at the first refill after it was written, never rolling on.
+  // `file` is { text, mtimeMs } or null (missing) or undefined (unreadable). The file's mtime is when the owner set it: the week it covers is that one, so a far `until` is cut at the first refill after it was written, never rolling on.
   const text = file === null || file === undefined ? file : file.text
   const setAt = file?.mtimeMs
   const dflt = (why) => ({ holdUsagePct: base, holdUsagePctSource: `default: ${why}`, holdUsagePctUntil: null })
@@ -59,26 +65,40 @@ export function resolveHold(file, now, base = THRESHOLDS.holdUsagePct) {
   if (!Number.isFinite(setAt)) return dflt('override file time unreadable')
   if (setAt > now + USAGE_MAX_FUTURE_MS) return dflt('override file is dated in the future')
   const reset = nextWeeklyReset(Math.min(setAt, now))
-  let until = reset
-  if (o.until !== undefined) {
-    const u = typeof o.until === 'string' ? Date.parse(o.until) : NaN
-    if (!Number.isFinite(u)) return dflt('override until is not a readable time')
-    until = Math.min(u, reset)
-  }
+  // Required: any touch of the file moves its mtime, so without an end it wrote down, a forgotten target would start a new week.
+  if (o.until === undefined) return dflt('override has no until')
+  const u = typeof o.until === 'string' ? Date.parse(o.until) : NaN
+  if (!Number.isFinite(u)) return dflt('override until is not a readable time')
+  const until = Math.min(u, reset)
   if (now >= until) return dflt(until === reset ? 'override lapsed at its refill' : 'override expired')
   return { holdUsagePct: pct, holdUsagePctSource: 'override file', holdUsagePctUntil: new Date(until).toISOString() }
 }
 
 /**
  * Whether a reading still counts. Usage only rises within a week, so a reading at or over the hold line taken after the last reset stays
- * valid at any age (Herdr skips refreshes while its hold file exists). A reading under the line keeps the 2-hour rule. Future-dated: unknown.
+ * valid at any age (Herdr skips refreshes while its hold file exists). A reading under the line is good for 2 hours, or 45 minutes while the
+ * line is above the default. Future-dated: unknown.
  */
 export function usageReadingState(pct, at, now, holdPct = THRESHOLDS.holdUsagePct) {
   if (!Number.isFinite(at)) return 'no-timestamp'
   if (at - now > USAGE_MAX_FUTURE_MS) return 'future-dated'
   if (pct >= holdPct) return at >= lastWeeklyReset(now) ? null : 'stale'
-  return now - at > USAGE_MAX_AGE_MS ? 'stale' : null
+  return now - at > (holdPct > THRESHOLDS.holdUsagePct ? RAISED_USAGE_MAX_AGE_MS : USAGE_MAX_AGE_MS) ? 'stale' : null
 }
+
+const isPct = (pct) => typeof pct === 'number' && Number.isFinite(pct) && pct >= 0 && pct <= 1000
+
+/**
+ * The newest reading taken since the last weekly reset, as { pct, at }, or null. It is kept apart from whether the reading still counts
+ * (`usageReadingState`), so one that expired under a raised line is still there to hold when the line drops. A reset drops it.
+ */
+export function lastReading(candidates, now) {
+  return candidates
+    .filter((c) => isPct(c?.pct) && Number.isFinite(c.at) && c.at - now <= USAGE_MAX_FUTURE_MS && c.at >= lastWeeklyReset(now))
+    .reduce((best, c) => (best === null || c.at > best.at ? { pct: c.pct, at: c.at } : best), null)
+}
+/** What capacity.json remembers: its last reading, or the plain pair a file from before that field holds. */
+const rememberedReadings = (prev) => [prev?.weeklyUsageLast, { pct: prev?.weeklyUsage, at: prev?.weeklyUsageAt }]
 
 // Row 1.291 (5 December 2026): maxWorking 5 to 12 matches Desk's ceiling of 12 (brief.md); in 48 h of readings it never passed 4, so 5 was never the limit.
 // maxBuilders 2 to 3 matches Desk's 3 starts a pass: it was the limit that bound (freeSlots 2 in 109 of 189 samples).
@@ -111,7 +131,7 @@ export function limits(t = THRESHOLDS) {
  * figure could not be read (`backup` falsy, `idlePct` not a finite number), the load rule applies: fail closed.
  */
 export function classify({ load1, cores, freeGb, working, backup = null, idlePct = null, weeklyUsage = null }, t = THRESHOLDS) {
-  // Weekly usage at the limit stops new starts whatever the machine load. Not a finite number (unknown): today's rules apply here; run() holds instead while the target is raised.
+  // Weekly usage at the limit stops new starts whatever the machine load. Not a finite number (unknown): today's rules apply here; run() decides first while the target is raised.
   if (typeof weeklyUsage === 'number' && Number.isFinite(weeklyUsage) && weeklyUsage >= t.holdUsagePct) {
     return { state: 'hold', freeSlots: 0, reason: `weekly usage at ${weeklyUsage}%, at or over ${t.holdUsagePct}%` }
   }
@@ -128,18 +148,20 @@ export function classify({ load1, cores, freeGb, working, backup = null, idlePct
 
 /**
  * Weekly usage percent from the Herdr state file (`usage.pct`, the source scripts/lib/usageAlert.mjs reads), or null with a reason.
- * Only a finite number from 0 to 1000 with a usable `usage.at` counts (see usageReadingState: a reading at or over the hold line stays valid after the last Friday 05:00 ET reset, a lower one for 2 hours); a missing file, bad JSON or any other value is unknown, never a guess.
+ * Only a finite number from 0 to 1000 with a usable `usage.at` counts (see usageReadingState: a reading at or over the hold line stays valid after the last Friday 05:00 ET reset, a lower one for 2 hours, or 45 minutes under a raised line); a missing file, bad JSON or any other value is unknown, never a guess.
+ * An expired reading from this week comes back as `last`, for run() to remember.
  */
 export function readWeeklyUsage(statePath, readFile = (p) => fs.readFileSync(p, 'utf8'), { now = Date.now(), holdPct = THRESHOLDS.holdUsagePct } = {}) {
   let usage
   try { usage = JSON.parse(readFile(statePath))?.usage } catch { return { pct: null, reason: 'usage source unreadable' } }
   const pct = usage?.pct
-  if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 1000) return { pct: null, reason: 'usage.pct missing or not a number' }
+  if (!isPct(pct)) return { pct: null, reason: 'usage.pct missing or not a number' }
   // Age comes from usage.at (epoch ms or ISO text) only. The file's mtime says nothing: the reconciler rewrites the file on every job change.
   let at = typeof usage.at === 'number' ? usage.at : typeof usage.at === 'string' ? Date.parse(usage.at) : NaN
   if (!Number.isFinite(at)) return { pct: null, reason: 'no-timestamp' }
   const bad = usageReadingState(pct, at, now, holdPct)
-  if (bad) return { pct: null, reason: bad }
+  const last = bad ? lastReading([{ pct, at }], now) : null
+  if (bad) return { pct: null, reason: bad, ...(last ? { last } : {}) }
   return { pct, reason: null, at }
 }
 
@@ -240,9 +262,13 @@ export function errorRecord(lastPushedState, err, now, prev = null) {
   // Carry the last good usage reading through a failed run, or the next run has nothing to keep and the brake fails open.
   const usage = typeof prev?.weeklyUsage === 'number' && Number.isFinite(prev.weeklyUsage) && usageReadingState(prev.weeklyUsage, prev.weeklyUsageAt, now, 50) === null // the lowest target allowed: the next run judges it again against the line then in force
     ? { weeklyUsage: prev.weeklyUsage, weeklyUsageAt: prev.weeklyUsageAt } : {}
+  const last = lastReading(rememberedReadings(prev), now)
+  if (last) usage.weeklyUsageLast = last
+  // The hold line last told to the owner, so the next good run can tell whether it moved.
+  if (holdMemo(prev) !== null) usage.lastPushedHold = holdMemo(prev)
   // The pool memo too, or the next good run would say again what the owner was already told.
   const pool = prev?.pool ? { pool: prev.pool } : {}
-  return { state: 'unknown', freeSlots: 0, limits: { ...limits(), holdUsagePctSource: 'default: failed run', holdUsagePctUntil: null }, lastPushedState, error: String(err.message).slice(0, 200), ...usage, ...pool, at: new Date(now).toISOString() }
+  return { state: 'unknown', freeSlots: 0, limits: { ...limits(), holdUsagePctSource: FAILED_RUN, holdUsagePctUntil: null }, lastPushedState, error: String(err.message).slice(0, 200), ...usage, ...pool, at: new Date(now).toISOString() }
 }
 
 export function message({ state, freeSlots, queued, reason }) {
@@ -250,6 +276,26 @@ export function message({ state, freeSlots, queued, reason }) {
   if (state === 'headroom') return `headroom for ${freeSlots}, ${queued ?? 'unknown'} queued`
   return null
 }
+
+/** The hold line, where it came from and when it ends (ET), as one comparable text: `97% (override file) until Fri 25 Dec, 05:00 ET`. */
+const holdKey = ({ holdUsagePct, holdUsagePctSource, holdUsagePctUntil }) => {
+  const end = Date.parse(holdUsagePctUntil ?? '')
+  if (!Number.isFinite(end)) return `${holdUsagePct}% (${holdUsagePctSource})`
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Toronto', hourCycle: 'h23', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(end)).map((x) => [x.type, x.value]))
+  return `${holdUsagePct}% (${holdUsagePctSource}) until ${p.weekday} ${p.day} ${p.month}, ${p.hour}:${p.minute} ET`
+}
+const FAILED_RUN = 'default: failed run'
+const PLAIN_HOLD = holdKey({ holdUsagePct: THRESHOLDS.holdUsagePct, holdUsagePctSource: 'default: no override file' })
+
+/** The line the owner was last told, or the one a file from before this memo shows in `limits`; null when neither says. */
+export function holdMemo(prev) {
+  if (typeof prev?.lastPushedHold === 'string') return prev.lastPushedHold
+  const l = prev?.limits
+  return typeof l?.holdUsagePctSource === 'string' && l.holdUsagePctSource !== FAILED_RUN ? holdKey(l) : null
+}
+
+/** The one ntfy line for a moved hold line. */
+export const holdMessage = (hold) => `weekly usage line: ${holdKey(hold)}`
 
 /** Pure decision: push only when the state differs from the last one written. */
 export function shouldPush(previousState, state) {
@@ -268,16 +314,26 @@ export async function run(deps) {
   const t = { ...THRESHOLDS, holdUsagePct: hold.holdUsagePct }
   let usage = deps.usage ? deps.usage(hold.holdUsagePct) : { pct: null, reason: 'no usage source configured' }
   const prev = readPrevious()
-  // Herdr writes pct null with a fresh `at` on a failed probe. Keep the last known reading while it is still valid, so one bad probe at 93% cannot read as headroom.
-  if (usage.pct == null && typeof prev?.weeklyUsage === 'number' && Number.isFinite(prev.weeklyUsage) && usageReadingState(prev.weeklyUsage, prev.weeklyUsageAt, now, hold.holdUsagePct) === null) {
-    usage = { pct: prev.weeklyUsage, at: prev.weeklyUsageAt, reason: null, kept: true }
+  // Herdr writes pct null with a fresh `at` on a failed probe. Fall back to the last reading while it still counts, so one bad probe at 93% cannot read as headroom.
+  const last = lastReading([{ pct: usage.pct, at: usage.at }, usage.last, ...rememberedReadings(prev)], now)
+  if (last && (usage.pct == null || last.at > usage.at) && usageReadingState(last.pct, last.at, now, hold.holdUsagePct) === null) {
+    usage = { pct: last.pct, at: last.at, reason: null, kept: true }
   }
   const weeklyUsage = usage.pct ?? null
   let { state, freeSlots, reason } = classify({ ...inputs, weeklyUsage }, t)
-  // A raised line is only safe while usage is visible: unknown usage under it holds, never reads headroom.
-  if (hold.holdUsagePct > THRESHOLDS.holdUsagePct && weeklyUsage === null) { state = 'hold'; freeSlots = 0; reason = `weekly usage unknown while the target is ${hold.holdUsagePct}%` }
+  // A raised line is only safe while usage is visible. With no fresh reading, the last one of the week is judged against the default line
+  // (one under it leaves the machine's own rules for the default line's 2 hours); older than that, or with none at all this week, hold: a dead probe must not read as room.
+  const lastHolds = last !== null && last.pct >= THRESHOLDS.holdUsagePct
+  const lastClears = last !== null && !lastHolds && now - last.at <= USAGE_MAX_AGE_MS
+  if (hold.holdUsagePct > THRESHOLDS.holdUsagePct && weeklyUsage === null && !lastClears) {
+    state = 'hold'
+    freeSlots = 0
+    reason = lastHolds
+      ? `weekly usage was ${last.pct}% at the last reading, too old for the ${hold.holdUsagePct}% target, at or over ${THRESHOLDS.holdUsagePct}%`
+      : `weekly usage unknown while the target is ${hold.holdUsagePct}%`
+  }
   const queued = deps.queue()
-  const out = { state, freeSlots, limits: { ...limits(t), holdUsagePctSource: hold.holdUsagePctSource, holdUsagePctUntil: hold.holdUsagePctUntil }, load1: inputs.load1, cores: inputs.cores, freeGb: Number(inputs.freeGb.toFixed(2)), backup: inputs.backup ?? null, idlePct: inputs.idlePct ?? null, working: inputs.working, ...(deps.workingApp ? { workingApp: inputs.workingApp, workingHerdr: inputs.workingHerdr } : {}), sessionsKnown: inputs.working !== null, poolQueue: queued, weeklyUsage, weeklyUsageAt: weeklyUsage === null ? null : usage.at ?? null, weeklyUsageReason: weeklyUsage === null ? usage.reason ?? 'unknown' : usage.kept ? 'kept: last reading, the new one was unusable' : null, ...(reason ? { reason } : {}), at: new Date(now).toISOString() }
+  const out = { state, freeSlots, limits: { ...limits(t), holdUsagePctSource: hold.holdUsagePctSource, holdUsagePctUntil: hold.holdUsagePctUntil }, load1: inputs.load1, cores: inputs.cores, freeGb: Number(inputs.freeGb.toFixed(2)), backup: inputs.backup ?? null, idlePct: inputs.idlePct ?? null, working: inputs.working, ...(deps.workingApp ? { workingApp: inputs.workingApp, workingHerdr: inputs.workingHerdr } : {}), sessionsKnown: inputs.working !== null, poolQueue: queued, weeklyUsage, weeklyUsageAt: weeklyUsage === null ? null : usage.at ?? null, weeklyUsageReason: weeklyUsage === null ? usage.reason ?? 'unknown' : usage.kept ? 'kept: last reading, the new one was unusable' : null, weeklyUsageLast: last, ...(reason ? { reason } : {}), at: new Date(now).toISOString() }
   // Compare with the last state a push actually reached, so a failed POST is retried next run.
   let lastPushed = prev && 'lastPushedState' in prev ? prev.lastPushedState : (prev?.state ?? null)
   const text = message({ state, freeSlots, queued, reason })
@@ -286,6 +342,12 @@ export async function run(deps) {
     else if ((await push(text)) !== false) lastPushed = state
   }
   out.lastPushedState = lastPushed
+  // A moved hold line is told once, whatever the state does: a target that starts, lapses or stops being readable changes what stops work.
+  // With nothing remembered (a first run), the plain default is no news.
+  const line = holdKey(hold)
+  let lastHold = holdMemo(prev) ?? PLAIN_HOLD
+  if (line !== lastHold && (await push(holdMessage(hold))) !== false) lastHold = line
+  out.lastPushedHold = lastHold
   // Pool liveness (README): its own state and its own change-only push, apart from the machine's. It never throws.
   if (deps.pool) {
     let p
@@ -413,13 +475,18 @@ export function productionDeps({ home, pushOps, helpers = null, now = Date.now()
 
 /** What a failed ntfy fetch says: the error name, its message and its cause's code (undici hides ECONNREFUSED, ENOTFOUND, a timeout, a TLS fault there), never the request. */
 export function ntfyErrorText(e, secrets = []) {
-  const parts = [e?.name ?? 'Error']
-  if (e?.message) parts.push(String(e.message).split('\n')[0])
+  // The exact values go first, on the whole text: a token holding a CR or a newline would otherwise be cut by the Bearer pattern or by the
+  // first-line rule, and the rest of it would no longer match.
+  const clean = (v) => {
+    let text = String(v)
+    for (const s of secrets) if (s) text = text.split(s).join('[REDACTED]')
+    return text.replace(/\bBearer\s+\S+/g, 'Bearer [REDACTED]').split('\n')[0]
+  }
+  const parts = [clean(e?.name ?? 'Error')]
+  if (e?.message) parts.push(clean(e.message))
   const c = e?.cause
-  if (c) parts.push(`cause ${[c.code, c.name !== e?.name ? c.name : null, c.message && c.message !== e?.message ? String(c.message).split('\n')[0] : null].filter(Boolean).join(' ') || 'unknown'}`)
-  let text = parts.join(': ').replace(/\bBearer\s+\S+/g, 'Bearer [REDACTED]')
-  for (const v of secrets) if (v) text = text.split(v).join('[REDACTED]')
-  return text
+  if (c) parts.push(`cause ${[c.code, c.name !== e?.name ? c.name : null, c.message && c.message !== e?.message ? c.message : null].filter(Boolean).map(clean).join(' ') || 'unknown'}`)
+  return parts.join(': ')
 }
 
 /** One stderr line for a capacity failure, led by its ISO time (a log line with no time can't be matched to a run). */

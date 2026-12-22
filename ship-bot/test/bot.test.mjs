@@ -1267,6 +1267,16 @@ describe('ntfy', () => {
     assert.ok(missingFile.s.logs.some((l) => /ntfy notification failed: ENOENT/.test(l)), missingFile.s.logs.join('\n'))
   })
 
+  it('a network failure names its cause code, and one with no code adds nothing', async () => {
+    const failing = async (cause) => {
+      const { s, run } = withNtfy(async () => { throw new TypeError('fetch failed', { cause }) })
+      await run()
+      return s.logs.filter((l) => /ntfy notification failed/.test(l)).join('\n')
+    }
+    assert.match(await failing(Object.assign(new Error('connect'), { code: 'ECONNREFUSED' })), /ntfy notification failed: fetch failed \(cause ECONNREFUSED\)$/)
+    assert.match(await failing(new Error('no code here')), /ntfy notification failed: fetch failed$/)
+  })
+
   it('without an ntfy key nothing is fetched, and a dry run never notifies at all', async () => {
     const s = scenario()
     await s.run('live', {
