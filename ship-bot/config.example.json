@@ -522,12 +522,9 @@
         "e2e-success",
         "fast",
         "api-postgres",
-        "bundle-budget",
-        "axe-chromium",
-        "axe-firefox",
-        "axe-webkit"
+        "bundle-budget"
       ],
-      "note": "Check names confirmed against #396. heavy-runner-preflight is left out: a pool preflight that label re-runs duplicate; e2e-success and axe-chromium/firefox/webkit prove the full tier ran, after the label (requireChecksAfterLabel). coveredChecks: e2e matrix, e2e-extra and e2e-visual sit behind e2e-success; mutation-canary shards behind mutation-canary-success; axe-${{ and e2e-${{ are matrix jobs cancelled or skipped before their matrix expanded, which GitHub posts under the template name; prune-dist and deploy-check-alert are cleanup and alert jobs; rerun-full-browser-gates is the label re-run helper; review is the Claude reviewer (gate d reads its verdict); smoke is the dispatch-only runner-smoke.",
+      "note": "Check names confirmed against #396. heavy-runner-preflight is left out: a pool preflight that label re-runs duplicate; e2e-success proves the full tier ran, after the label (requireChecksAfterLabel). coveredChecks: e2e matrix, e2e-extra and e2e-visual sit behind e2e-success; mutation-canary shards behind mutation-canary-success; e2e-${{ is the e2e matrix cancelled or skipped before it expanded, which GitHub posts under the template name; prune-dist and deploy-check-alert are cleanup and alert jobs; rerun-full-browser-gates is the label re-run helper; review is the Claude reviewer (gate d reads its verdict); smoke is the dispatch-only runner-smoke.",
       "coveredChecks": [
         "e2e-chromium-",
         "e2e-firefox-",
@@ -535,7 +532,6 @@
         "e2e-extra-",
         "e2e-visual",
         "mutation-canary",
-        "axe-${{",
         "e2e-${{",
         "prune-dist",
         "deploy-check-alert",
