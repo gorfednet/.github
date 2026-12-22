@@ -55,7 +55,7 @@ test('the kill lists are the size row 1.565 names', () => {
   assert.ok(cases.kill.length >= 25, `kill ${cases.kill.length}`);
 });
 for (const command of cases.kill) {
-  test(`refuses the kill case: ${command}`, () => blocked(command, /refused this command: `(pkill|kill|pgrep|hc run)/));
+  test(`refuses the kill case: ${command}`, () => blocked(command, /refused this command: `(pkill|killall|kill|pgrep|hc run)/));
 }
 test('a shell script with a non-option word first is not read as -c, so the other commands on the line are still judged', () => {
   blocked(`hc run -- bash run.sh -c "it's"; git push --force`, /force push/);
@@ -66,10 +66,13 @@ test('the kill refusal names what to do instead, not the git advice', () => {
   assert.doesNotMatch(reason, /ship-bot|add the label/);
 });
 
-test('kill near misses: text, read-only pgrep, a plain pid and a launch with --outlive-parent pass', () => {
+test('the kill near-miss list is the size row 1.565 names', () => {
   assert.ok(cases.killNearMiss.length >= 20);
-  for (const command of cases.killNearMiss) allowed(command);
 });
+// Text, read-only pgrep, a plain pid, routine killall and a launch with --outlive-parent.
+for (const command of cases.killNearMiss) {
+  test(`passes the kill near miss: ${command}`, () => allowed(command));
+}
 
 test('refuses no everyday case from the settings table', () => {
   for (const command of cases.everyday) allowed(command);
