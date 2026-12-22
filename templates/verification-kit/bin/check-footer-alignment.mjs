@@ -13,7 +13,10 @@
  *     "sameLine": true also fails an item dropped clear of the others' text height);
  *   - equal computed font-size and line-height;
  *   - no item overlaps another or runs outside its footer or the viewport;
- *   - items listed in a flushRight group share a right edge, within 1px.
+ *   - items listed in a flushRight group share a right edge, within 1px;
+ *   - a row with an item of "role": "ai-use" has one of "role": "copyright", whose text reads as a
+ *     copyright line, and the two share a line at some width (row 1.251). Without that the baseline
+ *     rule can pass having compared the button with nothing. A row with no roles is not held to it.
  * It fails closed: a selector that matches nothing is an error, and a run that
  * measured fewer items than the config implies is an error (the executed floor).
  *
@@ -37,7 +40,7 @@ import http from 'node:http'
 import { createRequire } from 'node:module'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { extname, join, normalize, resolve } from 'node:path'
-import { evaluate, expectedMeasurements, itemApplies, validateConfig } from '../lib/footerAlign.mjs'
+import { evaluate, expectedMeasurements, itemApplies, neighbourProblems, validateConfig } from '../lib/footerAlign.mjs'
 import { isMain } from '../lib/isMain.mjs'
 
 const TYPES = {
@@ -83,10 +86,11 @@ function measureInPage({ items, footer }) {
     let invalid = invalidFooter
     try { els = document.querySelectorAll(selector) } catch (error) { invalid = `${selector}: ${error.message}` }
     const el = els[0]
-    const m = { matches: els.length, inFooter: container ? container.contains(els[0] ?? null) : true, visible: false, text: null, fontSize: 0, lineHeight: '', invalid, container: container ? box(container.getBoundingClientRect()) : (footer ? 'missing' : null) }
+    const m = { matches: els.length, inFooter: container ? container.contains(els[0] ?? null) : true, visible: false, text: null, content: '', fontSize: 0, lineHeight: '', invalid, container: container ? box(container.getBoundingClientRect()) : (footer ? 'missing' : null) }
     if (el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       const rects = []
+      const nodeOf = new Map() // rect -> its text node, for the words of the nodes on the measured line
       let first = null
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         if (!node.textContent.trim() || node.parentElement.closest('svg, [hidden]')) continue
@@ -94,13 +98,14 @@ function measureInPage({ items, footer }) {
         first ??= node
         const range = document.createRange()
         range.selectNodeContents(node)
-        for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) rects.push(r)
+        for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) { rects.push(r); nodeOf.set(r, node) }
       }
       if (rects.length > 0) {
         const top = Math.min(...rects.map((r) => r.top))
         const line = rects.filter((r) => r.top < top + r.height / 2)
         m.visible = true
         m.text = { top, bottom: Math.max(...line.map((r) => r.bottom)), left: Math.min(...line.map((r) => r.left)), right: Math.max(...line.map((r) => r.right)) }
+        m.content = [...new Set(line.map((r) => nodeOf.get(r)))].map((node) => node.textContent.trim()).join(' ')
         const style = getComputedStyle(first.parentElement)
         m.fontSize = parseFloat(style.fontSize)
         m.lineHeight = style.lineHeight
@@ -138,7 +143,8 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
     const problems = []
     const rows = [] // for the table: { page, width, item, status }
     let measured = 0
-    for (const page of config.pages) {
+    const pairs = [] // each width where a row's ai-use and copyright items were both measured
+    for (const [pi, page] of config.pages.entries()) {
       for (const width of config.widths) {
         const tab = await browser.newPage({ viewport: { width, height: 900 } })
         // The check reads one page, so nothing outside its origin is fetched: no analytics, fonts or
@@ -170,6 +176,7 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
           const result = evaluate(page, width, measurements)
           measured += result.measured
           problems.push(...result.problems)
+          pairs.push(...result.pairs.map((p) => ({ ...p, page: pi })))
           for (const { key, item } of items) {
             if (!itemApplies(item, width)) continue
             rows.push({ page: page.path, width, item: key, ok: !result.problems.some((p) => p.item === key || p.item.split(/[+,]/).includes(key) || p.item === key.split('/')[0]) })
@@ -177,6 +184,10 @@ export async function run(rawConfig, { report = false, requireFrom = process.env
         } finally { await tab.close() }
       }
     }
+    const neighbours = neighbourProblems(config, pairs)
+    problems.push(...neighbours)
+    // A neighbour finding belongs to every width, so the table marks both items FAIL at each one.
+    for (const r of rows) if (neighbours.some((p) => p.page === r.page && p.items.includes(r.item))) r.ok = false
     const expected = expectedMeasurements(config)
     if (measured === 0) throw Object.assign(new Error('0 item measurements were taken, so nothing was checked'), { cannotRun: true })
     if (measured < expected && problems.length === 0) {
