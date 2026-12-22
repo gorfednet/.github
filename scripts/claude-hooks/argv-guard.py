@@ -40,7 +40,8 @@ sessions); `kill` given the output of `pgrep` (`kill $(pgrep x)`, the
 backtick form, `pgrep x | xargs kill`); `hc run ... -- claude` without
 `--outlive-parent` (on hc or on claude; `claude --version` and `claude mcp` pass).
 `killall` of claude, node, hc or herdr, or with `-m`, or with `-u` or `-t` and no name,
-unless the last signal is `-0` (read as BSD killall reads it; `-s` counts as a signal).
+unless the last signal is `-0` (read as BSD killall reads it; `-s` counts as a signal,
+and so does a variable before the first name: `killall -0 ${SIG:--9} claude`).
 `pgrep` alone, `killall Dock`, `kill 123` and `grep pkill file` pass.
 
 A long option counts when what was typed is a prefix of the refused name: that
@@ -115,7 +116,7 @@ class Cmd(list):
 
 
 class Unparsed(Exception):
-    """The command isn't shell this hook can read. The caller lets it pass."""
+    """This text isn't shell the hook can read. The line passes when it's the line itself, and is refused when it's a script inside it."""
 
 
 _ANSI = {"n": "\n", "t": "\t", "r": "\r", "'": "'", '"': '"', "\\": "\\"}
@@ -263,7 +264,7 @@ def _close_paren(text: str, i: int) -> int:
             i = _close_ansi(text, i + 2) + 1
         elif text.startswith("${", i):
             i = _brace_end(text, i + 2) or i + 2
-        elif c == "#" and text[i - 1] in " \t\n;&|(" and text.find("\n", i) > 0:
+        elif c == "#" and text[i - 1] in " \t\n;&|(" and text[i - 2 : i - 1] != "\\" and text.find("\n", i) > 0:
             i = text.find("\n", i)  # a comment: its quotes and parens are text
         elif text.startswith("((", i) and _arith_end(text, i + 2):
             i = _arith_end(text, i + 2)
@@ -312,6 +313,14 @@ def _heredoc_substitutions(body: str, out: list, depth: int) -> None:
             i = k + 1
         else:
             i += 1
+
+
+def _span_substitutions(span: str, out: list, depth: int) -> None:
+    """The `$(...)` and backticks inside `((...))` or `${...}`, which the shell runs. What can't be read there is skipped: the span's end is known."""
+    try:
+        _heredoc_substitutions(span, out, depth)
+    except Unparsed:
+        pass
 
 
 def parse(text: str, out: list, depth: int = 0) -> None:
@@ -417,6 +426,7 @@ def parse(text: str, out: list, depth: int = 0) -> None:
             k = _brace_end(text, i + 2) or text.find("}", i) + 1
             if k == 0:
                 raise Unparsed
+            _span_substitutions(text[i + 2 : k - 1], out, depth + 1)
             cur = (cur or []) + [DYN]
             i = k
         elif c == "`":
@@ -456,7 +466,9 @@ def parse(text: str, out: list, depth: int = 0) -> None:
             i += 1  # the `>` branch below reads the redirection
         elif cur is None and text.startswith("((", i) and _arith_end(text, i + 2):
             end_command()  # `(( x << 2 ))` is arithmetic, not a heredoc
-            i = _arith_end(text, i + 2)
+            k = _arith_end(text, i + 2)
+            _span_substitutions(text[i + 2 : k - 2], out, depth + 1)
+            i = k
         elif c in ";&|()":
             end_command()
             if c == "|" and text[i + 1 : i + 2] != "|" and text[i - 1 : i] != "|":
@@ -476,7 +488,8 @@ def parse(text: str, out: list, depth: int = 0) -> None:
                 pending.append((m.group(2) or m.group(3) or m.group(5) or "", m.group(1) == "-", first in _SHELLS, quoted))
                 i = m.end()
             elif text[i + 1 : i + 2] == "(":
-                i += 1  # <(cmd) or >(cmd): the `(` starts a command
+                end_command()
+                i += 2  # <(cmd) or >(cmd): past the `(`, so `<((cmd))` isn't read as arithmetic
             else:
                 while i < n and text[i] in "<>|":
                     i += 1

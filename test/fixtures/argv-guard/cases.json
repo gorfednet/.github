@@ -273,6 +273,15 @@
   "bash -c \"bash -c \\\"echo it's\\\"\"; killall claude",
   "bash -c 'cat <<EOF\nno end'; killall claude"
  ],
+ "nestedUnreadAlone": [
+  "bash -c \"echo it's\"",
+  "eval \"echo it's\"",
+  "ssh host \"echo it's\"",
+  "hc run -- \"echo it's\"",
+  "gate-run r \"echo it's\"",
+  "env bash -c \"echo it's\"",
+  "bash -c 'cat <<EOF\nno end'"
+ ],
  "nestedReadable": [
   "bash -c \"echo \\\"it's fine\\\"\" && git status",
   "bash -c 'echo \"don'\"'\"'t stop\"'",
@@ -289,7 +298,11 @@
   "cat > notes.md <<'EOF'\nit's the owner's note\nEOF\nbash -c 'ls'",
   "echo it\\'s; bash -c 'ls'",
   "npm run test -- --grep \"doesn't fail\"",
-  "node --test test/argvGuard.test.mjs 2>&1 | tail -5"
+  "node --test test/argvGuard.test.mjs 2>&1 | tail -5",
+  "if (( $(git status --porcelain | wc -l) > 0 )); then echo dirty; fi",
+  "bash -c 'if (( $(ls | wc -l) > 0 )); then echo \"it'\"'\"'s here\"; fi'",
+  "diff <(git show HEAD:a) <((cat a; cat b))",
+  "echo ${x%'`'}"
  ],
  "parsedPast": [
   "echo $((1<<n)); killall claude",
@@ -299,6 +312,11 @@
   "x=$(\n# it's a comment\nls); killall claude",
   "x=$(echo $'it\\'s'); killall claude",
   "((killall claude); true)",
-  "bash -c $'ls\\nkillall claude'"
+  "bash -c $'ls\\nkillall claude'",
+  "(( $(killall claude) ))",
+  "if (( $(killall claude; pgrep x | wc -l) > 0 )); then :; fi",
+  "cat <((killall claude))",
+  "echo ${a:-${b}$(killall claude)}",
+  "echo $(echo \\ #)\nkillall claude"
  ]
 }

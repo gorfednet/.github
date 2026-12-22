@@ -76,10 +76,14 @@ for (const command of cases.killNearMiss) {
 
 // Plan row 1.602: a script inside the line that can't be read refuses the line; raised, it let the rest of the line run unread.
 test('the nested-script lists are the size row 1.602 names', () => {
-  assert.ok(cases.nestedUnread.length >= 9 && cases.nestedReadable.length >= 16 && cases.parsedPast.length >= 8);
+  assert.ok(cases.nestedUnread.length >= 9 && cases.nestedUnreadAlone.length >= 7 && cases.nestedReadable.length >= 16 && cases.parsedPast.length >= 13);
 });
 for (const command of cases.nestedUnread) {
   test(`refuses the line with an unreadable nested script: ${command}`, () => blocked(command));
+}
+// Nothing else on the line is refused, so each of these proves its own wrapper reports the unreadable script.
+for (const command of cases.nestedUnreadAlone) {
+  test(`refuses an unreadable script by itself: ${command}`, () => blocked(command, /can't be read/));
 }
 test('the unreadable-script refusal says what to fix, and a readable reason on the same line wins', () => {
   const reason = blocked(`bash -c "echo it's"`, /can't be read/);
@@ -356,7 +360,7 @@ test('text that names a refused command is data', () => {
   allowed("node -e 'console.log(\"git push --force\")'");
 });
 
-test('it never fails closed: what it cannot read passes to the settings list and the classifier', () => {
+test('a line it cannot read passes to the settings list and the classifier', () => {
   allowed('git push $FORCE origin x'); // a variable in flag position
   allowed('git push "${FLAGS[@]}" origin x');
   allowed("git push origin x 'unbalanced"); // not shell it can read
