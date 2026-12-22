@@ -210,7 +210,7 @@ describe('verification-gate composite action', () => {
       const kit = mkdtempSync(join(tmpdir(), 'gate-kit-'))
       try {
         mkdirSync(join(kit, 'bin'), { recursive: true })
-        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs'], ['', 'check-fail-closed.mjs']]) {
+        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs'], ['', 'check-fail-closed.mjs'], ['', 'check-privacy-date.mjs']]) {
           writeFileSync(join(kit, 'bin', file), checkerBody, 'utf8')
         }
         let filled = stepScript(text, name)
@@ -248,7 +248,8 @@ describe('verification-gate composite action', () => {
           "${{ inputs.require-ai-use-spec == 'true' && '--require' || '' }}",
           extra['inputs.require-ai-use-spec'] === 'true' ? '--require' : '',
         )
-        const run = spawnSync('bash', ['-c', filled], {
+        // The flags GitHub gives `shell: bash`.
+        const run = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', filled], {
           encoding: 'utf8',
           env: { ...process.env, VERIFICATION_GATE_KIT: kit, ...env },
         })
@@ -365,6 +366,73 @@ describe('verification-gate composite action', () => {
         const { code, output } = runWith(STEP, 'console.log("ARGS:" + process.argv.slice(2).join("|"))\n', { 'inputs.footer-align-config': 'verification-kit/footer-align.json' })
         assert.equal(code, 0, output)
         assert.match(output, /ARGS:--config\|verification-kit\/footer-align\.json/)
+      })
+    })
+
+    // Plan row 2.17. Like the footer step it has no softening of its own: the config's mode
+    // decides. It fetches first, and a fetch that never lands is a failure, not a pass.
+    describe('Privacy date moves with the policy text', () => {
+      const STEP = 'Privacy date moves with the policy text'
+      const block = text.slice(text.indexOf(`- name: ${STEP}`))
+      const step = block.slice(0, block.indexOf('\n    #', 10))
+      const CONFIG_INPUT = { 'inputs.privacy-date-config': 'docs/privacy-date.config.json' }
+
+      /** Run the step with a stub `git` whose first `failures` fetches fail, and no real sleep. */
+      const runStep = (checkerBody, { failures = 0, shallow = false } = {}) => {
+        const bin = mkdtempSync(join(tmpdir(), 'gate-git-'))
+        try {
+          const count = join(bin, 'fetches')
+          writeFileSync(join(bin, 'git'), `#!/bin/bash
+if [ "$1" = rev-parse ]; then echo ${shallow}; exit 0; fi
+echo "$*" >> "${count}"
+[ "$(wc -l < "${count}")" -gt ${failures} ]
+`, { mode: 0o755 })
+          writeFileSync(join(bin, 'sleep'), '#!/bin/bash\n', { mode: 0o755 })
+          const result = runWith(STEP, checkerBody, CONFIG_INPUT, { PATH: `${bin}:${process.env.PATH}`, PRIVACY_BASE_REF: 'main' })
+          return { ...result, fetches: readFileSync(count, 'utf8').trim().split('\n') }
+        } finally {
+          rmSync(bin, { recursive: true, force: true })
+        }
+      }
+
+      it('is gated on the config input, keeps !cancelled() and reads no switch from the environment', () => {
+        assert.match(step, /if: \$\{\{ !cancelled\(\) && inputs\.privacy-date-config != '' \}\}/)
+        assert.doesNotMatch(text, /PRIVACY_DATE_ENFORCE/)
+        assert.doesNotMatch(step, /\|\|\s*(true|:|exit 0)|continue-on-error|set \+e|::warning/)
+      })
+
+      it("exits with the checker's own code, output left visible", () => {
+        for (const code of [0, 1, 2]) {
+          const { code: got, output, fetches } = runStep(`console.log("ARGS:" + process.argv.slice(2).join("|")); process.exit(${code})\n`)
+          assert.equal(got, code, output)
+          assert.match(output, /ARGS:--config\|docs\/privacy-date\.config\.json\|--base\|origin\/main/)
+          assert.equal(fetches.length, 1)
+        }
+      })
+
+      it('tries a failed fetch again, and goes on when it lands', () => {
+        const { code, output, fetches } = runStep('console.log("CHECKER RAN")\n', { failures: 2 })
+        assert.equal(code, 0, output)
+        assert.match(output, /CHECKER RAN/)
+        assert.equal(fetches.length, 3)
+      })
+
+      it('deepens a shallow clone, then fetches the base', () => {
+        const { code, output, fetches } = runStep('console.log("CHECKER RAN")\n', { shallow: true })
+        assert.equal(code, 0, output)
+        assert.match(output, /CHECKER RAN/)
+        assert.deepEqual(fetches, ['fetch --no-tags --unshallow origin', 'fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main'])
+      })
+
+      it('fails, without running the checker, when the fetch never lands', () => {
+        for (const shallow of [false, true]) {
+          const { code, output, fetches } = runStep('console.log("CHECKER RAN")\n', { failures: 99, shallow })
+          assert.equal(code, 2, output)
+          assert.match(output, /::error title=Privacy date::the (base branch main|clone) could not be .* after three tries/)
+          assert.doesNotMatch(output, /CHECKER RAN/)
+          assert.equal(fetches.length, 3)
+          assert.equal(fetches[0].includes('--unshallow'), shallow)
+        }
       })
     })
 
