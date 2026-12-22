@@ -1,17 +1,17 @@
 {
-  "generatedAt": "2026-12-22T14:31:47.868Z",
-  "renderedAt": "2026-12-22T14:31:47.868Z",
+  "generatedAt": "2026-12-22T16:31:32.290Z",
+  "renderedAt": "2026-12-22T16:31:32.290Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 10,
       "noPrCount": 108,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "updaterFailed": 0,
       "kitVersion": "0.91.1",
       "kitPin": {
@@ -24,8 +24,8 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
-      "lapsedBacklogCount": 8,
+      "openPrCount": 5,
+      "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -58,7 +58,7 @@
       "slug": "gorfednet/subrythm.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 5,
       "idlePrCount": 0,
@@ -193,7 +193,7 @@
     {
       "slug": "gorfednet/.github",
       "defaultBranch": "main",
-      "mainRed": false,
+      "mainRed": true,
       "openPrs": [
         {
           "number": 436,
@@ -722,7 +722,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 17,
       "idlePrCount": 0,
@@ -816,7 +816,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 17
+        "unreleasedDays": 18
       }
     },
     {
@@ -856,7 +856,7 @@
         {
           "number": 13,
           "title": "Row 1.403c: regenerate RESUME.md",
-          "ageDays": 9,
+          "ageDays": 10,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -889,7 +889,7 @@
       "idlePrs": [
         {
           "number": 13,
-          "idleDays": 9
+          "idleDays": 10
         }
       ],
       "duplicatePrs": [],
@@ -933,7 +933,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -1009,7 +1009,7 @@
         "title": null,
         "label": "affiliate-terms",
         "problem": null,
-        "ageDays": 2
+        "ageDays": 3
       },
       {
         "slug": null,
@@ -1057,7 +1057,7 @@
         "title": null,
         "label": "rules-freshness",
         "problem": null,
-        "ageDays": 112
+        "ageDays": 113
       },
       {
         "slug": null,
@@ -1103,11 +1103,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-22T14:31:47.868Z",
+    "measuredAt": "2026-12-22T16:31:32.290Z",
     "counts": {
       "pr": {
-        "total": 42,
-        "orphans": 10
+        "total": 37,
+        "orphans": 8
       },
       "session": null,
       "worktree": null,
@@ -1135,12 +1135,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 8,
+    "hiddenPrivate": 6,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-22T14:32:25.494Z",
+    "measuredAt": "2026-12-22T16:32:12.449Z",
     "branches": 60,
     "merged": 3,
     "exposedFiles": 53,
