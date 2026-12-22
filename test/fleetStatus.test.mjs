@@ -10,10 +10,10 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { behindClones, collectLocal, dirtyClones, duplicatePrs, idlePrs, idleSessions, oldWorktrees } from '../scripts/lib/hygiene.mjs'
-import { aheadCounts, alertsOverdue, carryMap, ciState, collectRepo, mapLimit, dependabotRed, overdueAlerts, alertsUnreadReason, readAlerts, isPrivateRepo, latestDeploy, nextItem, PLAN_SOURCE, readPlanOfRecord, readFace, recentLines, redactRepo, repoList, dormantRepos } from '../scripts/fleet-status.mjs'
+import { aheadCounts, alertsOverdue, carryMap, ciState, collectRepo, mapLimit, dependabotRed, overdueAlerts, alertsUnreadReason, readAlerts, isPrivateRepo, latestDeploy, nextItem, PLAN_SOURCE, readPlanOfRecord, readFace, recentLines, redactRepo, repoList, dormantRepos, updaterFailures } from '../scripts/fleet-status.mjs'
 import { fourCounts } from '../scripts/lib/fourCounts.mjs'
 import { workflowTriggers } from '../scripts/lib/workflowTriggers.mjs'
-import { digest, etStamp, faceGaps, hygiene, lowerMeridiem, render, renderFace, renderFourCounts, summaryLine } from '../scripts/write-status-md.mjs'
+import { digest, etStamp, faceGaps, hygiene, lowerMeridiem, render, renderFace, renderFourCounts, summaryLine, updaterLine } from '../scripts/write-status-md.mjs'
 
 // git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.
 process.env.GIT_NET_PAUSE ??= '0'
@@ -148,6 +148,31 @@ describe('helpers', () => {
     // An in-progress comment run is ignored, not read as pending.
     assert.equal(ciState([run('push', 'success', 1), run('issue_comment', null, 2, 'in_progress')]), 'green')
     assert.equal(ciState([run('pull_request', 'success', 1), run('issue_comment', null, 2, 'in_progress')]), 'green')
+  })
+  it('ciState ignores GitHub\'s own Dependabot updater runs and nothing that only looks like one (plan row 1.601)', () => {
+    const run = (extra) => ({ workflow_id: 7, status: 'completed', conclusion: 'failure', run_number: 3, ...extra })
+    const ci = run({ workflow_id: 1, name: 'CI', event: 'push', path: '.github/workflows/ci.yml', conclusion: 'success' })
+    const updater = run({ name: 'npm_and_yarn in /. for left-pad - Update #12', event: 'dynamic', path: 'dynamic/dependabot/dependabot-updates' })
+    assert.equal(ciState([ci, updater]), 'green')
+    assert.equal(ciState([ci, { ...updater, status: 'in_progress', conclusion: null }]), 'green')
+    assert.equal(ciState([{ ...ci, conclusion: 'failure' }, updater]), 'red')
+    // Near misses, all still red: a repository workflow of the same name, another run of GitHub's own, and each field alone.
+    assert.equal(ciState([ci, run({ name: 'Dependabot Updates', event: 'push', path: '.github/workflows/dependabot-updates.yml' })]), 'red')
+    assert.equal(ciState([ci, run({ name: 'CodeQL', event: 'dynamic', path: 'dynamic/github-code-scanning/codeql' })]), 'red')
+    assert.equal(ciState([ci, { ...updater, event: 'push' }]), 'red')
+    assert.equal(ciState([ci, { ...updater, path: '.github/workflows/dependabot-updates.yml' }]), 'red')
+    assert.equal(ciState([ci, { ...updater, path: undefined }]), 'red')
+    assert.equal(ciState([ci, { ...updater, path: 'dynamic/dependabot/another-job' }]), 'red')
+    assert.equal(ciState([updater]), 'none')
+  })
+  it('updaterFailures counts each updater job by its latest run', () => {
+    const run = (name, conclusion, run_number, extra = {}) => ({ workflow_id: 7, name, status: 'completed', conclusion, run_number, event: 'dynamic', path: 'dynamic/dependabot/dependabot-updates', ...extra })
+    assert.equal(updaterFailures(undefined), 0)
+    // A later success of another job does not hide a failure; a later success of the same job does replace it.
+    assert.equal(updaterFailures([run('npm in /a - Update #1', 'failure', 1), run('npm in /b - Update #2', 'success', 2)]), 1)
+    assert.equal(updaterFailures([run('npm in /a - Update #3', 'success', 3), run('npm in /a - Update #1', 'failure', 1)]), 0)
+    assert.equal(updaterFailures([run('npm in /a - Update #1', 'failure', 1), run('npm in /a - Update #3', null, 3, { status: 'queued' })]), 1)
+    assert.equal(updaterFailures([run('npm in /a - Update #1', 'startup_failure', 1), run('CI', 'failure', 2, { event: 'push', path: '.github/workflows/ci.yml' })]), 1)
   })
   it('recentLines counts only lines dated in the last 7 days', () => {
     const text = '2026-11-06 a\n2026-11-01 b\n2026-10-31 c\nundated\n2026-11-09 future'
@@ -654,6 +679,79 @@ describe('hygiene rows', () => {
     const line = digest(fixture).split('\n').find((l) => l.startsWith('Hygiene:'))
     assert.match(line, /^Hygiene: 1 rows not measured; /)
     assert.ok(line.length > 150 && /reviewBy/.test(line), line)
+  })
+})
+
+describe('a failed Dependabot updater run (plan row 1.601)', () => {
+  const RUNS = JSON.parse(readFileSync(new URL('./fixtures/updater-failed-runs.json', import.meta.url), 'utf8'))
+  const UPDATER = { id: 12, name: 'Dependabot Updates', path: 'dynamic/dependabot/dependabot-updates', state: 'active' }
+  const collect = (visibility, runs = RUNS, { onHead = runs, workflows = [UPDATER], calls = [], updaterError = null } = {}) => collectRepo('gorfednet/sample-app', new Date('2026-12-22T12:00:00Z'), {
+    log: () => {},
+    json: (args) => {
+      const path = args[0] === 'pr' ? 'pr list' : args[args.length - 1]
+      calls.push(path)
+      if (path === 'repos/gorfednet/sample-app') return { private: visibility !== 'public', visibility, default_branch: 'main' }
+      if (path === 'pr list') return []
+      if (path.includes('/branches')) return [[{ name: 'main' }]]
+      if (path.includes('/contents/') || path.includes('/releases/')) throw Object.assign(new Error('HTTP 404'), { stderr: 'HTTP 404' })
+      if (path.endsWith('/workflows?per_page=100')) return { workflows }
+      if (updaterError && path.includes('/workflows/12/runs?')) throw new Error(updaterError)
+      if (path.includes('/workflows/12/runs?created=%3E%3D2026-12-15&')) return [{ workflow_runs: runs.filter((r) => r.workflow_id === 12) }]
+      if (path.includes('/commits/main')) return { sha: 'abc' }
+      if (path.includes('/dependabot/alerts')) return [[]]
+      if (path.includes('/actions/runs?head_sha=abc')) return [{ workflow_runs: onHead }]
+      if (path.endsWith('/status')) return { state: 'pending', statuses: [] }
+      throw new Error(`unexpected call ${args.join(' ')}`)
+    },
+  })
+  const statusOf = (row) => ({ generatedAt: '2026-12-22T12:00:00Z', renderedAt: '2026-12-22T12:00:00Z', repos: [row] })
+  for (const visibility of ['public', 'private']) {
+    it(`with green CI is no red main and one dependency-updates line (${visibility})`, async () => {
+      const row = await collect(visibility)
+      assert.equal(row.unavailable, undefined)
+      assert.equal(row.mainRed, false)
+      assert.equal(row.updaterFailed, 1)
+      const status = statusOf(row)
+      assert.deepEqual(validate(status, schema), [])
+      const md = render(status)
+      assert.match(summaryLine(status), /, 0 red mains,/)
+      assert.doesNotMatch(md, /main \*\*red\*\*/)
+      assert.equal(md.match(/^Dependency updates failing: .*$/gm).length, 1)
+      assert.match(md, /^Dependency updates failing: 1 in the last 7 days, in 1 repository \(sample-app 1\)\. Not counted as red mains\.$/m)
+      assert.doesNotMatch(digest(status), /Red main/)
+      assert.ok(!JSON.stringify(row).includes('left-pad'), 'the job title is not published')
+    })
+    it(`beside a failed push run is still a red main (${visibility})`, async () => {
+      const row = await collect(visibility, RUNS.map((r) => (r.event === 'push' ? { ...r, conclusion: 'failure' } : r)))
+      assert.equal(row.mainRed, true)
+      assert.match(digest(statusOf(row)), /^Red main: sample-app$/m)
+    })
+  }
+  it('stays on the line after main has moved on to a head with no updater run', async () => {
+    const row = await collect('public', RUNS, { onHead: RUNS.filter((r) => r.event === 'push') })
+    assert.equal(row.mainRed, false)
+    assert.equal(row.updaterFailed, 1)
+  })
+  it('a failed read of the updater runs is "not read" and keeps the red main; a rate limit still fails the row', async () => {
+    const red = RUNS.map((r) => (r.event === 'push' ? { ...r, conclusion: 'failure' } : r))
+    const row = await collect('private', red, { updaterError: 'gh: secret detail (HTTP 502)' })
+    assert.equal(row.mainRed, true)
+    assert.ok(!('updaterFailed' in row))
+    assert.deepEqual(validate(statusOf(row), schema), [])
+    assert.match(render(statusOf(row)), /^Dependency updates failing: not measured\.$/m)
+    assert.equal((await collect('private', red, { updaterError: 'API rate limit exceeded (HTTP 403)' })).unavailable, 'GitHub rate limit exceeded')
+  })
+  it('costs no request in a repository with no updater', async () => {
+    const calls = []
+    const row = await collect('public', RUNS.slice(0, 1), { workflows: [{ id: 11, name: 'Dependabot Updates', path: '.github/workflows/ci.yml', state: 'active' }], calls })
+    assert.equal(row.updaterFailed, 0)
+    assert.ok(!calls.some((c) => c.includes('created=')), calls.join('\n'))
+  })
+  it('updaterLine says none, and names rows it has no count for instead of reading them as 0', () => {
+    assert.equal(updaterLine({ repos: [{ slug: 'gorfednet/a', updaterFailed: 0 }] }), 'Dependency updates failing: none in the last 7 days.')
+    assert.equal(updaterLine({ repos: [{ slug: 'gorfednet/a', updaterFailed: 0 }, { slug: 'gorfednet/b' }] }), 'Dependency updates failing: none found in the last 7 days. 1 repository not read.')
+    assert.equal(updaterLine({ repos: [{ slug: 'gorfednet/b' }] }), 'Dependency updates failing: not measured.')
+    assert.equal(updaterLine({ repos: [{ slug: 'gorfednet/a', updaterFailed: 2 }, { slug: 'gorfednet/b', updaterFailed: 1 }, { slug: 'o/c', unavailable: 'x' }] }), 'Dependency updates failing: 3 in the last 7 days, in 2 repositories (a 2, b 1). Not counted as red mains. 1 repository not read.')
   })
 })
 

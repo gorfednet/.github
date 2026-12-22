@@ -8,7 +8,8 @@
  * `## Next` line), branches ahead of the default branch with no pull request, lapsed
  * backlog dates, the last successful deploy run, incident lines dated in the last
  * 7 days, dependabot pull requests that are red or unreviewed, and whether the
- * default branch is red, and the count of open Dependabot alerts past their target
+ * default branch is red, failed Dependabot updater jobs (`updaterFailed`, never part of `mainRed`),
+ * and the count of open Dependabot alerts past their target
  * (`alertsOverdue`, null when the alerts could not be read). Fleet-wide, from one search: the open report
  * issues (`reportIssues`, lib/reportIssues.mjs). `--local` adds the Mac rows (`local`: dirty clones,
  * clones behind origin, worktrees over 7 days, sessions idle over 24 h; `--no-fetch` skips the git fetch).
@@ -33,7 +34,7 @@ import { promisify } from 'node:util'
 import { CARRY_HOURS } from './lib/carryHours.mjs'
 
 import { isMain } from '../templates/verification-kit/lib/isMain.mjs'
-import { lapsedBacklog, pinnedRefs } from './fleet-report.mjs'
+import { lapsedBacklog, pinnedRefs, UPDATER_PATH } from './fleet-report.mjs'
 import { backlogIds, collectLocal, duplicatePrs, idlePrs } from './lib/hygiene.mjs'
 import { LOCAL_COUNTS_SOURCE, readLocalCounts } from './lib/localCounts.mjs'
 import { collectPrCost } from './lib/prCost.mjs'
@@ -73,6 +74,28 @@ export function nextItem(body) {
 const FOREIGN_HEAD_EVENTS = new Set(['issue_comment', 'workflow_run'])
 
 /**
+ * True for a run of GitHub's own Dependabot updater (plan row 1.601). It fails on dependency state, usually upstream,
+ * so it says nothing about the commit GitHub files it under (main's head at that moment). Matched on the event and the exact path:
+ * GitHub sets both, and a workflow file in a repository always has a `.github/workflows/` path. Never on the name: a
+ * repository workflow can be called "Dependabot Updates" too, and a real updater run's `name` is its job's title.
+ * Every other `dynamic` run (code scanning, Pages) still counts.
+ */
+export const isUpdaterRun = (run) => run?.event === 'dynamic' && run.path === UPDATER_PATH
+
+/**
+ * How many updater jobs last failed among `runs`. All of a repository's updater runs share one workflow id,
+ * so the latest run is picked per job: the run name without its " - Update #<n>" suffix.
+ */
+export function updaterFailures(runs) {
+  const latest = new Map()
+  for (const run of (Array.isArray(runs) ? runs : []).filter((r) => isUpdaterRun(r) && r.status === 'completed')) {
+    const job = String(run.name ?? run.id).replace(/ - Update #\d+$/, '')
+    if (!latest.has(job) || (run.run_number ?? 0) > (latest.get(job).run_number ?? 0)) latest.set(job, run)
+  }
+  return [...latest.values()].filter((r) => FAILED.has(String(r.conclusion).toUpperCase())).length
+}
+
+/**
  * green, red, pending or none for one commit, from the REST results a fine-grained token can read:
  * `runs` is the `workflow_runs` array of `actions/runs?head_sha=` and `status` the combined commit status.
  * Only the latest run of each workflow counts, so a re-run replaces the attempt it superseded.
@@ -81,11 +104,12 @@ const FOREIGN_HEAD_EVENTS = new Set(['issue_comment', 'workflow_run'])
  * whatever commit triggered them, so they don't speak for that commit. A failed review run leaves the PR's review at
  * not-run. Cost: a gate chained by `workflow_run` on main would be ignored here too (none in the fleet, 6 Dec 2026),
  * and fleet-report.mjs still reads such runs on main (row 1.266, .github 381).
+ * Dependabot updater runs (`isUpdaterRun`) are dropped too, and counted by `updaterFailures` instead.
  */
 export function ciState(runs, status = null) {
   const latest = new Map()
   for (const run of Array.isArray(runs) ? runs : []) {
-    if (FOREIGN_HEAD_EVENTS.has(run.event)) continue
+    if (FOREIGN_HEAD_EVENTS.has(run.event) || isUpdaterRun(run)) continue
     const key = run.workflow_id ?? run.name ?? run.id
     const seen = latest.get(key)
     if (!seen || (run.run_number ?? 0) > (seen.run_number ?? 0) || ((run.run_number ?? 0) === (seen.run_number ?? 0) && (run.run_attempt ?? 1) > (seen.run_attempt ?? 1))) latest.set(key, run)
@@ -432,6 +456,8 @@ export function redactRepo(full) {
     idlePrCount: full.idlePrs.length,
     duplicatePrCount: full.duplicatePrs.length,
     dependabotRedCount: full.dependabotRed,
+    // A count: no package, job title or run URL.
+    ...(Number.isInteger(full.updaterFailed) ? { updaterFailed: full.updaterFailed } : {}),
     // A count. The report-issue search is checked against it, then it is dropped.
     ...(Number.isInteger(full.openIssueCount) ? { openIssueCount: full.openIssueCount } : {}),
     // A version number is not private; the fleet-wide check needs it from every row.
@@ -519,6 +545,29 @@ export function readFace(slug, repo, now, json = ghJson) {
   return face
 }
 
+/** Updater jobs are read over this many days: long enough to outlast merges, short enough that a dropped job's failure ages out. */
+export const UPDATER_DAYS = 7
+
+/**
+ * Failed updater jobs in the last UPDATER_DAYS, whatever head they were filed under: read from main's current head they
+ * would vanish at the next merge. One request, and none for a repository GitHub lists no updater for. Null (not read,
+ * never 0) when the read fails, so it can't cost the row its `mainRed`; a rate limit still throws, as in readFace.
+ */
+export function readUpdaterFailures(slug, workflows, now, json, log = console.error) {
+  const updater = workflows.find((w) => w.path === UPDATER_PATH)
+  if (!updater) return 0
+  const since = new Date(now - UPDATER_DAYS * DAY).toISOString().slice(0, 10)
+  try {
+    return updaterFailures(json(['api', '--paginate', '--slurp', `repos/${slug}/actions/workflows/${updater.id}/runs?created=%3E%3D${since}&per_page=100`]).flatMap((pg) => pg.workflow_runs ?? []))
+  } catch (cause) {
+    const text = String(cause.stderr || cause.message)
+    if (/rate limit/i.test(text)) throw cause
+    // The status only: the workflow log is public and the repository may not be.
+    log(`::warning::fleet-status could not read Dependabot updater runs for ${slug}: ${/HTTP \d{3}/.exec(text)?.[0] ?? 'read failed'}`)
+    return null
+  }
+}
+
 /** CI state of a commit from the Actions and commit-status REST endpoints (no Checks permission needed). */
 function ciForCommit(slug, sha, json) {
   // Paginated: comment-triggered runs (claude-review) record the default branch head as head_sha and can bury main's push run past page 1.
@@ -597,6 +646,7 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
   }
   const mainSha = json(['api', `repos/${slug}/commits/${base}`]).sha
   const mainRed = ciForCommit(slug, mainSha, json) === 'red'
+  const updaterFailed = readUpdaterFailures(slug, workflows, now, json, log)
   const alerts = readAlerts(slug, now, json, log, isPrivate && !includePrivate)
   const full = {
     slug,
@@ -615,6 +665,8 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     mainSha,
     incidents7d: incidents,
     dependabotRed: dependabotRed(openPrs),
+    // Never part of mainRed. Absent when it could not be read.
+    ...(updaterFailed === null ? {} : { updaterFailed }),
     kitVersion,
     kitPin,
     // Additive: set only when GitHub says archived. The kit check ignores such a row (plan row 1.198).

@@ -46,6 +46,7 @@
           "openPrCount": { "type": "integer" },
           "lapsedBacklogCount": { "type": "integer" },
           "dependabotRedCount": { "type": "integer" },
+          "updaterFailed": { "type": "integer", "$comment": "Plan row 1.601. GitHub's own Dependabot updater jobs whose latest run in the last 7 days failed, whatever commit it was filed under. Never part of mainRed. A count only, in a private repository's row too. Absent when it could not be read, and on an older snapshot." },
           "openIssueCount": { "type": "integer", "$comment": "Open issues (pull requests not counted) as the repository read counts them. Only a single-repository (--only) file carries it." },
           "noPrCount": {"type":"integer"},
           "idlePrCount": {"type":"integer"},

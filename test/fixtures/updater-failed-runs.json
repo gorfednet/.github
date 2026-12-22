@@ -1,0 +1,41 @@
+[
+  {
+    "id": 101,
+    "workflow_id": 11,
+    "name": "CI",
+    "path": ".github/workflows/ci.yml",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "run_number": 40,
+    "run_attempt": 1,
+    "head_branch": "main",
+    "head_sha": "abc"
+  },
+  {
+    "id": 102,
+    "workflow_id": 12,
+    "name": "npm_and_yarn in /. for left-pad - Update #1000000001",
+    "path": "dynamic/dependabot/dependabot-updates",
+    "event": "dynamic",
+    "status": "completed",
+    "conclusion": "failure",
+    "run_number": 46,
+    "run_attempt": 1,
+    "head_branch": "main",
+    "head_sha": "abc"
+  },
+  {
+    "id": 103,
+    "workflow_id": 12,
+    "name": "github_actions in /. - Update #1000000002",
+    "path": "dynamic/dependabot/dependabot-updates",
+    "event": "dynamic",
+    "status": "completed",
+    "conclusion": "success",
+    "run_number": 45,
+    "run_attempt": 1,
+    "head_branch": "main",
+    "head_sha": "abc"
+  }
+]
