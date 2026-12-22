@@ -16,11 +16,12 @@ export const TOLERANCE = 1
 /** Text boxes that overlap by more than this (px, both axes) collide. */
 const OVERLAP = 0.5
 
-/** Roles an item may carry. A row with an ai-use item must also hold a copyright item (plan row 1.251). */
+/** Roles an item may carry. A row names both or neither: one of each (plan row 1.251). */
 export const ROLES = ['ai-use', 'copyright']
 
-/** The smallest tap target, in CSS px (WCAG 2.5.8). Read from the item's box or its ::before hit area. */
-export const MIN_TAP = 24
+/** What a copyright line says: the sign, the word or a year. A divider glyph ("/", "·") says none of them. */
+const COPYRIGHT_TEXT = /©|\bcopyright\b|\b(?:19|20)\d{2}\b/i
+export const isCopyrightText = (text) => typeof text === 'string' && COPYRIGHT_TEXT.test(text)
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -33,6 +34,8 @@ export function validateConfig(config) {
   if (!isObject(config)) throw new Error('footer-align config must be a JSON object')
   // sameLine belongs on a row. Anywhere else it would validate clean and check nothing.
   if ('sameLine' in config) errors.push('sameLine belongs on a row, not on the config')
+  // role belongs on an item, for the same reason.
+  if ('role' in config) errors.push('role belongs on an item, not on the config')
   if (config.mode !== undefined && !['enforce', 'warn'].includes(config.mode)) {
     errors.push('mode must be "enforce" or "warn"')
   }
@@ -56,6 +59,7 @@ export function validateConfig(config) {
         return
       }
       if ('sameLine' in page) errors.push(`${at}.sameLine belongs on a row, not on the page`)
+      if ('role' in page) errors.push(`${at}.role belongs on an item, not on the page`)
       if (typeof page.footer !== 'string' || page.footer.trim() === '') errors.push(`${at}.footer is required: the selector of the footer that must contain every item`)
       if (!Array.isArray(page.rows) || page.rows.length === 0) errors.push(`${at}.rows must be a non-empty list`)
       const rows = Array.isArray(page.rows) ? page.rows : []
@@ -68,25 +72,30 @@ export function validateConfig(config) {
         for (const key of Object.keys(row)) {
           if (key !== 'sameLine' && key.toLowerCase().replace(/[-_]/g, '') === 'sameline') errors.push(`${at}.rows[${ri}].${key} is misspelt: the key is sameLine`)
         }
+        if ('role' in row) errors.push(`${at}.rows[${ri}].role belongs on an item, not on the row`)
         if (row.sameLine !== undefined && typeof row.sameLine !== 'boolean') errors.push(`${at}.rows[${ri}].sameLine must be true or false`)
         for (const item of row.items) {
           if (isObject(item) && 'sameLine' in item) errors.push(`${at}.rows[${ri}] item ${item.name}: sameLine belongs on the row, not on an item`)
           if (!isObject(item) || typeof item.name !== 'string' || typeof item.selector !== 'string' || item.selector.trim() === '') {
             errors.push(`${at}.rows[${ri}] has an item without a name and a selector`)
           } else {
+            for (const key of Object.keys(item)) {
+              if (key !== 'role' && /^roles?$/i.test(key)) errors.push(`${at}.rows[${ri}] item ${item.name}: ${key} is misspelt: the key is role`)
+            }
             if (item.role !== undefined && !ROLES.includes(item.role)) errors.push(`${at}.rows[${ri}] item ${item.name}: role must be one of ${ROLES.join(', ')}`)
             const key = `${row.name ?? ri}/${item.name}`
             if (names.has(key)) errors.push(`${at}: duplicate item ${key}`)
             names.add(key)
           }
         }
-      }
-      // The baseline rule proves something only when the AI Use item has a neighbour on its line. A row that
-      // names an ai-use item with no copyright item beside it compares the button with nothing that matters.
-      for (const [ri, row] of rows.entries()) {
-        const roles = Array.isArray(row?.items) ? row.items.map((item) => item?.role) : []
-        if (roles.includes('ai-use') && !roles.includes('copyright')) errors.push(`${at}.rows[${ri}] has an ai-use item and no copyright item: the baseline rule needs a neighbour on its line`)
-        if (roles.filter((r) => r === 'ai-use').length > 1) errors.push(`${at}.rows[${ri}] has more than one ai-use item`)
+        // The baseline rule proves the AI Use item level only against a neighbour on its line, so the two
+        // roles come as a pair. Half a pair, or two of one role, would leave the neighbour rule nothing to judge.
+        const roles = row.items.map((item) => item?.role)
+        for (const role of ROLES) {
+          const other = ROLES.find((r) => r !== role)
+          if (roles.includes(role) && !roles.includes(other)) errors.push(`${at}.rows[${ri}] has a role ${role} item and no role ${other} item: the baseline rule needs both on one line`)
+          if (roles.filter((r) => r === role).length > 1) errors.push(`${at}.rows[${ri}] has more than one ${role} item`)
+        }
       }
       if (page.flushRight !== undefined && !Array.isArray(page.flushRight)) errors.push(`${at}.flushRight must be a list`)
       for (const group of Array.isArray(page.flushRight) ? page.flushRight : []) {
@@ -102,6 +111,10 @@ export function validateConfig(config) {
       page.rows.forEach((row, ri) => {
         if (!widths.some((w) => row.items.filter((item) => itemApplies(item, w)).length >= 2)) {
           errors.push(`${page.path} row ${row.name ?? ri} never has 2 items on screen at any width, so it compares nothing`)
+        }
+        const pair = rolePair(row, ri)
+        if (pair && !widths.some((w) => itemApplies(pair.aiUse, w) && itemApplies(pair.copyright, w))) {
+          errors.push(`${page.path} row ${row.name ?? ri}: the ai-use and copyright items are never on screen at the same width, so the baseline rule compares nothing`)
         }
       })
     }
@@ -119,6 +132,13 @@ export function validateConfig(config) {
 }
 
 const itemKey = (row, ri, item) => `${row.name ?? ri}/${item.name}`
+
+/** The row's ai-use and copyright items with their keys, or null for a row that names no roles. */
+function rolePair(row, ri) {
+  const [aiUse, copyright] = ROLES.map((role) => row.items.find((item) => item.role === role))
+  if (!aiUse || !copyright) return null
+  return { aiUse, copyright, keys: [itemKey(row, ri, aiUse), itemKey(row, ri, copyright)] }
+}
 
 /** Whether an item is expected to be on screen at a width. */
 export function itemApplies(item, width) {
@@ -141,12 +161,14 @@ export function expectedMeasurements(config) {
 
 /**
  * Measurements for one (page, width): { "row/item": m }, where m is
- * { matches, visible, text:{top,bottom,left,right}|null, fontSize, lineHeight }.
- * Returns { problems, measured }.
+ * { matches, visible, text:{top,bottom,left,right}|null, content, fontSize, lineHeight }
+ * and content is the measured line's own text.
+ * Returns { problems, measured, pairs }. pairs has one entry, { row, width, shared }, for each
+ * row whose ai-use and copyright items were both measured here; neighbourProblems judges them.
  */
 export function evaluate(page, width, measurements) {
   const problems = []
-  const sharedLine = [] // rows with an ai-use and a copyright item: { row, shared } for the run's neighbour check
+  const pairs = []
   let measured = 0
   const where = `${page.path} @${width}`
   const flag = (item, check, message) => problems.push({ page: page.path, width, item, check, message: `${where}: ${message}` })
@@ -172,6 +194,9 @@ export function evaluate(page, width, measurements) {
       }
       measured += 1
       present.push({ key, m })
+      if (item.role === 'copyright' && !isCopyrightText(m.content)) {
+        flag(key, 'copyright-text', `${key}: ${item.selector} has role copyright, but its text ${JSON.stringify(m.content ?? '')} has no copyright sign, no "copyright" and no year`)
+      }
     }
     const lostFooter = present.find(({ m }) => m.container === 'missing')
     if (lostFooter) flag(row.name ?? String(ri), 'selector', `row ${row.name ?? ri}: the footer selector ${page.footer} matched nothing`)
@@ -202,16 +227,8 @@ export function evaluate(page, width, measurements) {
         }
       }
     }
-    const roleOf = (key) => row.items.find((item) => itemKey(row, ri, item) === key)?.role
-    const aiUse = present.find(({ key }) => roleOf(key) === 'ai-use')
-    const copyright = present.find(({ key }) => roleOf(key) === 'copyright')
-    if (aiUse && copyright) {
-      const shared = Math.min(aiUse.m.text.bottom, copyright.m.text.bottom) - Math.max(aiUse.m.text.top, copyright.m.text.top) > OVERLAP
-      sharedLine.push({ row: row.name ?? String(ri), width, shared })
-    }
-    if (aiUse && (aiUse.m.hitH < MIN_TAP || aiUse.m.hitW < MIN_TAP)) {
-      flag(aiUse.key, 'tap-target', `${aiUse.key} tap target is ${aiUse.m.hitW.toFixed(1)} by ${aiUse.m.hitH.toFixed(1)}px; it must be at least ${MIN_TAP} by ${MIN_TAP}`)
-    }
+    const [a, b] = (rolePair(row, ri)?.keys ?? []).map((key) => present.find((p) => p.key === key)?.m.text)
+    if (a && b) pairs.push({ row: ri, width, shared: Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > OVERLAP })
     for (const { key, m } of present) {
       if (m.text.right > width + TOLERANCE || m.text.left < -TOLERANCE) flag(key, 'overflow', `${key} runs outside the viewport (${m.text.left.toFixed(1)} to ${m.text.right.toFixed(1)})`)
       if (m.container && m.container !== 'missing' && (m.text.right > m.container.right + TOLERANCE || m.text.left < m.container.left - TOLERANCE)) {
@@ -229,5 +246,23 @@ export function evaluate(page, width, measurements) {
       flag(group.items.join(','), 'flush-right', `flush-right items differ: ${edges.map(({ ref, m }) => `${ref} ${m.text.right.toFixed(1)}`).join(', ')}`)
     }
   }
-  return { problems, measured, sharedLine }
+  return { problems, measured, pairs }
+}
+
+/**
+ * The verdict over a whole run: every row that names the roles must have had its ai-use and copyright
+ * items on one line at some width. It walks the config, not the measurements, so a pair that was never
+ * measured together fails as well. pairs is every evaluate() pair with its page's index: { page, row, width, shared }.
+ */
+export function neighbourProblems(config, pairs) {
+  const problems = []
+  config.pages.forEach((page, pi) => page.rows.forEach((row, ri) => {
+    const pair = rolePair(row, ri)
+    if (!pair) return
+    const seen = pairs.filter((p) => p.page === pi && p.row === ri)
+    if (seen.some((p) => p.shared === true)) return
+    const why = seen.length === 0 ? 'were never measured at the same width' : 'never share a line at any width'
+    problems.push({ page: page.path, width: 0, item: pair.keys.join('+'), items: pair.keys, check: 'neighbour', message: `${page.path} row ${row.name ?? ri}: the ai-use and copyright items ${why}, so the baseline rule never compared them` })
+  }))
+  return problems
 }

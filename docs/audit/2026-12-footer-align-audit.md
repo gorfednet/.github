@@ -1,37 +1,38 @@
-# Footer alignment audit, 3 December 2026 (plan rows 1.251, 2.36, 1.215)
+# Footer alignment audit, 3 December 2026 (plan row 1.251)
 
-Measured in Chromium at 360, 390, 768, 1024 and 1440 px on each live site's home page (anal0g.org on `/legal.html`). Every number is a `getBoundingClientRect` or computed-style read, not an eye call. The AI Use item is the reference. Its neighbours are the footer elements that share its line.
+**Every row here is unverified.** The live pages were loaded through a resolver that blanks analytics and tag hosts, so a page can lay out in a way no visitor sees. None has been measured again through a proven path. Each is a lead to confirm before anyone fixes it, not a finding.
 
-## Result
+Read in Chromium at 360, 390, 768, 1024 and 1440 px on each site's home page (anal0g.org on `/legal.html`), from `getBoundingClientRect` and computed styles. The AI Use item is the reference. Its neighbours were the footer elements that shared its line.
 
-| Site | Width | Defect | Measured |
-|---|---|---|---|
-| promptboi.com | all | Weight differs from the Terms link | AI Use 400, Terms of Use 500 |
-| promptboi.com | 360 | Page scrolls sideways | scrollWidth 371 against viewport 360 |
-| gorfmusic.com | all | Slash dividers differ from the button | 16px / 25.6px line against 11px / 17.6px, baseline 3px apart |
-| denseware.com | 768 and up | AI Use and copyright differ in size | AI Use 10px on 15px, copyright 11px on 13.75px |
-| denseware.com | 360, 390 | Line height differs | AI Use 12px, copyright 10px |
-| gorfed.net | 360 | AI Use drops to its own line | no neighbour shares the line, so no baseline to compare |
-| heuristics.4thcltr.com, papers.4thcltr.com | 360, 390 | Same wrap | same |
+## What was read
 
-No defect found: baseline difference under 2px, same size and line height against the copyright, tap target 24px or more, no overflow. That covers anal0g.org `/legal.html`, blackpixelrecords.com, ssatcy.com, subrythm.com, playmoonman.com and 4thcltr.com at every width, gorfed.net at 390 and up, and the two 4thcltr subdomains at 768 and up.
+| Site | Width | Defect | Measured | Status |
+|---|---|---|---|---|
+| promptboi.com | all | Weight differs from the Terms link | AI Use 400, Terms of Use 500 | unverified, 3 Dec 2026 |
+| promptboi.com | 360 | Page scrolls sideways | scrollWidth 371 against viewport 360 | unverified, 3 Dec 2026 |
+| gorfmusic.com | all | Slash dividers differ from the button | 16px on 25.6px against 11px on 17.6px, baseline 3px apart | unverified, 3 Dec 2026 |
+| denseware.com | 768 and up | AI Use and copyright differ in size | AI Use 10px on 15px, copyright 11px on 13.75px | unverified, 3 Dec 2026 |
+| denseware.com | 360, 390 | Line height differs | AI Use 12px, copyright 10px | unverified, 3 Dec 2026 |
+| gorfed.net | 360 | AI Use drops to its own line | no neighbour on its line | unverified, 3 Dec 2026 |
+| heuristics.4thcltr.com, papers.4thcltr.com | 360, 390 | AI Use drops to its own line | no neighbour on its line | unverified, 3 Dec 2026 |
 
-Tap target: every site measured 24px or more high (the shared item's `::before` hit area, or the element's own box). heuristics measures 44px.
+No defect was read on blackpixelrecords.com, ssatcy.com, subrythm.com, playmoonman.com and 4thcltr.com at any width, on gorfed.net at 390 and up, or on the two 4thcltr.com subdomains at 768 and up: baseline under 2px, same size and line height as the copyright, no overflow. That is unverified too.
 
-Since the 2 December sweep, gorfed.net, blackpixelrecords.com and gorfmusic.com now pass the line-height check against their copyright. The gorfmusic dividers are the remaining mismatch there.
+anal0g.org: `/` has no AI Use item. On `/legal.html` this read found the AI Use item and no copyright beside it, so its alignment there was not measured. It is not in the list above.
 
-## Limits
+The neighbours were picked by position, so a divider glyph counted as one. The check uses named items.
 
-- The measure picks neighbours by position, so a divider glyph counts as one. The check itself uses named items.
-- anal0g.org `/` has no AI Use item (it is on `/legal.html` and `/?irc=1`). My pick-up found no copyright item there, so its copyright neighbour is unmeasured here. Its own config checks it.
-- Live pages were loaded through this Mac's resolver. That is fine for layout and not for a content finding.
+## What rule V79 catches of these
 
-## What the check now proves (row 1.251)
+V79 measures at 1440, 1024, 768, 414, 375 and 320 px, so 360 and 390 themselves are never read. It compares only the items a site's own config names.
 
-`check-footer-alignment` gains an item `role`:
+| Defect class | Caught by V79 | Why |
+|---|---|---|
+| Font weight (promptboi.com) | no | it compares font size and line height, not weight |
+| Sideways scroll (promptboi.com) | no | it fails a named item outside the viewport or its footer, not a page wider than the viewport |
+| Dividers (gorfmusic.com) | only if the config names one | a divider that is an item in the row is held to the size, line-height and baseline rules at every width |
+| Wrap onto its own line (gorfed.net, heuristics, papers) | at 375 and 320, if the row sets `sameLine: true` | by default a wrapped item is not compared. With the roles (row 1.251) it fails only when the button shares no line with the copyright at any width |
 
-- A row with an `ai-use` item must hold a `copyright` item, or the config is refused. Before, a row of the button and a divider passed with nothing to compare.
-- Those two items must share a line at some width, or the run finds `neighbour`. At 360 px a wrapped row may put them on separate lines, so one shared width is enough.
-- The `ai-use` item's tap target must be 24 by 24px or more, its own box or its `::before` hit area. It finds `tap-target`.
+The denseware.com size and line-height differences are a fifth class. The size and line-height rules catch it at every V79 width where the config names both items.
 
-A config with no roles behaves as before.
+No rule was added for the classes V79 misses.

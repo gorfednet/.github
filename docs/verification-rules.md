@@ -1195,6 +1195,13 @@ another. Nothing measured it, so each fix was a screenshot and a guess.
    touched nothing (rule 5). `check-playwright-pinned.mjs` fails a workflow that
    does. Next to it, a site sets `--ai-use-color`, `--ai-use-color-hover` and
    `--ai-use-focus` together: a ring left at the text colour is not a chosen one.
+7. The AI Use item is level only against something. A row names it `"role": "ai-use"`
+   and its copyright `"role": "copyright"`, one of each. The run fails as `neighbour`
+   unless the two share a line at some width, and as `copyright-text` when the
+   copyright's measured text has no sign, no "copyright" and no year, which is what a
+   divider glyph has. A config with half the pair, or with a pair that is never on
+   screen at the same width, is refused (exit 2, in either mode). A row with no roles
+   is not held to this, so a site is covered once its own config names them.
 
 Checked by `check-footer-alignment.mjs` (and, for item 6,
 `check-playwright-pinned.mjs`, wired in the site's own workflow), run from the kit at the ref the caller
@@ -1204,7 +1211,11 @@ Limits: it measures text boxes, so a button's hit area or a background is not se
 and a font that has not loaded when the page settles can read as a drift.
 `sameLine` applies at every configured width, so a footer that stacks by design at a
 narrow width cannot use it on that row. An item whose own text wraps to 2 lines
-still passes, since only its first line is measured.
+still passes, since only its first line is measured. One width on a shared line
+satisfies item 7, so a button alone on its line at the others still passes there
+unless the row sets `sameLine`. Item 7 doesn't read the AI Use item's own text, and
+takes any year from 1900 to 2099 as a copyright. Font weight, a page that scrolls
+sideways and an item the config doesn't name are not measured.
 
 ## Provenance
 
