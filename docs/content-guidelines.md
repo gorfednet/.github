@@ -199,7 +199,7 @@ Papers, essays and analyses on his own-voice sites (4thcltr.com and its subdomai
 
 `check-voice` runs in every repository's test suite over built pages, content files and JSX source. It fails on the phrase lists in rules 4, 6, 8, 9 and 10 (every phrase the lint bans is named in those rules), on the praise-then-pivot shape in summaries, on "Learn more"/"Click here"/"Get started"/"Read more" as link text, and on a summary over four sentences. Antithesis (rule 3) and a colon-led statement fail too. Long sentences (`rhythm`) and abstract nouns (`abstract`) only warn. A warning prints and never fails the run.
 
-One more warning, `numbers`, reads body text and summaries. It fires on a lone digit from 1 to 9 before a counted noun such as "sentences", "years" or "clients". The string has to be four words or more. It skips money, units, dates, versions, ages and numbered things such as steps and pages. It also passes over table cells, ranges and pairs such as "3 of the 7 options". It reads only the nouns on its list, so the editor still checks the rest.
+One more warning, `numbers`, reads body text and summaries. It fires on a lone digit from 1 to 9 before a counted noun such as "sentences", "years" or "clients". The string has to be four words or more. It skips money, units, dates, versions, ages and numbered things such as steps and pages. It also passes over Markdown table cells, ranges and pairs such as "3 of the 7 options". It reads only the nouns on its list, so the editor still checks the rest.
 
 Register has five more warnings. They read body text and summaries, never headings or link text. An "I" opener is a sentence that starts with "I", "I've", "I'm", "I'll" or "I'd".
 
