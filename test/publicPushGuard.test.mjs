@@ -1219,15 +1219,37 @@ describe('the private address list: what may go on it, and how it is emptied (pl
 
   it('reads the environment, not the repository GIT_DIR names, and the folder the installer ran with', () => {
     const w = world()
-    for (const k of ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL', 'EMAIL']) assert.equal(add(w, SIGNER, { [k]: SIGNER }).status, 1, k)
+    for (const k of ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL']) assert.equal(add(w, SIGNER, { [k]: SIGNER }).status, 1, k)
     const r = repo(w)
     const other = repo(w, { slug: PRIVATE })
     ok(r.dir, w, 'config', 'user.email', SIGNER)
     assert.equal(add(w, SIGNER, { GIT_DIR: join(other.dir, '.git') }).status, 1)
-    assert.equal(add(w, `x.${SIGNER}`, { AUDIT_ROOT: undefined }).status, 0)
-    reinstall(w) // with AUDIT_ROOT at the world's folder
+    // The root on record is an empty folder, then the world's own.
+    assert.equal(add(w, SIGNER, { AUDIT_ROOT: undefined }).status, 0)
+    assert.equal(tool(w, ['--reset']).status, 0)
+    reinstall(w)
     const x = add(w, SIGNER, { AUDIT_ROOT: undefined })
     assert.equal(x.status, 1, x.stdout)
+  })
+
+  it('a command mistyped or given an argument fails and changes nothing', () => {
+    const w = world()
+    assert.equal(add(w, HIDDEN).status, 0)
+    const before = state(w)
+    for (const [args, says] of [[['--none-listd'], /no such command/], [['--reset', 'now'], /--reset takes no argument/], [['--add-address', SIGNER], /--add-address takes no argument/]]) {
+      const r = tool(w, args)
+      assert.equal(r.status, 1, args[0])
+      assert.match(r.stderr, says)
+      assert.ok(!r.stderr.includes(SIGNER))
+      assert.deepEqual(state(w), before)
+    }
+  })
+
+  it('a refusal on a public remote says what the list is for', () => {
+    const w = world()
+    assert.equal(add(w, HIDDEN).status, 0)
+    const x = push(repo(w, { outgoing: { 'a.md': `${HIDDEN}\n` } }), 'origin', 'feature')
+    assert.ok(refused(x) && /never the one that signs commits/.test(x.stderr), x.stderr)
   })
 
   it('a remote named like a command is a push, not a command', () => {

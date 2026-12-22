@@ -205,7 +205,7 @@ function commitIdentities() {
   const ask = (...args) => git(args, { env })
   const lines = new Set()
   const keep = (text) => text.split('\n').filter(Boolean).forEach((l) => lines.add(l))
-  for (const k of ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL', 'EMAIL']) keep(process.env[k] ?? '')
+  for (const k of ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL']) keep(process.env[k] ?? '')
   /** False when git can't say. Exit 1 is "no such key". */
   const config = (...scope) => {
     const r = ask(...scope, '--get-regexp', '^(user|author|committer)\\.email$')
@@ -257,7 +257,7 @@ async function addAddress() {
   const known = listedAddresses(address, entries).length > 0
   // Asked of the matcher a push is read with, so what passes here can't refuse a push for its author line (a `+tag` counts).
   const signs = commitIdentities()
-  if (listedAddresses(signs.text, alone).length > 0) refuse(`that address signs commits here, or has on a default branch, so it is published already and listing it can refuse every push. Nothing was added.${known ? ` It is on the list already: ${COMMAND} --reset empties the list, then add the others again.` : ''}\n${LIST_IS_FOR}\n${signs.checked}`)
+  if (listedAddresses(signs.text, alone).length > 0) refuse(`that address signs commits here, or has on a default branch, so listing it can refuse every push. Nothing was added.${known ? ` It is on the list already: ${COMMAND} --reset empties the list, then add the others again.` : ''}\n${LIST_IS_FOR}\n${signs.checked}`)
   replaceFile(FILLED, '') // first: stopped after this, an empty list refuses instead of passing for one never filled
   if (!known) {
     const kept = text.split('\n').filter((l) => l.trim() !== NONE_LISTED).join('\n')
@@ -270,10 +270,12 @@ async function addAddress() {
 /** `--none-listed` and `--reset`: an empty list, with the line that says none belongs on it or without. The old one need not be readable. */
 function emptyList({ none }) {
   installedOnly()
-  const held = existsSync(FILLED)
+  let held = existsSync(FILLED)
   let was
   try {
-    was = `${readFileSync(ADDRESSES, 'utf8').split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).length} dropped`
+    const dropped = readFileSync(ADDRESSES, 'utf8').split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).length
+    was = `${dropped} dropped`
+    held ||= dropped > 0
   } catch (error) {
     was = error.code === 'ENOENT' ? '0 dropped, there was no list' : `the old one could not be read (${error.code}), so what it held is not counted`
   }
@@ -479,6 +481,8 @@ async function scan({ sets, mod, ctx, names, where, updates, allowText, scratch,
 async function main(argv) {
   // Git always hands the hook a remote and a URL, so a flag is a command only on its own: a remote named `--reset` is a push.
   const command = argv.length === 1 ? argv[0] : ''
+  const COMMANDS = ['--add-address', '--none-listed', '--reset', '--refresh']
+  if (command.startsWith('--') && !COMMANDS.includes(command)) refuse(`no such command. There are ${COMMANDS.join(', ')}. Nothing was changed.`)
   if (command === '--refresh') return refresh() ? 0 : 1
   if (command === '--add-address') return addAddress()
   if (command === '--none-listed') return emptyList({ none: true })
@@ -492,6 +496,7 @@ async function main(argv) {
       return { ref, sha, rref, rsha }
     })
     .filter((u) => !ZERO.test(u.sha)) // a delete carries no commits
+  if (updates.length === 0 && COMMANDS.includes(remote)) refuse(`${remote} takes no argument. Nothing was changed.`) // typed by hand: a push names a ref
   if (updates.length > 0) await checkPush(remote, url, updates)
   return 0
 }

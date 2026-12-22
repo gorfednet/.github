@@ -47,7 +47,9 @@ git -C "$src" show "$rev:scripts/lib/git-net" > "$tmp/git-net"
 chmod +x "$tmp/git-net"
 printf '%s\n' "$NODE_BIN" > "$tmp/node-path"
 # Where --add-address looks for the clones whose commits it compares (row 1.633).
-printf '%s\n' "${AUDIT_ROOT:-$HOME/Developer/gorfednet}" > "$tmp/audit-root"
+audit_root=${AUDIT_ROOT:-$HOME/Developer/gorfednet}
+case "$audit_root" in /*) ;; *) audit_root="$PWD/$audit_root" ;; esac
+printf '%s\n' "$audit_root" > "$tmp/audit-root"
 # The private address list (row 1.502), made once and never overwritten: the installed guard refuses every push without it.
 if [ ! -e "$dest/private-addresses.txt" ]; then
   (umask 077 && echo '# Mail addresses that may appear in no repository, as salted hashes. Never the address that signs commits.' > "$tmp/private-addresses.txt")
