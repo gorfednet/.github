@@ -621,14 +621,14 @@
     },
     {
       "id": "assess-1112-c2-wall-clock-in-tests",
-      "title": "C2: check-test-clock and check-fail-closed lints in the kit",
+      "title": "C2: check-test-clock lint in the kit (its other half, check-fail-closed, landed)",
       "status": "declined",
       "assignee": "main-model",
       "userSymptom": "Tests that read the clock fail on a date, not a defect (MoonMan heal-drift, BinderCurve PR 652)",
-      "evidence": "Incident pattern 5, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: runner; main session writes near-miss case. Re-dated 2026-12-18: still open on main 388c249d: the kit bin has no check-test-clock or check-fail-closed lint.",
+      "evidence": "Incident pattern 5, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: runner; main session writes near-miss case.",
       "created": "2026-11-12",
       "updated": "2026-12-21",
-      "note": "check-test-clock declined 2026-12-21 (plan row 1.488). Run on the test files as they were before 5 real clock failures (BinderCurve 66ace505, 06b32927, 1a4c3c44 and f04adce5, MoonMan PR 321), it catches none: in each the source read the clock, not the test. A narrower rule, a still-future date in a test that pins no clock, would have caught the 20 November red main, but it flags 45 test files in 9 of 12 repositories today, and most of them pass the date in as input or use one years away. check-fail-closed, the other half, landed in kit 0.91.2 under the same row. The old build is on branch worktree-stateless-exploring-gem."
+      "note": "check-test-clock declined 2026-12-21 (plan row 1.488). Run on the test files as they were before 5 real clock failures (BinderCurve 66ace505, 06b32927, 1a4c3c44 and f04adce5, MoonMan PR 321), it catches none. In four the source read the clock and the test file never did. It flags the fifth, 06b32927, only for four new Date() stubs that had no part in the failure, which was a fixed event date passing. A narrower rule, a still-future date in a test that pins no clock, would have caught the 20 November red main, but it flags 45 test files in 9 of 12 repositories today, and most of them pass the date in as input or use one years away. check-fail-closed, the other half, landed in kit 0.91.2 under the same row. The old build is on branch worktree-stateless-exploring-gem."
     },
     {
       "id": "assess-1112-c3-five-projects-no-executed-floor-and-no-device-proof",
@@ -841,7 +841,7 @@
       "title": "BinderCurve and MoonMan still fall back to a hosted runner when HEAVY_RUNS_ON is unset",
       "status": "confirmed-bug",
       "assignee": "main-model",
-      "userSymptom": "If the variable is ever cleared, their CI moves to billed hosted runners and nothing goes red, as MoonMan's did on 6 October 2026.",
+      "userSymptom": "With the variable unset their CI runs on billed hosted runners and nothing goes red, as MoonMan's was found doing on 6 October 2026.",
       "evidence": "check-fail-closed on both main branches, 2026-12-21: 53 lines in BinderCurve's workflows and 1 in MoonMan (visual-baselines.yml:54). Neither calls the shared gate, so the check does not reach them.",
       "note": "Drop the fallback in each, then run the kit's check-fail-closed in that repository's own CI. BinderCurve chose the fallback on 12 October 2026; the owner's rule of 20 November (no hosted fallback) is later.",
       "reviewBy": "2027-01-31",

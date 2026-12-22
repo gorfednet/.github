@@ -40,12 +40,16 @@ describe('fallsBackToHosted', () => {
     `github.event.inputs.runner || 'ubuntu-24.04-arm'`,
     `VARS.heavy_runs_on || 'Ubuntu-Latest'`,
     `format('{0}', vars.POOL || 'ubuntu-latest')`,
+    `inputs.pool == true && 'pool' || 'ubuntu-latest'`,
+    `contains(vars.RUNNER, 'arm') && vars.RUNNER || 'ubuntu-latest'`,
+    `fromJSON(vars.USE_POOL || 'false') && 'pool' || 'ubuntu-latest'`,
   ]
   for (const source of falls) it(`flags: ${source}`, () => assert.equal(fallsBackToHosted(source), true))
 
   const stands = [
     `fromJSON(vars.HEAVY_RUNS_ON)`,
-    `vars.HEAVY_RUNS_ON || 'no pool for this repository - set HEAVY_RUNS_ON'`,
+    `fromJSON(vars.HEAVY_RUNS_ON || 'no pool for this repository - set HEAVY_RUNS_ON')`,
+    `format('ubuntu-{0}', vars.VERSION || '24.04')`,
     `vars.HEAVY_RUNS_ON || '["self-hosted","ubuntu-24.04"]'`,
     `github.event.repository.visibility == 'public' && '"ubuntu-latest"' || vars.HEAVY_RUNS_ON`,
     `inputs.hosted == 'true' && 'ubuntu-latest' || vars.HEAVY_RUNS_ON`,
@@ -62,10 +66,12 @@ describe('runnerChoices', () => {
     assert.deepEqual(read('  a:\n    runs-on: >-\n      ${{ vars.A\n      || 1 }}\n    steps: []\n'), ['>- ${{ vars.A || 1 }}'])
     assert.deepEqual(read('    runs-on:\n    - ${{ vars.A }}\n    steps: []\n'), ['- ${{ vars.A }}'])
     assert.deepEqual(read(`    runs-on: '\${{ vars.A || ''x'' }}'\n`), [`'\${{ vars.A || 'x' }}'`])
+    assert.deepEqual(read(`    runs-on:\r\n      - '\${{ vars.A || ''x'' }}'\r\n`), [`- '\${{ vars.A || 'x' }}'`])
   })
 
   it('leaves out comments, a commented-out line and the next key of a list item', () => {
     assert.deepEqual(read('    # runs-on: ${{ vars.A }}\n    runs-on: pool # was ${{ vars.A }}\n'), ['pool'])
+    assert.deepEqual(read('    runs-on: "pool" # was ${{ vars.A }}\n'), ['"pool"'])
     assert.deepEqual(read('      - runs-on: pool\n        note: ${{ vars.A }}\n'), ['pool'])
   })
 })
@@ -77,13 +83,17 @@ describe('check-fail-closed', () => {
     assert.match(result.stderr, /\.github\/workflows\/ci\.yaml:3 goes to a hosted runner/)
   })
 
-  it('passes a plain hosted runner and the pool with no fallback', () => {
-    for (const ok of ['ubuntu-latest', '${{ fromJSON(vars.HEAVY_RUNS_ON) }}']) assert.equal(run(job(ok)).status, 0)
+  it('fails on the same line in a CRLF file', () => assert.equal(run(job(INCIDENT).replaceAll('\n', '\r\n')).status, 1))
+
+  it('passes a plain hosted runner, one a condition picks and a self-hosted list', () => {
+    const picked = `\${{ github.event.repository.visibility == 'public' && 'ubuntu-latest' || vars.HEAVY_RUNS_ON }}`
+    for (const ok of ['ubuntu-latest', picked, `[self-hosted, "\${{ inputs.os || 'ubuntu-22.04' }}"]`]) assert.equal(run(job(ok)).status, 0, ok)
   })
 
   it('fails closed on an expression it cannot read, no workflows and a wrong argument', () => {
     assert.equal(run(job(`\${{ vars.A || hashFiles('x') || 'ubuntu-latest' }}`)).status, 2)
     assert.equal(run(job(`\${{ vars.A || 'ubuntu-latest' ) }}`)).status, 2)
+    assert.equal(run(job(`\${{ contains(vars.A, github.repository) && 'pool' || 'ubuntu-latest' }}`)).status, 2)
     assert.equal(run(null).status, 2)
     assert.equal(run(null, ['--rot', '.']).status, 2)
     assert.equal(run(null, ['--root']).status, 2)

@@ -10,11 +10,12 @@
  * again with them set. It fails when unset gives a hosted name and some set value does not. So `||`, `&&` and
  * `!= ''` spellings are one rule, and these pass: a plain `ubuntu-latest`, a hosted runner a condition picks whatever
  * the settings say (`visibility == 'public' && '"ubuntu-latest"' || vars.X`), and a fallback to a name no runner has
- * (`vars.X || 'no pool'`), which stops the job. Anything else an expression reads (`github.*`, `matrix.*`) is tried
- * both ways.
+ * (`fromJSON(vars.X || 'no pool')`, which fails the job at startup). Anything else an expression reads (`github.*`,
+ * `matrix.*`) is tried both ways. A public repository is held to it too: its free runner is a plain `ubuntu-latest`.
  *
- * Known limits: a runner that reaches `runs-on` through a matrix, a job output or an input's `default:` is not traced,
- * nor is a job written in flow style (`{ runs-on: ... }`) or a larger runner whose name has no ubuntu, macos or windows.
+ * Known limits: a runner that reaches `runs-on` through a matrix, a job output, a YAML alias, an input's `default:` or
+ * an input of another name is not traced. Nor is a job in flow style (`{ runs-on: ... }`), or a hosted name with no
+ * `ubuntu-`, `macos-` or `windows-` inside the expression.
  *
  * Usage: node verification-kit/bin/check-fail-closed.mjs [--root <dir>]
  * Exit 0 pass, 1 a fallback, 2 nothing to read or an expression this cannot read (rule 2).
@@ -28,7 +29,8 @@ const RUNS_ON = /^(\s*(?:-\s+)?)["']?runs-on["']?\s*:(.*)$/
 const SETTING = /^(?:vars|inputs|github\.event\.inputs)\./
 const HOSTED = /(?:^|[^a-z0-9-])(?:ubuntu|macos|windows)-/i
 const TOKEN = /\s*(?:('(?:[^']|'')*')|(&&|\|\||[=!<>]=|[<>!()[\],.*])|([A-Za-z_][\w-]*)|(-?\d[\w.]*))/y
-const POOL = '["self-hosted","pool"]'
+const POOL = 'pool'
+const EXPRESSION = /\$\{\{((?:'[^']*'|[^'])*?)\}\}/g
 const MAX_CASES = 1 << 14
 
 const isHosted = (value) => typeof value === 'string' && HOSTED.test(value) && !/self-hosted/i.test(value)
@@ -55,7 +57,7 @@ function parse(source) {
   }
   const primary = () => {
     const token = tokens[i++]
-    if (token?.kind === 'string' || token?.kind === 'number') return { value: token.text }
+    if (token?.kind === 'string' || token?.kind === 'number') return { value: token.kind === 'number' ? Number(token.text) : token.text }
     if (token?.kind === 'op' && token.text === '!') return { op: '!', args: [primary()] }
     if (token?.kind === 'op' && token.text === '(') {
       const inner = or()
@@ -109,13 +111,17 @@ export function fallsBackToHosted(source) {
   const unknowns = new Map() // anything else that decides a branch -> both answers
   const isOpen = (node) => (node.path ? !SETTING.test(node.path) : (node.args ?? []).some(isOpen))
   const visit = (node) => {
+    const logic = ['||', '&&', '!', 'fromjson'].includes(node.op)
     if (node.path && SETTING.test(node.path)) settings.set(node.path, settings.get(node.path) ?? [POOL])
-    else if (node.path || (node.op && !['||', '&&', '!', 'fromjson'].includes(node.op) && isOpen(node))) unknowns.set(JSON.stringify(node), [true, false])
-    node.args?.forEach(visit)
-    if (node.op === '==' || node.op === '!=') {
-      const literal = node.args.find((a) => typeof a.value === 'string' && a.value !== '')
-      for (const a of node.args) if (literal && settings.has(a.path)) settings.get(a.path).push(literal.value)
+    else if (node.path || (node.op && !logic && isOpen(node))) {
+      if (JSON.stringify(node).match(/"path":"(?:vars|inputs|github\.event\.inputs)\./)) throw new Error(`"${node.op}" mixes a setting with another context`)
+      unknowns.set(JSON.stringify(node), [true, false])
+      return
     }
+    node.args?.forEach(visit)
+    if (!node.op || logic) return
+    const literals = node.args.filter((a) => 'value' in a && a.value !== '').map((a) => String(a.value))
+    for (const a of node.args) if (settings.has(a.path)) settings.get(a.path).push(...literals)
   }
   visit(tree)
 
@@ -132,7 +138,7 @@ export function fallsBackToHosted(source) {
       case '!': return !arg(0)
       case '==': return text(0) === text(1)
       case '!=': return text(0) !== text(1)
-      case 'fromjson': return arg(0)
+      case 'fromjson': return { false: false, null: '', 0: 0 }[arg(0)] ?? arg(0)
       case 'contains': return text(0).includes(text(1))
       case 'startswith': return text(0).startsWith(text(1))
       case 'endswith': return text(0).endsWith(text(1))
@@ -149,8 +155,8 @@ export function fallsBackToHosted(source) {
 
 /** Each `runs-on` in a workflow with its line and whole value, comments removed. */
 export function runnerChoices(text) {
-  const lines = text.split('\n')
-  const plain = (value) => (/^\s*["']/.test(value) ? value : value.replace(/(^|\s)#.*$/, ''))
+  const lines = text.split(/\r?\n/)
+  const plain = (value) => (/^\s*["']/.test(value) ? value.replace(/^(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'))\s+#.*$/, '$1') : value.replace(/(^|\s)#.*$/, ''))
   return lines.flatMap((line, i) => {
     const found = RUNS_ON.exec(line)
     if (!found) return []
@@ -162,7 +168,8 @@ export function runnerChoices(text) {
       value += ` ${plain(lines[j]).trim()}`
     }
     value = value.trim()
-    return [{ line: i + 1, value: value.startsWith("'") ? value.replaceAll("''", "'") : value }]
+    const singleQuoted = value.split('${{')[0].split("'").length % 2 === 0
+    return [{ line: i + 1, value: singleQuoted ? value.replaceAll("''", "'") : value }]
   })
 }
 
@@ -182,7 +189,8 @@ export function main(argv) {
   let bad = 0
   let unread = 0
   for (const { name, line, value } of choices) {
-    for (const [, source] of value.matchAll(/\$\{\{((?:'(?:[^']|'')*'|[^'])*?)\}\}/g)) {
+    if (/self-hosted/i.test(value.replace(EXPRESSION, ''))) continue
+    for (const [, source] of value.matchAll(EXPRESSION)) {
       if (!/\b(?:vars|inputs)\b/i.test(source) || !HOSTED.test(source)) continue
       try {
         if (!fallsBackToHosted(source)) continue
@@ -194,10 +202,10 @@ export function main(argv) {
       }
     }
   }
-  if (bad > 0) console.error("\nAn unset setting must stop the job, not bill a hosted runner. Drop the fallback: fromJSON(vars.X), or fromJSON(vars.X || 'no pool - set X').")
+  if (bad > 0) console.error("\nAn unset setting must stop the job, not pick a hosted runner. Drop the fallback: fromJSON(vars.X), or fromJSON(vars.X || 'no pool - set X').")
   if (bad > 0) return 1
   if (unread > 0) return 2
-  console.log(`✓ ${TOOL}: ${choices.length} runner choice(s) in ${files.length} workflow file(s), none hosted by an unset setting`)
+  console.log(`✓ ${TOOL}: ${choices.length} runs-on value(s) in ${files.length} workflow file(s), none hosted by an unset setting`)
   return 0
 }
 

@@ -11,7 +11,7 @@
     "bin/check-backlog.mjs": "573acfa446504f8b086451dec165b71f1a53fe5df0c936f5dc820f4eba436fab",
     "bin/check-ci-headroom.mjs": "3897b4e27aad99ba537aeafaaef3dec2021eda0fb80b367c49612c39df7a5833",
     "bin/check-error-pages.mjs": "0d0a169f775b4c9cdec1895e115134fb4fce388ca4dcb01a7ebd86ab3e41b6d5",
-    "bin/check-fail-closed.mjs": "19e455e3e6e8af9a7256f952484a99c2a3a9141c6ba5bd594b5a5533bc766934",
+    "bin/check-fail-closed.mjs": "b8fa522b4daf0098732e19b205c29bdf1ea6a9ccf5736dd35e461bee8718dd76",
     "bin/check-footer-alignment.mjs": "2ef4b2ba28df8f97f1c2b140573b5873fdc73324af27060c300f96ae1f88b74d",
     "bin/check-html.mjs": "fae4d89de186f9171a699e476cad89cd58c2737ac410d268b56d820242a3ba0d",
     "bin/check-kit-drift.mjs": "a551e8e245c085b9e70d5fc4c611fd8d5d12e9e889a6f8f9af2218785212c4f5",
@@ -48,7 +48,7 @@
     "test/ciHeadroom.test.mjs": "0de9f0e90cdc1fa1a79dcae28f68689502e52acd0aed7bd5cef1d064b6aca96b",
     "test/cli.test.mjs": "0dfeba37b8e86bc8e59aa77353352d9ce10b5be806958deaee8eb55cad9a961b",
     "test/errorPages.test.mjs": "b5e4c8771e43a0c6c2af7340ee2d2b2b0814f5c6f082a4b1bfb5ec7148be2a92",
-    "test/failClosed.test.mjs": "cbcb37c63f707023e44a2986a35e07cf89fdfe9c12bb0729a6fc698db725b1de",
+    "test/failClosed.test.mjs": "28c8d2e167e968e4d1b6fe5d21353028d6a83b9f4a4801e36b85a6c66bfad3f7",
     "test/fixtures/ai-use-item/page.html": "d94bf9fa2fdd84b7b360676c30aaf279881efc22aab1d1c590a5613d3f44858b",
     "test/fixtures/footer-align/bigger.html": "9406194146315e57a64c67f976718abdf39241e5a16cd426aeb65b317fb672ce",
     "test/fixtures/footer-align/drop-10px.html": "d0df8bfd97b6bc53b854d77e1d5fda826c2758b188705585ec9f666a94ca5441",
@@ -82,7 +82,7 @@
     "test/voice.test.mjs": "b67856f86125ef78e393bb30fc70d4829c12c01d7e672946c301eecce4db855b"
   },
   "companions": {
-    "docs/verification-rules.md": "30157b47188ebd15333019c903f84f8b1feb26fddbea1c17458bc6dc176e6f06",
+    "docs/verification-rules.md": "b066a26fff0f220d390b88e3057bc53ba2a2597800ac900ee72b5c5f655debfc",
     "docs/content-guidelines.md": "ad15b8354e546e0e68129d7736813117333ada0722775d15b7304cfb173569b8"
   }
 }
