@@ -1,0 +1,42 @@
+name: probe-1-632
+# Temporary, on its own branch and never merged: does the mutated orgWorkflows test stick, and where?
+on:
+  push:
+    branches: [row-1-632-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.23.5', '26.15.1']
+        copy: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Debugger, best effort
+        run: timeout 90 sudo apt-get install -y -q gdb >/dev/null 2>&1 || (timeout 60 sudo apt-get update -q >/dev/null 2>&1; timeout 90 sudo apt-get install -y -q gdb >/dev/null 2>&1) || echo "no gdb"
+      - name: Apply the canary's edit
+        run: |
+          node -e '
+            const fs = require("fs")
+            const c = JSON.parse(fs.readFileSync("canaries.json")).canaries.find((x) => x.id === "gate-input-goes-nowhere")
+            const t = fs.readFileSync(c.file, "utf8")
+            if (t.split(c.find).length !== 2) process.exitCode = 1
+            else fs.writeFileSync(c.file, t.replace(c.find, () => c.replace))'
+          git diff --stat; nproc; node --version
+      - name: Loop
+        run: |
+          for l in 1 2 3 4; do probe/lane.sh "$l" 420 45 & done; wait
+          cat probe-out/*/summary.txt
+          for d in probe-out/*/hang-*; do [ -d "$d" ] || continue; echo "=== $d"; cat "$d/tree.txt"; echo "--- last output"; grep -v '^ *\(---\|\.\.\.\|duration_ms\|type:\)' "$d/output.txt" | tail -4; done
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: probe-${{ matrix.node }}-${{ matrix.copy }}
+          path: probe-out
