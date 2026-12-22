@@ -189,8 +189,9 @@ const I_OPEN = /^\(?I(?:'(?:ve|m|ll|d))?(?=[\s,])/
 const I_JOIN = /,\s+(?:and|but|so)\s+I(?:'(?:ve|m|ll|d))?(?=\s)/
 const CLAUSE_WORD = /^\s*(?:because|since|so|but|which|who|with|as|if|when|where|while|then|instead|whatever|including|such)\b/i
 const wordCount = (x) => x.trim().split(/\s+/).filter(Boolean).length
-// A count spelled out is as concrete as a digit (rules 1 and colon).
-const HAS_NUMBER = /\d|\b(?:one|two|three|four|five|six|seven|eight|nine)\b/i
+// A count spelled out is as concrete as a digit (rules 1 and colon). Not "one":
+// it is a pronoun too ("One thing: …", "No one …").
+const HAS_NUMBER = /\d|\b(?:two|three|four|five|six|seven|eight|nine)\b/i
 
 // Numbers (guideline, Canadian Press). A lone 1 to 9 before a counted noun, with
 // at most one lower-case word between ("2 patent filings"). An allowlist of
@@ -201,7 +202,7 @@ const HAS_NUMBER = /\d|\b(?:one|two|three|four|five|six|seven|eight|nine)\b/i
 const COUNTED =
   'sentences?|paragraphs?|words?|pages?|years?|months?|weeks?|days?|clients?|customers?|people|persons?|designers?|developers?|reports?|patents?|filings?|products?|projects?|sites?|apps?|teams?|brands?|companies|company|questions?|queries|query|items?|cards?|buttons?|links?|screens?|steps?|rules?|checks?|causes?|changes?|reasons?|options?|kinds?|lines?|commas?|warnings?|performances?|releases?|tracks?|albums?|locales?|analyses|analysis|findings?'
 const LONE_DIGIT = new RegExp(
-  `(?<![\\w.,$€£#/:+\\-–→←])(?<!\\d\\s(?:and|or|to)\\s)(?<!\\d\\sof\\s(?:the\\s)?)(?<!\\b(?:page|step|level|rule|version|v|line|row|chapter|section|figure|table|tier|phase|part|stage|wave|item|option|finding|type|article|clause|heuristic|severity|no\\.|age|aged|grade|january|february|march|april|may|june|july|august|september|october|november|december)\\s)[1-9]\\s+(?:(?!(?:of|in|to|or|and|per|px|ms|am|pm|million|billion|january|february|march|april|may|june|july|august|september|october|november|december)\\s)[a-z][a-z-]*\\s+)?(?:${COUNTED})(?![\\w-])(?!\\s+old\\b)`,
+  `(?<![\\w.,$€£#/:+\\-–→←])(?<!\\d\\s(?:and|or|to)\\s)(?<!\\d\\sof\\s(?:the\\s)?)(?<!\\b(?:page|step|level|rule|version|v|line|row|chapter|section|figure|table|tier|phase|part|stage|wave|item|option|finding|type|article|clause|heuristic|severity|no\\.|age|aged|grade|january|february|march|april|may|june|july|august|september|october|november|december)\\s)[1-9]\\s+(?:(?!(?:of|in|to|or|and|per|px|ms|am|pm|million|billion|the|a|an|its|is|are|january|february|march|april|may|june|july|august|september|october|november|december)\\s)[a-z][a-z-]*\\s+)?(?:${COUNTED})(?![\\w-])(?!\\s+old\\b)`,
   'gi',
 )
 

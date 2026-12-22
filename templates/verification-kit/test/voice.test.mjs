@@ -715,6 +715,8 @@ describe('check-voice numbers (warning, Canadian Press)', () => {
     'The demo is at 5 pm release time.',
     'Stage 3 findings are in the report.',
     'The fault is on 3 of the 7 options.',
+    'Compare figure A-5 the paragraphs below.',
+    'Under Exhibit 5 the pages differ.',
     'The offer is $5 products and CA$3 items today.',
     'Version 2.3 pages load in 4 ms steps.',
     'Read step 3 rules on page 2 products.',
@@ -737,6 +739,11 @@ describe('check-voice numbers (warning, Canadian Press)', () => {
     assert.ok(!rules('Three pages fail badly. The checkout is one of them.', 'summary').some((r) => r.startsWith('1:')))
     assert.ok(rules('Every page fails badly. The checkout is slow.', 'summary').some((r) => r.startsWith('1:')))
     assert.ok(!rules('Three causes: The form drops every value on reload.').some((r) => r.startsWith('colon:')))
+  })
+
+  it('"one" as a pronoun or determiner exempts nothing', () => {
+    assert.ok(rules('One thing: The form drops every value on reload.').some((r) => r.startsWith('colon:')))
+    assert.ok(rules('No one builds this. The checkout still breaks.', 'summary').some((r) => r.startsWith('1:')))
   })
 
   it('skips headings, labels and short cells, and never fails the run', () => {

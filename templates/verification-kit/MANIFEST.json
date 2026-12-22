@@ -24,7 +24,7 @@
     "bin/check-rule-citations.mjs": "be89e3cc348acd56f4f8a99e817393b91bd3d0c46ff6a2a58d0669776ed0493f",
     "bin/check-sitemap-pages.mjs": "7769deaac0898fae3df5e7b92f784a6cd664695902909486f7f50839ee329ad1",
     "bin/check-tracked-artifacts.mjs": "ef4a8e1d674c2d883db4e37781167c9fab1f6a3b0461b16d0a4b067cd1dc6e9c",
-    "bin/check-voice.mjs": "0b2cf56d0dfe3c4ee5c82a2707cca97f5a309cc24d9d054ad98da8c26d006bdd",
+    "bin/check-voice.mjs": "ec0b7f625991de54bd2bc56d865520f123a3a6bd889524aab2107dc250f1d736",
     "bin/mutation-canary.mjs": "fafb50a15854c5273e262915baaef4b63328ccb5b631f4a5f3341c0915d0b6e6",
     "bin/refresh-kit.mjs": "4b18a02ff09b253b02f3886aa5aca2b35038092ecb66896c504e137b5e84fa6d",
     "bin/report-outbound-links.mjs": "bb8aa516f0b66674bec18b2c9cbf8f989ef4d4d7be2bab0987d0404dd48cea26",
@@ -77,7 +77,7 @@
     "test/reportIssues.test.mjs": "1e9829bab43d2a5207ddd98e5c1f110a551dcc1aacd9a8d77a9912a31c9e6b61",
     "test/ruleCitations.test.mjs": "adca35331c0a5b6b6b62ff5c51aa4e7229bba09f4b9420d152fb45f9c98821ba",
     "test/sitemapPages.test.mjs": "5e0cb81c42f999e3f35b76d5ede39bb556e4de359c5a3ecca239d6c1832236ba",
-    "test/voice.test.mjs": "3d0f54eb854d72b2d589458c4d188fcf69f4b55a1965e2b25076b715fad7e3be"
+    "test/voice.test.mjs": "3270a2a7e2bd1e013d96ad31d40f2d22f78ff26ceec51cace5724ca6e6c129c0"
   },
   "companions": {
     "docs/verification-rules.md": "c59c192a3b8e87959730d2babb632777c9022923260b3e823b98af1b4aa513bb",
