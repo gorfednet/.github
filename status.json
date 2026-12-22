@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-12-22T18:31:47.977Z",
-  "renderedAt": "2026-12-22T18:31:47.977Z",
+  "generatedAt": "2026-12-22T20:31:40.461Z",
+  "renderedAt": "2026-12-22T20:31:40.461Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
-      "lapsedBacklogCount": 10,
+      "openPrCount": 6,
+      "lapsedBacklogCount": 23,
       "noPrCount": 108,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 4,
       "updaterFailed": 0,
@@ -27,7 +27,7 @@
       "openPrCount": 2,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -143,7 +143,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 25,
       "idlePrCount": 0,
@@ -195,18 +195,6 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 464,
-          "title": "Retire the backlog sort that ranks by project (row 1.640, part 2)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "findings",
-          "headSha": "4ea6ec1528ab12316ca0070b7a88f996760d0955",
-          "ci": "pending",
-          "next": "Merge once the review and the Fable read are clean",
-          "author": "gorfednet"
-        },
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
@@ -641,7 +629,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "023132b42b5292a6d8805549060d33f3e080f12f",
+      "mainSha": "7c6b0e45d982e7e4d4026e228b20db0edf93c4e1",
       "incidents7d": 6,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -945,7 +933,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 10,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -1115,11 +1103,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-22T18:31:47.977Z",
+    "measuredAt": "2026-12-22T20:31:40.461Z",
     "counts": {
       "pr": {
-        "total": 39,
-        "orphans": 8
+        "total": 41,
+        "orphans": 9
       },
       "session": null,
       "worktree": null,
@@ -1130,14 +1118,6 @@
       }
     },
     "orphans": [
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#464",
-        "label": "Retire the backlog sort that ranks by project (row 1.640, part 2)",
-        "private": false,
-        "lapsed": false
-      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1155,15 +1135,15 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 5,
+    "hiddenPrivate": 7,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-22T18:32:35.814Z",
-    "branches": 62,
+    "measuredAt": "2026-12-22T20:32:17.143Z",
+    "branches": 61,
     "merged": 3,
-    "exposedFiles": 53,
+    "exposedFiles": 52,
     "rulesNotChecked": [],
     "readmeMissing": [
       ".claude",
