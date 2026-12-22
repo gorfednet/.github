@@ -278,7 +278,7 @@ jobs:
           cp_basenames=(review.md claude.md agents.md skill.md canaries.json)
           case "$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" in
             gorfednet/.github) cp_paths+=(scripts/ fleet.json templates/ docs/claude-home/) ;;
-            gorfednet/ops) cp_paths+=(control/claude-home/ control/ship-bot-patches/ control/phases.json hosts/ infra/ scripts/ inventory-patches/ credentials.json rotations.json crawler-policy.json cta-sites.json) ;;
+            gorfednet/ops) cp_paths+=(control/claude-home/ control/ship-bot-patches/ control/phases.json control/branch-deletes.json hosts/ infra/ scripts/ inventory-patches/ credentials.json rotations.json crawler-policy.json cta-sites.json) ;;
           esac
           # 0 when the lowercased path is control plane.
           control_plane() {

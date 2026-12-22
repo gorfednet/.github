@@ -52,7 +52,7 @@ test("janitor step 5 deletes no origin branch an open pull request uses", () => 
 });
 
 test("janitor reports last, after the sessions, worktrees and retire tags", () => {
-  const order = ["\n4. Sessions.", "\n5. Worktrees.", "\n5b. Remote branches", "\n6. Retire tags.", "\n8. Report, last."].map((s) => prompt.indexOf(s));
+  const order = ["\n4. Sessions.", "\n5. Worktrees.", "\n5b. Remote branches", "\n5c. Listed branch deletes", "\n6. Retire tags.", "\n8. Report, last."].map((s) => prompt.indexOf(s));
   assert.ok(order.every((i) => i > 0), "every step exists");
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.doesNotMatch(prompt, /Archive sessions whose pull request merged/);
@@ -260,8 +260,8 @@ test("the quoted file form runs nothing a hostile title or branch holds", () => 
 });
 
 test("janitor step 5b sweeps merged origin branches through the script only, after the worktree prune", () => {
-  const step = prompt.match(/\n5b\. Remote branches[\s\S]*?(?=\n6\. Retire tags)/);
-  assert.ok(step, "step 5b exists between 5 and 6");
+  const step = prompt.match(/\n5b\. Remote branches[\s\S]*?(?=\n5c\. Listed)/);
+  assert.ok(step, "step 5b exists between 5 and 5c");
   assert.match(step[0], /janitor-prune\.mjs --remote-sweep gorfednet\/\.github --keep-file \$R\/keep\.txt --branch-keep \$R\/branch-keep\.json > \$R\/remote-sweep\.jsonl/);
   assert.match(step[0], /adding `--apply` before the `>` in a live run/);
   for (const kept of ["main", "master", "status", "desk-log", "gates-main", "tools-main", "janitor-main"]) assert.match(step[0], new RegExp("`" + kept + "`"));
@@ -276,6 +276,15 @@ test("janitor step 5b sweeps merged origin branches through the script only, aft
   assert.match(step[0], /8 days for `janitor\/train-\*`/);
   const without = step[0].replace(/adding `--apply` before the `>` in a live run/, "").replace(/leave `--apply` off/, "");
   assert.doesNotMatch(without, /--apply/, "the only --apply in 5b is the live-run one");
+});
+
+test("janitor step 5c deletes only what ops lists, through its script, with --apply in a live run only", () => {
+  const step = prompt.match(/\n5c\. Listed branch deletes[^\n]*/)[0];
+  const spans = [...step.matchAll(/`([^`]*janitor-branch-delete\.mjs[^`]*)`/g)].map((m) => m[1]);
+  assert.deepEqual(spans, ["node $J/scripts/janitor-branch-delete.mjs --keep-file $R/keep.txt > $R/branch-deletes.jsonl"]);
+  assert.match(step, /adding `--apply` before the `>` in a live run/);
+  assert.match(step, /If step 4\.1 saw 100 sessions, leave `--apply` off/);
+  assert.match(step, /Never edit the list/);
 });
 
 test("janitor step 1b publishes local counts: the command line has no --apply, and only a live run adds it", () => {

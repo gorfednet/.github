@@ -97,7 +97,8 @@ const REPO_EXTRA = {
   // root runs on a host once the owner installs it, so it merges only on a clean review of its head. A host README under
   // hosts/ counts too, and so do control/ship-bot-patches/ rows, which the owner applies to the live ship-bot config: prefixes can't tell it from an install step.
   // control/phases.json sets each repository's review route (the `routes` skill, row 1.471 part 6): a change to it can lower review.
-  'gorfednet/ops': ['control/claude-home/', 'control/ship-bot-patches/', 'control/phases.json', 'hosts/', 'infra/', 'scripts/', 'inventory-patches/', 'credentials.json', 'rotations.json', 'crawler-policy.json', 'cta-sites.json'],
+  // control/branch-deletes.json is the authority for the janitor's unattended branch deletes (row 1.476).
+  'gorfednet/ops': ['control/claude-home/', 'control/ship-bot-patches/', 'control/phases.json', 'control/branch-deletes.json', 'hosts/', 'infra/', 'scripts/', 'inventory-patches/', 'credentials.json', 'rotations.json', 'crawler-policy.json', 'cta-sites.json'],
 }
 
 export function touchesControlPlane(path, slug = '') {

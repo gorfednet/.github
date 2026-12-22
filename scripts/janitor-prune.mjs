@@ -50,7 +50,7 @@ import { keepMap } from './branch-sweep-propose.mjs'
 import { isMain } from './lib/isMain.mjs'
 
 export const PROTECTED_NAMES = new Set(['gates-main', 'tools-main', 'desk-log', 'janitor-main'])
-const PROTECTED_BRANCHES = new Set(['main', 'master', 'status', 'desk-log', 'gates-main', 'tools-main', 'janitor-main'])
+export const PROTECTED_BRANCHES = new Set(['main', 'master', 'status', 'desk-log', 'gates-main', 'tools-main', 'janitor-main'])
 /** Ignored paths a worktree may hold that are safe to delete with it. Anything else ignored keeps the worktree. */
 const DISPOSABLE = new Set(['node_modules', '.DS_Store'])
 
@@ -61,7 +61,7 @@ function git(dir, ...args) {
   return execFileSync(...gitSpawn(argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, subcommand(argv) === 'push' ? PUSH_THROUGH_HOOKS : {})).trim()
 }
 
-function tryGit(dir, ...args) {
+export function tryGit(dir, ...args) {
   try {
     return { ok: true, out: git(dir, ...args) }
   } catch (error) {
@@ -330,10 +330,10 @@ export function openPullRequestBranches(slug) {
 }
 
 /** Branches checked out in the clone's worktrees (main checkout included), and in the keep file's folders. */
-function checkedOutBranches(clone, keep) {
+export function checkedOutBranches(clone, keep) {
   const checked = new Map()
   const note = (branch, why) => {
-    if (branch && !checked.has(branch)) checked.set(branch, why)
+    if (branch && (why === 'live session' || !checked.has(branch))) checked.set(branch, why)
   }
   const list = tryGit(clone, 'worktree', 'list', '--porcelain')
   if (!list.ok) return null
@@ -356,7 +356,7 @@ export function mergedAt(clone, sha, mainRef) {
 }
 
 /** Origin's tips for these branches: a Map of full ref to SHA, or null when origin could not be read. */
-function originTips(clone, rows) {
+export function originTips(clone, rows) {
   const heads = tryGit(clone, 'ls-remote', '--heads', 'origin', ...rows.map((r) => `refs/heads/${r.branch}`))
   if (!heads.ok) return { tips: null, error: heads.out.split('\n')[0] }
   return { tips: new Map(heads.out.split('\n').filter(Boolean).map((l) => l.split('\t')).map(([sha, ref]) => [ref, sha])) }
