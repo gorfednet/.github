@@ -1,6 +1,7 @@
 /**
  * The AI Use Levels trailer gate (scripts/gates/check-ai-use-trailers.mjs). Runs the real script over
- * throwaway git repositories, against a copy of ai-use-levels v1.3.0 (test/fixtures/ai-use-levels-1.3.0).
+ * throwaway git repositories, against a copy of ai-use-levels 1.3.0 at the commit the workflow pins
+ * (test/fixtures/ai-use-levels-1.3.0).
  *
  * Audit of 21 November 2026 (plan row 1.90): since 18 November, 50 agent commits reached main with a
  * Door that isn't one (`no-undo`), 32 with no tag, 126 with no AI-Use-Standing line, and 10 with the
@@ -9,7 +10,7 @@
  */
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -57,7 +58,9 @@ function repo(messages, { mergeMainBad = false, mergeMessage = 'Merge main into 
 }
 
 function gate(dir, ...extra) {
-  const run = spawnSync('node', [SCRIPT, '--spec-dir', SPEC_DIR, '--base', 'main', '--head', 'topic', ...extra], { cwd: dir, encoding: 'utf8' })
+  // The script reads the first --spec-dir, so one in `extra` replaces the fixture.
+  const spec = extra.includes('--spec-dir') ? [] : ['--spec-dir', SPEC_DIR]
+  const run = spawnSync('node', [SCRIPT, ...spec, '--base', 'main', '--head', 'topic', ...extra], { cwd: dir, encoding: 'utf8' })
   return { code: run.status, out: run.stdout, err: run.stderr }
 }
 
@@ -375,6 +378,65 @@ describe('row 1.90a preconditions', () => {
   })
 })
 
+describe('row 1.595: the models the pinned list knows, and the names it refuses', () => {
+  it('Opus 5.6 and Sonnet 5.6 pass in the list\'s order', () => {
+    const run = gate(repo([good('Claude Opus 5.6 + Claude Sonnet 5.6', ['Opus 5.6', 'Sonnet 5.6'])]))
+    assert.equal(run.code, 0, run.err)
+  })
+
+  it('Opus 5.6 and Sonnet 5.6 are ranked, so the wrong order fails', () => {
+    const run = gate(repo([good('Claude Sonnet 5.6 + Claude Opus 5.6', ['Opus 5.6', 'Sonnet 5.6'])]))
+    assert.equal(run.code, 1)
+    assert.match(run.err, /out of order, expected Claude Opus 5\.6 \+ Claude Sonnet 5\.6/)
+  })
+
+  it('a newer version of every family in models.json passes before the list has it', () => {
+    for (const family of ['Fable', 'Opus', 'Sonnet', 'Haiku']) {
+      const run = gate(repo([good(`Claude ${family} 9.9`, [`${family} 9.9`])]))
+      assert.equal(run.code, 0, `${family}: ${run.err}`)
+    }
+  })
+
+  it('a newer version of a known family passes with a reach parenthetical', () => {
+    const run = gate(repo([good('Claude Opus 9.9 (agent)', ['Opus 9.9'])]))
+    assert.equal(run.code, 0, run.err)
+  })
+
+  for (const name of ['Bogus 9.9', 'Opus Bogus 9.9', 'Opusx 9.9', '9.9']) {
+    it(`"Claude ${name}" fails, and the message names models.json`, () => {
+      const run = gate(repo([good(`Claude ${name}`, [name])]))
+      assert.equal(run.code, 1)
+      assert.ok(run.err.includes(`"Claude ${name}" names no model family in models.json`), run.err)
+    })
+  }
+
+  it('a made-up name fails beside a listed model and in a person\'s own tag', () => {
+    const beside = gate(repo([good('Claude Opus 5.6 + Claude Bogus 9.9', ['Opus 5.6', 'Bogus 9.9'])]))
+    assert.equal(beside.code, 1)
+    assert.match(beside.err, /"Claude Bogus 9\.9" names no model family in models\.json/)
+    const own = gate(repo(['Change\n\nAI-Use: L1 drafted (Claude Bogus 9.9)']))
+    assert.equal(own.code, 1)
+    assert.match(own.err, /models\.json/)
+  })
+
+  it('near miss: Claude Code, a product name with no version, is no model and passes', () => {
+    const run = gate(repo([good('Claude Opus 5.6 + Claude Code', ['Opus 5.6'])]))
+    assert.equal(run.code, 0, run.err)
+  })
+
+  it('the families come from models.json, so a family added there passes', () => {
+    const spec = mkdtempSync(path.join(tmpdir(), 'ai-use-spec-'))
+    dirs.push(spec)
+    cpSync(SPEC_DIR, spec, { recursive: true })
+    const file = path.join(spec, 'models.json')
+    const list = JSON.parse(readFileSync(file, 'utf8'))
+    list.models.push('Claude Bogus 1.0')
+    writeFileSync(file, JSON.stringify(list))
+    const run = gate(repo([good('Claude Bogus 9.9', ['Bogus 9.9'])]), '--spec-dir', spec)
+    assert.equal(run.code, 0, run.err)
+  })
+})
+
 describe('arguments and an empty range fail closed', () => {
   it('exits 2 without --spec-dir', () => {
     const dir = repo([good()])
@@ -397,13 +459,12 @@ describe('arguments and an empty range fail closed', () => {
   })
 })
 
-describe('the reusable workflow', async () => {
-  const { readFileSync } = await import('node:fs')
+describe('the reusable workflow', () => {
   const workflow = readFileSync('.github/workflows/ai-use-trailers.yml', 'utf8')
   const readme = readFileSync('test/fixtures/ai-use-levels-1.3.0/README.md', 'utf8')
 
   it('pins the spec checkout to the commit the test fixture was copied from', () => {
-    const pin = /repository: gorfednet\/ai-use-levels\n\s+# v1\.3\.0\n\s+ref: ([0-9a-f]{40})/.exec(workflow)?.[1]
+    const pin = /repository: gorfednet\/ai-use-levels\n\s+# main after v1\.3\.0: models\.json of 2026-12-21, the spec itself unchanged\n\s+ref: ([0-9a-f]{40})/.exec(workflow)?.[1]
     assert.ok(pin, 'the spec checkout has no 40-character ref')
     assert.ok(readme.includes(pin), 'the fixture README names another commit than the workflow pins')
   })
