@@ -14,7 +14,7 @@
 # The protection: required checks = that repo's expectedChecks, not strict (a
 # branch need not be up to date with its base), no required reviews and no
 # required pull request (the owner does not review, and release steps such as
-# BinderCurve's /ship commit to main), admins not bound (the owner can still
+# BinderCurve's /bc-ship commit to main), admins not bound (the owner can still
 # fix things by hand), force pushes and branch deletion refused.
 #
 # Needs gh, authenticated as an admin of the repositories.

@@ -621,10 +621,10 @@ describe('merging', () => {
   })
 
   it('in merge-only mode: merges, comments the reason, runs no workspace or deploy command', async () => {
-    const s = scenario({ repos: [{ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'tagged release via /ship', live: true, claudeReview: false, expectedChecks: ['check / check'] }] })
+    const s = scenario({ repos: [{ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'tagged release via /bc-ship', live: true, claudeReview: false, expectedChecks: ['check / check'] }] })
     await s.run()
     assert.equal(merges(s.github).length, 1)
-    assert.match(bodies(s.github)[0], /^Merged as bbbbbbb; deploying is a session's job for this repo \(tagged release via \/ship\)\./)
+    assert.match(bodies(s.github)[0], /^Merged as bbbbbbb; deploying is a session's job for this repo \(tagged release via \/bc-ship\)\./)
     assert.deepEqual(s.runner.calls.map((c) => c.kind).filter((k) => k !== 'gate'), [])
   })
 

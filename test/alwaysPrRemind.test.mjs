@@ -124,6 +124,14 @@ test('a plain git commit on main reminds, and so does one after a heredoc', () =
   assert.match(run(openPr(), { cwd: dir, command: 'git add . && git commit -m "$(cat m)"' }), /HEAD is main/);
 });
 
+// Row 1.608: the example names BinderCurve's release skill. Claude Code's bundled skill answers to the old name.
+test('the default-branch message names /bc-ship as the release step', () => {
+  const { dir } = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  const msg = run(openPr(), { cwd: dir, command: 'git commit -m "msg"' });
+  assert.match(msg, /HEAD is main/);
+  assert.match(msg, /\(e\.g\. \/bc-ship\)/);
+});
+
 test('a tag push stays quiet; a branch push in the same command still reminds', () => {
   const { dir } = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
   assert.equal(run(openPr(), { cwd: dir, command: 'git push origin v1.2.3' }), '');
