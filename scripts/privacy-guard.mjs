@@ -42,8 +42,8 @@
  *   private-address  a mail address on the private list (plan row 1.502), in any added line, path, commit
  *                  message or author and committer line. The list is salted hashes, never addresses, from the
  *                  PRIVATE_ADDRESSES environment variable: the pre-push hook passes its local file, CI the
- *                  Actions secret. No committed file names or hashes one. Unset or empty is a one-line
- *                  notice, not a failure (a fork and a contributor have none); a line that can't be read
+ *                  Actions secret (unset by decision, row 1.633). No committed file names or hashes one. Unset
+ *                  or empty is one plain log line, never an annotation or a failure; a line that can't be read
  *                  is exit 2. No allowlist line covers it but a `path` line that names the rule. A path that holds one is
  *                  shown as "a path that holds a listed address", with no hash.
  *   owner-quote    an owner marker with a date, a colon or comma, and then an opening quote
@@ -915,7 +915,8 @@ export function run(argv, env = process.env, out = console) {
     return 2
   }
   if (addresses.length === 0) {
-    out.log(`${env.GITHUB_ACTIONS === 'true' ? '::notice title=privacy-guard::' : 'privacy-guard: note: '}PRIVATE_ADDRESSES is unset or empty, so the private-address rule did not run here.`)
+    // A plain line, never an annotation: the secret is optional and unset by decision (row 1.633).
+    out.log(`privacy-guard: note: PRIVATE_ADDRESSES is unset or empty, so the private-address rule did not run here.`)
   }
 
   const dir = resolve(args.dir)

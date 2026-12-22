@@ -23,16 +23,17 @@
  *   reads them (messages, every commit's diff, the net diff). Ref names, and an annotated tag's
  *   own name, tagger line and message, are read here.
  * - private-addresses.txt beside this file lists mail addresses that may appear in no repository, as salted hashes
- *   (plan row 1.502). install-git-hooks.sh makes it, --add-address adds to it. Installed, a missing or unreadable
- *   list refuses every push, and so does one that has lost its entries; one never filled prints a notice. Run from a checkout, a missing one is a notice.
+ *   (plan row 1.502). install-git-hooks.sh makes it, --add-address adds to it (never the address that signs commits, row 1.633),
+ *   --none-listed says none belongs on it, --reset empties it. Installed, a missing or unreadable list refuses every push, and so
+ *   does one that has lost its entries; one never filled prints a notice until --none-listed. Run from a checkout, a missing one is a notice.
  * - It fails closed once the remote is public: any error ends in a refusal (exit 1).
  *
  * Installed by install-git-hooks.sh into ~/.claude/git-hooks, with privacy-guard.mjs beside it.
  * `git push --no-verify` skips every git hook; the deny entry for it lives in ops control/claude-home.
  */
 import { spawnSync } from 'node:child_process'
-import { accessSync, closeSync, constants, existsSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { accessSync, closeSync, constants, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -43,6 +44,11 @@ const GUARD = process.env.PUBLIC_PUSH_GUARD_SCRIPT || join(HERE, 'privacy-guard.
 const FLEET = process.env.PUBLIC_PUSH_GUARD_FLEET || join(HERE, 'fleet.json')
 const ADDRESSES = join(HERE, 'private-addresses.txt')
 const FILLED = join(HERE, 'private-addresses.filled') // written by the first --add-address: an empty list is then a lost one
+// The line --none-listed leaves in the list. It lives in the file, so a lost file still refuses every push.
+const NONE_LISTED = '# none-listed: no address belongs on this list'
+const LIST_HEADER = '# Mail addresses that may appear in no repository, as salted hashes. Never the address that signs commits.'
+const LIST_IS_FOR = 'The list is for an address that may appear in no repository, never the one that signs commits.'
+const COMMAND = `node ${join(HERE, 'public-push-guard.mjs')}`
 const INSTALLED = existsSync(join(HERE, 'node-path')) // install-git-hooks.sh writes it
 const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000
 const ZERO = /^0+$/
@@ -154,7 +160,7 @@ const guardModule = () => (existsSync(GUARD) ? import(pathToFileURL(GUARD).href)
 /** The private address list: its text, and its entries. Never an error that repeats a line of it. */
 export async function addressList({ quiet = false } = {}) {
   if (!existsSync(ADDRESSES)) {
-    if (INSTALLED) refuse(`the private address list (${ADDRESSES}) is missing. Run install-git-hooks.sh, then add the addresses again with --add-address.`)
+    if (INSTALLED) refuse(`the private address list (${ADDRESSES}) is missing. Add its addresses again with --add-address, or run ${COMMAND} --none-listed if none belongs on it.`)
     console.error('public-push-guard: note: no private address list beside this script, so no push is checked for one.')
     return { text: '', entries: [] }
   }
@@ -165,31 +171,103 @@ export async function addressList({ quiet = false } = {}) {
     text = readFileSync(ADDRESSES, 'utf8')
     entries = parseAddressList(text)
   } catch (error) {
-    refuse(`the private address list (${ADDRESSES}) can't be read (${error.code ?? error.message}).`)
+    refuse(`the private address list (${ADDRESSES}) can't be read (${error.code ?? error.message}). Mend it, or empty it with ${COMMAND} --reset and add its addresses again.`)
   }
-  if (entries.length === 0 && !quiet && existsSync(FILLED)) refuse(`the private address list (${ADDRESSES}) has lost its addresses. Add them again with --add-address, or delete ${FILLED} if none should be listed.`)
-  if (entries.length === 0 && !quiet) console.error(`public-push-guard: note: the private address list (${ADDRESSES}) holds no address, so no push is checked for one.`)
+  if (entries.length === 0 && !quiet && existsSync(FILLED)) refuse(`the private address list (${ADDRESSES}) has lost its addresses. Add them again with --add-address, or run ${COMMAND} --none-listed if none belongs on it.`)
+  const none = text.split('\n').some((l) => l.trim() === NONE_LISTED)
+  if (entries.length === 0 && !quiet && !none) console.error(`public-push-guard: note: the private address list (${ADDRESSES}) holds no address, so no push is checked for one. If none belongs on it: ${COMMAND} --none-listed`)
   return { text, entries }
+}
+
+/** Replace a file whole, readable by its owner only: a write that fails leaves the old one. */
+function replaceFile(path, text) {
+  const next = `${path}.${process.pid}.tmp`
+  rmSync(next, { force: true }) // `mode` counts only for a file this write creates
+  writeFileSync(next, text, { mode: 0o600 })
+  renameSync(next, path)
+}
+
+// In a checkout the list would sit in a repository's own tree, one `git add` from being published.
+const installedOnly = () => {
+  if (!INSTALLED) refuse('run the installed copy (~/.claude/git-hooks) to change the address list. Nothing was changed.')
+}
+
+/**
+ * Who signs commits on this machine: the addresses in the global git config, and for each clone under AUDIT_ROOT its own
+ * config and every author and committer on origin's default branch. Worktrees share a clone, so each common git directory
+ * is read once. A clone that can't be read in full is counted, never taken for one that holds nothing.
+ */
+function commitIdentities() {
+  const root = process.env.AUDIT_ROOT || join(homedir(), 'Developer', 'gorfednet')
+  const env = { ...process.env }
+  for (const k of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[k] // they would answer for every clone
+  const ask = (...args) => git(args, { env })
+  const lines = new Set()
+  const keep = (text) => text.split('\n').filter(Boolean).forEach((l) => lines.add(l))
+  /** False when git can't say. Exit 1 is "no such key". */
+  const config = (...scope) => {
+    const r = ask(...scope, '--get-regexp', '^(user|author|committer)\\.email$')
+    if (r.status === 0) keep(r.stdout)
+    return r.status === 0 || r.status === 1
+  }
+  if (!config('config', '--global', '--includes')) refuse('git could not read the global git config, so the address can\'t be told from the one that signs commits. Nothing was added.')
+  const seen = new Set()
+  let unread = 0
+  for (const name of existsSync(root) ? readdirSync(root) : []) {
+    const dir = join(root, name)
+    const at = ask('-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+    if (at.status !== 0) {
+      if (existsSync(join(dir, '.git'))) unread += 1
+      continue
+    }
+    const common = at.stdout.trim()
+    if (seen.has(common)) continue
+    seen.add(common)
+    const configured = config('--git-dir', common, 'config')
+    const tip = ['HEAD', 'main', 'master'].map((b) => ask('--git-dir', common, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${b}^{commit}`)).find((r) => r.status === 0)?.stdout.trim()
+    const log = tip && ask('--git-dir', common, '-c', 'log.showSignature=false', 'log', '--format=%an <%ae>%n%cn <%ce>', tip, '--')
+    if (log?.status === 0) keep(log.stdout)
+    if (!configured || log?.status !== 0) unread += 1
+  }
+  const missed = unread > 0 ? ` ${unread} clone${unread === 1 ? '' : 's'} there could not be read in full, so an address that signs commits only there would not be caught.` : ''
+  return { text: [...lines].join('\n'), checked: `Compared with the global git config and ${seen.size} clone${seen.size === 1 ? '' : 's'} under ${root}.${missed}` }
 }
 
 /** `--add-address`: one address on standard input goes on the list as a salted hash. Neither is printed. */
 async function addAddress() {
-  // In a checkout the list would sit in a repository's own tree, one `git add` from being published.
-  if (!INSTALLED) refuse('run the installed copy (~/.claude/git-hooks) to add an address. Nothing was added.')
+  installedOnly()
   const { addressEntry, listedAddresses, parseAddressList } = await guardModule()
   const address = readFileSync(0, 'utf8').trim().toLowerCase()
   const entry = addressEntry(address)
+  const alone = parseAddressList(entry)
   // It must be one address, and one the guard can find again.
-  if (!/^[^\s@]+@[^\s@]+$/.test(address) || !listedAddresses(address, parseAddressList(entry)).includes(address)) refuse('standard input does not hold one mail address the guard can match. Nothing was added.')
-  const { text, entries } = existsSync(ADDRESSES) ? await addressList({ quiet: true }) : { text: '', entries: [] }
+  if (!/^[^\s@]+@[^\s@]+$/.test(address) || !listedAddresses(address, alone).includes(address)) refuse('standard input does not hold one mail address the guard can match. Nothing was added.')
+  const { text, entries } = existsSync(ADDRESSES) ? await addressList({ quiet: true }) : { text: `${LIST_HEADER}\n`, entries: [] }
   const known = listedAddresses(address, entries).length > 0
+  // Asked of the matcher a push is read with, so what passes here can't refuse a push for its author line (a `+tag` counts).
+  const signs = commitIdentities()
+  if (listedAddresses(signs.text, alone).length > 0) refuse(`that address signs commits, so listing it would refuse every push. Nothing was added.${known ? ` It is on the list already: ${COMMAND} --reset empties the list, then add the others again.` : ''}\n${LIST_IS_FOR}\n${signs.checked}`)
   if (!known) {
-    const next = `${ADDRESSES}.${process.pid}.tmp`
-    writeFileSync(next, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${entry}\n`, { mode: 0o600 })
-    renameSync(next, ADDRESSES)
-    writeFileSync(FILLED, '')
+    const kept = text.split('\n').filter((l) => l.trim() !== NONE_LISTED).join('\n')
+    replaceFile(ADDRESSES, `${kept}${kept && !kept.endsWith('\n') ? '\n' : ''}${entry}\n`)
   }
-  console.log(`${known ? 'Already listed' : 'Added'}. The list holds ${entries.length + (known ? 0 : 1)}.`)
+  replaceFile(FILLED, '')
+  console.log(`${known ? 'Already listed' : 'Added'}. The list holds ${entries.length + (known ? 0 : 1)}.\n${LIST_IS_FOR}\n${signs.checked}`)
+  return 0
+}
+
+/** `--none-listed` and `--reset`: an empty list, with the line that says none belongs on it or without. The old one need not be readable. */
+function emptyList({ none }) {
+  installedOnly()
+  let was
+  try {
+    was = `${readFileSync(ADDRESSES, 'utf8').split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).length} dropped`
+  } catch (error) {
+    was = error.code === 'ENOENT' ? '0 dropped, there was no list' : `the old one could not be read (${error.code}), so what it held is not counted`
+  }
+  replaceFile(ADDRESSES, `${LIST_HEADER}\n${none ? `${NONE_LISTED}\n` : ''}`)
+  rmSync(FILLED, { force: true }) // last: stopped before this, an empty list still refuses
+  console.log(`The list is empty: ${was}. ${none ? 'No push prints a notice about it.' : `Each push prints a notice until an address is added, or ${COMMAND} --none-listed says none belongs on it.`}\n${LIST_IS_FOR}`)
   return 0
 }
 
@@ -389,6 +467,8 @@ async function scan({ sets, mod, ctx, names, where, updates, allowText, scratch,
 async function main(argv) {
   if (argv[0] === '--refresh') return refresh() ? 0 : 1
   if (argv[0] === '--add-address') return addAddress()
+  if (argv[0] === '--none-listed') return emptyList({ none: true })
+  if (argv[0] === '--reset') return emptyList({ none: false })
   const [remote = '', url = ''] = argv
   const updates = readFileSync(0, 'utf8')
     .split('\n')

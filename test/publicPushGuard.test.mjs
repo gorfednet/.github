@@ -872,6 +872,41 @@ describe('pre-push: a push that publishes nothing, or goes to a repository made 
   })
 })
 
+describe('install-git-hooks.sh: which checkout it installs from (plan row 1.633)', () => {
+  const from = (w, script, cwd, ...args) => spawnSync('bash', [script, ...args], { cwd, encoding: 'utf8', env: { ...envOf(w), INSTALL_REV: 'HEAD', GIT_HOOKS_DIR: w.hooks, AUDIT_ROOT: join(w.dir, 'none') } })
+
+  it('finds its own checkout from a folder outside any repository, and from inside another one', () => {
+    for (const inRepo of [false, true]) {
+      const w = world({ install: false })
+      const cwd = inRepo ? repo(w).dir : w.dir
+      const r = from(w, INSTALL, cwd)
+      assert.equal(r.status, 0, r.stderr)
+      assert.ok(existsSync(join(w.hooks, 'public-push-guard.mjs')))
+    }
+  })
+
+  it('takes an argument over its own checkout', () => {
+    const w = world({ install: false })
+    const other = repo(w).dir // a repository with none of the files
+    assert.notEqual(from(w, INSTALL, ROOT, other).status, 0)
+    assert.ok(!existsSync(join(w.hooks, 'public-push-guard.mjs')))
+  })
+
+  it('a copy outside a checkout refuses with the line to run, even inside another repository, and installs with an argument', () => {
+    const w = world({ install: false })
+    for (const dir of [w.dir, repo(w).dir]) {
+      const copy = join(dir, 'install-git-hooks.sh')
+      writeFileSync(copy, readFileSync(INSTALL, 'utf8'))
+      const r = from(w, copy, dir)
+      assert.equal(r.status, 1, r.stderr)
+      assert.match(r.stderr, /^ {2}cd ".*\/gorfednet\.github" && bash scripts\/claude-hooks\/install-git-hooks\.sh$/m)
+      assert.ok(!existsSync(w.hooks))
+    }
+    const r = from(w, join(w.dir, 'install-git-hooks.sh'), w.dir, ROOT)
+    assert.equal(r.status, 0, r.stderr)
+  })
+})
+
 describe('install-git-hooks.sh: a failed install leaves the hooks that were there', () => {
   it('keeps the old files when the second install cannot read its revision', () => {
     const w = world()
@@ -942,7 +977,7 @@ describe('pre-push: an address on the private list, in no repository at all (pla
     const w = world()
     const r = add(w, `${HIDDEN}\n`)
     assert.equal(r.status, 0, r.stderr)
-    assert.equal(r.stdout, 'Added. The list holds 1.\n')
+    assert.match(r.stdout, /^Added\. The list holds 1\.\n/)
     return w
   }
   const quiet = (w, text) => {
@@ -957,7 +992,7 @@ describe('pre-push: an address on the private list, in no repository at all (pla
     assert.equal(lstatSync(listFile(w)).mode & 0o777, 0o600)
     reinstall(w)
     assert.equal(readFileSync(listFile(w), 'utf8'), text)
-    assert.equal(add(w, HIDDEN.toUpperCase()).stdout, 'Already listed. The list holds 1.\n')
+    assert.match(add(w, HIDDEN.toUpperCase()).stdout, /^Already listed\. The list holds 1\.\n/)
     for (const bad of ['', 'nobody', `${HIDDEN} ${HIDDEN}`]) assert.equal(add(w, bad).status, 1, bad)
     assert.equal(readFileSync(listFile(w), 'utf8'), text)
   })
@@ -1053,5 +1088,165 @@ describe('pre-push: an address on the private list, in no repository at all (pla
     const x = spawnSync(process.execPath, [join(w.hooks, 'public-push-guard.mjs'), 'origin', `https://github.com/${PUBLIC}.git`], { cwd: r.dir, input: `refs/heads/feature ${ok(r.dir, w, 'rev-parse', 'HEAD').trim()} refs/heads/feature ${'0'.repeat(40)}\n`, encoding: 'utf8', env: envOf(w) })
     assert.equal(x.status, 0, x.stderr)
     assert.match(x.stderr, /^public-push-guard: note: no private address list/m)
+  })
+})
+
+describe('the private address list: what may go on it, and how it is emptied (plan row 1.633)', () => {
+  const HIDDEN = 'quiet.person' + '@' + 'example.com' // invented, as are the rest
+  const SIGNER = 'some.dev' + '@' + 'example.com'
+  const listFile = (w) => join(w.hooks, 'private-addresses.txt')
+  const filled = (w) => join(w.hooks, 'private-addresses.filled')
+  const MARKER = /^# none-listed/m
+  const tool = (w, args, input = '', env = {}) => spawnSync(process.execPath, [join(w.hooks, 'public-push-guard.mjs'), ...args], { input, cwd: w.dir, encoding: 'utf8', env: { ...envOf(w), AUDIT_ROOT: w.dir, ...env } })
+  const add = (w, address, env) => tool(w, ['--add-address'], address, env)
+  const state = (w) => [listFile(w), filled(w)].map((f) => (existsSync(f) ? readFileSync(f, 'utf8') : null))
+  const setGlobal = (w, key, value) => ok(w.dir, w, 'config', '--global', key, value)
+  const entries = (w) => readFileSync(listFile(w), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).length
+  /** A push of one new clean commit, from one clone per repository name (a second would share the fake URL). */
+  const pushes = (w, slug = PUBLIC) => {
+    w.clones ??= {}
+    const r = (w.clones[slug] ??= repo(w, { slug }))
+    commit(r.dir, w, { 'a.md': `${(seq += 1)}\n` })
+    return push(r, 'origin', 'feature')
+  }
+
+  const signedBy = {
+    'the global git config': (w) => setGlobal(w, 'user.email', SIGNER),
+    'the global git config, in another case': (w) => setGlobal(w, 'user.email', SIGNER.toUpperCase()),
+    'the global git config, with a +tag the list would match': (w) => setGlobal(w, 'user.email', SIGNER.replace('@', '+git@')),
+    'a global author.email': (w) => setGlobal(w, 'author.email', SIGNER),
+    "a clone's own config": (w) => ok(repo(w).dir, w, 'config', 'user.email', SIGNER),
+    'an author on the default branch': (w) => {
+      const r = repo(w)
+      ok(r.dir, w, 'checkout', '-q', 'main')
+      ok(r.dir, w, 'commit', '-q', '--allow-empty', '-m', 'x', `--author=Q <${SIGNER}>`)
+      ok(r.dir, w, '-c', 'core.hooksPath=/dev/null', 'push', '-q', 'origin', 'main')
+    },
+    'a committer on a default branch that is not main': (w) => {
+      const r = repo(w)
+      ok(r.dir, w, '-c', `user.email=${SIGNER}`, 'commit', '-q', '--allow-empty', '-m', 'x')
+      ok(r.dir, w, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD')
+      ok(r.dir, w, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
+    },
+  }
+  for (const [where, sign] of Object.entries(signedBy)) {
+    it(`--add-address refuses the address that signs commits, from ${where}, and saves nothing`, () => {
+      const w = world()
+      sign(w)
+      const before = state(w)
+      const r = add(w, SIGNER)
+      assert.equal(r.status, 1, r.stdout)
+      assert.match(r.stderr, /that address signs commits, so listing it would refuse every push\. Nothing was added/)
+      assert.match(r.stderr, /The list is for an address that may appear in no repository, never the one that signs commits/)
+      assert.ok(!`${r.stdout}${r.stderr}`.toLowerCase().includes(SIGNER.split('@')[0]), 'the address was printed')
+      assert.deepEqual(state(w), before)
+      // The near miss: another address at the same domain.
+      const near = add(w, HIDDEN)
+      assert.equal(near.status, 0, near.stderr)
+      assert.match(near.stdout, /^Added\. The list holds 1\.\nThe list is for an address that may appear in no repository/)
+      assert.ok(!near.stdout.includes(HIDDEN))
+    })
+  }
+
+  it('an address on a side branch only is not one that signs commits, and one listed before is named with the way out', () => {
+    const w = world()
+    ok(repo(w).dir, w, 'commit', '-q', '--allow-empty', '-m', 'x', `--author=Q <${SIGNER}>`)
+    assert.equal(add(w, SIGNER).status, 0)
+    setGlobal(w, 'user.email', SIGNER)
+    const before = state(w)
+    const r = add(w, SIGNER)
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /It is on the list already: node .*public-push-guard\.mjs --reset/)
+    assert.deepEqual(state(w), before)
+  })
+
+  it('reads a clone and its worktrees once, and counts the clones it could not read', () => {
+    const w = world()
+    const r = repo(w)
+    ok(r.dir, w, 'worktree', 'add', '-q', join(w.dir, 'tree'), 'main')
+    const root = join(w.dir, 'clones')
+    mkdirSync(root)
+    ok(r.dir, w, 'worktree', 'add', '-q', join(root, 'one'), '-b', 'one')
+    ok(r.dir, w, 'worktree', 'add', '-q', join(root, 'two'), '-b', 'two')
+    mkdirSync(join(root, 'plain-folder'))
+    const all = add(w, HIDDEN, { AUDIT_ROOT: root })
+    assert.equal(all.status, 0, all.stderr)
+    assert.match(all.stdout, /and 1 clone under .*clones\.$/m)
+    assert.doesNotMatch(all.stdout, /could not be read/)
+    mkdirSync(join(root, 'no-origin'))
+    ok(join(root, 'no-origin'), w, 'init', '-q')
+    mkdirSync(join(root, 'broken'))
+    writeFileSync(join(root, 'broken', '.git'), 'gitdir: /nowhere\n')
+    const some = add(w, `other.${HIDDEN}`, { AUDIT_ROOT: root })
+    assert.equal(some.status, 0, some.stderr)
+    assert.match(some.stdout, /2 clones there could not be read in full/)
+    writeFileSync(w.cfg, '[broken\n')
+    const cannot = add(w, `third.${HIDDEN}`, { AUDIT_ROOT: root })
+    assert.equal(cannot.status, 1)
+    assert.match(cannot.stderr, /could not read the global git config/)
+  })
+
+  it('--none-listed: a push then prints nothing, and adding an address takes the marker away', () => {
+    const w = world()
+    for (const slug of [PUBLIC, PRIVATE]) assert.match(pushes(w, slug).stderr, /note: the private address list .* --none-listed/)
+    const r = tool(w, ['--none-listed'])
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stdout, /0 dropped/)
+    assert.match(readFileSync(listFile(w), 'utf8'), MARKER)
+    assert.equal(lstatSync(listFile(w)).mode & 0o777, 0o600)
+    for (const slug of [PUBLIC, PRIVATE]) {
+      const x = pushes(w, slug)
+      assert.equal(x.status, 0, x.stderr)
+      assert.doesNotMatch(x.stderr, /public-push-guard/)
+    }
+    reinstall(w)
+    assert.match(readFileSync(listFile(w), 'utf8'), MARKER, 'a reinstall took the marker')
+    assert.equal(add(w, HIDDEN).status, 0)
+    assert.doesNotMatch(readFileSync(listFile(w), 'utf8'), MARKER)
+    assert.equal(entries(w), 1)
+    assert.equal(lstatSync(filled(w)).mode & 0o777, 0o600)
+    // The same list emptied by hand has lost its entries, and the marker can't excuse that.
+    for (const text of ['', '# none-listed: no address belongs on this list\n']) {
+      writeFileSync(listFile(w), text)
+      const lost = pushes(w)
+      assert.ok(refused(lost) && /has lost its addresses/.test(lost.stderr), lost.stderr)
+    }
+  })
+
+  for (const [flag, marked] of [['--none-listed', true], ['--reset', false]]) {
+    it(`${flag} empties a full, broken, unreadable or missing list, says how many went, and pushes pass again`, () => {
+      const was = {
+        full: [() => {}, /2 dropped/],
+        broken: [(w) => writeFileSync(listFile(w), 'not an entry\n'), /1 dropped/],
+        unreadable: [(w) => chmodSync(listFile(w), 0), /could not be read \(EACCES\), so what it held is not counted/],
+        missing: [(w) => rmSync(listFile(w)), /0 dropped, there was no list/],
+      }
+      for (const [name, [wreck, says]] of Object.entries(was)) {
+        const w = world()
+        assert.equal(add(w, HIDDEN).status, 0)
+        assert.equal(add(w, `other.${HIDDEN}`).status, 0)
+        wreck(w)
+        if (name !== 'full') assert.ok(refused(pushes(w)), name)
+        const r = tool(w, [flag])
+        assert.equal(r.status, 0, `${name}: ${r.stderr}`)
+        assert.match(r.stdout, says)
+        assert.equal(entries(w), 0)
+        assert.equal(MARKER.test(readFileSync(listFile(w), 'utf8')), marked)
+        assert.equal(lstatSync(listFile(w)).mode & 0o777, 0o600)
+        assert.ok(!existsSync(filled(w)))
+        const x = pushes(w)
+        assert.equal(x.status, 0, `${name}: ${x.stderr}`)
+        assert.equal((x.stderr.match(/public-push-guard: note:/g) ?? []).length, marked ? 0 : 1, x.stderr)
+        assert.deepEqual(readdirSync(w.hooks).filter((f) => f.endsWith('.tmp')), [])
+      }
+    })
+  }
+
+  it('from a checkout neither command writes a list into its tree', () => {
+    const w = world()
+    rmSync(join(w.hooks, 'node-path'))
+    rmSync(listFile(w))
+    for (const flag of ['--none-listed', '--reset']) assert.equal(tool(w, [flag]).status, 1)
+    assert.ok(!existsSync(listFile(w)))
   })
 })
