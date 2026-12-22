@@ -509,7 +509,7 @@
       "slug": "gorfednet/bindercurve.com",
       "dir": "bindercurve.com",
       "mode": "merge-only",
-      "reason": "it ships as a tagged release via /ship",
+      "reason": "it ships as a tagged release via /bc-ship",
       "claudeReview": true,
       "live": false,
       "requireChecksAfterLabel": true,

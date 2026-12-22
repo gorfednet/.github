@@ -181,7 +181,7 @@ row merging and deploying are split (`deployOn`, default `"release"`;
       and confirm `bypass_actors` by eye.
       Owner steps (gate 2), when Desk says it is his turn:
       1. Read the ship-bot App's id: `APP_ID=$(gh api /orgs/gorfednet/installations -q '.installations[] | select(.app_slug=="gorfednet-ship-bot") | .app_id'); echo "$APP_ID"`. Expect one number. If it prints nothing, stop: the App's slug isn't what's assumed.
-      2. Create the ruleset (<owner>/<repo> is the tag-deploy repository; the Admin role may bypass, so his own `/ship` tag pushes still work):
+      2. Create the ruleset (<owner>/<repo> is the tag-deploy repository; the Admin role may bypass, so his own `/bc-ship` tag pushes still work):
          ```
          gh api -X POST repos/<owner>/<repo>/rulesets --input - <<JSON
          {"name":"release-tags","target":"tag","enforcement":"active",
