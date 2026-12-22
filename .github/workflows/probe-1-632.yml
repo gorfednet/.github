@@ -1,5 +1,5 @@
 name: probe-1-632
-# Temporary, on its own branch and never merged: does the mutated orgWorkflows test stick, and where?
+# Temporary, on its own branch and never merged: the failing commit, the failing Node, every pipe read logged.
 on:
   push:
     branches: [row-1-632-probe]
@@ -8,19 +8,25 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        node: ['22.23.5', '26.15.1']
-        copy: [1, 2, 3, 4, 5, 6]
+        copy: [1, 2, 3, 4, 5]
+        arm: ['one', 'three']
+        include:
+          - { copy: 1, arm: 'no-isolation' }
+          - { copy: 2, arm: 'no-isolation' }
     steps:
       - uses: actions/checkout@v7
+      - run: cp -R probe "$RUNNER_TEMP/probe"
+      - uses: actions/checkout@v7
+        with:
+          ref: 28a4ae7023da335d1adb3a9acf20560a3720165f
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ matrix.node }}
-      - name: Debugger, best effort
-        run: timeout 90 sudo apt-get install -y -q gdb >/dev/null 2>&1 || (timeout 60 sudo apt-get update -q >/dev/null 2>&1; timeout 90 sudo apt-get install -y -q gdb >/dev/null 2>&1) || echo "no gdb"
+          node-version: '22.24.0'
       - name: Apply the canary's edit
         run: |
           node -e '
@@ -29,14 +35,15 @@ jobs:
             const t = fs.readFileSync(c.file, "utf8")
             if (t.split(c.find).length !== 2) process.exitCode = 1
             else fs.writeFileSync(c.file, t.replace(c.find, () => c.replace))'
-          git diff --stat; nproc; node --version
+          git log -1 --format=%h; git diff --stat; node --version; pwd
       - name: Loop
         run: |
-          for l in 1 2 3 4; do probe/lane.sh "$l" 420 45 & done; wait
-          cat probe-out/*/summary.txt
-          for d in probe-out/*/hang-*; do [ -d "$d" ] || continue; echo "=== $d"; cat "$d/tree.txt"; echo "--- last output"; grep -v '^ *\(---\|\.\.\.\|duration_ms\|type:\)' "$d/output.txt" | tail -4; done
+          flag=""; lanes=1
+          case "${{ matrix.arm }}" in three) lanes=3 ;; no-isolation) flag="--experimental-test-isolation=none"; lanes=2 ;; esac
+          for l in $(seq $lanes); do "$RUNNER_TEMP/probe/lane2.sh" "$l" 170 25 "$flag" & done; wait
+          cat "$RUNNER_TEMP"/out/*/hang-*/tree.txt 2>/dev/null || true
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: probe-${{ matrix.node }}-${{ matrix.copy }}
-          path: probe-out
+          name: p2-${{ matrix.arm }}-${{ matrix.copy }}
+          path: ${{ runner.temp }}/out
