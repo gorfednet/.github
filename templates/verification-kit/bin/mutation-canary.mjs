@@ -22,22 +22,36 @@
  *     "command": "npm run lint",       // any shell command
  *     "file":    "src/thing.ts",
  *     "find":    "exact text, must appear exactly once",
- *     "replace": "the known-bad version"
+ *     "replace": "the known-bad version",
+ *     "timeoutSeconds": 300            // optional, for a command slower than the default limit
  *   }
+ *
+ * Only a command that ran to its own non-zero exit counts as "caught". One that
+ * was stopped at its limit, killed by a signal or never started says nothing
+ * about the guard, so it is a failure that names the canary.
  */
-import { execSync, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 /**
  * Crash-durable revert record.
  *
- * The runner blocks on a synchronous child process, so a SIGKILL or an OOM
- * kill lands while the working tree still holds a deliberately broken file,
- * and no signal handler can run to undo it. A JS-only cleanup handler is
- * decoration for exactly the failure it is meant to survive. Persist the
- * intent before mutating, and recover on the next start.
+ * A SIGKILL or an OOM kill lands while the working tree still holds a
+ * deliberately broken file, and no handler can run to undo it. A JS-only
+ * cleanup handler is decoration for exactly the failure it is meant to survive.
+ * Persist the intent before mutating, and recover on the next start.
  */
 const DIRTY_RECORD = '.mutation-canary-dirty.json'
+
+/**
+ * How long one command may run. The slowest of the kit's own 193 canaries took
+ * 42 s on a hosted runner (22 December 2026), so this is close to three times
+ * that and still lets a 20-minute job name several hangs and finish.
+ */
+const DEFAULT_TIMEOUT_SECONDS = 120
+const MAX_TIMEOUT_SECONDS = 86_400 // one day; past about 24 days setTimeout overflows and fires at once
+const STOP_GRACE_MS = 2_000 // SIGTERM to SIGKILL; a cancelled Actions step gets about 7 s in all
+const KEPT_OUTPUT = 4_000 // characters of output kept to print when a command does not finish
 
 function parseArgs(argv) {
   const args = { file: 'canaries.json', only: null, list: false }
@@ -62,8 +76,9 @@ function parseArgs(argv) {
  * would have had to undo it.
  */
 function revert(file) {
-  const result = spawnSync('git', ['checkout', '--', file], { stdio: 'inherit' })
-  return result.status === 0
+  const checkout = () => spawnSync('git', ['checkout', '--', file], { stdio: 'inherit' }).status
+  // A null status is a git that was killed, as a Ctrl-C in a terminal does. That is no answer, so ask again.
+  return (checkout() ?? checkout()) === 0
 }
 
 function recoverAbandonedRun() {
@@ -114,6 +129,162 @@ function isClean(file) {
   return (status.stdout ?? '').trim() === ''
 }
 
+/** Every running process. One that has ended and only waits to be reaped is not listed. */
+function processes() {
+  const ps = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat=,args='], {
+    encoding: 'utf8',
+    timeout: 5_000,
+    killSignal: 'SIGKILL',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+  return (ps.stdout ?? '').split('\n').flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
+    return m && !m[4].startsWith('Z') ? [{ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), args: m[5] }] : []
+  })
+}
+
+/** Every process under `root`, root included, whichever process group it moved to. */
+function processTree(root) {
+  const rows = processes()
+  const tree = rows.filter((row) => row.pid === root)
+  for (const parent of tree) tree.push(...rows.filter((row) => row.ppid === parent.pid)) // grows as it is walked
+  return tree
+}
+
+/** Signal 0 only asks whether the target is there. Returns false once it is gone. */
+function signal(target, name) {
+  try {
+    process.kill(target, name)
+    return true
+  } catch (cause) {
+    return cause.code === 'EPERM'
+  }
+}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
+
+/**
+ * End a command, its process group and every descendant found when it was
+ * stopped, and return the pids that would not go.
+ *
+ * Killing the shell alone leaves its children running against a file that is
+ * about to be reverted. The command leads its own process group, so the group
+ * is signalled; `tree` adds descendants that started a group of their own.
+ */
+async function endTree(leader, tree) {
+  const targets = [-leader, ...tree.map((row) => row.pid)]
+  let left = targets
+  for (const name of ['SIGTERM', 'SIGKILL']) {
+    for (const target of left) signal(target, name)
+    for (const until = Date.now() + STOP_GRACE_MS; Date.now() < until; ) {
+      left = left.filter((target) => signal(target, 0))
+      if (left.length === 0) return []
+      await sleep(50)
+    }
+  }
+  // Signal 0 also finds a process nobody has reaped yet, so ask `ps` before saying one is still there.
+  const running = processes()
+  if (running.length === 0) return [...new Set(left.map(Math.abs))] // no `ps` to ask
+  const known = new Set(tree.map((row) => row.pid))
+  return running.filter((row) => row.pgid === leader || known.has(row.pid)).map((row) => row.pid)
+}
+
+/** Set by a signal to this runner; the loop below restores the file, then ends by the same signal. */
+let interrupted = null
+let stopCurrent = () => {}
+for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  // The command has its own process group, so a Ctrl-C no longer reaches it by itself.
+  process.on(name, () => {
+    interrupted ??= name
+    stopCurrent()
+  })
+}
+
+/** Called with no file mutated: end by the signal that asked the runner to stop, if one did. */
+async function endIfInterrupted() {
+  await new Promise(setImmediate) // a signal that landed during a synchronous git or node call is handled here
+  if (!interrupted) return
+  console.error(`  ✗ stopped by ${interrupted}; no file is left mutated`)
+  process.removeAllListeners(interrupted)
+  process.kill(process.pid, interrupted)
+  process.exit(1)
+}
+
+/**
+ * Run one command to its own exit, its limit or an interruption.
+ *
+ * Not `spawnSync`: on its timeout it kills only the shell, and it reports
+ * `status: null`, which `status !== 0` reads as a guard doing its job. Output is
+ * streamed and only its end is kept, so a noisy command is never cut short.
+ */
+function runCommand(command, limitMs) {
+  return new Promise((resolve) => {
+    let output = ''
+    let stopping = false
+    const child = spawn(command, { shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const closed = new Promise((done) => child.once('close', done))
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.setEncoding('utf8')
+      stream.on('data', (chunk) => { output = (output + chunk).slice(-KEPT_OUTPUT) })
+    }
+
+    const finish = async (result) => {
+      clearTimeout(timer)
+      stopCurrent = () => {}
+      // The pipes can outlive the command if something it started still holds them.
+      await Promise.race([closed, new Promise((done) => setTimeout(done, 1_000).unref())])
+      child.stdout.destroy()
+      child.stderr.destroy()
+      resolve({ ...result, output })
+    }
+    const stop = async (why) => {
+      if (stopping) return
+      stopping = true
+      const tree = processTree(child.pid)
+      finish({ why, tree, left: await endTree(child.pid, tree) })
+    }
+    const timer = setTimeout(() => stop('limit'), limitMs)
+    stopCurrent = () => stop('interrupted')
+
+    child.once('error', (cause) => {
+      if (stopping) return
+      stopping = true
+      finish({ why: 'not-started', detail: cause.message })
+    })
+    child.once('exit', (code, killedBy) => {
+      if (stopping) return
+      stopping = true
+      signal(-child.pid, 'SIGKILL') // anything it left in the background
+      // A shell reports its child's death by signal n as 128 + n, and a command
+      // it could not run as 126 or 127. Neither is a guard saying no.
+      if (killedBy || (code > 128 && code < 160)) {
+        finish({ why: 'killed', detail: killedBy ?? `exit ${code}, signal ${code - 128}` })
+      } else if (code === 126 || code === 127) finish({ why: 'not-started', detail: `exit ${code}` })
+      else finish({ why: 'exit', code })
+    })
+  })
+}
+
+function describeUnfinished(id, limitSeconds, { why, detail, tree = [], left = [], output }) {
+  const indent = (text) => text.split('\n').map((line) => `      ${line}`).join('\n')
+  const headline = {
+    limit: `TIMED OUT — ${id} was still running at its limit of ${limitSeconds} s, so it was stopped.`,
+    killed: `DID NOT FINISH — the command of ${id} was killed (${detail}).`,
+    'not-started': `DID NOT RUN — the command of ${id} could not be started (${detail}).`,
+  }[why]
+  const lines = [
+    `  ✗ ${headline}`,
+    '    That proves nothing about the guard, so it does not count as caught.',
+  ]
+  if (why === 'limit') {
+    lines.push('    If the command is only slow, give this canary its own "timeoutSeconds".')
+    lines.push('    Running at the limit:', indent(tree.map((r) => `${r.pid} (parent ${r.ppid}) ${r.args.slice(0, 160)}`).join('\n') || '(ps listed nothing)'))
+  }
+  if (left.length > 0) lines.push(`    Still there after SIGKILL: ${left.join(', ')}`)
+  lines.push('    Last output:', indent(output.trimEnd().split('\n').slice(-20).join('\n') || '(none)'))
+  return lines.join('\n')
+}
+
 const { file: manifestPath, only, list } = parseArgs(process.argv.slice(2))
 
 recoverAbandonedRun()
@@ -148,8 +319,15 @@ if (selected.length === 0) {
 let failures = 0
 
 for (const canary of selected) {
-  const { id, file, find, replace, command, guards } = canary
+  await endIfInterrupted()
+  const { id, file, find, replace, command, guards, timeoutSeconds = DEFAULT_TIMEOUT_SECONDS } = canary
   process.stdout.write(`\n▶ ${id}\n  guards: ${guards}\n  command: ${command}\n`)
+
+  if (typeof timeoutSeconds !== 'number' || !(timeoutSeconds > 0 && timeoutSeconds <= MAX_TIMEOUT_SECONDS)) {
+    console.error(`  ✗ timeoutSeconds must be a number above 0 and at most ${MAX_TIMEOUT_SECONDS}, got ${JSON.stringify(timeoutSeconds)}`)
+    failures += 1
+    continue
+  }
 
   if (!existsSync(file)) {
     console.error(`  ✗ target ${file} does not exist — the canary has drifted from the code`)
@@ -178,7 +356,7 @@ for (const canary of selected) {
   writeFileSync(DIRTY_RECORD, JSON.stringify({ files: [file] }), 'utf8')
   writeFileSync(file, original.replace(find, replace), 'utf8')
 
-  let caught = false
+  let result
   try {
     /**
      * A mutation that leaves the file unparseable is red for a reason that has
@@ -189,7 +367,12 @@ for (const canary of selected) {
      * anything.
      */
     if (/\.(mjs|cjs|js)$/.test(file)) {
-      const parse = spawnSync('node', ['--check', file], { encoding: 'utf8' })
+      const parse = spawnSync('node', ['--check', file], { encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+      if (parse.status === null) {
+        console.error(`  ✗ DID NOT FINISH — \`node --check ${file}\` for ${id} (${parse.error?.code ?? parse.signal})`)
+        failures += 1
+        continue
+      }
       if (parse.status !== 0) {
         console.error(
           `  ✗ INVALID CANARY — the edit leaves ${file} unparseable.\n` +
@@ -202,8 +385,7 @@ for (const canary of selected) {
         continue
       }
     }
-    const result = spawnSync(command, { shell: true, stdio: 'pipe', encoding: 'utf8' })
-    caught = result.status !== 0
+    result = await runCommand(command, timeoutSeconds * 1000)
   } finally {
     // The record is deleted only once the file is genuinely back. Deleting it
     // regardless threw away the one note that would let the next run undo a
@@ -222,7 +404,12 @@ for (const canary of selected) {
     }
   }
 
-  if (caught) {
+  await endIfInterrupted()
+
+  if (result.why !== 'exit') {
+    console.error(describeUnfinished(id, timeoutSeconds, result))
+    failures += 1
+  } else if (result.code !== 0) {
     console.log('  ✓ caught')
   } else {
     console.error(
@@ -236,4 +423,5 @@ for (const canary of selected) {
 console.log(
   `\n${failures === 0 ? '✓' : '✗'} mutation-canary: ${selected.length - failures}/${selected.length} caught\n`,
 )
-process.exit(failures === 0 ? 0 : 1)
+// Not process.exit(): on some Node versions it can hang at shutdown (nodejs/node issue 64274).
+process.exitCode = failures === 0 ? 0 : 1

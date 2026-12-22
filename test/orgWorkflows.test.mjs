@@ -844,6 +844,18 @@ describe('production-healthcheck workflow', () => {
     assert.match(text, /executed no specs|assert-tests-executed\.mjs/)
   })
 
+  // Row 1.632. A Node that refuses the flag exits before any test runs, and a
+  // canary reads that exit as "caught".
+  it('runs on a Node that takes the flag the whole-file canaries of this suite use', () => {
+    const flag = '--experimental-test-isolation=none'
+    const { canaries } = JSON.parse(readFileSync('canaries.json', 'utf8'))
+    const whole = canaries.filter((c) => /^node --test .*test\/orgWorkflows\.test\.mjs/.test(c.command) && !c.command.includes('--test-name-pattern'))
+    assert.ok(whole.length > 0, 'no whole-file canary found; this assertion has stopped reading what it names')
+    for (const c of whole) assert.ok(c.command.includes(flag), `${c.id} sends this suite's report through a pipe Node 22 can hang on`)
+    const run = spawnSync(process.execPath, [flag, '-e', '0'], { encoding: 'utf8' })
+    assert.equal(run.status, 0, run.stderr)
+  })
+
   /**
    * The floor on this repository's own suite was unguarded, which is why it
    * stayed at 50 while the suite grew to 292 — nothing compared the two, so the

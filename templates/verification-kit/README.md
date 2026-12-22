@@ -346,8 +346,16 @@ with:
 The anchor must appear exactly once. Zero matches mutates nothing and the
 canary passes for the wrong reason; the runner treats both as a failure.
 
+Each command has 120 seconds. Give a slower one its own limit with
+`"timeoutSeconds": 300` in its entry. At the limit the runner ends the command,
+its process group and its other descendants, prints the canary's id, the processes that were
+running and the last output, restores the file, counts a failure and goes on to
+the next canary. Only a command that ran to its own non-zero exit counts as
+caught: one that timed out, was killed by a signal (a shell's exit 129 to 159
+included) or could not be started (126, 127) is a failure.
+
 The runner writes `.mutation-canary-dirty.json` before mutating and reverts
-from it on the next start. It blocks on a synchronous child process, so a
+from it on the next start. An interrupted run restores the file itself, but a
 SIGKILL lands with a deliberately broken file on disk and no handler able to
 run — the record on disk is the only thing that can undo it. Add that filename
 to `.gitignore`.
