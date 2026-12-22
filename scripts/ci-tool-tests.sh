@@ -23,10 +23,10 @@
 # skip count.
 set -uo pipefail
 
-# Seconds one file may take, about 3 times the slowest measured on 22 December 2026: 51 s on the hosted runner,
+# Seconds one file may take, about 3 times the slowest measured on 22 December 2026: 78 s on the hosted runner,
 # 280 s on a busy Mac.
 FILE_LIMIT=900
-[[ "${GITHUB_ACTIONS:-}" != true ]] || FILE_LIMIT=150
+[[ "${GITHUB_ACTIONS:-}" != true ]] || FILE_LIMIT=240
 # Set inside another node:test run, where it would turn each file's TAP into something else.
 unset NODE_TEST_CONTEXT
 

@@ -258,12 +258,12 @@ test('a Node that does not take the reporter flags is refused before any file ru
   assert.match(r.stderr, /Node v18\.0\.0 does not take --test-reporter-destination/)
 })
 
-test('the limit is 150 s in CI and longer only outside it', () => {
-  const at151 = (GITHUB_ACTIONS) => spawnSync('bash', [script, suite({ pass: 1 }), '1', '0'], { encoding: 'utf8', env: { ...env, GITHUB_ACTIONS, CI_TOOL_TESTS_FILE_LIMIT: '151' } })
-  const hosted = at151('true')
+test('the limit is 240 s in CI and longer only outside it', () => {
+  const at241 = (GITHUB_ACTIONS) => spawnSync('bash', [script, suite({ pass: 1 }), '1', '0'], { encoding: 'utf8', env: { ...env, GITHUB_ACTIONS, CI_TOOL_TESTS_FILE_LIMIT: '241' } })
+  const hosted = at241('true')
   assert.equal(hosted.status, 2)
-  assert.match(hosted.stderr, /must be 1 to 150 seconds/)
-  assert.equal(at151(undefined).status, 0)
+  assert.match(hosted.stderr, /must be 1 to 240 seconds/)
+  assert.equal(at241(undefined).status, 0)
 })
 
 test('the limit can be shortened for a test, never raised or switched off', () => {
