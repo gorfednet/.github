@@ -4,6 +4,16 @@ A check taken out on purpose is a recorded decision, not a weakening
 (`~/.claude/rules/shipping.md`, "When CI is red"). Each entry says what the
 check caught, why it went, and what still catches that class. Newest first.
 
+## 2026-12-22: no check that every fleet repository is in a project ranking (plan row 1.640)
+
+**One check removed.** `test/planOfRecord.test.mjs` failed on a fleet repository that `docs/plan-ranking.json` didn't place. `scripts/plan-of-record.mjs` exited 1 on the same fault. The script, the ranking file and the test are deleted.
+
+**What it caught:** a repository missing from the ranking, which would have left its backlog out of the ranked list.
+
+**Why it went:** the owner retired the project order on 22 December 2026. The ranking went with it.
+
+**What catches that class now:** nothing needs to. The inventory takes its repositories from `repoList`, the same list `fleet-status` reads.
+
 ## 2026-12-21: a failed Dependabot updater run no longer makes `main` red (plan row 1.601)
 
 **Two scheduled reports narrowed.** `fleet-status` leaves GitHub's own updater runs (event `dynamic`, path `dynamic/dependabot/dependabot-updates`) out of `mainRed`, and `fleet-report` lists that workflow under "Not judged". Every other run on `main` still counts, a repository workflow named "Dependabot Updates" included.

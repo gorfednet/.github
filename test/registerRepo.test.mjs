@@ -204,7 +204,6 @@ describe('register-repo', () => {
     const out = run(s, ['--visibility', 'private', '--row', '10.6'])
     for (const f of watched) assert.equal(readFileSync(join(s.gh, f), 'utf8'), before[f], f)
     assert.equal(execFileSync('ls', [join(s.gh, 'ship-bot/patches')], { encoding: 'utf8' }), patchesBefore)
-    assert.doesNotMatch(out, /plan-ranking\.json must place/)
     assert.match(out, /private, so nothing was written to gorfednet\/\.github/)
     // The patch is in ops, names the row, and adds a valid row to a live config without it.
     const patch = readJson(join(s.ops, 'control/ship-bot-patches/2026-11-13-register-new-thing.json'))
@@ -310,7 +309,6 @@ describe('register-repo', () => {
     assert.match(out, /Pool App for gorfednet\/new-thing\.com/)
     assert.match(out, /pools\.conf/)
     assert.match(out, /apply ship-bot\/patches\//)
-    assert.match(out, /plan-ranking\.json must place/)
     assert.doesNotMatch(out, /PRIVATE_REPOS|nothing was written|won't appear there/)
     git('add', '-A')
     git('commit', '-q', '--no-verify', '-m', 'register')

@@ -7,10 +7,10 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { buildInventory, collectHerdrJobs, collectWorktrees, fetchOpenPrs, janitorVerdicts, planRows, renderInventory, rowRefs, summarizeInventory } from '../scripts/lib/inventory.mjs'
-import { openBacklog } from '../scripts/fleet-status.mjs'
+import { collectInventory, openBacklog } from '../scripts/fleet-status.mjs'
 
 const ROWS = ['1.13', '1.17', '3.6', '4.1']
-const base = (over = {}) => ({ rows: ROWS, prs: [], backlog: [], sessions: [], worktrees: [], jobs: [], rankedRepos: [], today: '2026-11-13', ...over })
+const base = (over = {}) => ({ rows: ROWS, prs: [], backlog: [], sessions: [], worktrees: [], jobs: [], fleetRepos: [], today: '2026-11-13', ...over })
 const pr = (over) => ({ repo: 'gorfednet/.github', number: 1, title: 't', branch: 'b', body: '', draft: false, author: 'me', private: false, ...over })
 
 describe('rowRefs', () => {
@@ -205,17 +205,36 @@ describe('buildInventory', () => {
     assert.equal(buildInventory(base({ backlog: [e] })).orphans.length, 1)
   })
 
-  it('a backlog entry is held by a PR, a plan row, or a future review date in a ranked repo; a lapsed one nobody holds is an orphan', () => {
+  it('a backlog entry is held by a PR, a plan row, or a future review date in a fleet repo; a lapsed one nobody holds is an orphan', () => {
     const mk = (id, reviewBy) => ({ repo: 'gorfednet/.github', id, title: 't', status: 'open', reviewBy })
     const inv = buildInventory(
       base({
-        rankedRepos: ['gorfednet/.github'],
+        fleetRepos: ['gorfednet/.github'],
         planText: '... see `held-by-plan-row` ...',
         prs: [pr({ number: 3, title: 'fix held-by-pr-entry' })],
-        backlog: [mk('fresh-entry-ahead', '2026-12-01'), mk('lapsed-entry-alone', '2026-11-01'), mk('held-by-pr-entry', '2026-11-01'), mk('held-by-plan-row', '2026-11-01'), mk('undated-entry-x', null)],
+        backlog: [mk('fresh-entry-ahead', '2026-12-01'), mk('lapsed-entry-alone', '2026-11-01'), mk('held-by-pr-entry', '2026-11-01'), mk('held-by-plan-row', '2026-11-01'), mk('undated-entry-x', null), { ...mk('fresh-entry-elsewhere', '2026-12-01'), repo: 'gorfednet/elsewhere' }],
       }),
     )
-    assert.deepEqual(inv.orphans.filter((o) => o.kind === 'backlog').map((o) => o.ref).sort(), ['lapsed-entry-alone', 'undated-entry-x'])
+    assert.deepEqual(inv.orphans.filter((o) => o.kind === 'backlog').map((o) => o.ref).sort(), ['fresh-entry-elsewhere', 'lapsed-entry-alone', 'undated-entry-x'])
+    assert.deepEqual(inv.items.find((i) => i.ref === 'fresh-entry-ahead').via, ['review date ahead'])
+  })
+
+  it('collectInventory counts a dated entry in a fleet repository as planned', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'inventory-'))
+    // A fresh pull request cache, so nothing calls gh.
+    writeFileSync(join(tmp, 'fleet-inventory-prs.json'), JSON.stringify({ at: Date.now(), prs: [] }))
+    const was = process.env.TMPDIR
+    process.env.TMPDIR = tmp
+    try {
+      const entry = { id: 'fresh-entry-ahead', title: 't', status: 'open', reviewBy: '2999-01-01' }
+      const json = () => { throw new Error('offline') }
+      const out = collectInventory({ repos: [{ slug: 'gorfednet/.github', backlogOpen: [entry] }] }, { json })
+      assert.deepEqual(out.counts.backlog, { total: 1, orphans: 0 })
+    } finally {
+      if (was === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = was
+      rmSync(tmp, { recursive: true, force: true })
+    }
   })
 
   it('a source that was not read is "not measured", never zero', () => {

@@ -35,7 +35,7 @@ The read is `GET /users/<owner>/settings/billing/usage` (the account is a user; 
 
 ## Overflow counts against the meter
 
-Overflow (`shipping.md`, "Runners": pool heartbeat stale, or the oldest queued job over 15 minutes) sends priority 1 to 5 work to a hosted runner. A hosted runner bills the same minutes whatever sent the job there, so overflow is inside the meter's minutes and dollars from the moment the billing report shows them. There is no separate overflow counter.
+Only public repositories may overflow to a hosted runner. That never includes bindercurve.com. The trigger is a stale pool heartbeat or a wait over 15 minutes by the oldest queued job (`shipping.md`, "Runners"). A hosted runner bills the same minutes whatever sent the job there. Overflow is inside the meter's minutes and dollars once the billing report shows them. There is no separate overflow counter.
 
 - A pool outage shows as a higher projection and, if it is large enough, as a 70%, 90% or 100% line. That is the signal to put a repository back on the pool or hold BinderCurve, not a bill to read afterwards.
 - The meter is month to date, so the pool setting coming back after the queue clears shows as the projection flattening.

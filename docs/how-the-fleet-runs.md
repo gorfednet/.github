@@ -148,7 +148,7 @@ By default CI jobs run on a self-hosted pool of machines I own. That covers test
 - A supervisor writes a heartbeat every 5 minutes
 - Hosted runners take the reviewer, roll-up jobs and the pool-liveness check. That check has to run off the pool to notice the pool is down.
 - A billing budget sets a monthly cap on hosted minutes
-- Important work goes hosted when the heartbeat is stale or the oldest queued job has waited over 15 minutes. It returns to the pool when the queue clears.
+- Only public repositories may overflow to hosted runners. The trigger is a stale heartbeat or a wait over 15 minutes by the oldest queued job. Work returns to the pool when the queue clears.
 
 Only the supervisor decides that a job was lost to its runner.
 

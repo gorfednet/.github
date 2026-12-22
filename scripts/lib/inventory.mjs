@@ -59,7 +59,7 @@ const prKey = (repo, n) => `${repo}#${n}`
  *   sessions: null | [{ id, title, cwd, worktreePath, branch, prs: [{repo, number}] }]
  *   worktrees: null | [{ clone, repo, path, branch }]
  *   jobs: null | [{ id, repo, cwd, wt, branch, state }]
- *   rankedRepos: string[]                repositories the ranked plan places (row 4.1), may be empty
+ *   fleetRepos: string[]                 repositories whose dated entries count as planned, may be empty
  * }
  * @returns {{ items: object[], orphans: object[], counts: object, notMeasured: string[] }}
  */
@@ -67,7 +67,7 @@ export function buildInventory(input) {
   const rows = input.rows ?? []
   const backlog = input.backlog ?? []
   const ctx = { rows, backlogIds: backlog.map((e) => e.id).filter((id) => typeof id === 'string') }
-  const ranked = new Set(input.rankedRepos ?? [])
+  const fleet = new Set(input.fleetRepos ?? [])
   const items = []
   const openPrs = new Map((input.prs ?? []).map((p) => [prKey(p.repo, p.number), p]))
   const prByBranch = new Map((input.prs ?? []).map((p) => [`${p.repo}:${p.branch}`, p]))
@@ -136,10 +136,10 @@ export function buildInventory(input) {
     const rowMatch = rowRefs(text, rows)
     const held = namedBy.get(e.id) ?? []
     const via = [...held.map((k) => `named by a ${k}`)]
-    // The ranked plan covers an entry only while its review date is ahead: a lapsed or undated entry
+    // A review date ahead covers a fleet entry: a lapsed or undated entry
     // nobody holds is a decision Desk owes, which is what an orphan means here.
     const lapsed = typeof e.reviewBy === 'string' && e.reviewBy < (input.today ?? '9999')
-    if (ranked.has(e.repo) && typeof e.reviewBy === 'string' && !lapsed) via.push('ranked plan')
+    if (fleet.has(e.repo) && typeof e.reviewBy === 'string' && !lapsed) via.push('review date ahead')
     // A plan row that names the entry's id counts too.
     const planNames = (input.planText ?? '').toLowerCase().includes(String(e.id).toLowerCase()) && String(e.id).length >= 8 && String(e.id).includes('-')
     if (planNames) via.push('plan row')

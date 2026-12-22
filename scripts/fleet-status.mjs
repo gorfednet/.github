@@ -745,17 +745,10 @@ export function fetchLocalCounts(json = ghJson, { now = Date.now(), log = consol
 }
 
 export function collectInventory(status, { includePrivate = false, local = false, now = new Date(), json = ghJson } = {}) {
-  const readText = (rel) => {
-    try {
-      return readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
-    } catch {
-      return null
-    }
-  }
+  const readJson = (rel) => JSON.parse(readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8'))
   const plan = readPlanOfRecord(json)
   if (plan === null) console.error('::warning::inventory: no plan of record read, so no item matches a plan row this run')
   const planText = plan?.text ?? ''
-  const ranking = readText('docs/plan-ranking.json')
   let prs = null
   try {
     prs = fetchOpenPrs({ cacheFile: join(process.env.TMPDIR ?? '/tmp', 'fleet-inventory-prs.json') })
@@ -773,7 +766,7 @@ export function collectInventory(status, { includePrivate = false, local = false
     sessions: local ? collectSessions() : null,
     worktrees: local ? collectWorktrees(root) : null,
     jobs: local ? collectHerdrJobs() : null,
-    rankedRepos: ranking ? JSON.parse(ranking).tiers.flatMap((t) => t.repos.map((r) => r.slug)) : [],
+    fleetRepos: repoList(readJson('fleet.json'), readJson('ship-bot/config.example.json')),
   })
   return { ...summarizeInventory(inv, { includePrivate, now, privateReposNotItemised: (status.repos ?? []).filter((r) => r.redacted).length }), planRead: plan !== null }
 }

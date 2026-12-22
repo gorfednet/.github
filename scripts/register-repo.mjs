@@ -58,6 +58,7 @@ import { HOLD_LABEL, READY_LABEL, validateConfig } from '../ship-bot/lib/config.
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const GITHUB_DIR = join(HERE, '..')
+// --priority picks the default terminal space, and the queued job carries it as Herdr's usage limit. It is not an order of work.
 const SPACE_BY_PRIORITY = { 1: 'Infra', 2: '4th Culture', 3: 'Sites', 4: 'Resumes', 5: 'MoonMan', 6: 'BinderCurve' }
 export { ARCHETYPES }
 export const MONITOR_CLASS_NAMES = Object.keys(MONITOR_CLASSES)
@@ -362,9 +363,8 @@ export function main(argv, deps = {}) {
   if (!opts.dryRun && opts.listed) execFileSync(process.execPath, [join(opts.githubDir, 'scripts/write-fleet-md.mjs')], { cwd: opts.githubDir, stdio: 'inherit' })
   if (!opts.opsDir) console.log('register-repo: no --ops-dir, so no Herdr job or space tab was written')
   if (!opts.listed) {
-    console.log(`register-repo: private, so nothing was written to gorfednet/.github, which is public. Leave ${opts.name} out of its fleet.json, FLEET.md, docs/plan-ranking.json and ship-bot tests, and out of its commit messages and pull request bodies`)
+    console.log(`register-repo: private, so nothing was written to gorfednet/.github, which is public. Leave ${opts.name} out of its fleet.json, FLEET.md and ship-bot tests, and out of its commit messages and pull request bodies`)
   } else {
-    console.log(`register-repo: docs/plan-ranking.json must place ${opts.slug} in a tier too (test/planOfRecord.test.mjs fails without it)`)
     console.log(`register-repo: ship-bot's tests pin the repository list on purpose. Add ${opts.name} to the modes in ship-bot/test/config.test.mjs and raise the count in ship-bot/test/support.test.mjs`)
   }
   console.log(`\nFor the session, once ${opts.slug} exists on GitHub (ship-bot needs both labels):`)
