@@ -99,7 +99,7 @@ describe('janitor-branch-delete', () => {
     f.merge(sha)
     const push = () => git(f.site, 'push', '--quiet', 'origin', `${f.branch('tmp', sha)}:refs/heads/feat/moved`)
     expect(f, entry('feat/moved', sha), 'refused', /^moved: origin has/, { beforePush: push })
-    expect(f, entry('feat/moved', sha, WORDS), 'refused', /^moved: origin has/)
+    for (const apply of [true, false]) expect(f, entry('feat/moved', sha, WORDS), 'refused', /^moved: origin has/, { apply })
   })
 
   it('refuses commits that are nowhere else, unless the entry has the dated words for that', () => {
