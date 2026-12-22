@@ -1997,6 +1997,11 @@ describe('private-address: an address on a list no committed file names (plan ro
       const x = guard({ after, env: { PRIVATE_ADDRESSES } })
       assert.equal(x.status, 0, x.out)
       assert.equal(/note: PRIVATE_ADDRESSES is unset or empty/.test(x.out), !PRIVATE_ADDRESSES.includes(':'), x.out)
+      // In CI too it is a plain log line: the secret is optional, and an annotation on every run is noise (row 1.633).
+      const ci = guard({ after, env: { PRIVATE_ADDRESSES, GITHUB_ACTIONS: 'true' } })
+      assert.equal(ci.status, 0, ci.out)
+      assert.equal(/^privacy-guard: note: PRIVATE_ADDRESSES is unset or empty/m.test(ci.out), !PRIVATE_ADDRESSES.includes(':'), ci.out)
+      assert.doesNotMatch(ci.out, /::(notice|warning|error)[^\n]*PRIVATE_ADDRESSES/)
     }
   })
 

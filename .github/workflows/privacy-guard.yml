@@ -21,8 +21,8 @@ name: privacy-guard
 #
 # PRIVATE_ADDRESSES (plan row 1.502) is optional: the salted hashes of mail addresses that may
 # appear in no repository, the same lines as the pre-push hook's local list. The hook is the
-# first stop; this one holds a push made without it. Unset (a fork, a Dependabot run without
-# its own copy), the run says so in a notice and that rule alone doesn't run.
+# first stop; this one would hold a push made without it. It is unset by decision (plan row
+# 1.633): the run says so in its log and that rule alone doesn't run.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
