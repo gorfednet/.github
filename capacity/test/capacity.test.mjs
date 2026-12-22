@@ -7,21 +7,23 @@ import { THRESHOLDS, LIMIT_KEYS, errorRecord, limits, classify, parseTmutil, par
 
 const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
 
-test('headroom: low load, memory, few sessions; slots capped at 3 builders', () => {
-  assert.deepEqual(classify(base), { state: 'headroom', freeSlots: 3 })
-  assert.equal(classify({ ...base, working: 10 }).freeSlots, 2)
-  assert.equal(classify({ ...base, working: 11 }).freeSlots, 1)
+// Compared with THRESHOLDS, never with literals: install.sh runs these first, so a pinned number would make lowering a limit more than 1 line (row 1.587).
+const { maxWorking, maxBuilders } = THRESHOLDS
+test('headroom: low load, memory, few sessions; slots capped at maxBuilders', () => {
+  assert.ok(maxWorking - base.working > maxBuilders, 'the builder cap is what binds here')
+  assert.deepEqual(classify(base), { state: 'headroom', freeSlots: maxBuilders })
+  assert.equal(classify({ ...base, working: maxWorking - 2 }).freeSlots, Math.min(2, maxBuilders))
+  assert.equal(classify({ ...base, working: maxWorking - 1 }).freeSlots, 1)
 })
 test('steady between thresholds', () => {
   assert.equal(classify({ ...base, load1: 8 }).state, 'steady')
-  assert.equal(classify({ ...base, working: 12 }).state, 'steady')
+  assert.equal(classify({ ...base, working: maxWorking }).state, 'steady')
   assert.equal(classify({ ...base, load1: 7 }).state, 'steady') // 0.7 x cores is not headroom
 })
-test('Desk ceiling of 12 working sessions (row 1.291): 11 still has headroom, 12 has none, 5 is no longer a limit', () => {
-  assert.equal(THRESHOLDS.maxWorking, 12)
+test('Desk ceiling of maxWorking sessions (row 1.291): one under still has headroom, at it has none, 5 is no longer a limit', () => {
   assert.equal(classify({ ...base, working: 5 }).state, 'headroom')
-  assert.equal(classify({ ...base, working: 11 }).state, 'headroom')
-  assert.equal(classify({ ...base, working: 12 }).state, 'steady')
+  assert.equal(classify({ ...base, working: maxWorking - 1 }).state, 'headroom')
+  assert.equal(classify({ ...base, working: maxWorking }).state, 'steady')
 })
 test('hold on load over cores or under 4 GB', () => {
   assert.equal(classify({ ...base, load1: 10.5 }).state, 'hold')
@@ -66,7 +68,7 @@ function harness(prevState, inputs) {
 test('pushes on a state change only', async () => {
   const h = harness('steady', base)
   await run(h.deps)
-  assert.deepEqual(h.pushes, ['headroom for 3, 3 queued'])
+  assert.deepEqual(h.pushes, [`headroom for ${maxBuilders}, 3 queued`])
   assert.equal(h.written.state, 'headroom')
   const same = harness('headroom', base)
   await run(same.deps)
@@ -118,10 +120,10 @@ test('unknown session count never reports headroom', () => {
 // A backup's disk waits inflate the load average (16 November 2026: load 25 to 38 on 10 cores, CPU 56% idle).
 const backingUp = { ...base, load1: 30, backup: 'Time Machine', idlePct: 56, freeGb: 35 }
 test('backup, high load, idle CPU: headroom (load is ignored)', () => {
-  assert.deepEqual(classify(backingUp), { state: 'headroom', freeSlots: 3 })
+  assert.deepEqual(classify(backingUp), { state: 'headroom', freeSlots: maxBuilders })
   assert.equal(classify({ ...backingUp, backup: 'Backblaze' }).state, 'headroom')
   assert.equal(classify({ ...backingUp, idlePct: 40 }).state, 'headroom') // 40% is the floor, as in builder-ok
-  assert.equal(classify({ ...backingUp, working: 12 }).state, 'steady') // slots still cap it
+  assert.equal(classify({ ...backingUp, working: maxWorking }).state, 'steady') // slots still cap it
   assert.equal(classify({ ...backingUp, working: null }).state, 'steady')
 })
 test('backup, busy CPU or low memory: hold', () => {
@@ -190,11 +192,11 @@ test('Herdr working: Claude Code terminals with status working; unreadable is un
 })
 test('working total adds Herdr to the app count; either unknown is unknown', () => {
   assert.equal(addWorking(1, 7), 8)
-  assert.equal(classify({ ...base, working: addWorking(1, 7) }).state, 'headroom') // 8 working: 4 slots, capped at 3
+  assert.equal(classify({ ...base, working: addWorking(1, maxWorking - 2) }).state, 'headroom') // one under the ceiling
   assert.equal(addWorking(0, 0), 0)
   assert.equal(addWorking(null, 3), null)
   assert.equal(addWorking(3, null), null)
-  assert.equal(classify({ ...base, working: addWorking(1, 11) }).state, 'steady') // 12 working: no slots
+  assert.equal(classify({ ...base, working: addWorking(1, maxWorking - 1) }).state, 'steady') // at the ceiling: no slots
 })
 test('detectBackup: Time Machine, then Backblaze; any failed probe is not a backup', () => {
   const run = (tm, bz) => detectBackup((cmd) => {

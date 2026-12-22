@@ -102,9 +102,13 @@ const rememberedReadings = (prev) => [prev?.weeklyUsageLast, { pct: prev?.weekly
 
 // Row 1.291 (5 December 2026): maxWorking 5 to 12 matches Desk's ceiling of 12 (brief.md); in 48 h of readings it never passed 4, so 5 was never the limit.
 // maxBuilders 2 to 3 matches Desk's 3 starts a pass: it was the limit that bound (freeSlots 2 in 109 of 189 samples).
+// Row 1.587 (21 December 2026), to get more done while nobody is at the Mac: maxBuilders and perPassStarts 3 to 6, maxWorking 12 to 16.
+// Evidence, 18:35 ET with 7 working: load 4.8 on 10 cores, CPU 83% idle, no swap, 44 Claude processes
+// using 13.6 GB of 64 GB; maxBuilders was the limit that bound. atMacCeiling stays 10: the dispatcher and Desk stop there while he is at the Mac.
+// Bring them back down (this one line) on repeated `hold` readings, swap in use, or sessions queueing for the local gate lock; nothing here reads the last 2.
 // Row 1.355: Desk's token points live here too. deskRotateTokens is where Desk rotates on a turn of any kind, deskLeavingTokens where it
 // rotates on a "leaving the Mac" turn, deskHoldTokens where context-cap.py holds its new work. A change to any of them is this one line.
-export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 12, maxBuilders: 3, atMacCeiling: 10, perPassStarts: 3, deskRotateTokens: 220_000, deskLeavingTokens: 210_000, deskHoldTokens: 300_000, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
+export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 16, maxBuilders: 6, atMacCeiling: 10, perPassStarts: 6, deskRotateTokens: 220_000, deskLeavingTokens: 210_000, deskHoldTokens: 300_000, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
 
 /**
  * Row 1.300: Desk's ceilings live here once and ship in capacity.json as `limits`. maxWorking is the ceiling with the owner away,
