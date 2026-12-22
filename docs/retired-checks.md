@@ -4,6 +4,16 @@ A check taken out on purpose is a recorded decision, not a weakening
 (`~/.claude/rules/shipping.md`, "When CI is red"). Each entry says what the
 check caught, why it went, and what still catches that class. Newest first.
 
+## 2026-12-21: a failed Dependabot updater run no longer makes `main` red (plan row 1.601)
+
+**Two scheduled reports narrowed.** `fleet-status` leaves GitHub's own updater runs (event `dynamic`, path `dynamic/dependabot/dependabot-updates`) out of `mainRed`, and `fleet-report` lists that workflow under "Not judged". Every other run on `main` still counts, a repository workflow named "Dependabot Updates" included.
+
+**What it caught:** an updater job that failed, usually on upstream dependency state, filed by GitHub under the head of `main`.
+
+**Why it went:** it called `main` red on 21 December 2026 with every check of the commit green.
+
+**What catches that class now:** the "Dependency updates failing" line in `STATUS.md`, with the count and the repositories for the last 7 days.
+
 ## 2026-12-11: one roll-up exempt from "no hosted job for a private caller" (plan row 1.389)
 
 **One guarantee narrowed.** `browser-compat.yml`'s `compat-success` job runs on `ubuntu-latest` for private callers too. Every other job in the shared workflows still has to carry the pool expression. `test/orgWorkflows.test.mjs` exempts this one job by name, and only while it has `permissions: {}`, a timeout of 5 minutes or less, no checkout, no secret and no caller command.

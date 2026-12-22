@@ -685,7 +685,7 @@ describe('hygiene rows', () => {
 describe('a failed Dependabot updater run (plan row 1.601)', () => {
   const RUNS = JSON.parse(readFileSync(new URL('./fixtures/updater-failed-runs.json', import.meta.url), 'utf8'))
   const UPDATER = { id: 12, name: 'Dependabot Updates', path: 'dynamic/dependabot/dependabot-updates', state: 'active' }
-  const collect = (visibility, runs = RUNS, { onHead = runs, workflows = [UPDATER], calls = [] } = {}) => collectRepo('gorfednet/sample-app', new Date('2026-12-22T12:00:00Z'), {
+  const collect = (visibility, runs = RUNS, { onHead = runs, workflows = [UPDATER], calls = [], updaterError = null } = {}) => collectRepo('gorfednet/sample-app', new Date('2026-12-22T12:00:00Z'), {
     log: () => {},
     json: (args) => {
       const path = args[0] === 'pr' ? 'pr list' : args[args.length - 1]
@@ -695,6 +695,7 @@ describe('a failed Dependabot updater run (plan row 1.601)', () => {
       if (path.includes('/branches')) return [[{ name: 'main' }]]
       if (path.includes('/contents/') || path.includes('/releases/')) throw Object.assign(new Error('HTTP 404'), { stderr: 'HTTP 404' })
       if (path.endsWith('/workflows?per_page=100')) return { workflows }
+      if (updaterError && path.includes('/workflows/12/runs?')) throw new Error(updaterError)
       if (path.includes('/workflows/12/runs?created=%3E%3D2026-12-15&')) return [{ workflow_runs: runs.filter((r) => r.workflow_id === 12) }]
       if (path.includes('/commits/main')) return { sha: 'abc' }
       if (path.includes('/dependabot/alerts')) return [[]]
@@ -730,6 +731,15 @@ describe('a failed Dependabot updater run (plan row 1.601)', () => {
     const row = await collect('public', RUNS, { onHead: RUNS.filter((r) => r.event === 'push') })
     assert.equal(row.mainRed, false)
     assert.equal(row.updaterFailed, 1)
+  })
+  it('a failed read of the updater runs is "not read" and keeps the red main; a rate limit still fails the row', async () => {
+    const red = RUNS.map((r) => (r.event === 'push' ? { ...r, conclusion: 'failure' } : r))
+    const row = await collect('private', red, { updaterError: 'gh: secret detail (HTTP 502)' })
+    assert.equal(row.mainRed, true)
+    assert.ok(!('updaterFailed' in row))
+    assert.deepEqual(validate(statusOf(row), schema), [])
+    assert.match(render(statusOf(row)), /^Dependency updates failing: not measured\.$/m)
+    assert.equal((await collect('private', red, { updaterError: 'API rate limit exceeded (HTTP 403)' })).unavailable, 'GitHub rate limit exceeded')
   })
   it('costs no request in a repository with no updater', async () => {
     const calls = []

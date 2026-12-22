@@ -550,13 +550,22 @@ export const UPDATER_DAYS = 7
 
 /**
  * Failed updater jobs in the last UPDATER_DAYS, whatever head they were filed under: read from main's current head they
- * would vanish at the next merge. One request, and none for a repository GitHub lists no updater for.
+ * would vanish at the next merge. One request, and none for a repository GitHub lists no updater for. Null (not read,
+ * never 0) when the read fails, so it can't cost the row its `mainRed`; a rate limit still throws, as in readFace.
  */
-export function readUpdaterFailures(slug, workflows, now, json) {
+export function readUpdaterFailures(slug, workflows, now, json, log = console.error) {
   const updater = workflows.find((w) => w.path === UPDATER_PATH)
   if (!updater) return 0
   const since = new Date(now - UPDATER_DAYS * DAY).toISOString().slice(0, 10)
-  return updaterFailures(json(['api', '--paginate', '--slurp', `repos/${slug}/actions/workflows/${updater.id}/runs?created=%3E%3D${since}&per_page=100`]).flatMap((pg) => pg.workflow_runs ?? []))
+  try {
+    return updaterFailures(json(['api', '--paginate', '--slurp', `repos/${slug}/actions/workflows/${updater.id}/runs?created=%3E%3D${since}&per_page=100`]).flatMap((pg) => pg.workflow_runs ?? []))
+  } catch (cause) {
+    const text = String(cause.stderr || cause.message)
+    if (/rate limit/i.test(text)) throw cause
+    // The status only: the workflow log is public and the repository may not be.
+    log(`::warning::fleet-status could not read Dependabot updater runs for ${slug}: ${/HTTP \d{3}/.exec(text)?.[0] ?? 'read failed'}`)
+    return null
+  }
 }
 
 /** CI state of a commit from the Actions and commit-status REST endpoints (no Checks permission needed). */
@@ -637,6 +646,7 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
   }
   const mainSha = json(['api', `repos/${slug}/commits/${base}`]).sha
   const mainRed = ciForCommit(slug, mainSha, json) === 'red'
+  const updaterFailed = readUpdaterFailures(slug, workflows, now, json, log)
   const alerts = readAlerts(slug, now, json, log, isPrivate && !includePrivate)
   const full = {
     slug,
@@ -655,8 +665,8 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     mainSha,
     incidents7d: incidents,
     dependabotRed: dependabotRed(openPrs),
-    // Never part of mainRed.
-    updaterFailed: readUpdaterFailures(slug, workflows, now, json),
+    // Never part of mainRed. Absent when it could not be read.
+    ...(updaterFailed === null ? {} : { updaterFailed }),
     kitVersion,
     kitPin,
     // Additive: set only when GitHub says archived. The kit check ignores such a row (plan row 1.198).
