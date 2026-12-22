@@ -1,10 +1,12 @@
 // scripts/ci-tool-tests.sh (plan row 1.217): each way it must fail, with the near-miss beside it.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync, readFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const script = new URL('../scripts/ci-tool-tests.sh', import.meta.url).pathname
 const example = JSON.parse(readFileSync(new URL('../ship-bot/config.example.json', import.meta.url), 'utf8'))
@@ -86,6 +88,138 @@ test('a missing summary fails closed', () => {
   const r = spawnSync('bash', [script, suite({ pass: 5 }), '5', '0'], { encoding: 'utf8', env: { ...env, PATH: `${bin}:${process.env.PATH}` } })
   assert.equal(r.status, 1)
   assert.match(r.stderr, /TAP summary is missing a count/)
+})
+
+// Plan row 1.645: each file in its own process, no report read from a pipe, one limit a file.
+
+/** A suite dir holding exactly these files. */
+function suiteOf(files) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tool-tests-')))
+  mkdirSync(join(dir, 'test'))
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, 'test', name), body)
+  return dir
+}
+const passing = (n, skipped = 0) =>
+  [`import test from 'node:test'`, ...Array.from({ length: n + skipped }, (_, i) => `test('t${i}', { skip: ${i >= n} }, () => {})`)].join('\n')
+/** A file that writes its own pid and those of 2 children, one in a process group of its own, then never ends. */
+const endless = (pidFile) => `import { spawn } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+const kid = (detached) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached, stdio: 'ignore' }).pid
+writeFileSync(${JSON.stringify(pidFile)}, [process.pid, kid(false), kid(true)].join(' '))
+for (;;) {}
+`
+const pidsIn = (file) => readFileSync(file, 'utf8').split(' ').map(Number)
+const running = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+/** With the limit or the stop broken the endless file would run on, so each test ends what it started. */
+const endAfter = (t, pidFile) => t.after(() => {
+  for (const pid of existsSync(pidFile) ? pidsIn(pidFile) : []) if (running(pid)) process.kill(pid, 'SIGKILL')
+})
+/** The pids still there after up to 5 s: a killed process stays listed until its new parent reaps it. */
+async function leftOf(pids) {
+  let left = pids
+  for (const until = Date.now() + 5000; left.length > 0 && Date.now() < until; await delay(50)) left = left.filter(running)
+  return left
+}
+
+test('a file that never ends is killed with its children and named, and the other files still count', async (t) => {
+  const pidFile = join(realpathSync(mkdtempSync(join(tmpdir(), 'tool-tests-pids-'))), 'pids')
+  endAfter(t, pidFile)
+  const dir = suiteOf({ 'a.test.mjs': passing(2), 'b.test.mjs': endless(pidFile), 'c.test.mjs': passing(3) })
+  const r = spawnSync('bash', [script, dir, '5', '0'], { encoding: 'utf8', env: { ...env, CI_TOOL_TESTS_FILE_LIMIT: '3' }, timeout: 60_000, killSignal: 'SIGKILL' })
+  assert.equal(r.status, 1, r.stderr)
+  assert.match(r.stderr, /b\.test\.mjs was still running at its limit of 3 s, so it was killed/)
+  assert.doesNotMatch(r.stderr, /[ac]\.test\.mjs was still running/)
+  assert.match(r.stdout, /3 files, 5 passed, 0 failed/)
+  const pids = pidsIn(pidFile)
+  assert.equal(pids.length, 3)
+  assert.deepEqual(await leftOf(pids), [], 'a process outlived the limit')
+})
+
+test('near-miss: a file that takes a while but ends inside the limit passes', () => {
+  const slow = `import test from 'node:test'\ntest('slow', () => new Promise((done) => setTimeout(done, 1500)))\n`
+  const r = spawnSync('bash', [script, suiteOf({ 'a.test.mjs': slow }), '1', '0'], { encoding: 'utf8', env: { ...env, CI_TOOL_TESTS_FILE_LIMIT: '30' } })
+  assert.equal(r.status, 0, r.stderr)
+})
+
+test('a run that is stopped takes its files with it', async (t) => {
+  const pidFile = join(realpathSync(mkdtempSync(join(tmpdir(), 'tool-tests-pids-'))), 'pids')
+  endAfter(t, pidFile)
+  const child = spawn('bash', [script, suiteOf({ 'a.test.mjs': endless(pidFile) }), '1', '0'], { env, stdio: 'ignore' })
+  const ended = once(child, 'exit')
+  for (const until = Date.now() + 20_000; !existsSync(pidFile) || readFileSync(pidFile, 'utf8') === ''; await delay(50)) assert.ok(Date.now() < until, 'the file never started')
+  child.kill('SIGTERM')
+  const [code] = await ended
+  assert.equal(code, 143)
+  assert.deepEqual(await leftOf(pidsIn(pidFile)), [], 'a process outlived the run')
+})
+
+test('counts are added up over every file', () => {
+  const dir = suiteOf({ 'a.test.mjs': passing(2, 1), 'b.test.mjs': passing(3), 'c.test.mjs': passing(4, 2) })
+  const r = run(dir, 9, 3)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /3 files, 9 passed, 0 failed, 3 skipped, 0 cancelled, 0 todo/)
+  assert.match(run(dir, 10, 3).stderr, /only 9 passed, at least 10 expected/)
+  assert.match(run(dir, 9, 2).stderr, /3 skipped, exactly 2 expected/)
+})
+
+test('failures are added up over every file, each file named', () => {
+  const failing = `import test from 'node:test'\ntest('f', () => { throw new Error('planted') })\n`
+  const r = run(suiteOf({ 'a.test.mjs': failing, 'b.test.mjs': passing(3), 'c.test.mjs': failing }), 3, 0)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /2 tests failed/)
+  assert.match(r.stderr, /a\.test\.mjs: node --test exited 1/)
+  assert.match(r.stderr, /c\.test\.mjs: node --test exited 1/)
+  assert.match(r.stderr, /planted/)
+})
+
+test('one file with no summary fails the suite by name, though it exits 0 and the floor is met', () => {
+  const quits = `import test from 'node:test'\ntest('q', () => process.exit(0))\ntest('never', () => {})\n`
+  const r = run(suiteOf({ 'a.test.mjs': passing(5), 'b.test.mjs': quits }), 5, 0)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /b\.test\.mjs: the TAP summary is missing a count.*\(exit 0\)/)
+  assert.doesNotMatch(r.stderr, /a\.test\.mjs/)
+})
+
+test('one file that runs no test fails the suite by name, though Node counts it as 1 passing', () => {
+  for (const body of ['export {}\n', `import { describe } from 'node:test'\ndescribe('d', () => {})\n`]) {
+    const r = run(suiteOf({ 'a.test.mjs': passing(5), 'b.test.mjs': body }), 5, 0)
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /b\.test\.mjs ran no test/)
+    assert.doesNotMatch(r.stderr, /a\.test\.mjs/)
+  }
+})
+
+test('near-miss: a file with 1 real test is not taken for an empty one', () => {
+  assert.equal(run(suiteOf({ 'a.test.mjs': passing(1) }), 1, 0).status, 0)
+})
+
+test('a test that prints a summary of its own is not counted', () => {
+  const prints = `import test from 'node:test'\ntest('p', () => {})\nprocess.on('exit', () => console.log('# pass 999'))\n`
+  assert.match(run(suiteOf({ 'a.test.mjs': prints }), 2, 0).stderr, /only 1 passed, at least 2 expected/)
+})
+
+test('a Node that does not take the isolation flag is refused before any file runs', () => {
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), 'tool-tests-bin-')))
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\ncase "$*" in --version) echo v20.0.0;; *isolation*) exit 9;; esac\n')
+  chmodSync(join(bin, 'node'), 0o755)
+  const r = spawnSync('bash', [script, suite({ pass: 5 }), '5', '0'], { encoding: 'utf8', env: { ...env, PATH: `${bin}:${process.env.PATH}` } })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /Node v20\.0\.0 does not take --experimental-test-isolation=none/)
+})
+
+test('the limit can be shortened for a test, never raised or switched off', () => {
+  for (const limit of ['0', '-1', 'none', '99999', '1.5']) {
+    const r = spawnSync('bash', [script, suite({ pass: 1 }), '1', '0'], { encoding: 'utf8', env: { ...env, CI_TOOL_TESTS_FILE_LIMIT: limit } })
+    assert.equal(r.status, 2, limit)
+    assert.match(r.stderr, /CI_TOOL_TESTS_FILE_LIMIT must be 1 to/)
+  }
 })
 
 test('the ship-bot row expects tool-tests (a head whose workflow never starts is blocked) and keeps the trailers gate', () => {

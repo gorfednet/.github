@@ -7,6 +7,9 @@ name: tool-tests
 #
 # Hosted, like verification-kit.yml: this repository is public, and the pool refuses public repositories.
 #
+# Each test file runs in its own process with a time limit, so a file that hangs is named instead of using up
+# the job's limit, and no report crosses the pipe Node 22 can hang on (row 1.645).
+#
 # Floors come from the runner's own TAP summary (scripts/ci-tool-tests.sh), set at the
 # count the Linux runner reports (row 1.568), so a dropped test is red and the change that drops it moves the floor. The macOS-only tests skip by name inside their test files; the exact
 # skip count is asserted, so a test that starts or stops skipping fails here.
