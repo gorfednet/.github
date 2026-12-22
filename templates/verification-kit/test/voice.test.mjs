@@ -35,7 +35,7 @@ describe('check-voice phrase rules', () => {
     ['4', 'Every door leads to checkout.', 'The Doorbell page lists 12 models.'],
     ['6', 'The design delivers value.', 'The courier delivers a parcel by 10:00.'],
     ['6', 'The filter sits above the grid.', 'The filter is above the grid.'],
-    ['8', 'A seamless checkout.', 'Checkout takes 4 steps.'],
+    ['8', 'A seamless checkout.', 'Checkout takes four steps.'],
     ['9', "It's worth noting that search fails.", 'Search fails on 3 of 5 queries.'],
     ['9', 'Ultimately, the menu hides prices.', 'The menu hides prices.'],
   ]
@@ -690,5 +690,71 @@ describe('check-voice register (warnings, 17 November 2026)', () => {
     const r = run(dir, ['a.md'])
     assert.equal(r.status, 0, r.stdout + r.stderr)
     assert.match(r.stdout, /a\.md:L3: warning rule i-run "3 sentences in a row open with "I""/)
+  })
+})
+
+describe('check-voice numbers (warning, Canadian Press)', () => {
+  const numbers = (text, kind = 'text') => rules(text, kind).filter((r) => r.startsWith('numbers:'))
+
+  for (const [text, hit] of [
+    ['A summary is 2 sentences long.', '2 sentences'],
+    ['I spent 9 months at the agency.', '9 months'],
+    ['There are 2 patent filings at TD.', '2 patent filings'],
+    ['At most 1 comma per sentence.', '1 comma'],
+    ['4 of the work, then 3 years running.', '3 years'],
+  ])
+    it(`warns on "${text}"`, () => assert.deepEqual(numbers(text), [`numbers:${hit}`]))
+
+  for (const text of [
+    'A summary is two sentences long.',
+    'The team has 12 designers and 51 clients.',
+    'Lists use 1 and 2 clients as samples.',
+    'The path is 0→1 product definition work.',
+    'Read 5 Toronto Apps You Should Be Using.',
+    'It ran for 5 million people last year.',
+    'The demo is at 5 pm release time.',
+    'Stage 3 findings are in the report.',
+    'The fault is on 3 of the 7 options.',
+    'Compare figure A-5 the paragraphs below.',
+    'Under Exhibit 5 the pages differ.',
+    'The offer is $5 products and CA$3 items today.',
+    'Version 2.3 pages load in 4 ms steps.',
+    'Read step 3 rules on page 2 products.',
+    'It shipped on 7 November years ago.',
+    'The index covers 3 to 12 pages.',
+    'The fault is on 3 of the 12 pages.',
+    'Built for kids 5 years old and up.',
+    'It was a 5-year contract for clients.',
+    'The grid draws 3 px lines around it.',
+    'The link "2 pages" opens a 404.',
+  ])
+    it(`near miss: "${text}"`, () => assert.deepEqual(numbers(text), []))
+
+  it('reads summaries, from four words up', () => {
+    assert.deepEqual(numbers('It covers 3 pages.', 'summary'), ['numbers:3 pages'])
+    assert.deepEqual(numbers('Covers 3 pages.'), [])
+  })
+
+  it('a count spelled out exempts rules 1 and colon like a digit does', () => {
+    assert.ok(!rules('Three pages fail badly. The checkout is one of them.', 'summary').some((r) => r.startsWith('1:')))
+    assert.ok(rules('Every page fails badly. The checkout is slow.', 'summary').some((r) => r.startsWith('1:')))
+    assert.ok(!rules('Three causes: The form drops every value on reload.').some((r) => r.startsWith('colon:')))
+  })
+
+  it('"one" as a pronoun or determiner exempts nothing', () => {
+    assert.ok(rules('One thing: The form drops every value on reload.').some((r) => r.startsWith('colon:')))
+    assert.ok(rules('No one builds this. The checkout still breaks.', 'summary').some((r) => r.startsWith('1:')))
+  })
+
+  it('skips headings, labels and short cells, and never fails the run', () => {
+    assert.deepEqual(numbers('All 3 sites in one place', 'heading'), [])
+    assert.deepEqual(numbers('See all 3 sites now', 'label'), [])
+    assert.deepEqual(numbers('3 pages'), [])
+    const table = '| Warning | Fires when |\n|---|---|\n| lead | A run of 3 sentences here. |\n'
+    assert.deepEqual(checkFile('t.md', table).hits.filter((h) => h.rule === 'numbers'), [])
+    const dir = project({ 'a.html': '<p>The audit covers 3 pages today.</p>' })
+    const out = run(dir, ['a.html'])
+    assert.equal(out.status, 0, out.stderr)
+    assert.match(out.stdout, /warning rule numbers "3 pages"/)
   })
 })

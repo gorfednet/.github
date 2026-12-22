@@ -583,7 +583,7 @@
       "evidence": "Reviewer reads code only; frontend-design calibration list names the tells. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: main session writes checklist; runner wires. Re-dated 2026-12-18: still open on main 388c249d: the kit bin has no check-design-tells and no design-reviewer agent is defined in this repository.",
       "created": "2026-11-12",
       "updated": "2026-12-21",
-      "note": "Declined 2026-12-21 (plan row 1.488), both halves. check-design-tells: no incident file or backlog names a defect it would have caught. The one design complaint on record (4thcltr.com flagship-design-backlogged, a stock near-black default) it misses, while it flags about 180 places on 6 live, approved sites, nearly all of them tracked uppercase labels. design-reviewer: every visible layout or UI change already gets an Opus read of before and after screenshots at 3 widths before its label (owner rule, 2026-12-04), so a second agent would repeat it. The old build is on branch worktree-valiant-nibbling-pike."
+      "note": "Declined 2026-12-21 (plan row 1.488), both halves. check-design-tells: no incident file or backlog names a defect it would have caught. The one design complaint on record (4thcltr.com flagship-design-backlogged, a stock near-black default) it misses, while it flags about 180 places on six live, approved sites, nearly all of them tracked uppercase labels. design-reviewer: every visible layout or UI change already gets an Opus read of before and after screenshots at three widths before its label (owner rule, 2026-12-04), so a second agent would repeat it. The old build is on branch worktree-valiant-nibbling-pike."
     },
     {
       "id": "assess-1112-b4-heroes-are-text-on-flat-background",
@@ -628,7 +628,7 @@
       "evidence": "Incident pattern 5, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: runner; main session writes near-miss case.",
       "created": "2026-11-12",
       "updated": "2026-12-21",
-      "note": "check-test-clock declined 2026-12-21 (plan row 1.488). Run on the test files as they were before 5 real clock failures (BinderCurve 66ace505, 06b32927, 1a4c3c44 and f04adce5, MoonMan PR 321), it catches none. In four the source read the clock and the test file never did. It flags the fifth, 06b32927, only for four new Date() stubs that had no part in the failure, which was a fixed event date passing. A narrower rule, a still-future date in a test that pins no clock, would have caught the 20 November red main, but it flags 45 test files in 9 of 12 repositories today, and most of them pass the date in as input or use one years away. check-fail-closed, the other half, landed in kit 0.91.2 under the same row. The old build is on branch worktree-stateless-exploring-gem."
+      "note": "check-test-clock declined 2026-12-21 (plan row 1.488). Run on the test files as they were before five real clock failures (BinderCurve 66ace505, 06b32927, 1a4c3c44 and f04adce5, MoonMan PR 321), it catches none. In four the source read the clock and the test file never did. It flags the fifth, 06b32927, only for four new Date() stubs that had no part in the failure, which was a fixed event date passing. A narrower rule, a still-future date in a test that pins no clock, would have caught the 20 November red main, but it flags 45 test files in nine of 12 repositories today, and most of them pass the date in as input or use one years away. check-fail-closed, the other half, landed in kit 0.92.1 under the same row. The old build is on branch worktree-stateless-exploring-gem."
     },
     {
       "id": "assess-1112-c3-five-projects-no-executed-floor-and-no-device-proof",
@@ -842,7 +842,7 @@
       "status": "confirmed-bug",
       "assignee": "main-model",
       "userSymptom": "With the variable unset their CI runs on billed hosted runners and nothing goes red, as MoonMan's was found doing on 6 October 2026.",
-      "evidence": "check-fail-closed on both main branches, 2026-12-21: 53 lines in BinderCurve's workflows and 1 in MoonMan (visual-baselines.yml:54). Neither calls the shared gate, so the check does not reach them.",
+      "evidence": "check-fail-closed on both main branches, 2026-12-21: 53 lines in BinderCurve's workflows and one in MoonMan (visual-baselines.yml:54). Neither calls the shared gate, so the check does not reach them.",
       "note": "Drop the fallback in each, then run the kit's check-fail-closed in that repository's own CI. BinderCurve chose the fallback on 12 October 2026; the owner's rule of 20 November (no hosted fallback) is later.",
       "reviewBy": "2027-01-31",
       "created": "2026-12-21",
