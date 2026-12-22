@@ -36,7 +36,7 @@ const tmp = (prefix) => {
 }
 process.on('exit', () => cleanups.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
-const envOf = (w) => ({ ...process.env, HOME: w.dir, GIT_CONFIG_GLOBAL: w.cfg, GIT_CONFIG_SYSTEM: '/dev/null', GIT_TERMINAL_PROMPT: '0', PATH: `${w.bin}:${process.env.PATH}`, GITHUB_ACTIONS: '', NODE_BIN: process.execPath })
+const envOf = (w) => ({ ...process.env, HOME: w.dir, GIT_CONFIG_GLOBAL: w.cfg, GIT_CONFIG_SYSTEM: '/dev/null', GIT_TERMINAL_PROMPT: '0', PATH: `${w.bin}:${process.env.PATH}`, GITHUB_ACTIONS: '', NODE_BIN: process.execPath, AUDIT_ROOT: join(w.dir, 'none'), GIT_AUTHOR_EMAIL: undefined, GIT_COMMITTER_EMAIL: undefined, EMAIL: undefined })
 
 function git(cwd, w, ...args) {
   return spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', env: envOf(w) })
@@ -1110,12 +1110,24 @@ describe('the private address list: what may go on it, and how it is emptied (pl
     return push(r, 'origin', 'feature')
   }
 
+  /** One commit whose committer alone is the signer. */
+  const commitOnly = (r) => {
+    const x = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: r.dir, encoding: 'utf8', env: { ...envOf(r.w), GIT_COMMITTER_EMAIL: SIGNER } })
+    assert.equal(x.status, 0, x.stderr)
+    assert.equal(ok(r.dir, r.w, 'log', '-1', '--format=%ae %ce').trim(), `t@example.test ${SIGNER}`)
+  }
+
   const signedBy = {
     'the global git config': (w) => setGlobal(w, 'user.email', SIGNER),
     'the global git config, in another case': (w) => setGlobal(w, 'user.email', SIGNER.toUpperCase()),
     'the global git config, with a +tag the list would match': (w) => setGlobal(w, 'user.email', SIGNER.replace('@', '+git@')),
     'a global author.email': (w) => setGlobal(w, 'author.email', SIGNER),
     "a clone's own config": (w) => ok(repo(w).dir, w, 'config', 'user.email', SIGNER),
+    'a global committer.email': (w) => setGlobal(w, 'committer.email', SIGNER),
+    'a file the global git config includes': (w) => {
+      writeFileSync(join(w.dir, 'more'), `[user]\n\temail = ${SIGNER}\n`)
+      setGlobal(w, 'include.path', join(w.dir, 'more'))
+    },
     'an author on the default branch': (w) => {
       const r = repo(w)
       ok(r.dir, w, 'checkout', '-q', 'main')
@@ -1124,9 +1136,15 @@ describe('the private address list: what may go on it, and how it is emptied (pl
     },
     'a committer on a default branch that is not main': (w) => {
       const r = repo(w)
-      ok(r.dir, w, '-c', `user.email=${SIGNER}`, 'commit', '-q', '--allow-empty', '-m', 'x')
+      commitOnly(r)
       ok(r.dir, w, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD')
       ok(r.dir, w, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
+    },
+    'a committer on master, while origin/HEAD still names an older branch': (w) => {
+      const r = repo(w)
+      ok(r.dir, w, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+      commitOnly(r)
+      ok(r.dir, w, 'update-ref', 'refs/remotes/origin/master', 'HEAD')
     },
   }
   for (const [where, sign] of Object.entries(signedBy)) {
@@ -1136,7 +1154,7 @@ describe('the private address list: what may go on it, and how it is emptied (pl
       const before = state(w)
       const r = add(w, SIGNER)
       assert.equal(r.status, 1, r.stdout)
-      assert.match(r.stderr, /that address signs commits, so listing it would refuse every push\. Nothing was added/)
+      assert.match(r.stderr, /that address signs commits here, or has on a default branch, .* Nothing was added/)
       assert.match(r.stderr, /The list is for an address that may appear in no repository, never the one that signs commits/)
       assert.ok(!`${r.stdout}${r.stderr}`.toLowerCase().includes(SIGNER.split('@')[0]), 'the address was printed')
       assert.deepEqual(state(w), before)
@@ -1179,11 +1197,50 @@ describe('the private address list: what may go on it, and how it is emptied (pl
     writeFileSync(join(root, 'broken', '.git'), 'gitdir: /nowhere\n')
     const some = add(w, `other.${HIDDEN}`, { AUDIT_ROOT: root })
     assert.equal(some.status, 0, some.stderr)
-    assert.match(some.stdout, /2 clones there could not be read in full/)
+    assert.match(some.stdout, /and 3 clones under .*clones\. 2 of them could not be read in full/)
     writeFileSync(w.cfg, '[broken\n')
     const cannot = add(w, `third.${HIDDEN}`, { AUDIT_ROOT: root })
     assert.equal(cannot.status, 1)
     assert.match(cannot.stderr, /could not read the global git config/)
+  })
+
+  it('two worktrees of one clone with no origin are one clone it could not read, and a missing folder is said', () => {
+    const w = world()
+    const r = repo(w)
+    const root = join(w.dir, 'clones')
+    mkdirSync(root)
+    for (const name of ['one', 'two']) ok(r.dir, w, 'worktree', 'add', '-q', join(root, name), '-b', name)
+    ok(r.dir, w, 'remote', 'remove', 'origin')
+    assert.match(add(w, HIDDEN, { AUDIT_ROOT: root }).stdout, /and 1 clone under .*clones\. 1 of them could not be read in full/)
+    const none = add(w, HIDDEN, { AUDIT_ROOT: join(w.dir, 'nowhere') })
+    assert.equal(none.status, 0, none.stderr)
+    assert.match(none.stdout, /the global git config only: .*nowhere can't be read \(ENOENT\)/)
+  })
+
+  it('reads the environment, not the repository GIT_DIR names, and the folder the installer ran with', () => {
+    const w = world()
+    for (const k of ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL', 'EMAIL']) assert.equal(add(w, SIGNER, { [k]: SIGNER }).status, 1, k)
+    const r = repo(w)
+    const other = repo(w, { slug: PRIVATE })
+    ok(r.dir, w, 'config', 'user.email', SIGNER)
+    assert.equal(add(w, SIGNER, { GIT_DIR: join(other.dir, '.git') }).status, 1)
+    assert.equal(add(w, `x.${SIGNER}`, { AUDIT_ROOT: undefined }).status, 0)
+    reinstall(w) // with AUDIT_ROOT at the world's folder
+    const x = add(w, SIGNER, { AUDIT_ROOT: undefined })
+    assert.equal(x.status, 1, x.stdout)
+  })
+
+  it('a remote named like a command is a push, not a command', () => {
+    const w = world()
+    assert.equal(add(w, HIDDEN).status, 0)
+    const r = repo(w, { slug: PRIVATE, outgoing: { 'a.md': `${HIDDEN}\n` } })
+    const before = state(w)
+    for (const flag of ['--reset', '--none-listed', '--add-address', '--refresh']) {
+      const x = spawnSync(process.execPath, [join(w.hooks, 'public-push-guard.mjs'), flag, `https://github.com/${PRIVATE}.git`], { cwd: r.dir, input: `refs/heads/feature ${ok(r.dir, w, 'rev-parse', 'HEAD').trim()} refs/heads/feature ${'0'.repeat(40)}\n`, encoding: 'utf8', env: envOf(w) })
+      assert.ok(refused(x) && /holds a mail address on the private list/.test(x.stderr), `${flag}: ${x.stdout}${x.stderr}`)
+      assert.match(x.stderr, /never the one that signs commits/)
+      assert.deepEqual(state(w), before)
+    }
   })
 
   it('--none-listed: a push then prints nothing, and adding an address takes the marker away', () => {
@@ -1192,6 +1249,7 @@ describe('the private address list: what may go on it, and how it is emptied (pl
     const r = tool(w, ['--none-listed'])
     assert.equal(r.status, 0, r.stderr)
     assert.match(r.stdout, /0 dropped/)
+    assert.doesNotMatch(r.stdout, /It held addresses before/)
     assert.match(readFileSync(listFile(w), 'utf8'), MARKER)
     assert.equal(lstatSync(listFile(w)).mode & 0o777, 0o600)
     for (const slug of [PUBLIC, PRIVATE]) {
@@ -1230,6 +1288,7 @@ describe('the private address list: what may go on it, and how it is emptied (pl
         const r = tool(w, [flag])
         assert.equal(r.status, 0, `${name}: ${r.stderr}`)
         assert.match(r.stdout, says)
+        assert.match(r.stdout, /It held addresses before\. No push is checked for them now/)
         assert.equal(entries(w), 0)
         assert.equal(MARKER.test(readFileSync(listFile(w), 'utf8')), marked)
         assert.equal(lstatSync(listFile(w)).mode & 0o777, 0o600)

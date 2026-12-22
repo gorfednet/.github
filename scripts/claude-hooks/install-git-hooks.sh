@@ -8,7 +8,7 @@
 # scripts/lib/resolve-node.sh). Every file goes in through a temp file and a rename, so a failed
 # install leaves the hooks that were there.
 set -euo pipefail
-here=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd -P) || here=/
+here=$(CDPATH="" cd -- "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd -P) || here=/
 src=${1:-$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)}
 if [ -z "${1:-}" ] && [ ! -f "$src/scripts/claude-hooks/install-git-hooks.sh" ]; then
   echo "install-git-hooks.sh: this copy is not in a .github checkout. Nothing was installed. Run the one that is:" >&2
@@ -46,12 +46,14 @@ chmod +x "$tmp/hook"
 git -C "$src" show "$rev:scripts/lib/git-net" > "$tmp/git-net"
 chmod +x "$tmp/git-net"
 printf '%s\n' "$NODE_BIN" > "$tmp/node-path"
+# Where --add-address looks for the clones whose commits it compares (row 1.633).
+printf '%s\n' "${AUDIT_ROOT:-$HOME/Developer/gorfednet}" > "$tmp/audit-root"
 # The private address list (row 1.502), made once and never overwritten: the installed guard refuses every push without it.
 if [ ! -e "$dest/private-addresses.txt" ]; then
   (umask 077 && echo '# Mail addresses that may appear in no repository, as salted hashes. Never the address that signs commits.' > "$tmp/private-addresses.txt")
   mv -f "$tmp/private-addresses.txt" "$dest/private-addresses.txt"
 fi
-for f in public-push-guard.mjs privacy-guard.mjs fleet.json hook git-net node-path; do
+for f in public-push-guard.mjs privacy-guard.mjs fleet.json hook git-net node-path audit-root; do
   mv -f "$tmp/$f" "$dest/$f"
 done
 # Every client and receive-side hook name is linked: a global core.hooksPath hides every repository's .git/hooks, so a
