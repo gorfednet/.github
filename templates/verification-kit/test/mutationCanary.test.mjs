@@ -145,7 +145,9 @@ describe('mutation-canary', () => {
     /** So a runner that fails to end them doesn't leave them behind the test. */
     const sweep = (dir) => {
       if (!existsSync(join(dir, 'pids'))) return
-      for (const pid of pidsIn(dir).filter(alive)) process.kill(pid, 'SIGKILL')
+      for (const pid of pidsIn(dir)) {
+        if (alive(pid)) try { process.kill(pid, 'SIGKILL') } catch { /* it ended in between */ }
+      }
     }
 
     it('fails a canary that hangs, by name, leaves no process, restores the file and goes on', () => {
@@ -228,15 +230,16 @@ describe('mutation-canary', () => {
       runner.stdout.on('data', (chunk) => { stdout += chunk })
       const ended = new Promise((resolve) => runner.once('exit', (code, signal) => resolve(signal ?? code)))
       const started = () => existsSync(join(dir, 'pids')) && pidsIn(dir).length === 4
-      for (let i = 0; i < 200 && !started(); i += 1) await new Promise((r) => setTimeout(r, 50))
-      assert.ok(started(), 'the hanging command never started')
       try {
+        for (let i = 0; i < 200 && !started(); i += 1) await new Promise((r) => setTimeout(r, 50))
+        assert.ok(started(), 'the hanging command never started')
         runner.kill('SIGTERM')
         assert.equal(await ended, 'SIGTERM')
         assert.deepEqual(pidsIn(dir).filter(alive), [])
         assert.doesNotMatch(stdout, /never-reached/)
         assertRestored(dir)
       } finally {
+        runner.kill('SIGKILL') // does nothing once it has ended
         sweep(dir)
       }
     })

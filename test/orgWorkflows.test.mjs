@@ -844,16 +844,6 @@ describe('production-healthcheck workflow', () => {
     assert.match(text, /executed no specs|assert-tests-executed\.mjs/)
   })
 
-  /**
-   * The floor on this repository's own suite was unguarded, which is why it
-   * stayed at 50 while the suite grew to 292 — nothing compared the two, so the
-   * number kept reading as a gate long after it had stopped being one. It would
-   * have passed with five of sixteen test files deleted.
-   *
-   * Guarded here the same way the consumer gate's floor is guarded, and stated as
-   * a lower bound on the floor rather than an exact value so raising it stays
-   * easy and lowering it has to come past this assertion.
-   */
   // Row 1.632. A Node that refuses the flag exits before any test runs, and a
   // canary reads that exit as "caught".
   it('runs on a Node that takes the flag the whole-file canaries of this suite use', () => {
@@ -866,6 +856,16 @@ describe('production-healthcheck workflow', () => {
     assert.equal(run.status, 0, run.stderr)
   })
 
+  /**
+   * The floor on this repository's own suite was unguarded, which is why it
+   * stayed at 50 while the suite grew to 292 — nothing compared the two, so the
+   * number kept reading as a gate long after it had stopped being one. It would
+   * have passed with five of sixteen test files deleted.
+   *
+   * Guarded here the same way the consumer gate's floor is guarded, and stated as
+   * a lower bound on the floor rather than an exact value so raising it stays
+   * easy and lowering it has to come past this assertion.
+   */
   it('holds its own suites to a floor near the real count (plan row 1.219)', () => {
     const kit = readFileSync(join(WORKFLOWS, 'verification-kit.yml'), 'utf8')
     // Counts come from node:test's TAP summary inside ci-tool-tests.sh, not a grep of `ok` lines.

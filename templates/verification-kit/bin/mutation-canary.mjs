@@ -183,8 +183,10 @@ async function endTree(leader, tree) {
     }
   }
   // Signal 0 also finds a process nobody has reaped yet, so ask `ps` before saying one is still there.
+  const running = processes()
+  if (running.length === 0) return [...new Set(left.map(Math.abs))] // no `ps` to ask
   const known = new Set(tree.map((row) => row.pid))
-  return processes().filter((row) => row.pgid === leader || known.has(row.pid)).map((row) => row.pid)
+  return running.filter((row) => row.pgid === leader || known.has(row.pid)).map((row) => row.pid)
 }
 
 /** Set by a signal to this runner; the loop below restores the file, then ends by the same signal. */
