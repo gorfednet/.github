@@ -39,7 +39,8 @@ word after the pattern as one more pattern, and on 18 Dec 2026 one SIGTERMed 3
 sessions); `kill` given the output of `pgrep` (`kill $(pgrep x)`, the
 backtick form, `pgrep x | xargs kill`); `hc run ... -- claude` without
 `--outlive-parent` (on hc or on claude; `claude --version` and `claude mcp` pass).
-`killall` of claude, node, hc or herdr, or with `-m`, or with `-u` or `-t` and no name.
+`killall` of claude, node, hc or herdr, or with `-m`, or with `-u` or `-t` and no name,
+unless the last signal is `-0` (read as BSD killall reads it; `-s` counts as a signal).
 `pgrep` alone, `killall Dock`, `kill 123` and `grep pkill file` pass.
 
 A long option counts when what was typed is a prefix of the refused name: that
@@ -788,24 +789,30 @@ _SESSION_NAMES = {"claude", "node", "hc", "herdr"}
 
 
 def _killall_reaches_sessions(args: list[str]) -> bool:
-    """BSD killall reads options only up to the first name, so a later `-0` is not the probe."""
-    names, broad, j = [], False, 0
+    """BSD killall reads options only up to the first name, and the last signal among them wins: `-0` sends nothing
+    only if no later option replaces it. `-s` (BSD show-only, a signal on Linux) counts as a signal."""
+    names, broad, regex, probe, j = [], False, False, False, 0
     while j < len(args) and args[j].startswith("-"):
         a = args[j]
-        if a == "-0":
-            return False  # sends nothing
-        if a == "-m":
-            return True  # names are regular expressions: unreadable reach
-        if a[:2] in ("-u", "-t", "-c"):  # value attached, or the next word
+        letter = a[1:2]
+        if letter in ("u", "t", "c"):  # value attached, or the next word
             value = a[2:]
             if not value:
                 j += 1
                 value = args[j] if j < len(args) else ""
-            if a[:2] == "-c":
+            if letter == "c":
                 names.append(value)
             else:
                 broad = True
+        elif letter == "m":
+            regex = True  # names are regular expressions: unreadable reach
+        elif letter not in ("d", "e", "q", "v", "z") and a != "-I":  # -INT is not -I
+            probe = a == "-0"
         j += 1
+    if probe:
+        return False
+    if regex:
+        return True
     names += args[j:]
     if broad and not names:
         return True  # everything that user or terminal runs

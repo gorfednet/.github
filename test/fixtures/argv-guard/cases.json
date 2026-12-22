@@ -176,7 +176,15 @@
   "pgrep x | xargs -R 1 -S 255 -I % kill %",
   "if pgrep x; then pgrep y; fi | xargs kill",
   "pgrep x | xargs sh -c \"echo it's\"; pgrep y | xargs kill",
-  "pgrep x | xargs sh -c \"echo it's\"; env pkill -f y"
+  "pgrep x | xargs sh -c \"echo it's\" && echo $(pgrep y | xargs kill)",
+  "killall -0 -9 claude",
+  "killall -0 -KILL claude",
+  "killall -0 -INT claude",
+  "killall -0 -s KILL claude",
+  "killall -0 -u gorf -9 claude",
+  "env killall -0 -TERM node",
+  "killall -mx 'clau.*'",
+  "killall -tttys003"
  ],
  "killNearMiss": [
   "hc run -- claude --outlive-parent",
@@ -236,6 +244,11 @@
   "killall -u gorf Dock",
   "pgrep x | xargs -I{} sh -c 'echo {}'",
   "pgrep x | xargs -n1 bash -c 'kill -0 $0'",
-  "pgrep x | xargs kill -n 0"
+  "pgrep x | xargs kill -n 0",
+  "killall -9 -0 claude",
+  "killall -0 -v claude",
+  "killall -0 -u gorf",
+  "killall -m -0 'clau.*'",
+  "killall -9 -I -0 node"
  ]
 }
