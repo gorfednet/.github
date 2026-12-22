@@ -390,12 +390,17 @@ describe('row 1.595: the models the pinned list knows, and the names it refuses'
     assert.match(run.err, /out of order, expected Claude Opus 5\.6 \+ Claude Sonnet 5\.6/)
   })
 
-  it('a newer version of every family in models.json passes before the list has it', () => {
-    for (const family of ['Fable', 'Opus', 'Sonnet', 'Haiku']) {
-      const run = gate(repo([good(`Claude ${family} 9.9`, [`${family} 9.9`])]))
-      assert.equal(run.code, 0, `${family}: ${run.err}`)
-    }
+  const listed = JSON.parse(readFileSync(path.join(SPEC_DIR, 'models.json'), 'utf8')).models
+  const families = [...new Set(listed.map((model) => model.split(' ')[1]))]
+  it('the fixture lists the four families', () => {
+    assert.deepEqual([...families].sort(), ['Fable', 'Haiku', 'Opus', 'Sonnet'])
   })
+  for (const name of [...families.map((family) => `${family} 9.9`), 'Opus 9.9-preview', 'Opus v9']) {
+    it(`"Claude ${name}", a version the list lacks of a family it has, passes`, () => {
+      const run = gate(repo([good(`Claude ${name}`, [name])]))
+      assert.equal(run.code, 0, run.err)
+    })
+  }
 
   it('a newer version of a known family passes with a reach parenthetical', () => {
     const run = gate(repo([good('Claude Opus 9.9 (agent)', ['Opus 9.9'])]))
@@ -424,16 +429,24 @@ describe('row 1.595: the models the pinned list knows, and the names it refuses'
     assert.equal(run.code, 0, run.err)
   })
 
-  it('the families come from models.json, so a family added there passes', () => {
+  /** A copy of the spec fixture whose models.json lists only the given models. */
+  function specWith(models) {
     const spec = mkdtempSync(path.join(tmpdir(), 'ai-use-spec-'))
     dirs.push(spec)
     cpSync(SPEC_DIR, spec, { recursive: true })
-    const file = path.join(spec, 'models.json')
-    const list = JSON.parse(readFileSync(file, 'utf8'))
-    list.models.push('Claude Bogus 1.0')
-    writeFileSync(file, JSON.stringify(list))
-    const run = gate(repo([good('Claude Bogus 9.9', ['Bogus 9.9'])]), '--spec-dir', spec)
+    writeFileSync(path.join(spec, 'models.json'), JSON.stringify({ models }))
+    return spec
+  }
+
+  it('the families come from models.json, so a family added there passes', () => {
+    const run = gate(repo([good('Claude Bogus 9.9', ['Bogus 9.9'])]), '--spec-dir', specWith([...listed, 'Claude Bogus 1.0']))
     assert.equal(run.code, 0, run.err)
+  })
+
+  it('and a family models.json does not have fails, even Opus: the script keeps no list of its own', () => {
+    const run = gate(repo([good('Claude Opus 9.9', ['Opus 9.9'])]), '--spec-dir', specWith(['Claude Fable 5.2']))
+    assert.equal(run.code, 1)
+    assert.match(run.err, /"Claude Opus 9\.9" names no model family in models\.json/)
   })
 })
 
@@ -464,7 +477,7 @@ describe('the reusable workflow', () => {
   const readme = readFileSync('test/fixtures/ai-use-levels-1.3.0/README.md', 'utf8')
 
   it('pins the spec checkout to the commit the test fixture was copied from', () => {
-    const pin = /repository: gorfednet\/ai-use-levels\n\s+# main after v1\.3\.0: models\.json of 2026-12-21, the spec itself unchanged\n\s+ref: ([0-9a-f]{40})/.exec(workflow)?.[1]
+    const pin = /repository: gorfednet\/ai-use-levels\n\s+# main after v1\.3\.0: of the files the gate reads, only models\.json \(2026-12-21\) differs\n\s+ref: ([0-9a-f]{40})/.exec(workflow)?.[1]
     assert.ok(pin, 'the spec checkout has no 40-character ref')
     assert.ok(readme.includes(pin), 'the fixture README names another commit than the workflow pins')
   })

@@ -81,7 +81,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: gorfednet/ai-use-levels
-          # main after v1.3.0: models.json of 2026-12-21, the spec itself unchanged
+          # main after v1.3.0: of the files the gate reads, only models.json (2026-12-21) differs
           ref: d570c4f956eeb3abbc67c89e4364e7aa3c582be0
           path: .ai-use-spec
           persist-credentials: false

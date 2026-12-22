@@ -10,7 +10,7 @@
  *      reader of the tag can open the statement (SPEC 1.3 section 2);
  *   3. a Tool list in the order models.json gives (SPEC 1.3 section 6);
  *   4. the same models in `Co-Authored-By` as in the Tool;
- *   5. no versioned Claude name of a family models.json doesn't have. A version of a known family that the
+ *   5. no versioned Claude name of a family models.json doesn't have (read on a person's own tag too). A version of a known family that the
  *      list lacks passes unranked, so a release doesn't fail every PR before the pin moves.
  * In an exempt repository (--exempt: the repositories where the author confirms each tag, see the delegation page in ai-use-levels)
  * it requires the opposite: no `AI-Use` or `AI-Use-Standing` line on any commit.
@@ -49,13 +49,13 @@ const CORRECTS = /^AI-Use-Corrects:[ \t]*([0-9a-f]{7,40})[ \t]*$/gim
 const CO_AUTHOR_MODEL = /^Co-Authored-By:[ \t]*(Claude [^<\n]*?)[ \t]*</gim
 const STANDING_URL = /^AI-Use-Standing: https:\/\/\S+ \d{4}-\d{2}-\d{2}$/
 
-/** A Claude name without its maker, its version numbers and its reach: "Claude Opus 5.6 (agent)" is "opus". */
+/** A Claude name without its maker, its version ("5.6", "v6", "5.7-preview") and its reach: "Claude Opus 5.6 (agent)" is "opus". */
 const familyOf = (name) =>
   name
     .replace(/\s*\([^()]*\)\s*$/, '')
     .toLowerCase()
     .split(/\s+/)
-    .filter((word) => word && word !== 'claude' && !/^\d+(\.\d+)*$/.test(word))
+    .filter((word) => word && word !== 'claude' && !/^v?\d[\w.-]*$/.test(word))
     .join(' ')
 
 /** Loads the pinned ai-use-levels files from a checkout. */
@@ -112,7 +112,7 @@ export function commitProblems({ message, parents, cleanMerge }, lib, { exempt =
       // The tolerance below for a model the list lacks is only for families the list has.
       const families = new Set(models.filter((model) => /^Claude /i.test(model)).map(familyOf))
       for (const tool of tools.filter((name) => /^Claude\s.*\d/i.test(bareTool(name)) && !families.has(familyOf(name)))) {
-        problems.push(`"${bareTool(tool)}" names no model family in models.json of ai-use-levels (it has ${[...families].join(', ')}): fix the name, or add the model there and move the pin`)
+        problems.push(`"${bareTool(tool)}" names no model family in models.json of ai-use-levels (it has ${[...families].join(', ')}): fix the name, drop the version from a product name such as Claude Code, or add the model there and move the pin`)
       }
       // A Claude model newer than the pinned models.json can't be ranked (group 2), so where it sits in
       // the list can't be known until the pin moves. Leave those entries out of the comparison; every
