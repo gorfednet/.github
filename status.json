@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-22T06:38:40.772Z",
-  "renderedAt": "2026-12-22T06:38:40.772Z",
+  "generatedAt": "2026-12-22T08:31:47.337Z",
+  "renderedAt": "2026-12-22T08:31:47.337Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -196,17 +196,15 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 457,
-          "title": "ai-use-trailers: rank Opus 5.6 and Sonnet 5.6, refuse a made-up Claude name (row 1.595)",
+          "number": 459,
+          "title": "Name BinderCurve's release skill /bc-ship in ship-bot's files and the always-PR hook (row 1.608, part 1 of 2)",
           "ageDays": 0,
-          "labels": [
-            "ready-to-merge"
-          ],
+          "labels": [],
           "draft": false,
           "review": "clean",
-          "headSha": "5d4a6292069ed1ceadfe1e9906fa8bf315b881b7",
-          "ci": "green",
-          "next": "Merge once CI and the Claude review are clean on the head.",
+          "headSha": "279a4b74ffca1ee3d84fdb8c086003e94151ef75",
+          "ci": "pending",
+          "next": "Merge once the gates pass",
           "author": "gorfednet"
         },
         {
@@ -661,7 +659,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "b919926771c97efd4fa3f9f84dfb17916ad6371e",
+      "mainSha": "5849a8d3145891b546a6811975a6c473650ab064",
       "incidents7d": 5,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -965,7 +963,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -1049,7 +1047,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 13
+        "ageDays": 14
       },
       {
         "slug": null,
@@ -1135,7 +1133,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-22T06:38:40.772Z",
+    "measuredAt": "2026-12-22T08:31:47.337Z",
     "counts": {
       "pr": {
         "total": 43,
@@ -1172,8 +1170,8 @@
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-22T06:39:19.054Z",
-    "branches": 61,
+    "measuredAt": "2026-12-22T08:32:20.488Z",
+    "branches": 62,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
