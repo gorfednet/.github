@@ -154,13 +154,13 @@ describe('validateConfig and the executed floor', () => {
 })
 
 describe('the CLI on a bad config', () => {
-  const run = (config, env = {}) => {
+  const run = (config, env = {}, full = false) => {
     const dir = mkdtempSync(join(tmpdir(), 'footeralign-'))
     const file = join(dir, 'c.json')
     writeFileSync(file, JSON.stringify(config))
     const r = spawnSync('node', [fileURLToPath(new URL('../bin/check-footer-alignment.mjs', import.meta.url)), '--config', file], { encoding: 'utf8', env: { ...process.env, ...env } })
     rmSync(dir, { recursive: true, force: true })
-    return r.status
+    return full ? r : r.status
   }
   it('exits 2 in warn mode too: warn softens findings, never an invalid config', () => {
     assert.equal(run({ mode: 'warn', root: 'dist', pages: [] }), 2)
@@ -168,8 +168,11 @@ describe('the CLI on a bad config', () => {
     assert.equal(run({ mode: 'warn', planRow: '2.34', root: 'dist', pages }, { PLAYWRIGHT_CORE: tmpdir() }), 2) // could not run (no playwright): warn does not soften it
     assert.equal(run({ mode: 'enforce', root: 'dist', pages: [] }), 2)
     const [a, b] = pages[0].rows[0].items
-    for (const items of [[{ ...a, role: 'ai-use' }, b], [{ ...a, role: 'ai-use', maxWidth: 400 }, { ...b, role: 'copyright', minWidth: 500 }, { name: 'c', selector: '.c' }]]) {
-      assert.equal(run({ mode: 'warn', planRow: '1.251', root: 'dist', pages: [{ ...pages[0], rows: [{ items }] }] }), 2) // half a role pair, or one never on screen together
+    // Half a role pair, and a pair never on screen together. The message proves the refusal: an unbuilt root exits 2 as well.
+    for (const [items, why] of [[[{ ...a, role: 'ai-use' }, b], /no role copyright item/], [[{ ...a, role: 'ai-use', maxWidth: 400 }, { ...b, role: 'copyright', minWidth: 500 }, { name: 'c', selector: '.c' }], /never on screen at the same width/]]) {
+      const r = run({ mode: 'warn', planRow: '1.251', root: 'dist', pages: [{ ...pages[0], rows: [{ items }] }] }, {}, true)
+      assert.equal(r.status, 2)
+      assert.match(r.stdout, why)
     }
     for (const bad of [{ rows: [{ items: [{ name: 'a', selector: '' }, { name: 'b', selector: '.b' }] }] }, { footer: '', rows: pages[0].rows }, { rows: {} }, { rows: pages[0].rows, flushRight: {} }, { rows: pages[0].rows, flushRight: [null] }]) {
       assert.equal(run({ mode: 'enforce', root: 'dist', pages: [{ path: '/', ...bad }] }), 2, JSON.stringify(bad))
@@ -253,7 +256,7 @@ describe('the ai-use and copyright roles (row 1.251)', () => {
   })
   it('refuses a role that would be ignored: an unknown value, a misspelt key, the wrong level', () => {
     assert.throws(() => validateConfig(conf(rolePage({ role: 'copy' }))), /role must be one of/)
-    assert.throws(() => validateConfig(conf({ ...page, rows: [{ items: [{ name: 'a', selector: '.a', Role: 'ai-use' }, { name: 'b', selector: '.b', roles: 'copyright' }] }] })), /Role is misspelt.*roles is misspelt/)
+    assert.throws(() => validateConfig(conf({ ...page, rows: [{ items: [{ name: 'a', selector: '.a', Role: 'ai-use' }, { name: 'b', selector: '.b', roles: 'copyright' }, { name: 'c', selector: '.c', role_: 'ai-use' }] }] })), /Role is misspelt.*roles is misspelt.*role_ is misspelt/)
     assert.throws(() => validateConfig(conf(page, { role: 'ai-use' })), /not on the config/)
     assert.throws(() => validateConfig(conf({ ...page, role: 'ai-use' })), /not on the page/)
     assert.throws(() => validateConfig(conf({ ...page, rows: [{ ...page.rows[0], role: 'ai-use' }] })), /not on the row/)

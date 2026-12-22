@@ -90,7 +90,7 @@ function measureInPage({ items, footer }) {
     if (el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       const rects = []
-      const nodeOf = new Map() // rect -> its text node, for the measured line's words
+      const nodeOf = new Map() // rect -> its text node, for the words of the nodes on the measured line
       let first = null
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         if (!node.textContent.trim() || node.parentElement.closest('svg, [hidden]')) continue

@@ -80,7 +80,7 @@ export function validateConfig(config) {
             errors.push(`${at}.rows[${ri}] has an item without a name and a selector`)
           } else {
             for (const key of Object.keys(item)) {
-              if (key !== 'role' && /^roles?$/i.test(key)) errors.push(`${at}.rows[${ri}] item ${item.name}: ${key} is misspelt: the key is role`)
+              if (key !== 'role' && /^roles?$/i.test(key.replace(/[-_]/g, ''))) errors.push(`${at}.rows[${ri}] item ${item.name}: ${key} is misspelt: the key is role`)
             }
             if (item.role !== undefined && !ROLES.includes(item.role)) errors.push(`${at}.rows[${ri}] item ${item.name}: role must be one of ${ROLES.join(', ')}`)
             const key = `${row.name ?? ri}/${item.name}`
@@ -162,7 +162,7 @@ export function expectedMeasurements(config) {
 /**
  * Measurements for one (page, width): { "row/item": m }, where m is
  * { matches, visible, text:{top,bottom,left,right}|null, content, fontSize, lineHeight }
- * and content is the measured line's own text.
+ * and content is the text of every text node that starts on or crosses the measured line.
  * Returns { problems, measured, pairs }. pairs has one entry, { row, width, shared }, for each
  * row whose ai-use and copyright items were both measured here; neighbourProblems judges them.
  */

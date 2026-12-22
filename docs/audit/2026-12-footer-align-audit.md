@@ -31,8 +31,8 @@ V79 measures at 1440, 1024, 768, 414, 375 and 320 px, so 360 and 390 themselves 
 | Font weight (promptboi.com) | no | it compares font size and line height, not weight |
 | Sideways scroll (promptboi.com) | no | it fails a named item outside the viewport or its footer, not a page wider than the viewport |
 | Dividers (gorfmusic.com) | only if the config names one | a divider that is an item in the row is held to the size, line-height and baseline rules at every width |
-| Wrap onto its own line (gorfed.net, heuristics, papers) | at 375 and 320, if the row sets `sameLine: true` | by default a wrapped item is not compared. With the roles (row 1.251) it fails only when the button shares no line with the copyright at any width |
+| Wrap onto its own line (gorfed.net, heuristics, papers) | at 320, and at 375 where it still wraps, if the row sets `sameLine: true` | by default a wrapped item is not compared. With the roles (row 1.251) it fails only when the button shares no line with the copyright at any width |
 
-The denseware.com size and line-height differences are a fifth class. The size and line-height rules catch it at every V79 width where the config names both items.
+The denseware.com size and line-height differences are a fifth class. The size and line-height rules catch it at every V79 width where the config names both items in one row.
 
 No rule was added for the classes V79 misses.

@@ -1,7 +1,7 @@
 {
   "version": "0.95.0",
   "files": {
-    "README.md": "03d89916ab1b5f1da9e28a5de689f880e39dfa76a76e97f0a2a4c351750fd049",
+    "README.md": "caf83cc55764e43827937e06de76726b6efd9da168afa43956339b3035e57ec0",
     "assets/ai-use-item/README.md": "d514cf528b8db7804f686ecbf196efcbf471463d6085b1ccf0cde4d35952328c",
     "assets/ai-use-item/ai-use-item.css": "18d07c9915d2a5a12c7faf431fe5de459cb408b3f13a2b1a54e7e4fefd90d474",
     "assets/ai-use-item/ai-use-item.html": "42c4224604590b01f97a2626dcfc3a7f80c38528ceed5b3fbdf9c90379a6cc41",
@@ -12,7 +12,7 @@
     "bin/check-ci-headroom.mjs": "3897b4e27aad99ba537aeafaaef3dec2021eda0fb80b367c49612c39df7a5833",
     "bin/check-error-pages.mjs": "0d0a169f775b4c9cdec1895e115134fb4fce388ca4dcb01a7ebd86ab3e41b6d5",
     "bin/check-fail-closed.mjs": "49a2dbfb67416e9c1916169529e1bd523352c8e4751f4ddc1f000a0c19b78739",
-    "bin/check-footer-alignment.mjs": "3f4f6e93b6a85cbff052c807896fae8d1337892424eeeeddc2a59c8fe7871b6b",
+    "bin/check-footer-alignment.mjs": "e0130bd58d98b7d2e6d2e5ae0c22bf58e76b9c9198d3278b66625a9c4ec783d9",
     "bin/check-html.mjs": "fae4d89de186f9171a699e476cad89cd58c2737ac410d268b56d820242a3ba0d",
     "bin/check-kit-drift.mjs": "a551e8e245c085b9e70d5fc4c611fd8d5d12e9e889a6f8f9af2218785212c4f5",
     "bin/check-links.mjs": "1ee7dd82bcc13724743ccf0aebfeabf04470e146af8590464e548908ac556e45",
@@ -36,7 +36,7 @@
     "lib/ai-use-levels-pin.json": "4fb24e7a416773ee2e5531662fefc470b9a7cf60641ef7a518361fe361b5f572",
     "lib/backlogSchema.mjs": "425e58c9d3f78852f86e8f110135b4db6d8bd93deeb1fb18cfb2567f31b626ec",
     "lib/cliArgs.mjs": "e0cac2ec05d80a3a914d6014a20bf8f9afc2cd8811dc317b86d809d160b81ecc",
-    "lib/footerAlign.mjs": "61aca6f0c46d149e3df436493d0d40be5e50b526573d92d86195774051859a18",
+    "lib/footerAlign.mjs": "92fb1f415a0bf6e6df664fd6bc2ec4549367c5b84d56da23218e373e91fd9553",
     "lib/githubSlug.mjs": "5d4edfcae40b84e904601e099c246c2afd02a22c672891f08e53e0bc7fcfa5f6",
     "lib/htmlHead.mjs": "f4599c9209fc957f750e075c5742472a605516368272cb892ce5578139a115c6",
     "lib/imageMeta.mjs": "47c3e89005da729ed20a5d4e7013d2024489f9fd4c387ed2095640b16109d7e8",
@@ -62,8 +62,8 @@
     "test/fixtures/footer-align/no-neighbour.html": "4c0155e87a011dbf636e57038df46472831e3e4475fe340848114799e4c7121f",
     "test/fixtures/footer-align/one-px-off.html": "03cb9c8ba09b3f04492f993acf21fa4eb8e01615744b3881f077c23b5162f59c",
     "test/fixtures/footer-align/two-px-off.html": "209b17071f015660574a458e444e99f06f5604a1677966875b00d02a299c4d4e",
-    "test/footerAlign.test.mjs": "9cf49582d85f2a1c87c2356bee77766f005cdc9ffe35e86644bf541a9d7061e0",
-    "test/footerAlignBrowser.test.mjs": "4b8f3e2975456cd81232cb9943dbefb299632a30f89d1f3358aee244bf39b5a7",
+    "test/footerAlign.test.mjs": "ca34388cca7822a4721f0d688e9730ba239e6af11e5cc5bd4bc7445f67d6fbe5",
+    "test/footerAlignBrowser.test.mjs": "28bf011d10751be27e7bd1d0292fd1d96ed407e3d55a70a79e3911b6d4d5cad8",
     "test/githubSlug.test.mjs": "f4671d2e04c13d67d513bc062cd82dec6f8ea87da38871846703356d3034e77b",
     "test/html.test.mjs": "3224411ed14581c9c5a8d3bfc69086393f48d5ba847046cdad26d9a6a0e55375",
     "test/imageMeta.test.mjs": "0969d4b5aff5efa6e7ea5ab918d5a58328d0ed13166fb1d488144b87939de40c",
@@ -87,7 +87,7 @@
     "test/voice.test.mjs": "3270a2a7e2bd1e013d96ad31d40f2d22f78ff26ceec51cace5724ca6e6c129c0"
   },
   "companions": {
-    "docs/verification-rules.md": "2749f3eb04a554a434f4247327eedea474106118874e0a5456fa8e691c223237",
+    "docs/verification-rules.md": "51f6d38205f378b2b3dd68c655cfdd16d569cf10a0ec687e811895702f87062d",
     "docs/content-guidelines.md": "7fc4e6cbadaa553543ae66a7804690b94da75d586cbfba734ae95dad493cf4c8"
   }
 }

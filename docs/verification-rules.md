@@ -1214,7 +1214,9 @@ narrow width cannot use it on that row. An item whose own text wraps to 2 lines
 still passes, since only its first line is measured. One width on a shared line
 satisfies item 7, so a button alone on its line at the others still passes there
 unless the row sets `sameLine`. Item 7 doesn't read the AI Use item's own text, and
-takes any year from 1900 to 2099 as a copyright. Font weight, a page that scrolls
+takes any year from 1900 to 2099 as a copyright. It reads the text nodes that touch
+the copyright's first line, so one whose sign and year are in an element that wraps
+below it fails until the selector names that element. Font weight, a page that scrolls
 sideways and an item the config doesn't name are not measured.
 
 ## Provenance

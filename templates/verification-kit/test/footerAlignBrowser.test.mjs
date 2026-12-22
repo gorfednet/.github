@@ -72,7 +72,7 @@ describe('check-footer-alignment in a browser', { skip: on ? false : 'FOOTER_ALI
     assert.deepEqual(checks(r), ['copyright-text'])
     assert.match(r.problems[0].message, /"Terms"/)
   })
-  it('reads the copyright from the measured line only, not from a line below it', async () => {
+  it('reads the copyright from the text nodes on the measured line, not from one below it', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fa-role-'))
     const html = readFileSync(new URL('./fixtures/footer-align/good.html', import.meta.url), 'utf8')
     writeFileSync(join(dir, 'below.html'), html.replace('© 2026 Example', '/<br>© 2026 Example'))
