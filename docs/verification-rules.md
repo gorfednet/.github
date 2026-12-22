@@ -1100,7 +1100,7 @@ it right, so it becomes a contract.
 1. A pull request that changes a privacy page's policy text moves its shown date
    to the latest author day across the commits in that pull request that changed
    the policy text (read in America/Toronto; an amend or fixup keeps its old
-   author date, so use `--reset-author`), never to an earlier date. A date
+   author date, so use `--reset-author`), never back from a date that was true. A date
    already showing that day stands, so a second same-day edit passes. An edit
    older than the date the base already shows takes the base's date, or the day it
    was committed when that is later: a branch that waited while main moved on keeps
@@ -1134,6 +1134,9 @@ it right, so it becomes a contract.
    pattern that matches nothing, a date it cannot parse, a page with under 200
    characters of policy text left, an empty page list, a base config that does not
    parse, or a base branch it cannot fetch or resolve is an error, never a pass. A
+   page that is unreadable only on the base is judged as a new one, so the PR that
+   repairs it passes on the day of the repair. A commit whose copy cannot be read
+   counts as a change. A
    site that moves its privacy page updates the config in the same pull request.
 5. It reads only the pull request's own diff (merge base to HEAD, plus its commit
    dates). No network, no other repository, no clock: dates and other

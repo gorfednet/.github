@@ -1274,6 +1274,14 @@
       "replace": "          --base \"origin/${base}\" || true\n"
     },
     {
+      "id": "privacy-date-moved-on-main-has-a-day",
+      "guards": "An edit no commit at the page's path explains still gets a day to show. Without it a PR open while main moves the page can never pass.",
+      "command": "node --test --test-name-pattern='an edit at the old path' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "  if (days.authorDay === null) {",
+      "replace": "  if (false) {"
+    },
+    {
       "id": "ai-use-version-passes-a-stale-copy",
       "guards": "A vendored AI Use Levels spec older than the kit's pin must fail. Disabling the older-than-pin branch would let 1.2 copies read as current and the gate would still print ticks.",
       "command": "node --test 'templates/verification-kit/test/aiUseVersion.test.mjs'",

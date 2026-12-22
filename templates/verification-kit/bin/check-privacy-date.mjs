@@ -10,7 +10,8 @@
  *
  * What it reads is the pull request's own diff and nothing else (V5, rule 5): the
  * policy text and the shown date at the merge base, the same at HEAD, and the
- * author dates of the commits in between. No network, no other repository.
+ * dates of the commits in between (author dates; the commit date only when an
+ * edit is older than the date the base shows). No network, no other repository.
  *
  *   - Policy text changed, date unchanged               -> fail
  *   - Policy text changed, date not the day of the latest
@@ -121,7 +122,7 @@ const ENTITIES = {
   ndash: '\u2013', mdash: '\u2014', lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d',
 }
 function decodeEntity(entity, body) {
-  if (!body.startsWith('#')) return ENTITIES[body] ?? entity
+  if (!body.startsWith('#')) return Object.hasOwn(ENTITIES, body) ? ENTITIES[body] : entity
   const code = /^#x/i.test(body) ? Number.parseInt(body.slice(2), 16) : Number(body.slice(1))
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity
 }
@@ -273,7 +274,7 @@ function tryRead(page, file, dateFile, rev, cwd) {
 
 const samePath = (a, b) => posix.normalize(a) === posix.normalize(b)
 /** The entry's separate date file, or null when the date lives in the page itself. */
-const ownDateFile = (entry) => (entry.dateFile === undefined || samePath(entry.dateFile, entry.file) ? null : posix.normalize(entry.dateFile))
+const ownDateFile = (entry) => (typeof entry.dateFile !== 'string' || samePath(entry.dateFile, entry.file) ? null : posix.normalize(entry.dateFile))
 const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 const sameScope = (a, b) => sameJson(a.region, b.region) && sameJson(a.exclude, b.exclude) && sameJson(a.datePattern, b.datePattern)
 
@@ -326,6 +327,7 @@ function validateConfig(config) {
     for (const key of ['name', 'file', 'datePattern']) {
       if (typeof page?.[key] !== 'string' || page[key] === '') bail(`a page entry is missing "${key}".`)
     }
+    if (page.dateFile !== undefined && (typeof page.dateFile !== 'string' || page.dateFile === '')) bail(`page "${page.name}": dateFile must be a path. Leave it out when the date is in the page.`)
     if (names.has(page.name)) bail(`two page entries are named "${page.name}". Each needs its own name, so its base entry can be found.`)
     names.add(page.name)
   }

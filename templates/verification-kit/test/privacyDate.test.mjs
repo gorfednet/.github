@@ -255,7 +255,7 @@ describe('check-privacy-date', () => {
     assert.match(r.stderr, /in the base config but not in this PR's config/)
   })
 
-  it('fails closed on an abbreviated shown date it cannot match, and reads a matching one', () => {
+  it('fails an abbreviated shown date that is another day, reads a matching one, and cannot tell on a made-up month', () => {
     const base = pageHtml().replace('>shown<', '>Nov 1, 2026<')
     const same = base.replace(sentences, sentences + ' More.').replace('2026-11-01', '2026-11-20')
     assert.equal(run(repo({ base, change: same })).status, 1)
@@ -441,6 +441,12 @@ describe('check-privacy-date', () => {
     assert.match(r.stderr, /RangeError[\s\S]*could not tell/)
   })
 
+  it('refuses a dateFile that is not a path, in words', () => {
+    const r = run(repo({ base: pageHtml(), config: { pages: [{ ...CONFIG.pages[0], dateFile: null }] } }))
+    assert.equal(r.status, 2)
+    assert.match(r.stderr, /::error title=Privacy date::page "privacy": dateFile must be a path/)
+  })
+
   it('refuses two entries with one name', () => {
     const r = run(repo({ base: pageHtml(), config: { pages: [CONFIG.pages[0], CONFIG.pages[0]] } }))
     assert.equal(r.status, 2)
@@ -602,7 +608,7 @@ describe('check-privacy-date', () => {
     it('a character and its entity read the same', () => {
       const r = run(repo({ base: pageHtml({ body: `${sentences} It&rsquo;s &mdash; &#8220;fine&#x201d;` }), change: pageHtml({ body: `${sentences} It’s — “fine”` }) }))
       assert.equal(r.status, 0, r.stderr)
-      assert.equal(visibleText('&unknown; &#0;'), '&unknown; &#0;')
+      assert.equal(visibleText('&unknown; &#0; &constructor;'), '&unknown; &#0; &constructor;')
     })
 
     it('a page that is unreadable on main can be repaired, dated the day of the repair', () => {

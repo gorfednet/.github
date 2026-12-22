@@ -21,7 +21,7 @@
     "bin/check-og-image.mjs": "6c9275a6e2d65f7dc4134ad55acda11bb60bd959eeaa6fd9d3cb0baef9e15223",
     "bin/check-page-metadata.mjs": "f876e3fdfa5d3cc03e993bac8e351d4c4b54aa180a662b2752309c7d84e65998",
     "bin/check-playwright-pinned.mjs": "339cea263ed42b470652976ae2b7785b3a176fdc3a0e62edc89aa8893f4b64e6",
-    "bin/check-privacy-date.mjs": "1c4a4851ac6e5a45ce17c5ddb849699b6ae78a23d16fa240d6ab60eac6a0ccb7",
+    "bin/check-privacy-date.mjs": "91ee0d055e8c93a12861612e7249f8abc797fa320c07c056b29442684595c17c",
     "bin/check-rule-citations.mjs": "be89e3cc348acd56f4f8a99e817393b91bd3d0c46ff6a2a58d0669776ed0493f",
     "bin/check-sitemap-pages.mjs": "7769deaac0898fae3df5e7b92f784a6cd664695902909486f7f50839ee329ad1",
     "bin/check-tracked-artifacts.mjs": "ef4a8e1d674c2d883db4e37781167c9fab1f6a3b0461b16d0a4b067cd1dc6e9c",
@@ -77,7 +77,7 @@
     "test/outboundLinks.test.mjs": "7d0b1b2791f0a59520ec42f5c5c0d3bd5a6a1a25f6b0e8d960f8f575ef2a5688",
     "test/pageMetadata.test.mjs": "77a74d4b70019117dc88f782dd973cc4880e797954bfd33465871139dc0e7a32",
     "test/playwrightPinned.test.mjs": "9effad8ca93ebf2adc8d27d1d8c7080a8c18850278fc5b15c608578603a265fb",
-    "test/privacyDate.test.mjs": "51ea9202af1178075f0902edf3b3b0a39445e68edec8262e4fdec8e591d70b2f",
+    "test/privacyDate.test.mjs": "23ad3c1b43c0307a277d01806371ee07cca851702f96915603ccf3ad276ba046",
     "test/refreshKitHandoff.test.mjs": "58f2380adcc2829e66ddb9654d95441eb25de716af2574f1e2f741dbc5f34336",
     "test/reportIssues.test.mjs": "1e9829bab43d2a5207ddd98e5c1f110a551dcc1aacd9a8d77a9912a31c9e6b61",
     "test/ruleCitations.test.mjs": "adca35331c0a5b6b6b62ff5c51aa4e7229bba09f4b9420d152fb45f9c98821ba",
@@ -86,7 +86,7 @@
     "test/voice.test.mjs": "3270a2a7e2bd1e013d96ad31d40f2d22f78ff26ceec51cace5724ca6e6c129c0"
   },
   "companions": {
-    "docs/verification-rules.md": "58caa5ad391f8315e421ec728436aa45b4a4d489c8712b62b5fe45d660457cf2",
+    "docs/verification-rules.md": "58d418e3ed1520ea82e3181672ffe013b0ade1db7a14b54a06f65b9a9a468923",
     "docs/content-guidelines.md": "7fc4e6cbadaa553543ae66a7804690b94da75d586cbfba734ae95dad493cf4c8"
   }
 }
