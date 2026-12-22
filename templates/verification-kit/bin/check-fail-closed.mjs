@@ -11,7 +11,8 @@
  * `!= ''` spellings are one rule, and these pass: a plain `ubuntu-latest`, a hosted runner a condition picks whatever
  * the settings say (`visibility == 'public' && '"ubuntu-latest"' || vars.X`), and a fallback to a name no runner has
  * (`fromJSON(vars.X || 'no pool')`, which fails the job at startup). Anything else an expression reads (`github.*`,
- * `matrix.*`) is tried both ways. A public repository is held to it too: its free runner is a plain `ubuntu-latest`.
+ * `matrix.*`) is tried both ways; one call or comparison that mixes it with a setting is unreadable. A value that
+ * names `self-hosted` outside its expressions is not read. A public repository is held to it too: its free runner is a plain `ubuntu-latest`.
  *
  * Known limits: a runner that reaches `runs-on` through a matrix, a job output, a YAML alias, an input's `default:` or
  * an input of another name is not traced. Nor is a job in flow style (`{ runs-on: ... }`), or a hosted name with no
@@ -111,7 +112,7 @@ export function fallsBackToHosted(source) {
   const unknowns = new Map() // anything else that decides a branch -> both answers
   const isOpen = (node) => (node.path ? !SETTING.test(node.path) : (node.args ?? []).some(isOpen))
   const visit = (node) => {
-    const logic = ['||', '&&', '!', 'fromjson'].includes(node.op)
+    const logic = ['||', '&&', '!', 'fromjson', 'format'].includes(node.op)
     if (node.path && SETTING.test(node.path)) settings.set(node.path, settings.get(node.path) ?? [POOL])
     else if (node.path || (node.op && !logic && isOpen(node))) {
       if (JSON.stringify(node).match(/"path":"(?:vars|inputs|github\.event\.inputs)\./)) throw new Error(`"${node.op}" mixes a setting with another context`)
@@ -120,7 +121,7 @@ export function fallsBackToHosted(source) {
     }
     node.args?.forEach(visit)
     if (!node.op || logic) return
-    const literals = node.args.filter((a) => 'value' in a && a.value !== '').map((a) => String(a.value))
+    const literals = node.args.filter((a) => 'value' in a && a.value !== '').map((a) => a.value)
     for (const a of node.args) if (settings.has(a.path)) settings.get(a.path).push(...literals)
   }
   visit(tree)
@@ -132,12 +133,13 @@ export function fallsBackToHosted(source) {
     if (known !== undefined) return node.path && known ? { opaque: node.path } : known
     const arg = (n) => evaluate(node.args[n], set, open)
     const text = (n) => String(arg(n)).toLowerCase()
+    const same = () => (typeof arg(0) === 'string' && typeof arg(1) === 'string' ? text(0) === text(1) : Number(arg(0)) === Number(arg(1))) // GitHub coerces mixed types to numbers
     switch (node.op) {
       case '||': return arg(0) || arg(1)
       case '&&': return arg(0) && arg(1)
       case '!': return !arg(0)
-      case '==': return text(0) === text(1)
-      case '!=': return text(0) !== text(1)
+      case '==': return same()
+      case '!=': return !same()
       case 'fromjson': return { false: false, null: '', 0: 0 }[arg(0)] ?? arg(0)
       case 'contains': return text(0).includes(text(1))
       case 'startswith': return text(0).startsWith(text(1))
@@ -190,6 +192,10 @@ export function main(argv) {
   let unread = 0
   for (const { name, line, value } of choices) {
     if (/self-hosted/i.test(value.replace(EXPRESSION, ''))) continue
+    if (value.split('${{').length - 1 !== [...value.matchAll(EXPRESSION)].length) {
+      unread += 1
+      console.error(`✗ .github/workflows/${name}:${line} could not be read (an unclosed expression): ${value}`)
+    }
     for (const [, source] of value.matchAll(EXPRESSION)) {
       if (!/\b(?:vars|inputs)\b/i.test(source) || !HOSTED.test(source)) continue
       try {

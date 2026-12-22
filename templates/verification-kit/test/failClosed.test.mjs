@@ -41,6 +41,8 @@ describe('fallsBackToHosted', () => {
     `VARS.heavy_runs_on || 'Ubuntu-Latest'`,
     `format('{0}', vars.POOL || 'ubuntu-latest')`,
     `inputs.pool == true && 'pool' || 'ubuntu-latest'`,
+    `vars.TIER == 0 && 'ubuntu-latest' || 'pool'`,
+    `inputs.os || format('ubuntu-{0}', matrix.version)`,
     `contains(vars.RUNNER, 'arm') && vars.RUNNER || 'ubuntu-latest'`,
     `fromJSON(vars.USE_POOL || 'false') && 'pool' || 'ubuntu-latest'`,
   ]
@@ -55,6 +57,7 @@ describe('fallsBackToHosted', () => {
     `inputs.hosted == 'true' && 'ubuntu-latest' || vars.HEAVY_RUNS_ON`,
     `fromJSON((contains(vars.HEAVY_RUNS_ON, 'ubuntu-') || contains(vars.HEAVY_RUNS_ON, 'macos-')) && 'hosted runner refused' || vars.HEAVY_RUNS_ON)`,
     `matrix.runner || 'ubuntu-latest'`,
+    `inputs.use-hosted == false && 'pool' || 'ubuntu-latest'`,
   ]
   for (const source of stands) it(`passes: ${source}`, () => assert.equal(fallsBackToHosted(source), false))
 })
@@ -94,6 +97,7 @@ describe('check-fail-closed', () => {
     assert.equal(run(job(`\${{ vars.A || hashFiles('x') || 'ubuntu-latest' }}`)).status, 2)
     assert.equal(run(job(`\${{ vars.A || 'ubuntu-latest' ) }}`)).status, 2)
     assert.equal(run(job(`\${{ contains(vars.A, github.repository) && 'pool' || 'ubuntu-latest' }}`)).status, 2)
+    assert.equal(run(job(`\n      group: owner's\n      labels: \${{ vars.X != '' && vars.X || 'ubuntu-latest' }}`)).status, 2)
     assert.equal(run(null).status, 2)
     assert.equal(run(null, ['--rot', '.']).status, 2)
     assert.equal(run(null, ['--root']).status, 2)
