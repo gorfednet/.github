@@ -49,12 +49,15 @@ function fleet() {
     git(f.site, 'push', '--quiet', 'origin', 'main')
   }
   f.heads = () => git(f.site, 'ls-remote', '--heads', 'origin').split('\n').map((l) => l.split('\trefs/heads/')[1])
+  // Pushed from a second clone, so the one under test sees it only by fetching.
+  const other = join(top, 'ops-elsewhere')
+  execFileSync('git', ['clone', '--quiet', join(top, 'github.com', 'gorfednet', 'ops.git'), other], { stdio: 'ignore' })
   f.opsFile = (path, body) => {
-    mkdirSync(join(f.ops, 'control'), { recursive: true })
-    writeFileSync(join(f.ops, path), body)
-    git(f.ops, 'add', '.')
-    git(f.ops, 'commit', '--quiet', '-m', path)
-    git(f.ops, 'push', '--quiet', 'origin', 'main')
+    mkdirSync(join(other, 'control'), { recursive: true })
+    writeFileSync(join(other, path), body)
+    git(other, 'add', '.')
+    git(other, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', path)
+    git(other, 'push', '--quiet', 'origin', 'main')
   }
   return f
 }
@@ -124,15 +127,16 @@ describe('janitor-branch-delete', () => {
     expect(f, entry('feat/squashed', squashed), 'deleted', /saved in merged pull request #7/, { mergedHeads: () => [{ name: 'merged pull request #7', sha: squashed }] })
   })
 
-  it('two listed branches holding the same commits never vouch for each other', () => {
-    for (const apply of [true, false]) {
-      const f = fleet()
-      const sha = f.branch('feat/twin-a')
-      git(f.site, 'push', '--quiet', 'origin', `${sha}:refs/heads/feat/twin-b`)
-      const { rows } = run(f, [entry('feat/twin-a', sha), entry('feat/twin-b', sha)], { apply })
-      assert.deepEqual(rows.map((r) => r.verdict), [apply ? 'deleted' : 'would delete', 'refused'])
-      assert.deepEqual(f.heads(), apply ? ['feat/twin-b', 'main'] : ['feat/twin-a', 'feat/twin-b', 'main'])
-    }
+  it('listed branches holding the same commits never vouch for each other, in any order', () => {
+    const f = fleet()
+    const inner = f.branch('feat/twin-a')
+    const outer = f.branch('feat/twin-b', inner)
+    const a = entry('feat/twin-a', inner)
+    const verdicts = (...entries) => run(f, entries).rows.map((r) => r.verdict)
+    assert.deepEqual(verdicts(a, entry('feat/twin-b', outer)), ['refused', 'refused'])
+    assert.equal(run(f, [a, entry('feat/twin-b', outer)], { only: a }).rows[0].verdict, 'refused')
+    assert.deepEqual(verdicts(a, entry('feat/twin-b', outer, WORDS)), ['refused', 'deleted'])
+    assert.deepEqual(f.heads(), ['feat/twin-a', 'main'])
   })
 
   it('refuses protected and kept names, open pull requests and live sessions, whatever the entry says', () => {
@@ -145,8 +149,13 @@ describe('janitor-branch-delete', () => {
     expect(f, e, 'refused', /keep list/, { keepList: { entries: [{ repo: REPO, branch: 'feat/used' }] } })
     expect(f, e, 'refused', /open pull request$/, { openBranches: () => ['main', 'feat/used'] })
     expect(f, e, 'refused', /open pull request list failed/, { openBranches: () => { throw new Error('rate limited') } })
+    // A default branch that is not a protected name, and a live session in a second clone while an idle worktree has the branch too.
+    git(join(f.top, 'github.com', 'gorfednet', 'site.git'), 'symbolic-ref', 'HEAD', 'refs/heads/feat/used')
+    expect(f, e, 'refused', /protected/)
+    git(join(f.top, 'github.com', 'gorfednet', 'site.git'), 'symbolic-ref', 'HEAD', 'refs/heads/main')
+    git(f.site, 'worktree', 'add', '--quiet', '-b', 'feat/used', join(f.top, 'idle'), sha)
     const live = join(f.top, 'live')
-    git(f.site, 'worktree', 'add', '--quiet', '-b', 'feat/used', live, sha)
+    execFileSync('git', ['clone', '--quiet', '--branch', 'feat/used', join(f.top, 'github.com', 'gorfednet', 'site.git'), live], { stdio: 'ignore' })
     expect(f, e, 'refused', /live session/, { keep: new Set([live]) })
   })
 
@@ -176,10 +185,11 @@ describe('janitor-branch-delete', () => {
   it('CLI: reads the lists from ops main on origin, and an unread or empty list deletes nothing and says so', () => {
     const f = fleet()
     const sha = f.branch('feat/cli')
-    f.merge(sha)
+    const child = f.branch('feat/tmp', sha)
     const bin = join(f.top, 'bin')
     mkdirSync(bin)
-    writeFileSync(join(bin, 'gh'), "#!/bin/sh\necho '[]'\n")
+    // Its merged pull request's head sits one commit past the branch: that head still holds the commits.
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$*" in *"--state merged --head=feat/cli "*) echo '[{"number":7,"headRefOid":"${child}"}]' ;; *) echo '[]' ;; esac\n`)
     chmodSync(join(bin, 'gh'), 0o755)
     const keepFile = join(f.top, 'keep.txt')
     writeFileSync(keepFile, '')
@@ -200,23 +210,27 @@ describe('janitor-branch-delete', () => {
     unread(/JSON/)
     f.opsFile(list, '{}')
     unread(/no "entries" array/)
-    f.opsFile(list, '{"entries":[]}')
+    const body = JSON.stringify({ entries: [entry('feat/cli', sha), entry('feat/tmp', child, WORDS)] })
+    f.opsFile(list, body)
     unread(/branch-keep\.json is not on/)
     f.opsFile('control/branch-keep.json', '{"entries":[]}')
+    // A withdrawn entry: the clone still holds the old list until it fetches.
+    f.opsFile(list, '{"entries":[]}')
     const empty = cli(...apply)
     assert.deepEqual([empty.status, empty.summary.note], [0, 'the list is empty: nothing to delete'])
     // A list that is only in the working tree authorises nothing.
-    const body = JSON.stringify({ entries: [entry('feat/cli', sha)] })
+    mkdirSync(join(f.ops, 'control'), { recursive: true })
     writeFileSync(join(f.ops, list), body)
     assert.equal(cli(...apply).summary.listed, 0)
     f.opsFile(list, body)
     for (const args of [[], ['--apply'], [...apply, '--list', 'x.json'], [...apply, '--only', REPO, 'feat/cli'], ['--keep-file', join(f.top, 'none')]]) assert.equal(cli(...args).status, 2, args.join(' '))
     assert.equal(cli('--keep-file', keepFile, '--only', REPO, 'feat/other').status, 1)
     const dry = cli('--keep-file', keepFile)
-    assert.deepEqual([dry.status, dry.summary.wouldDelete], [0, 1])
+    assert.deepEqual([dry.status, dry.summary.wouldDelete], [0, 2])
     assert.ok(f.heads().includes('feat/cli'))
     const done = cli(...apply)
-    assert.deepEqual([done.status, done.summary.deleted], [0, 1], done.stdout)
+    assert.deepEqual([done.status, done.summary.deleted], [0, 2], done.stdout)
+    assert.match(done.stdout, /saved in merged pull request #7/)
     assert.deepEqual(f.heads(), ['main'])
   })
 })

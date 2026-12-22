@@ -333,7 +333,7 @@ export function openPullRequestBranches(slug) {
 export function checkedOutBranches(clone, keep) {
   const checked = new Map()
   const note = (branch, why) => {
-    if (branch && !checked.has(branch)) checked.set(branch, why)
+    if (branch && (why === 'live session' || !checked.has(branch))) checked.set(branch, why)
   }
   const list = tryGit(clone, 'worktree', 'list', '--porcelain')
   if (!list.ok) return null

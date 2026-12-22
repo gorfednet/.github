@@ -9,9 +9,9 @@
  * repository is public and names no private repository or branch. `judge` below holds every condition, and anything
  * not read refuses the entry. `unmerged` is "<YYYY-MM-DD>: <the owner's words>" for losing commits saved nowhere else.
  *
- * Branches go one at a time, each judged on a fresh read of origin. One already deleted in this run never counts as
- * where another's commits are saved, so two listed branches can't vouch for each other. The delete is janitor-prune's
- * own plain push, the tip read again just before it, with the gap `remoteSweep` describes there.
+ * Branches go one at a time, each judged on a fresh read of origin's branches and tags. A listed branch never counts
+ * as where another's commits are saved, so two can't vouch for each other, in any order. The delete is the plain push
+ * janitor-prune makes, the tip read again just before it, with the gap `remoteSweep` describes there.
  *
  * `--only` asks what would happen to one branch and never deletes. One JSON line per branch, then a summary.
  * Exit 0: every row deleted, would be, or already gone. 1: a refusal or a failed delete. 2: bad argument.
@@ -91,8 +91,6 @@ export function deleteListed({ list, keepList, root, keep = new Set(), apply = f
   if (!Array.isArray(list?.entries) || kept === null) throw new Error('a list was not read')
   const rows = []
   const repos = new Map()
-  const gone = new Set()
-  /** Clone, open pull requests and live folders of a repository. */
   const readRepo = (slug) => {
     const clone = cloneOf(root, slug)
     if (!clone) return { error: `no clone of it under ${root}` }
@@ -100,11 +98,7 @@ export function deleteListed({ list, keepList, root, keep = new Set(), apply = f
     if (!f.ok) return { error: `fetch failed: ${firstLine(f.out)}` }
     const checked = checkedOutBranches(clone, keep)
     if (!checked) return { error: 'worktree list failed' }
-    try {
-      return { clone, checked, open: new Set(openBranches(slug)) }
-    } catch (error) {
-      return { error: `open pull request list failed: ${firstLine(error)}` }
-    }
+    return { clone, checked }
   }
 
   const judge = ({ repo, branch }) => {
@@ -126,12 +120,17 @@ export function deleteListed({ list, keepList, root, keep = new Set(), apply = f
     const tip = origin.heads.get(branch)
     if (tip === undefined) return { verdict: 'skipped', reason: 'already gone from origin' }
     if (tip !== entry.sha) return refused(`moved: origin has ${tip}, the entry names ${entry.sha}`)
+    try {
+      state.open ??= new Set(openBranches(repo))
+    } catch (error) {
+      return refused(`open pull request list failed: ${firstLine(error)}`)
+    }
     if (state.open.has(branch)) return refused('head or base of an open pull request')
     if (state.checked.get(branch) === 'live session') return refused('checked out by a live session')
     const holds = (at) => tryGit(state.clone, 'merge-base', '--is-ancestor', entry.sha, at.sha).ok
     const yes = (reason) => ({ verdict: 'delete', reason, entry, clone: state.clone })
     if (holds({ sha: origin.heads.get(origin.base) })) return yes(`merged into ${origin.base}`)
-    const others = [...origin.heads].filter(([name]) => name !== branch && !gone.has(`${repo}\u0000${name}`)).map(([name, sha]) => ({ name: `branch ${name}`, sha }))
+    const others = [...origin.heads].filter(([name]) => !list.entries.some((e) => e?.repo === repo && e?.branch === name)).map(([name, sha]) => ({ name: `branch ${name}`, sha }))
     const saved = [...origin.tags, ...others].find(holds)
     if (saved) return yes(`saved in ${saved.name}`)
     if (entry.unmerged) return yes("unmerged, with the owner's words for that")
@@ -141,7 +140,7 @@ export function deleteListed({ list, keepList, root, keep = new Set(), apply = f
     } catch (error) {
       return refused(`merged pull request list failed: ${firstLine(error)}`)
     }
-    return pull ? yes(`saved in ${pull.name}`) : refused('its commits are nowhere else on origin and the entry has no "unmerged" words')
+    return pull ? yes(`saved in ${pull.name}`) : refused('its commits are nowhere else on origin, or only in other listed branches, and the entry has no "unmerged" words')
   }
 
   /** The janitor's delete: read the tip again, push, and on a failure let origin say whether it went. */
@@ -166,7 +165,6 @@ export function deleteListed({ list, keepList, root, keep = new Set(), apply = f
         beforePush(entry)
         Object.assign(row, remove(clone, entry))
       } else row.verdict = 'would delete'
-      if (row.verdict === 'deleted' || row.verdict === 'would delete') gone.add(`${entry.repo}\u0000${entry.branch}`)
     }
     rows.push(row)
     log(row)
