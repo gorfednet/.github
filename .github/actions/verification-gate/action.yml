@@ -211,9 +211,10 @@ runs:
     # change under review decides: the consumer's own build and tests, the
     # executed-count floor that proves they ran, the sitemap step for a caller
     # that opts in (V77: a listed noindex or redirected URL is an unambiguous
-    # defect in build output, not a rendered-quality signal), and the AI Use
+    # defect in build output, not a rendered-quality signal), the AI Use
     # Levels copy check (plan row 2.18a: the copy is a file the change under
-    # review carries).
+    # review carries), and the runner fallback check (plan row 1.488: so is the
+    # workflow file).
 
     # When a workflow says `uses: gorfednet/.github/.github/actions/verification-gate@<ref>`
     # the runner downloads this whole repository at <ref> and runs the action
@@ -461,6 +462,17 @@ runs:
             exit 1
           fi
           echo "::warning title=AI Use Levels copy is the published version::A vendored AI Use Levels spec is older than the kit's pinned version, or edited, or none was found where one is required. See this step's log."
+        fi
+
+    # Fails the job (plan row 1.488). It reads only the caller's own workflow
+    # files, so nothing outside the pull request can turn it red.
+    - name: No runner falls back to a hosted one
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        if ! node "$VERIFICATION_GATE_KIT/bin/check-fail-closed.mjs"; then
+          echo "::error title=No runner falls back to a hosted one::A runs-on goes to a hosted runner when its setting is unset, or could not be read. See this step's log."
+          exit 1
         fi
 
     - name: Backlog describes reality

@@ -577,13 +577,13 @@
     {
       "id": "assess-1112-b3-no-design-review-in-gate",
       "title": "B3: design-reviewer agent plus check-design-tells lint, watched failing once",
-      "status": "confirmed-bug",
+      "status": "declined",
       "assignee": "main-model",
       "userSymptom": "Visual mediocrity passes every gate because reviewers read code and pixel diffs only catch change",
       "evidence": "Reviewer reads code only; frontend-design calibration list names the tells. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: main session writes checklist; runner wires. Re-dated 2026-12-18: still open on main 388c249d: the kit bin has no check-design-tells and no design-reviewer agent is defined in this repository.",
-      "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-21",
+      "note": "Declined 2026-12-21 (plan row 1.488), both halves. check-design-tells: no incident file or backlog names a defect it would have caught. The one design complaint on record (4thcltr.com flagship-design-backlogged, a stock near-black default) it misses, while it flags about 180 places on 6 live, approved sites, nearly all of them tracked uppercase labels. design-reviewer: every visible layout or UI change already gets an Opus read of before and after screenshots at 3 widths before its label (owner rule, 2026-12-04), so a second agent would repeat it. The old build is on branch worktree-valiant-nibbling-pike."
     },
     {
       "id": "assess-1112-b4-heroes-are-text-on-flat-background",
@@ -622,13 +622,13 @@
     {
       "id": "assess-1112-c2-wall-clock-in-tests",
       "title": "C2: check-test-clock and check-fail-closed lints in the kit",
-      "status": "confirmed-bug",
+      "status": "declined",
       "assignee": "main-model",
       "userSymptom": "Tests that read the clock fail on a date, not a defect (MoonMan heal-drift, BinderCurve PR 652)",
       "evidence": "Incident pattern 5, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: runner; main session writes near-miss case. Re-dated 2026-12-18: still open on main 388c249d: the kit bin has no check-test-clock or check-fail-closed lint.",
-      "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-21",
+      "note": "check-test-clock declined 2026-12-21 (plan row 1.488). Run on the test files as they were before 5 real clock failures (BinderCurve 66ace505, 06b32927, 1a4c3c44 and f04adce5, MoonMan PR 321), it catches none: in each the source read the clock, not the test. A narrower rule, a still-future date in a test that pins no clock, would have caught the 20 November red main, but it flags 45 test files in 9 of 12 repositories today, and most of them pass the date in as input or use one years away. check-fail-closed, the other half, landed in kit 0.91.2 under the same row. The old build is on branch worktree-stateless-exploring-gem."
     },
     {
       "id": "assess-1112-c3-five-projects-no-executed-floor-and-no-device-proof",
@@ -832,6 +832,18 @@
       "userSymptom": "Desk is told to run --set-repo-live on a repository registered with --mode off, and the command stops with an error.",
       "evidence": "deskLines in scripts/register-repo.mjs (line 150) adds the --set-repo-live step for every mode. An off row gets no live key (line 105), and ship-bot/ship-bot.mjs line 658 throws for mode \"off\". Read on main 47b6314d, 2026-12-21. Found by the 5.6 replays in PR 446.",
       "note": "Leave the go-live clause out when the mode is off, with a test.",
+      "reviewBy": "2027-01-31",
+      "created": "2026-12-21",
+      "updated": "2026-12-21"
+    },
+    {
+      "id": "runner-fallbacks-outside-the-gate",
+      "title": "BinderCurve and MoonMan still fall back to a hosted runner when HEAVY_RUNS_ON is unset",
+      "status": "confirmed-bug",
+      "assignee": "main-model",
+      "userSymptom": "If the variable is ever cleared, their CI moves to billed hosted runners and nothing goes red, as MoonMan's did on 6 October 2026.",
+      "evidence": "check-fail-closed on both main branches, 2026-12-21: 53 lines in BinderCurve's workflows and 1 in MoonMan (visual-baselines.yml:54). Neither calls the shared gate, so the check does not reach them.",
+      "note": "Drop the fallback in each, then run the kit's check-fail-closed in that repository's own CI. BinderCurve chose the fallback on 12 October 2026; the owner's rule of 20 November (no hosted fallback) is later.",
       "reviewBy": "2027-01-31",
       "created": "2026-12-21",
       "updated": "2026-12-21"

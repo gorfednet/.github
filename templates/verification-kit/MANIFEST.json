@@ -1,7 +1,7 @@
 {
-  "version": "0.91.1",
+  "version": "0.91.2",
   "files": {
-    "README.md": "586abc3431961e34b3e9c155c90dd25c4bbaaff3f36a83bc07a36b2f99206ce9",
+    "README.md": "b831f2d363c8a64ec34a086a453a3156cc7cae803271ba026f03120ddbf96568",
     "assets/ai-use-item/README.md": "d514cf528b8db7804f686ecbf196efcbf471463d6085b1ccf0cde4d35952328c",
     "assets/ai-use-item/ai-use-item.css": "18d07c9915d2a5a12c7faf431fe5de459cb408b3f13a2b1a54e7e4fefd90d474",
     "assets/ai-use-item/ai-use-item.html": "42c4224604590b01f97a2626dcfc3a7f80c38528ceed5b3fbdf9c90379a6cc41",
@@ -11,6 +11,7 @@
     "bin/check-backlog.mjs": "573acfa446504f8b086451dec165b71f1a53fe5df0c936f5dc820f4eba436fab",
     "bin/check-ci-headroom.mjs": "3897b4e27aad99ba537aeafaaef3dec2021eda0fb80b367c49612c39df7a5833",
     "bin/check-error-pages.mjs": "0d0a169f775b4c9cdec1895e115134fb4fce388ca4dcb01a7ebd86ab3e41b6d5",
+    "bin/check-fail-closed.mjs": "19e455e3e6e8af9a7256f952484a99c2a3a9141c6ba5bd594b5a5533bc766934",
     "bin/check-footer-alignment.mjs": "2ef4b2ba28df8f97f1c2b140573b5873fdc73324af27060c300f96ae1f88b74d",
     "bin/check-html.mjs": "fae4d89de186f9171a699e476cad89cd58c2737ac410d268b56d820242a3ba0d",
     "bin/check-kit-drift.mjs": "a551e8e245c085b9e70d5fc4c611fd8d5d12e9e889a6f8f9af2218785212c4f5",
@@ -47,6 +48,7 @@
     "test/ciHeadroom.test.mjs": "0de9f0e90cdc1fa1a79dcae28f68689502e52acd0aed7bd5cef1d064b6aca96b",
     "test/cli.test.mjs": "0dfeba37b8e86bc8e59aa77353352d9ce10b5be806958deaee8eb55cad9a961b",
     "test/errorPages.test.mjs": "b5e4c8771e43a0c6c2af7340ee2d2b2b0814f5c6f082a4b1bfb5ec7148be2a92",
+    "test/failClosed.test.mjs": "cbcb37c63f707023e44a2986a35e07cf89fdfe9c12bb0729a6fc698db725b1de",
     "test/fixtures/ai-use-item/page.html": "d94bf9fa2fdd84b7b360676c30aaf279881efc22aab1d1c590a5613d3f44858b",
     "test/fixtures/footer-align/bigger.html": "9406194146315e57a64c67f976718abdf39241e5a16cd426aeb65b317fb672ce",
     "test/fixtures/footer-align/drop-10px.html": "d0df8bfd97b6bc53b854d77e1d5fda826c2758b188705585ec9f666a94ca5441",
@@ -80,7 +82,7 @@
     "test/voice.test.mjs": "b67856f86125ef78e393bb30fc70d4829c12c01d7e672946c301eecce4db855b"
   },
   "companions": {
-    "docs/verification-rules.md": "c59c192a3b8e87959730d2babb632777c9022923260b3e823b98af1b4aa513bb",
+    "docs/verification-rules.md": "30157b47188ebd15333019c903f84f8b1feb26fddbea1c17458bc6dc176e6f06",
     "docs/content-guidelines.md": "ad15b8354e546e0e68129d7736813117333ada0722775d15b7304cfb173569b8"
   }
 }

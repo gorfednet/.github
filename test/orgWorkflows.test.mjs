@@ -210,7 +210,7 @@ describe('verification-gate composite action', () => {
       const kit = mkdtempSync(join(tmpdir(), 'gate-kit-'))
       try {
         mkdirSync(join(kit, 'bin'), { recursive: true })
-        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs']]) {
+        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs'], ['', 'check-fail-closed.mjs']]) {
           writeFileSync(join(kit, 'bin', file), checkerBody, 'utf8')
         }
         let filled = stepScript(text, name)
@@ -314,6 +314,25 @@ describe('verification-gate composite action', () => {
         assert.match(off.output, /ARGS:\n|ARGS:$/m, off.output)
         const on = runWith(STEP, argv, { 'inputs.require-ai-use-spec': 'true' })
         assert.match(on.output, /ARGS:--require/, on.output)
+      })
+    })
+
+    // Plan row 1.488. Enforced: the workflow file is what the pull request changes.
+    describe('No runner falls back to a hosted one (enforced)', () => {
+      const STEP = 'No runner falls back to a hosted one'
+
+      it('a finding, or a run that could not read, is an ::error and exit 1', () => {
+        for (const status of [1, 2]) {
+          const { code, output } = runWith(STEP, `console.log("CHECKER SAID THIS"); process.exit(${status})\n`)
+          assert.equal(code, 1, output)
+          assert.match(output, /CHECKER SAID THIS[\s\S]*::error title=No runner falls back to a hosted one::/)
+        }
+      })
+
+      it('a clean run exits 0, and every caller gets the step with no input to set', () => {
+        const { code, output } = runWith(STEP, 'console.log("fine")\n')
+        assert.equal(code, 0, output)
+        assert.match(text, /- name: No runner falls back to a hosted one\n      if: \$\{\{ !cancelled\(\) \}\}\n/)
       })
     })
 
