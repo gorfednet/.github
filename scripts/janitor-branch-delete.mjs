@@ -123,7 +123,8 @@ export function deleteListed({ list, keepList, root, keep = new Set(), apply = f
     try {
       state.open ??= new Set(openBranches(repo))
     } catch (error) {
-      return refused(`open pull request list failed: ${firstLine(error)}`)
+      state.error = `open pull request list failed: ${firstLine(error)}`
+      return refused(state.error)
     }
     if (state.open.has(branch)) return refused('head or base of an open pull request')
     if (state.checked.get(branch) === 'live session') return refused('checked out by a live session')

@@ -440,7 +440,7 @@ bot now takes a draft itself when **all** of these hold:
   `docs/claude-home/`, and in `gorfednet/ops` `control/claude-home/` (the
   reviewed copy of `~/.claude`, which Desk copies into it after merge), `control/ship-bot-patches/` (rows the owner
   applies to the live ship-bot config), `control/phases.json` (each repository's review route, row
-  1.471 part 6) and everything an install puts on a host: `hosts/`,
+  1.471 part 6), `control/branch-deletes.json` (the branches the janitor may delete, row 1.476) and everything an install puts on a host: `hosts/`,
   `infra/`, `scripts/`, `inventory-patches/`, `credentials.json`, `rotations.json`, `crawler-policy.json` and `cta-sites.json`
   (plan row 3.20f).
   Matching ignores case, and a rename counts by its old name too. Such a draft

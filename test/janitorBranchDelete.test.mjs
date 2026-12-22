@@ -148,7 +148,11 @@ describe('janitor-branch-delete', () => {
     expect(f, entry('status', sha, WORDS), 'refused', /protected/)
     expect(f, e, 'refused', /keep list/, { keepList: { entries: [{ repo: REPO, branch: 'feat/used' }] } })
     expect(f, e, 'refused', /open pull request$/, { openBranches: () => ['main', 'feat/used'] })
-    expect(f, e, 'refused', /open pull request list failed/, { openBranches: () => { throw new Error('rate limited') } })
+    let calls = 0
+    const limited = () => { calls++; throw new Error('rate limited') }
+    git(f.site, 'push', '--quiet', 'origin', `${sha}:refs/heads/feat/used-2`)
+    assert.deepEqual(run(f, [e, { ...e, branch: 'feat/used-2' }], { openBranches: limited }).rows.map((r) => r.reason), Array(2).fill('open pull request list failed: rate limited'))
+    assert.equal(calls, 1, 'one failed list call per repository')
     // A default branch that is not a protected name, and a live session in a second clone while an idle worktree has the branch too.
     git(join(f.top, 'github.com', 'gorfednet', 'site.git'), 'symbolic-ref', 'HEAD', 'refs/heads/feat/used')
     expect(f, e, 'refused', /protected/)
