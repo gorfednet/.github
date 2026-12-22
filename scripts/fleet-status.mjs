@@ -8,7 +8,8 @@
  * `## Next` line), branches ahead of the default branch with no pull request, lapsed
  * backlog dates, the last successful deploy run, incident lines dated in the last
  * 7 days, dependabot pull requests that are red or unreviewed, and whether the
- * default branch is red, and the count of open Dependabot alerts past their target
+ * default branch is red, failed Dependabot updater jobs (`updaterFailed`, never part of `mainRed`),
+ * and the count of open Dependabot alerts past their target
  * (`alertsOverdue`, null when the alerts could not be read). Fleet-wide, from one search: the open report
  * issues (`reportIssues`, lib/reportIssues.mjs). `--local` adds the Mac rows (`local`: dirty clones,
  * clones behind origin, worktrees over 7 days, sessions idle over 24 h; `--no-fetch` skips the git fetch).
@@ -73,6 +74,28 @@ export function nextItem(body) {
 const FOREIGN_HEAD_EVENTS = new Set(['issue_comment', 'workflow_run'])
 
 /**
+ * True for a run of GitHub's own Dependabot updater (plan row 1.601). It fails on upstream dependency state, which no
+ * push can change, so it says nothing about the commit it is filed under. Matched on the event and the exact path:
+ * GitHub sets both, and a workflow file in a repository always has a `.github/workflows/` path. Never on the name: a
+ * repository workflow can be called "Dependabot Updates" too, and a real updater run's `name` is its job's title.
+ * Every other `dynamic` run (code scanning, Pages) still counts.
+ */
+export const isUpdaterRun = (run) => run?.event === 'dynamic' && run.path === 'dynamic/dependabot/dependabot-updates'
+
+/**
+ * How many updater jobs last failed among one commit's runs. All of a repository's updater runs share one workflow id,
+ * so the latest run is picked per job: the run name without its " - Update #<n>" suffix.
+ */
+export function updaterFailures(runs) {
+  const latest = new Map()
+  for (const run of (Array.isArray(runs) ? runs : []).filter((r) => isUpdaterRun(r) && r.status === 'completed')) {
+    const job = String(run.name ?? run.id).replace(/ - Update #\d+$/, '')
+    if (!latest.has(job) || (run.run_number ?? 0) > (latest.get(job).run_number ?? 0)) latest.set(job, run)
+  }
+  return [...latest.values()].filter((r) => FAILED.has(String(r.conclusion).toUpperCase())).length
+}
+
+/**
  * green, red, pending or none for one commit, from the REST results a fine-grained token can read:
  * `runs` is the `workflow_runs` array of `actions/runs?head_sha=` and `status` the combined commit status.
  * Only the latest run of each workflow counts, so a re-run replaces the attempt it superseded.
@@ -81,11 +104,12 @@ const FOREIGN_HEAD_EVENTS = new Set(['issue_comment', 'workflow_run'])
  * whatever commit triggered them, so they don't speak for that commit. A failed review run leaves the PR's review at
  * not-run. Cost: a gate chained by `workflow_run` on main would be ignored here too (none in the fleet, 6 Dec 2026),
  * and fleet-report.mjs still reads such runs on main (row 1.266, .github 381).
+ * Dependabot updater runs (`isUpdaterRun`) are dropped too, and counted by `updaterFailures` instead.
  */
 export function ciState(runs, status = null) {
   const latest = new Map()
   for (const run of Array.isArray(runs) ? runs : []) {
-    if (FOREIGN_HEAD_EVENTS.has(run.event)) continue
+    if (FOREIGN_HEAD_EVENTS.has(run.event) || isUpdaterRun(run)) continue
     const key = run.workflow_id ?? run.name ?? run.id
     const seen = latest.get(key)
     if (!seen || (run.run_number ?? 0) > (seen.run_number ?? 0) || ((run.run_number ?? 0) === (seen.run_number ?? 0) && (run.run_attempt ?? 1) > (seen.run_attempt ?? 1))) latest.set(key, run)
@@ -432,6 +456,8 @@ export function redactRepo(full) {
     idlePrCount: full.idlePrs.length,
     duplicatePrCount: full.duplicatePrs.length,
     dependabotRedCount: full.dependabotRed,
+    // A count: no package, job title or run URL.
+    ...(Number.isInteger(full.updaterFailed) ? { updaterFailed: full.updaterFailed } : {}),
     // A count. The report-issue search is checked against it, then it is dropped.
     ...(Number.isInteger(full.openIssueCount) ? { openIssueCount: full.openIssueCount } : {}),
     // A version number is not private; the fleet-wide check needs it from every row.
@@ -519,12 +545,12 @@ export function readFace(slug, repo, now, json = ghJson) {
   return face
 }
 
-/** CI state of a commit from the Actions and commit-status REST endpoints (no Checks permission needed). */
+/** CI state of a commit, and its failed Dependabot updater jobs, from the Actions and commit-status REST endpoints (no Checks permission needed). */
 function ciForCommit(slug, sha, json) {
   // Paginated: comment-triggered runs (claude-review) record the default branch head as head_sha and can bury main's push run past page 1.
   const runs = json(['api', '--paginate', '--slurp', `repos/${slug}/actions/runs?head_sha=${sha}&per_page=100`]).flatMap((pg) => pg.workflow_runs ?? [])
   const status = json(['api', `repos/${slug}/commits/${sha}/status`])
-  return ciState(runs, status)
+  return { state: ciState(runs, status), updaterFailed: updaterFailures(runs) }
 }
 
 export async function gatherRepo(slug, now = new Date(), { includePrivate = false, json = ghJson, repo = null, kitPath = KIT_MANIFEST, carryBranches, log = console.error, pinCache = new Map(), tier } = {}) {
@@ -538,7 +564,7 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
   ])
   const openPrs = raw.map((p) => {
     const comments = json(['api', '--paginate', '--slurp', `repos/${slug}/issues/${p.number}/comments?per_page=100`]).flat()
-    const ci = ciForCommit(slug, p.headRefOid, json)
+    const ci = ciForCommit(slug, p.headRefOid, json).state
     return {
       number: p.number,
       title: p.title,
@@ -596,7 +622,8 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     kitPin = { error: 'workflow files unreadable' }
   }
   const mainSha = json(['api', `repos/${slug}/commits/${base}`]).sha
-  const mainRed = ciForCommit(slug, mainSha, json) === 'red'
+  const mainCi = ciForCommit(slug, mainSha, json)
+  const mainRed = mainCi.state === 'red'
   const alerts = readAlerts(slug, now, json, log, isPrivate && !includePrivate)
   const full = {
     slug,
@@ -615,6 +642,8 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     mainSha,
     incidents7d: incidents,
     dependabotRed: dependabotRed(openPrs),
+    // Updater runs GitHub filed under main's current head; never part of mainRed.
+    updaterFailed: mainCi.updaterFailed,
     kitVersion,
     kitPin,
     // Additive: set only when GitHub says archived. The kit check ignores such a row (plan row 1.198).
