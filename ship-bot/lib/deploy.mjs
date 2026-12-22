@@ -398,6 +398,13 @@ async function isAncestor(ctx, log, path, a, b) {
  */
 async function tagRelease(ctx, log, repo, mergeSha, release, onPushing = () => {}) {
   const path = repo.workDir
+  if (release.pushed) {
+    // A deploy that waited for its host pushed this tag before the wait. A second push would be a new tag object, which GitHub refuses.
+    log.write(`\n[ship-bot] ${release.tag} was pushed before the wait; reading it back\n`)
+    await git(ctx, log, path, `fetch ${release.tag}`, ['fetch', '--no-tags', 'origin', `+refs/tags/${release.tag}:refs/tags/${release.tag}`])
+    await git(ctx, log, path, `${release.tag} is on HEAD`, ['describe', '--tags', '--exact-match', 'HEAD'])
+    return
+  }
   log.write(`\n[ship-bot] tagging ${mergeSha.slice(0, 7)} as ${release.tag}\n`)
   // --cleanup=whitespace: git's default strips a message line that starts with "#", even with -m, so a sentence or a
   // pull request title such as "#412 follow-up" would make a tag with an empty message.
@@ -424,18 +431,56 @@ export async function trackedPaths(ctx, log, workDir, sha) {
 }
 
 /**
- * Deploy one merge commit. Never retries.
+ * Does the row's deploy host answer (plan row 3.32)? One ssh that runs `true`, with the options the config's preflight
+ * steps use, so it is bounded and changes nothing. A row with no `deployHost` always answers: it behaves as it did before.
+ * `why` is for the bot's own log only. ssh names the host and sometimes its address, and a log tail reaches comments.
+ * @returns {Promise<{ok: boolean, why?: string}>}
+ */
+export async function deployHostAnswers(ctx, repo) {
+  if (!repo.deployHost) return { ok: true }
+  const r = await ctx.runner.run({ kind: 'preflight', cmd: 'ssh', args: ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', repo.deployHost, 'true'], env: ctx.baseEnv, timeoutMs: 60_000 })
+  if (succeeded(r)) return { ok: true }
+  const how = r.timedOut ? 'timed out' : r.error ? `could not start (${r.error})` : `exited ${r.code}`
+  const last = `${r.stderr ?? ''}`.trim().split('\n').pop()
+  return { ok: false, why: `ssh ${how}${last ? `: ${last}` : ''}` }
+}
+
+/** Can this Mac read the repository on GitHub? Tells a lost internet link from a setup that is really broken. */
+const githubAnswers = async (ctx, repo) => succeeded(await ctx.runner.run({ kind: 'workspace', cmd: 'git', args: ['ls-remote', repo.cloneUrl, 'HEAD'], env: gitEnv(ctx), timeoutMs: 30_000 }))
+
+/**
+ * Deploy one merge commit. Never retries a deploy step.
  * With `release` ({tag, message}) the merge commit is tagged and the tag pushed
  * first, after the pause check and before setup (the build stamps the version
- * from the tag). A tagging failure deploys nothing.
+ * from the tag). A tagging failure deploys nothing. `release.pushed` says an earlier attempt at this merge pushed it.
  *
- * @returns {Promise<{status: 'deployed'|'paused'|'not-started'|'rolled-back'|'rollback-failed'|'failed-not-rolled-back',
- *   steps?: string[], paused?: string[], error?: string, rollback?: object}>}
+ * `host-down` (plan row 3.32) comes only from before the first deploy step, so nothing live has changed and the caller
+ * may run the whole thing again: the deploy host did not answer before the tag and setup, or before the first deploy
+ * step, or something before that step failed (`error`) while the host or GitHub did not answer.
+ *
+ * @returns {Promise<{status: 'deployed'|'paused'|'host-down'|'not-started'|'rolled-back'|'rollback-failed'|'failed-not-rolled-back',
+ *   steps?: string[], paused?: string[], error?: string, why?: string, rollback?: object}>}
  */
 export async function deployMerged(ctx, repo, { mergeSha, log, release = null, since = null, expectParent = null }) {
   let parent
   let changed
   let base
+  let tagged = release?.pushed ? 'yes' : 'no'
+  const hostDown = async (error) => {
+    // Asked twice: setup can take most of an hour, and one lost packet should not throw it away.
+    if ((await deployHostAnswers(ctx, repo)).ok) return null
+    const host = await deployHostAnswers(ctx, repo)
+    if (host.ok) return null
+    log.write('\n[ship-bot] the deploy host does not answer; no deploy step has run\n')
+    return { status: 'host-down', tagged, why: host.why, error }
+  }
+  // A failure while the host, or GitHub, does not answer is an outage, not a bad merge, so it waits.
+  const notStarted = async (error) => {
+    const down = await hostDown(error)
+    if (down) return down
+    if (repo.deployHost && !(await githubAnswers(ctx, repo))) return { status: 'host-down', tagged, why: 'the host answers, GitHub does not', error }
+    return { status: 'not-started', tagged, error }
+  }
   try {
     await prepareWorkspace(ctx, log, repo, mergeSha)
     parent = (await git(ctx, log, repo.workDir, 'read the previous default-branch commit', ['rev-parse', `${mergeSha}^1`])).stdout.trim()
@@ -453,14 +498,16 @@ export async function deployMerged(ctx, repo, { mergeSha, log, release = null, s
       changed = await trackedPaths(ctx, log, repo.workDir, mergeSha)
     }
   } catch (cause) {
-    return { status: 'not-started', error: `preparing the workspace failed: ${cause.message}` }
+    return notStarted(`preparing the workspace failed: ${cause.message}`)
   }
   log.write(base ? `\n[ship-bot] ${changed.length} path(s) changed since the last deploy ${base.slice(0, 7)}\n` : `\n[ship-bot] no known last deploy${since ? ` (${since.slice(0, 7)} is not an ancestor of ${mergeSha.slice(0, 7)})` : ''}: treating all ${changed.length} tracked path(s) as changed\n`)
 
   const paused = pausingFiles(repo, changed)
   if (paused.length > 0) return { status: 'paused', paused }
 
-  let tagged = 'no'
+  const downBeforeSetup = await hostDown()
+  if (downBeforeSetup) return downBeforeSetup
+
   if (release) {
     try {
       // 'maybe' only once the push has started: a failure of the local tag step reached nothing on GitHub.
@@ -470,7 +517,9 @@ export async function deployMerged(ctx, repo, { mergeSha, log, release = null, s
       tagged = 'yes'
     } catch (cause) {
       // Nothing live changed. The tag may exist on GitHub if only the check after the push failed; the report says to look.
-      return { status: 'not-started', tagged, error: `tagging ${release.tag} failed: ${cause.message}` }
+      const error = `tagging ${release.tag} failed: ${cause.message}`
+      // A push of unknown outcome is a person's to read, host or no host: a retry could not tell whether to push again.
+      return tagged === 'maybe' ? { status: 'not-started', tagged, error } : notStarted(error)
     }
   }
 
@@ -478,7 +527,7 @@ export async function deployMerged(ctx, repo, { mergeSha, log, release = null, s
     await runSteps(ctx, log, repo, repo.setup, 'setup')
   } catch (cause) {
     // Nothing has been deployed yet, so there is nothing to roll back.
-    return { status: 'not-started', tagged, error: `setup failed: ${cause.message}` }
+    return notStarted(`setup failed: ${cause.message}`)
   }
 
   const selected = selectSteps(repo.deploy, changed)
@@ -488,6 +537,9 @@ export async function deployMerged(ctx, repo, { mergeSha, log, release = null, s
     log.write(`\n[ship-bot] not deploying: ${missing}\n`)
     return { status: 'not-started', tagged, error: missing }
   }
+  // Setup can run for most of an hour, so the host is asked again. Past here a failure is never retried.
+  const downBeforeDeploy = await hostDown()
+  if (downBeforeDeploy) return downBeforeDeploy
   const steps = []
   for (const step of selected) {
     try {

@@ -72,6 +72,7 @@
       "slug": "gorfednet/MoonMan",
       "dir": "MoonMan",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -123,6 +124,7 @@
       "slug": "gorfednet/gorfed.net",
       "dir": "gorfed.net",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -178,6 +180,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "dir": "gorfmusic.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -225,6 +228,7 @@
       "slug": "gorfednet/denseware.com",
       "dir": "denseware.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -270,6 +274,7 @@
       "slug": "gorfednet/ssatcy.com",
       "dir": "ssatcy.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -319,6 +324,7 @@
       "slug": "gorfednet/anal0g.org",
       "dir": "anal0g.org",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -354,6 +360,7 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "dir": "blackpixelrecords.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -386,6 +393,7 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "dir": "rowanmcarthur.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -416,6 +424,7 @@
       "slug": "gorfednet/subrythm.com",
       "dir": "subrythm.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -448,6 +457,7 @@
       "slug": "gorfednet/promptboi.com",
       "dir": "promptboi.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -538,6 +548,7 @@
       "slug": "gorfednet/4thcltr.com",
       "dir": "4thcltr.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "requireChecksAfterLabel": true,
@@ -695,6 +706,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "dir": "heuristics.4thcltr.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -793,6 +805,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "dir": "papers.4thcltr.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "needsHeadroom": true,
       "claudeReview": true,
       "live": false,

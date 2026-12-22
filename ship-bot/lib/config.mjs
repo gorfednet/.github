@@ -72,6 +72,7 @@ const DEPLOY_REPO_KEYS = [
   'notDeployFiles',
   'release',
   'needsHeadroom',
+  'deployHost',
   'deployOn',
   'deployOnMergeReason',
 ]
@@ -328,6 +329,9 @@ function validateRepo(repo, i, problems, seen) {
     }
   }
   if (repo.needsHeadroom !== undefined && typeof repo.needsHeadroom !== 'boolean') problems.push(`${label}.needsHeadroom: must be true or false`)
+  // The bot runs `ssh <deployHost> true` (lib/deploy.mjs), so it is a plain [user@]host and never an ssh option.
+  if (repo.deployHost !== undefined && !(typeof repo.deployHost === 'string' && /^(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$/.test(repo.deployHost))) problems.push(`${label}.deployHost: must be a plain host or user@host that this Mac's ssh knows`)
+  if (repo.deployHost !== undefined && repo.release?.parts === 4) problems.push(`${label}.deployHost: a version-file row is deployed by the tag's workflow, so this Mac reaches no host for it`)
   // Plan row 1.25: a visitor-facing row deploys only from a release. "merge" is the exemption for a deploy no visitor sees, and says why.
   if (repo.deployOn !== undefined && !['release', 'merge'].includes(repo.deployOn)) problems.push(`${label}.deployOn: must be "release" (the default) or "merge"`)
   if (repo.deployOn === 'merge' && !isNonEmptyString(repo.deployOnMergeReason)) problems.push(`${label}.deployOnMergeReason: required with deployOn "merge": why no visitor sees this deploy`)
@@ -567,6 +571,8 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         release: releaseOf(repo.release),
         // true: a merge waits while this Mac's 1-minute load is above its core count (the row's setup or deploy is timing-sensitive).
         needsHeadroom: repo.needsHeadroom ?? false,
+        // The ssh host the deploy steps need. While it does not answer, a merge waits for it instead of blocking the repository (plan row 3.32). null: no check.
+        deployHost: repo.deployHost ?? null,
         // "release": merges never deploy; only a `release` or `hotfix` pull request does (lib/deploy-plan.mjs). "merge": every merge deploys.
         deployOn: repo.deployOn ?? 'release',
         deployOnMergeReason: repo.deployOnMergeReason ?? '',

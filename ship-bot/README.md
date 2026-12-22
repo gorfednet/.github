@@ -713,7 +713,7 @@ To stop it: add the **`hold`** label to a pull request, or run
   (above).
 - Label a Dependabot bump that changes anything but manifests and lockfiles,
   carries a commit that isn't Dependabot's, or has any review finding.
-- Retry a deploy that failed. It puts the previous version back and waits for
+- Retry a deploy step that failed. It puts the previous version back and waits for
   a person.
 
 ## How to stop it
@@ -940,6 +940,37 @@ The engine installs its pinned wrangler under `~/.cache/gorfednet-site-deploy/`,
 outside every clone, the first time a Pages deploy runs. That one install needs
 `npm` on the bot's `PATH`.
 
+## When the deploy host is down (plan row 3.32)
+
+A row's `deployHost` names the ssh host its deploy steps need, such as
+`deploy@web-host`. The bot runs `ssh <deployHost> true` before the tag and the
+first setup step, and again before the first deploy step. If the host doesn't
+answer, or something before the first deploy step fails while the host or GitHub
+doesn't, nothing live has changed. So the bot:
+
+- records the merge as waiting (`hostWait` in `state.json`), leaves the
+  repository unblocked and merges nothing else there;
+- asks the host once on each later pass, without sleeping, so no other
+  repository waits;
+- deploys from the beginning once the host answers and the config's `preflight`
+  passes. A tag pushed before the wait is read back, never pushed again;
+- blocks the repository after 15 minutes, or when the host goes down again in a
+  third restarted deploy, with a reason that names the wait.
+
+The 15 minutes measure the host, so they run only while the bot is there to see
+it. A pass that can't reach GitHub never asks the host. A gap of over 5 minutes
+between looks (the Mac asleep, offline or restarting, or a long pass) adds 1
+minute; a shorter one counts in full. The wait stands still while the
+repository isn't live or its row is `off`, and while the host answers but a
+`needsHeadroom` row has none (a warning on each pass).
+
+Still blocked at once: a deploy step that started and failed (rollback, then
+block), a tag push that failed partway, a bot stopped during a deploy, and any
+other failure while the host and GitHub answer. A plain `--unblock` on a waiting
+repository changes nothing. After deploying the waiting merge by hand, run
+`--unblock <repo> --deployed <sha>` with its commit: that ends the wait and
+records the deploy. A row with no `deployHost` has no check and no wait.
+
 ## After a failed deploy
 
 The bot comments on the pull request, notifies you, and stops merging in that
@@ -963,7 +994,7 @@ changing nothing, when:
 
 - the repository is not in the config, or the sha is not 40 characters;
 - the repository is blocked (that case is `--unblock <repo> --deployed <sha>`),
-  or a deploy is on record as in progress;
+  or a deploy is on record as in progress or waiting for its host;
 - its row has `onlyIfChanged` deploy steps: a site release id cannot vouch for
   an API or worker;
 - its row has `pausedIfChanged` paths and either no full-sha deploy is on record
@@ -1162,7 +1193,8 @@ merged. Each pass logs `gate scripts from the ...` with the source.
   latest run counts.
 - `~/.ship-bot/logs/ship-bot.log` moves to `ship-bot.log.1` once it passes 5 MB.
 - A deploy that fails is rolled back (the repository's `rollback` steps, or a
-  redeploy of the previous commit) and never retried. A run interrupted in the
+  redeploy of the previous commit) and never retried. A deploy whose host was
+  down before its first deploy step waits instead (above). A run interrupted in the
   middle of a deploy blocks that repository on the next run.
 - The GitHub token comes from `gh auth token` each run and is never stored,
   logged, or passed on a command line. A failed read is tried again twice, about two

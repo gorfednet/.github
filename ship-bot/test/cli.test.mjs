@@ -143,6 +143,26 @@ describe('command line', () => {
     assert.equal(h.runner.calls.length, 0)
   })
 
+  it('--unblock on a merge waiting for its deploy host says so and keeps the wait, with or without a pass running (plan row 3.32)', async () => {
+    for (const lock of [undefined, { pid: process.pid, startedAt: 'now' }]) {
+      const h = harness(lock ? { lock } : {})
+      const path = join(h.config.stateDir, 'state.json')
+      const store = new StateStore(path)
+      store.repo('gorfednet/site').hostWait = { pr: 7, mergeSha: 'e'.repeat(40) }
+      store.save()
+      const before = readFileSync(path, 'utf8')
+      assert.equal(await main(['--unblock', 'site'], h.deps), 0)
+      assert.match(h.out.join('\n'), /not blocked: #7 is merged and waits for its deploy host.*Nothing was changed/)
+      assert.equal(readFileSync(path, 'utf8'), before)
+      assert.equal(existsSync(join(h.config.stateDir, 'unblock')), false)
+      // Deployed by hand: only between passes, and only naming the waiting commit.
+      assert.equal(await main(['--unblock', 'site', '--deployed', 'fffffff'], h.deps), 2)
+      assert.equal(readFileSync(path, 'utf8'), before)
+      assert.equal(await main(['--unblock', 'site', '--deployed', 'eeeeeee'], h.deps), lock ? 2 : 0)
+      if (!lock) assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).repos['gorfednet/site'], { lastDeployedSha: 'e'.repeat(40) })
+    }
+  })
+
   it('a paused deploy unblocks only with --deployed naming its commit, which it records as live (plan row 1.25)', async () => {
     const h = harness()
     const statePath = join(h.config.stateDir, 'state.json')
@@ -306,6 +326,12 @@ describe('command line', () => {
       const h = recordHarness({ repoState: { lastDeployedSha: OLD }, compares: { [`main...${NEW}`]: 'identical', [`${OLD}...${NEW}`]: 'ahead' } })
       assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 0, h.text())
       assert.equal(h.read().lastDeployedSha, NEW)
+    })
+
+    it('refuses a repo whose merge is waiting for its deploy host (plan row 3.32)', async () => {
+      const h = recordHarness({ repoState: { hostWait: { pr: 7, mergeSha: 'e'.repeat(40) } } })
+      assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
+      assert.match(h.text(), /the deploy of eeeeeee is waiting for its host.*--unblock site --deployed eeeeeee.*Nothing was changed/)
     })
 
     it('refuses a repo with a deploy on record as in progress', async () => {
