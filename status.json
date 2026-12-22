@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-22T12:34:02.146Z",
-  "renderedAt": "2026-12-22T12:34:02.146Z",
+  "generatedAt": "2026-12-22T14:31:47.868Z",
+  "renderedAt": "2026-12-22T14:31:47.868Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,8 +23,8 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 4,
+      "mainRed": false,
+      "openPrCount": 6,
       "lapsedBacklogCount": 8,
       "noPrCount": 48,
       "idlePrCount": 0,
@@ -42,7 +42,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 1,
-      "lapsedBacklogCount": 1,
+      "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -58,8 +58,8 @@
       "slug": "gorfednet/subrythm.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
-      "lapsedBacklogCount": 1,
+      "openPrCount": 1,
+      "lapsedBacklogCount": 0,
       "noPrCount": 5,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -76,7 +76,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 0,
-      "lapsedBacklogCount": 3,
+      "lapsedBacklogCount": 0,
       "noPrCount": 5,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -93,7 +93,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 0,
-      "lapsedBacklogCount": 1,
+      "lapsedBacklogCount": 0,
       "noPrCount": 9,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -110,7 +110,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 0,
-      "lapsedBacklogCount": 1,
+      "lapsedBacklogCount": 0,
       "noPrCount": 8,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -127,7 +127,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 0,
-      "lapsedBacklogCount": 6,
+      "lapsedBacklogCount": 0,
       "noPrCount": 10,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -143,8 +143,8 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
-      "lapsedBacklogCount": 5,
+      "openPrCount": 0,
+      "lapsedBacklogCount": 0,
       "noPrCount": 25,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -154,14 +154,14 @@
       "kitPin": {
         "ref": "main"
       },
-      "alertsOverdue": 3
+      "alertsOverdue": 1
     },
     {
       "slug": "gorfednet/rowanmcarthur.com",
       "redacted": true,
       "mainRed": false,
       "openPrCount": 0,
-      "lapsedBacklogCount": 2,
+      "lapsedBacklogCount": 0,
       "noPrCount": 2,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -177,12 +177,12 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
-      "lapsedBacklogCount": 3,
+      "openPrCount": 0,
+      "lapsedBacklogCount": 0,
       "noPrCount": 10,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -231,20 +231,6 @@
           "headSha": "d3094fadc4adb1c313c4746e225dd508ad3d6581",
           "ci": "green",
           "next": "Desk: confirm every live `deploy` row says `deployOn: \"merge\"` (rows 1.102 to 1.109c and the staged flips). Until then this stays on `hold`.",
-          "author": "gorfednet"
-        },
-        {
-          "number": 368,
-          "title": "footer-align: ai-use and copyright roles, tap target and neighbour check, with the 3 Dec audit (row 1.251)",
-          "ageDays": 18,
-          "labels": [
-            "hold"
-          ],
-          "draft": false,
-          "review": "findings",
-          "headSha": "f57bf56fc95cfc70d93d305672b2da9439865526",
-          "ci": "green",
-          "next": "Desk: start a fresh Opus builder (control-plane: a CI-enforced kit check) from this section to fix M1 to M5 and every Low, and re-measure or mark the audit (M7). Recovery session row 1.360 stopped here at its token cap rather than run a builder round.",
           "author": "gorfednet"
         }
       ],
@@ -639,19 +625,15 @@
         {
           "number": 382,
           "idleDays": 15
-        },
-        {
-          "number": 368,
-          "idleDays": 15
         }
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "35f1a3928df9866bd38bda751dadd5c4a7158fa4",
+      "mainSha": "28a4ae7023da335d1adb3a9acf20560a3720165f",
       "incidents7d": 5,
       "dependabotRed": 0,
       "updaterFailed": 1,
-      "kitVersion": "0.93.0",
+      "kitVersion": "0.95.0",
       "kitPin": {
         "ref": "main"
       },
@@ -668,19 +650,19 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 17,
+      "openPrCount": 15,
       "lapsedBacklogCount": 2,
       "noPrCount": 58,
       "idlePrCount": 6,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 2,
-      "kitVersion": "0.88.0",
+      "kitVersion": "0.92.1",
       "kitPin": {
-        "version": "0.88.0",
+        "version": "0.92.1",
         "vendored": true
       },
-      "alertsOverdue": 3
+      "alertsOverdue": 0
     },
     {
       "slug": "gorfednet/ACID2REAPER",
@@ -740,7 +722,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 17,
       "idlePrCount": 0,
@@ -758,7 +740,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 0,
-      "lapsedBacklogCount": 6,
+      "lapsedBacklogCount": 1,
       "noPrCount": 11,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -862,7 +844,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 23
+        "unreleasedDays": 24
       },
       "alertsUnread": "alerts-off"
     },
@@ -951,7 +933,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -960,8 +942,8 @@
       "updaterFailed": 0,
       "kitVersion": null,
       "kitPin": {
-        "ref": "kit-v0.84.0",
-        "version": "0.84.0"
+        "ref": "kit-v0.92.1",
+        "version": "0.92.1"
       },
       "alertsOverdue": 0
     }
@@ -1051,7 +1033,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 11
+        "ageDays": 12
       },
       {
         "slug": null,
@@ -1091,7 +1073,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 28
+        "ageDays": 29
       },
       {
         "slug": null,
@@ -1099,7 +1081,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 28
+        "ageDays": 29
       },
       {
         "slug": null,
@@ -1107,7 +1089,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 0
+        "ageDays": 1
       },
       {
         "slug": null,
@@ -1115,17 +1097,17 @@
         "title": null,
         "label": "worker-health",
         "problem": null,
-        "ageDays": 43
+        "ageDays": 44
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-22T12:34:02.146Z",
+    "measuredAt": "2026-12-22T14:31:47.868Z",
     "counts": {
       "pr": {
-        "total": 44,
-        "orphans": 12
+        "total": 42,
+        "orphans": 10
       },
       "session": null,
       "worktree": null,
@@ -1153,13 +1135,13 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 10,
+    "hiddenPrivate": 8,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-22T12:34:58.020Z",
-    "branches": 61,
+    "measuredAt": "2026-12-22T14:32:25.494Z",
+    "branches": 60,
     "merged": 3,
     "exposedFiles": 53,
     "rulesNotChecked": [],
