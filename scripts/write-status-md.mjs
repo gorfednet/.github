@@ -259,15 +259,17 @@ export function renderReportIssues(status) {
 }
 
 /**
- * Failed Dependabot updater jobs (plan row 1.601), apart from the red mains: upstream state no push can change. A row
- * without the count (unreadable, or an older snapshot) is named as not read, never taken for 0.
+ * Failed Dependabot updater jobs of the last 7 days (plan row 1.601), apart from the red mains. A row without the count
+ * (unreadable, or an older snapshot) is named as not read, never taken for 0.
  */
 export function updaterLine(status) {
+  const repos = (n) => `${n} ${n === 1 ? 'repository' : 'repositories'}`
   const failed = status.repos.filter((r) => r.updaterFailed > 0)
   const unread = status.repos.filter((r) => !Number.isInteger(r.updaterFailed)).length
+  const gap = unread > 0 ? ` ${repos(unread)} not read.` : ''
+  if (failed.length === 0) return `Dependency updates failing: ${unread === 0 ? 'none in the last 7 days.' : unread === status.repos.length ? 'not measured.' : `none found in the last 7 days.${gap}`}`
   const total = failed.reduce((n, r) => n + r.updaterFailed, 0)
-  const found = total === 0 ? 'none' : `${total} in ${failed.length} ${failed.length === 1 ? 'repository' : 'repositories'} (${failed.map((r) => `${short(r.slug)} ${r.updaterFailed}`).join(', ')}), not a red main`
-  return `Dependency updates failing: ${found}${unread > 0 ? `; ${unread} repos not read` : ''}.`
+  return `Dependency updates failing: ${total} in the last 7 days, in ${repos(failed.length)} (${failed.map((r) => `${short(r.slug)} ${r.updaterFailed}`).join(', ')}). Not counted as red mains.${gap}`
 }
 
 export function summaryLine(status) {

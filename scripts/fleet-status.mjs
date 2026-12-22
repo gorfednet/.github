@@ -34,7 +34,7 @@ import { promisify } from 'node:util'
 import { CARRY_HOURS } from './lib/carryHours.mjs'
 
 import { isMain } from '../templates/verification-kit/lib/isMain.mjs'
-import { lapsedBacklog, pinnedRefs } from './fleet-report.mjs'
+import { lapsedBacklog, pinnedRefs, UPDATER_PATH } from './fleet-report.mjs'
 import { backlogIds, collectLocal, duplicatePrs, idlePrs } from './lib/hygiene.mjs'
 import { LOCAL_COUNTS_SOURCE, readLocalCounts } from './lib/localCounts.mjs'
 import { collectPrCost } from './lib/prCost.mjs'
@@ -74,16 +74,16 @@ export function nextItem(body) {
 const FOREIGN_HEAD_EVENTS = new Set(['issue_comment', 'workflow_run'])
 
 /**
- * True for a run of GitHub's own Dependabot updater (plan row 1.601). It fails on upstream dependency state, which no
- * push can change, so it says nothing about the commit it is filed under. Matched on the event and the exact path:
+ * True for a run of GitHub's own Dependabot updater (plan row 1.601). It fails on dependency state, usually upstream,
+ * so it says nothing about the commit GitHub files it under (main's head at that moment). Matched on the event and the exact path:
  * GitHub sets both, and a workflow file in a repository always has a `.github/workflows/` path. Never on the name: a
  * repository workflow can be called "Dependabot Updates" too, and a real updater run's `name` is its job's title.
  * Every other `dynamic` run (code scanning, Pages) still counts.
  */
-export const isUpdaterRun = (run) => run?.event === 'dynamic' && run.path === 'dynamic/dependabot/dependabot-updates'
+export const isUpdaterRun = (run) => run?.event === 'dynamic' && run.path === UPDATER_PATH
 
 /**
- * How many updater jobs last failed among one commit's runs. All of a repository's updater runs share one workflow id,
+ * How many updater jobs last failed among `runs`. All of a repository's updater runs share one workflow id,
  * so the latest run is picked per job: the run name without its " - Update #<n>" suffix.
  */
 export function updaterFailures(runs) {
@@ -545,12 +545,26 @@ export function readFace(slug, repo, now, json = ghJson) {
   return face
 }
 
-/** CI state of a commit, and its failed Dependabot updater jobs, from the Actions and commit-status REST endpoints (no Checks permission needed). */
+/** Updater jobs are read over this many days: long enough to outlast merges, short enough that a dropped job's failure ages out. */
+export const UPDATER_DAYS = 7
+
+/**
+ * Failed updater jobs in the last UPDATER_DAYS, whatever head they were filed under: read from main's current head they
+ * would vanish at the next merge. One request, and none for a repository GitHub lists no updater for.
+ */
+export function readUpdaterFailures(slug, workflows, now, json) {
+  const updater = workflows.find((w) => w.path === UPDATER_PATH)
+  if (!updater) return 0
+  const since = new Date(now - UPDATER_DAYS * DAY).toISOString().slice(0, 10)
+  return updaterFailures(json(['api', '--paginate', '--slurp', `repos/${slug}/actions/workflows/${updater.id}/runs?created=%3E%3D${since}&per_page=100`]).flatMap((pg) => pg.workflow_runs ?? []))
+}
+
+/** CI state of a commit from the Actions and commit-status REST endpoints (no Checks permission needed). */
 function ciForCommit(slug, sha, json) {
   // Paginated: comment-triggered runs (claude-review) record the default branch head as head_sha and can bury main's push run past page 1.
   const runs = json(['api', '--paginate', '--slurp', `repos/${slug}/actions/runs?head_sha=${sha}&per_page=100`]).flatMap((pg) => pg.workflow_runs ?? [])
   const status = json(['api', `repos/${slug}/commits/${sha}/status`])
-  return { state: ciState(runs, status), updaterFailed: updaterFailures(runs) }
+  return ciState(runs, status)
 }
 
 export async function gatherRepo(slug, now = new Date(), { includePrivate = false, json = ghJson, repo = null, kitPath = KIT_MANIFEST, carryBranches, log = console.error, pinCache = new Map(), tier } = {}) {
@@ -564,7 +578,7 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
   ])
   const openPrs = raw.map((p) => {
     const comments = json(['api', '--paginate', '--slurp', `repos/${slug}/issues/${p.number}/comments?per_page=100`]).flat()
-    const ci = ciForCommit(slug, p.headRefOid, json).state
+    const ci = ciForCommit(slug, p.headRefOid, json)
     return {
       number: p.number,
       title: p.title,
@@ -622,8 +636,7 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     kitPin = { error: 'workflow files unreadable' }
   }
   const mainSha = json(['api', `repos/${slug}/commits/${base}`]).sha
-  const mainCi = ciForCommit(slug, mainSha, json)
-  const mainRed = mainCi.state === 'red'
+  const mainRed = ciForCommit(slug, mainSha, json) === 'red'
   const alerts = readAlerts(slug, now, json, log, isPrivate && !includePrivate)
   const full = {
     slug,
@@ -642,8 +655,8 @@ export async function gatherRepo(slug, now = new Date(), { includePrivate = fals
     mainSha,
     incidents7d: incidents,
     dependabotRed: dependabotRed(openPrs),
-    // Updater runs GitHub filed under main's current head; never part of mainRed.
-    updaterFailed: mainCi.updaterFailed,
+    // Never part of mainRed.
+    updaterFailed: readUpdaterFailures(slug, workflows, now, json),
     kitVersion,
     kitPin,
     // Additive: set only when GitHub says archived. The kit check ignores such a row (plan row 1.198).
