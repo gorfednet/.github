@@ -1,7 +1,7 @@
 {
-  "version": "0.91.1",
+  "version": "0.92.0",
   "files": {
-    "README.md": "586abc3431961e34b3e9c155c90dd25c4bbaaff3f36a83bc07a36b2f99206ce9",
+    "README.md": "2c9b7e5a0e83b1b7e47af341acd432bf42b2d9d8f4ef31622f606e754afa6ddb",
     "assets/ai-use-item/README.md": "d514cf528b8db7804f686ecbf196efcbf471463d6085b1ccf0cde4d35952328c",
     "assets/ai-use-item/ai-use-item.css": "18d07c9915d2a5a12c7faf431fe5de459cb408b3f13a2b1a54e7e4fefd90d474",
     "assets/ai-use-item/ai-use-item.html": "42c4224604590b01f97a2626dcfc3a7f80c38528ceed5b3fbdf9c90379a6cc41",
@@ -24,7 +24,7 @@
     "bin/check-rule-citations.mjs": "be89e3cc348acd56f4f8a99e817393b91bd3d0c46ff6a2a58d0669776ed0493f",
     "bin/check-sitemap-pages.mjs": "7769deaac0898fae3df5e7b92f784a6cd664695902909486f7f50839ee329ad1",
     "bin/check-tracked-artifacts.mjs": "ef4a8e1d674c2d883db4e37781167c9fab1f6a3b0461b16d0a4b067cd1dc6e9c",
-    "bin/check-voice.mjs": "eb4058b8275c04a95f73e529e4e3ef5bfca7658322ac8abaea91db9eda34e9da",
+    "bin/check-voice.mjs": "ec0b7f625991de54bd2bc56d865520f123a3a6bd889524aab2107dc250f1d736",
     "bin/mutation-canary.mjs": "fafb50a15854c5273e262915baaef4b63328ccb5b631f4a5f3341c0915d0b6e6",
     "bin/refresh-kit.mjs": "4b18a02ff09b253b02f3886aa5aca2b35038092ecb66896c504e137b5e84fa6d",
     "bin/report-outbound-links.mjs": "bb8aa516f0b66674bec18b2c9cbf8f989ef4d4d7be2bab0987d0404dd48cea26",
@@ -77,10 +77,10 @@
     "test/reportIssues.test.mjs": "1e9829bab43d2a5207ddd98e5c1f110a551dcc1aacd9a8d77a9912a31c9e6b61",
     "test/ruleCitations.test.mjs": "adca35331c0a5b6b6b62ff5c51aa4e7229bba09f4b9420d152fb45f9c98821ba",
     "test/sitemapPages.test.mjs": "5e0cb81c42f999e3f35b76d5ede39bb556e4de359c5a3ecca239d6c1832236ba",
-    "test/voice.test.mjs": "b67856f86125ef78e393bb30fc70d4829c12c01d7e672946c301eecce4db855b"
+    "test/voice.test.mjs": "3270a2a7e2bd1e013d96ad31d40f2d22f78ff26ceec51cace5724ca6e6c129c0"
   },
   "companions": {
     "docs/verification-rules.md": "c59c192a3b8e87959730d2babb632777c9022923260b3e823b98af1b4aa513bb",
-    "docs/content-guidelines.md": "ad15b8354e546e0e68129d7736813117333ada0722775d15b7304cfb173569b8"
+    "docs/content-guidelines.md": "7fc4e6cbadaa553543ae66a7804690b94da75d586cbfba734ae95dad493cf4c8"
   }
 }
