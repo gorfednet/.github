@@ -707,19 +707,37 @@ describe('check-voice numbers (warning, Canadian Press)', () => {
 
   for (const text of [
     'A summary is two sentences long.',
-    'The team has 10 designers and 50 clients.',
+    'The team has 12 designers and 51 clients.',
+    'Lists use 1 and 2 clients as samples.',
+    'The path is 0→1 product definition work.',
+    'Read 5 Toronto Apps You Should Be Using.',
+    'It ran for 5 million people last year.',
+    'The demo is at 5 pm release time.',
+    'Stage 3 findings are in the report.',
+    'The fault is on 3 of the 7 options.',
     'The offer is $5 products and CA$3 items today.',
-    'Version 2.3 pages load in 4 ms flat.',
+    'Version 2.3 pages load in 4 ms steps.',
     'Read step 3 rules on page 2 products.',
     'It shipped on 7 November years ago.',
     'The index covers 3 to 12 pages.',
     'The fault is on 3 of the 12 pages.',
     'Built for kids 5 years old and up.',
     'It was a 5-year contract for clients.',
-    'The grid is 1440, 820 and 3 px wide.',
+    'The grid draws 3 px lines around it.',
     'The link "2 pages" opens a 404.',
   ])
     it(`near miss: "${text}"`, () => assert.deepEqual(numbers(text), []))
+
+  it('reads summaries, from four words up', () => {
+    assert.deepEqual(numbers('It covers 3 pages.', 'summary'), ['numbers:3 pages'])
+    assert.deepEqual(numbers('Covers 3 pages.'), [])
+  })
+
+  it('a count spelled out exempts rules 1 and colon like a digit does', () => {
+    assert.ok(!rules('Three pages fail badly. The checkout is one of them.', 'summary').some((r) => r.startsWith('1:')))
+    assert.ok(rules('Every page fails badly. The checkout is slow.', 'summary').some((r) => r.startsWith('1:')))
+    assert.ok(!rules('Three causes: The form drops every value on reload.').some((r) => r.startsWith('colon:')))
+  })
 
   it('skips headings, labels and short cells, and never fails the run', () => {
     assert.deepEqual(numbers('All 3 sites in one place', 'heading'), [])

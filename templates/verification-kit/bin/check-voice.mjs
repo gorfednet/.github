@@ -88,7 +88,7 @@
  * One number warning (v0.92.0, Canadian Press):
  *   - `numbers`: a lone digit 1 to 9 before a counted noun ("2 sentences"), in
  *     body text or a summary of 4 words or more. Only the nouns in COUNTED are
- *     read, so a unit, a date or money cannot match; the editor reads the rest.
+ *     read, which keeps units, dates and money out; the editor reads the rest.
  *     Markdown table cells are passed over.
  * A warning prints as `path:where: warning rule X "text"` and never fails the
  * run. The allowlist covers both levels, and an entry for a warning also has to
@@ -189,6 +189,8 @@ const I_OPEN = /^\(?I(?:'(?:ve|m|ll|d))?(?=[\s,])/
 const I_JOIN = /,\s+(?:and|but|so)\s+I(?:'(?:ve|m|ll|d))?(?=\s)/
 const CLAUSE_WORD = /^\s*(?:because|since|so|but|which|who|with|as|if|when|where|while|then|instead|whatever|including|such)\b/i
 const wordCount = (x) => x.trim().split(/\s+/).filter(Boolean).length
+// A count spelled out is as concrete as a digit (rules 1 and colon).
+const HAS_NUMBER = /\d|\b(?:one|two|three|four|five|six|seven|eight|nine)\b/i
 
 // Numbers (guideline, Canadian Press). A lone 1 to 9 before a counted noun, with
 // at most one lower-case word between ("2 patent filings"). An allowlist of
@@ -199,7 +201,7 @@ const wordCount = (x) => x.trim().split(/\s+/).filter(Boolean).length
 const COUNTED =
   'sentences?|paragraphs?|words?|pages?|years?|months?|weeks?|days?|clients?|customers?|people|persons?|designers?|developers?|reports?|patents?|filings?|products?|projects?|sites?|apps?|teams?|brands?|companies|company|questions?|queries|query|items?|cards?|buttons?|links?|screens?|steps?|rules?|checks?|causes?|changes?|reasons?|options?|kinds?|lines?|commas?|warnings?|performances?|releases?|tracks?|albums?|locales?|analyses|analysis|findings?'
 const LONE_DIGIT = new RegExp(
-  `(?<![\\w.,$€£#/:+\\-–])(?<!\\d\\sof\\s(?:the\\s)?)(?<!\\b(?:page|step|level|rule|version|v|line|row|chapter|section|figure|table|tier|phase|part|no\\.|age|aged|grade|january|february|march|april|may|june|july|august|september|october|november|december)\\s)[1-9]\\s+(?:(?!(?:of|in|to|or|and|per|px|ms|january|february|march|april|may|june|july|august|september|october|november|december)\\s)[a-z][a-z-]*\\s+)?(?:${COUNTED})(?![\\w-])(?!\\s+old\\b)`,
+  `(?<![\\w.,$€£#/:+\\-–→←])(?<!\\d\\s(?:and|or|to)\\s)(?<!\\d\\sof\\s(?:the\\s)?)(?<!\\b(?:page|step|level|rule|version|v|line|row|chapter|section|figure|table|tier|phase|part|stage|wave|item|option|finding|type|article|clause|heuristic|severity|no\\.|age|aged|grade|january|february|march|april|may|june|july|august|september|october|november|december)\\s)[1-9]\\s+(?:(?!(?:of|in|to|or|and|per|px|ms|am|pm|million|billion|january|february|march|april|may|june|july|august|september|october|november|december)\\s)[a-z][a-z-]*\\s+)?(?:${COUNTED})(?![\\w-])(?!\\s+old\\b)`,
   'gi',
 )
 
@@ -287,7 +289,7 @@ export function checkString(raw, kind, options = {}) {
   if (kind !== 'heading' && kind !== 'label') {
     for (const sentence of sentences(open)) {
       const m = COLON_LEAD.exec(sentence)
-      if (!m || /\d/.test(m[1]) || COLON_LABELS.has(m[1].trim().toLowerCase())) continue
+      if (!m || HAS_NUMBER.test(m[1]) || COLON_LABELS.has(m[1].trim().toLowerCase())) continue
       const rest = sentence.slice(m[0].length)
       if (rest.trim().split(/\s+/).length < 4 || !/[.!?]\s*$/.test(rest)) continue
       hits.push({ rule: 'colon', text: sentence.trim().slice(0, 60) })
@@ -328,7 +330,8 @@ export function checkString(raw, kind, options = {}) {
   }
   if ((kind === 'text' || kind === 'summary') && wordCount(open) >= 4) {
     LONE_DIGIT.lastIndex = 0
-    for (const m of open.matchAll(LONE_DIGIT)) hits.push({ rule: 'numbers', text: m[0] })
+    // A capital after the digit is a name, a headline or a date ("5 Toronto Apps").
+    for (const m of open.matchAll(LONE_DIGIT)) if (!/[A-Z]/.test(m[0])) hits.push({ rule: 'numbers', text: m[0] })
   }
   for (const hit of hits) if (WARN_RULES.has(hit.rule)) hit.level = 'warn'
   if (kind === 'label') {
@@ -341,7 +344,7 @@ export function checkString(raw, kind, options = {}) {
     if (parts.length >= 2) {
       const first = parts[0].trim()
       const n = first.split(/\s+/).length
-      if (n <= 8 && !/\d/.test(first) && PIVOT_OPENERS.test(parts[1].trim())) {
+      if (n <= 8 && !HAS_NUMBER.test(first) && PIVOT_OPENERS.test(parts[1].trim())) {
         hits.push({ rule: '1', text: `${first} ${parts[1].trim().split(/\s+/).slice(0, 3).join(' ')}` })
       }
     }

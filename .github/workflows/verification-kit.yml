@@ -86,7 +86,7 @@ jobs:
       # (29 files). An empty glob, a failure, a cancel or a todo fails it.
       - name: Unit and behavioural tests
         if: ${{ !cancelled() }}
-        run: bash scripts/ci-tool-tests.sh templates/verification-kit 608 0
+        run: bash scripts/ci-tool-tests.sh templates/verification-kit 619 0
 
       # No workflow here may install Playwright without an exact version (plan row 1.250).
       - name: Playwright installs are pinned

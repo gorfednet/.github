@@ -122,11 +122,12 @@ One "I built" on a page is a claim he can make. The fault is a run of them.
 
 ## Numbers, names and spelling
 
-- Numbers follow Canadian Press (owner, 14 and 20 November 2026).
+- Counts follow Canadian Press (owner, 14 and 20 November 2026).
     - Spell out one to nine when counting in prose: "two sentences", "nine months". Use digits from 10 up: "50 clients".
-    - Always use digits for dates, times, money, percentages, measurements, scores, ratings, versions, ages, and step or page numbers. So do tables, data and code.
+    - Always use digits for dates, times, money, percentages, scores, ratings, versions and ages. A measurement with a unit symbol takes digits too: "390 px". So does a number that names a step, page, rule or line: "step 2", "rule 11".
+    - Tables of figures, data and code keep digits. A sentence in a table cell follows the prose rule.
     - A sentence never starts with a digit. Spell the number out or recast the sentence.
-    - A mixed pair keeps one form: "3 of the 12 pages".
+    - House exception: a pair that counts one thing takes digits when either number is 10 or more, as in "3 of the 12 pages". "One of the 12 best apps" keeps its "one".
 - Units once per sentence, after the last number: "1440, 820 and 390 px".
 - Currency with its code the first time on a page: "CA$129", then "$129".
 - Dates as "25 October 2026"; times in Eastern with "ET".
@@ -173,7 +174,7 @@ Lines 1 to 8 as they read on 30 October 2026, rewritten under the 6 November bas
    - Before: "I've produced as Gorf since 2003, with Denseware and SSATCY alongside. I've logged 47 performances since 2004."
    - After: "Producing as Gorf since 2003, with Denseware and SSATCY alongside. Logged 47 performances since 2004."
 10. Role entry under its job title (gorfed.net)
-    - Before: "I managed three direct reports in TD Invent's Human-Centered Design Practice. I was the most senior hands-on craft leader on a Wealth design team of about 22."
+    - Before: "I managed 3 direct reports in TD Invent's Human-Centered Design Practice. I was the most senior hands-on craft leader on a Wealth design team of about 22."
     - After: "Managed three direct reports in TD Invent's Human-Centered Design Practice. Most senior hands-on craft leader on a Wealth design team of about 22."
 11. heuristics.4thcltr.com, method page
     - Before: "I publish each analysis for criticism and review, and I write it for the company's own digital product team."
@@ -198,18 +199,18 @@ Papers, essays and analyses on his own-voice sites (4thcltr.com and its subdomai
 
 `check-voice` runs in every repository's test suite over built pages, content files and JSX source. It fails on the phrase lists in rules 4, 6, 8, 9 and 10 (every phrase the lint bans is named in those rules), on the praise-then-pivot shape in summaries, on "Learn more"/"Click here"/"Get started"/"Read more" as link text, and on a summary over four sentences. Antithesis (rule 3) and a colon-led statement fail too. Long sentences (`rhythm`) and abstract nouns (`abstract`) only warn. A warning prints and never fails the run.
 
-One more warning, `numbers`, reads body text and summaries. It fires on a lone digit from 1 to 9 before a counted noun such as "sentences", "years" or "clients", in a string of four words or more. It skips money, units, dates, versions, ages, step and page numbers and mixed pairs. It reads only the nouns on its list, so the editor still checks the rest.
+One more warning, `numbers`, reads body text and summaries. It fires on a lone digit from 1 to 9 before a counted noun such as "sentences", "years" or "clients". The string has to be four words or more. It skips money, units, dates, versions, ages and numbered things such as steps and pages. It also passes over table cells, ranges and pairs such as "3 of the 7 options". It reads only the nouns on its list, so the editor still checks the rest.
 
 Register has five more warnings. They read body text and summaries, never headings or link text. An "I" opener is a sentence that starts with "I", "I've", "I'm", "I'll" or "I'd".
 
 | Warning | Fires when |
 |---------|------------|
-| `i-run` | 3 or more sentences in a row in 1 string are "I" openers. |
-| `i-share` | A string has 4 or more sentences and at least half are "I" openers. It stays quiet where `i-run` fired. |
-| `i-lead` | In an HTML, Markdown, `.jsx` or `.tsx` file, 3 or more body strings in a row start with an "I" opener. Headings, link text, summaries and strings under 4 words are passed over. |
+| `i-run` | Three or more sentences in a row in one string are "I" openers. |
+| `i-share` | A string has four or more sentences and at least half are "I" openers. It stays quiet where `i-run` fired. |
+| `i-lead` | In an HTML, Markdown, `.jsx` or `.tsx` file, three or more body strings in a row start with an "I" opener. Headings, link text, summaries and strings under four words are passed over. |
 | `i-join` | An "I" opener repeats "I" after ", and", ", but" or ", so". |
-| `commas` | A sentence that ends in a full stop, "?" or "!" has 2 or more commas outside a list. |
+| `commas` | A sentence that ends in a full stop, "?" or "!" has two or more commas outside a list. |
 
 For `commas`, an item of four words or fewer between two commas makes both of them list commas. A comma is a list comma too when one to four words and then "and" or "or" follow it. A series that closes with ", and" or ", or" is a list. It isn't one when a part after a comma starts with a clause word such as "because", "so", "which" or "with" (the lint has 17). Commas inside parentheses and inside numbers aren't counted.
 
-An allowlist entry names the string, the reason and a review date. The allowlist can only shrink between releases. A finding the lint cannot see is still the editor's to catch. That covers most of Sound like a person. It also covers four Register rules: roles, what "I" is for, the one in four share on a page and a second "I" with no comma before it.
+An allowlist entry names the string, the reason and a review date. The allowlist can only shrink between releases. A finding the lint cannot see is still the editor's to catch. That covers most of Sound like a person. It also covers four Register rules: roles, what "I" is for, the one-in-four share on a page and a second "I" with no comma before it.
