@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-22T20:31:40.461Z",
-  "renderedAt": "2026-12-22T20:31:40.461Z",
+  "generatedAt": "2026-12-22T22:32:06.465Z",
+  "renderedAt": "2026-12-22T22:32:06.465Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 5,
       "lapsedBacklogCount": 23,
       "noPrCount": 108,
       "idlePrCount": 1,
@@ -143,14 +143,14 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 25,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
-      "kitVersion": "0.88.0",
+      "kitVersion": "0.96.0",
       "kitPin": {
         "ref": "main"
       },
@@ -196,9 +196,21 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 465,
+          "title": "ci-tool-tests: no suite can hang on Node 22's report pipe (row 1.645)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "clean",
+          "headSha": "ccbf555358deb5642d347d5f4ccb55584d9edecc",
+          "ci": "pending",
+          "next": "Merge: ship-bot",
+          "author": "gorfednet"
+        },
+        {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -210,7 +222,7 @@
         {
           "number": 434,
           "title": ".github: D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -222,7 +234,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 15,
+          "ageDays": 16,
           "labels": [
             "hold"
           ],
@@ -623,14 +635,22 @@
       ],
       "idlePrs": [
         {
+          "number": 436,
+          "idleDays": 3
+        },
+        {
+          "number": 434,
+          "idleDays": 3
+        },
+        {
           "number": 382,
           "idleDays": 15
         }
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "7c6b0e45d982e7e4d4026e228b20db0edf93c4e1",
-      "incidents7d": 6,
+      "mainSha": "5c5809da65fd2a4c940c4d15d8a2468aeae2ee8e",
+      "incidents7d": 7,
       "dependabotRed": 0,
       "updaterFailed": 1,
       "kitVersion": "0.96.0",
@@ -653,7 +673,7 @@
       "openPrCount": 15,
       "lapsedBacklogCount": 2,
       "noPrCount": 58,
-      "idlePrCount": 7,
+      "idlePrCount": 9,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 2,
@@ -933,7 +953,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -1103,11 +1123,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-22T20:31:40.461Z",
+    "measuredAt": "2026-12-22T22:32:06.465Z",
     "counts": {
       "pr": {
-        "total": 41,
-        "orphans": 9
+        "total": 38,
+        "orphans": 8
       },
       "session": null,
       "worktree": null,
@@ -1135,13 +1155,13 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 7,
+    "hiddenPrivate": 6,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-22T20:32:17.143Z",
-    "branches": 61,
+    "measuredAt": "2026-12-22T22:32:46.005Z",
+    "branches": 62,
     "merged": 3,
     "exposedFiles": 52,
     "rulesNotChecked": [],
