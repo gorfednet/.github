@@ -8,8 +8,8 @@
  * different program.
  */
 import { strict as assert } from 'node:assert'
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -121,11 +121,118 @@ describe('mutation-canary', () => {
     assert.match(result.stderr, /matched no canaries/)
   })
 
+  // Row 1.632: a canary hung for 16 minutes until the job limit ended it, and
+  // the log named nothing. `spawnSync` with a plain `timeout` would have been
+  // worse: it returns `status: null`, which the old test for "not 0" read as caught.
+  describe('a command that does not run to its own exit', () => {
+    /** True while the process is there and is not just waiting to be reaped. */
+    const alive = (pid) => {
+      const { stdout } = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })
+      return stdout.trim() !== '' && !stdout.trim().startsWith('Z')
+    }
+    const pidsIn = (dir) => readFileSync(join(dir, 'pids'), 'utf8').trim().split('\n').map(Number)
+    const assertRestored = (dir) => {
+      assert.equal(readFileSync(join(dir, 'source.mjs'), 'utf8'), 'export const LIMIT = 20\n')
+      assert.equal(existsSync(join(dir, '.mutation-canary-dirty.json')), false)
+    }
+    // A shell, a child of its own group and a child that left the group. All
+    // write their pid, and none ends by itself inside the test.
+    const HANGS = [
+      'echo LAST WORDS; echo $$ >> pids',
+      'sleep 60 & echo $! >> pids',
+      `node -e 'const c = require("child_process").spawn("sleep", ["60"], { detached: true }); require("fs").appendFileSync("pids", process.pid + "\\n" + c.pid + "\\n"); setInterval(() => {}, 1000)'`,
+    ].join('; ')
+
+    it('fails a canary that hangs, by name, leaves no process, restores the file and goes on', () => {
+      const dir = scaffold({
+        canaries: [
+          { ...CATCHING, id: 'hangs-here', command: HANGS, timeoutSeconds: 2 },
+          { ...CATCHING, id: 'after-the-hang' },
+        ],
+      })
+      const result = run(dir)
+      assert.equal(result.status, 1, result.stdout + result.stderr)
+      assert.match(result.stderr, /TIMED OUT — hangs-here was still running at its limit of 2 s/)
+      assert.match(result.stderr, /Last output:\n\s+LAST WORDS/)
+      assert.match(result.stderr, /Running at the limit:\n(.*\n)*.*sleep 60/)
+      assert.match(result.stdout, /after-the-hang[\s\S]*✓ caught[\s\S]*1\/2 caught/)
+      const pids = pidsIn(dir)
+      assert.equal(pids.length, 4, 'the hanging command did not start all it should have')
+      assert.deepEqual(pids.filter(alive), [])
+      assertRestored(dir)
+    })
+
+    it('still counts a slow command inside its limit as caught', () => {
+      const result = run(scaffold({
+        canaries: [{ ...CATCHING, command: `sleep 1; ${CATCHING.command}`, timeoutSeconds: 20 }],
+      }))
+      assert.equal(result.status, 0, result.stderr)
+      assert.match(result.stdout, /1\/1 caught/)
+    })
+
+    it('fails a command that was killed or never started, and says which', () => {
+      for (const [command, message] of [
+        ['kill -KILL $$', /DID NOT FINISH — the command of catching was killed/],
+        ['sh -c "kill -KILL \\$\\$"; exit $?', /DID NOT FINISH .*exit 137, signal 9/],
+        ['no-such-command-here', /DID NOT RUN .*exit 127/],
+      ]) {
+        const dir = scaffold({ canaries: [{ ...CATCHING, command }] })
+        const result = run(dir)
+        assert.equal(result.status, 1, `\`${command}\` was accepted: ${result.stdout}`)
+        assert.match(result.stderr, message)
+        assertRestored(dir)
+      }
+    })
+
+    // Past 1 MB, `spawnSync` ended the command with ENOBUFS and a null status.
+    it('reads the exit code of a command that prints more than 1 MB', () => {
+      const print = `node -e 'process.stdout.write("x".repeat(3e6))'`
+      const quiet = run(scaffold({ canaries: [{ ...CATCHING, command: print }] }))
+      assert.equal(quiet.status, 1)
+      assert.match(quiet.stderr, /NOT CAUGHT/)
+      const caught = run(scaffold({ canaries: [{ ...CATCHING, command: `${print}; ${CATCHING.command}` }] }))
+      assert.equal(caught.status, 0, caught.stderr)
+    })
+
+    it('takes the verdict from the command when something it left behind holds the output open', () => {
+      const dir = scaffold({
+        canaries: [{ ...CATCHING, command: `sleep 60 & echo $! >> pids; ${CATCHING.command}`, timeoutSeconds: 20 }],
+      })
+      const result = run(dir)
+      assert.equal(result.status, 0, result.stderr)
+      assert.deepEqual(pidsIn(dir).filter(alive), [])
+    })
+
+    it('refuses a limit that is not a usable number of seconds', () => {
+      for (const timeoutSeconds of [0, -1, '60', null, 1e9]) {
+        const result = run(scaffold({ canaries: [{ ...CATCHING, timeoutSeconds }] }))
+        assert.equal(result.status, 1, `accepted ${JSON.stringify(timeoutSeconds)}`)
+        assert.match(result.stderr, /timeoutSeconds must be a number/)
+      }
+    })
+
+    it('ends the command and restores the file when the runner itself is told to stop', async () => {
+      const dir = scaffold({ canaries: [{ ...CATCHING, command: HANGS }, { ...CATCHING, id: 'never-reached' }] })
+      const runner = spawn('node', [RUNNER], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] })
+      let stdout = ''
+      runner.stdout.on('data', (chunk) => { stdout += chunk })
+      const ended = new Promise((resolve) => runner.once('exit', (code, signal) => resolve(signal ?? code)))
+      const started = () => existsSync(join(dir, 'pids')) && pidsIn(dir).length === 4
+      for (let i = 0; i < 200 && !started(); i += 1) await new Promise((r) => setTimeout(r, 50))
+      assert.ok(started(), 'the hanging command never started')
+      runner.kill('SIGTERM')
+      assert.equal(await ended, 'SIGTERM')
+      assert.deepEqual(pidsIn(dir).filter(alive), [])
+      assert.doesNotMatch(stdout, /never-reached/)
+      assertRestored(dir)
+    })
+  })
+
   it('recovers a mutation abandoned by a process that never got to clean up', () => {
     const dir = scaffold({ canaries: [CATCHING] })
     // Exactly the state a SIGKILL mid-run leaves behind: the file broken on
-    // disk and a record of the intent to revert it. The runner blocks on a
-    // synchronous child, so no in-process handler can do this for us.
+    // disk and a record of the intent to revert it. No in-process handler
+    // survives a SIGKILL to do this for us.
     writeFileSync(join(dir, 'source.mjs'), 'export const LIMIT = 0\n', 'utf8')
     writeFileSync(join(dir, '.mutation-canary-dirty.json'), '{"files":["source.mjs"]}', 'utf8')
 
