@@ -169,8 +169,9 @@ inputs:
       check-privacy-date (V78): a privacy page's shown "last changed" date moves
       with its policy text and only then. Reads this pull request's own diff
       (merge base to HEAD), so the step fetches the base branch and full history
-      first. Warns for now (::warning, exit 0) unless PRIVACY_DATE_ENFORCE=1 is
-      set, in which case it fails the job. Empty skips the check.
+      first. Fails the job, and so does a page, date or base branch it cannot
+      read. The config's mode "warn" (with a planRow) turns findings into
+      warnings. Empty skips the check.
     required: false
     default: ""
   footer-align-config:
@@ -211,7 +212,8 @@ runs:
     # change under review decides: the consumer's own build and tests, the
     # executed-count floor that proves they ran, the sitemap step for a caller
     # that opts in (V77: a listed noindex or redirected URL is an unambiguous
-    # defect in build output, not a rendered-quality signal), the AI Use
+    # defect in build output, not a rendered-quality signal), the privacy date
+    # for a caller that opts in (V78: the page is in the change), the AI Use
     # Levels copy check (plan row 2.18a: the copy is a file the change under
     # review carries), and the runner fallback check (plan row 1.488: so is the
     # workflow file).
@@ -380,25 +382,33 @@ runs:
       if: ${{ !cancelled() && inputs.privacy-date-config != '' }}
       shell: bash
       env:
-        PRIVACY_BASE_REF: ${{ github.base_ref }}
+        PRIVACY_BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
       run: |
-        # Warning-only for now (V78): every way this step can fail warns and exits 0
-        # unless PRIVACY_DATE_ENFORCE=1, until a plan row hardens it. The page and
-        # its date are what this pull request changes, so rule 5 allows it. The diff
-        # is the pull request's own: the merge base to HEAD. A shallow clone cannot
-        # show that, so deepen it.
-        soft() {
-          if [ "${PRIVACY_DATE_ENFORCE:-}" = "1" ]; then echo "::error title=Privacy date::$1"; exit 1; fi
-          echo "::warning title=Privacy date::$1"; exit 0
+        # Fails the job (V78). The page and its date are what this pull request
+        # changes, so rule 5 allows it, and the config's own mode decides whether a
+        # finding fails or warns. The diff is the pull request's own: the merge base
+        # to HEAD. A shallow clone cannot show that, so deepen it. A fetch is tried
+        # three times, then fails in either mode: not told is not a pass.
+        fetch() {
+          local pause
+          for pause in 5 15 0; do
+            if git fetch --no-tags "$@"; then return 0; fi
+            if [ "$pause" != 0 ]; then sleep "$pause"; fi
+          done
+          return 1
         }
-        if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
-          git fetch --no-tags --unshallow origin || soft "the clone could not be deepened, so the pull request's own diff was not read."
+        if [ "$(git rev-parse --is-shallow-repository)" = "true" ] && ! fetch --unshallow origin; then
+          echo "::error title=Privacy date::the clone could not be deepened after three tries, so the pull request's own diff was not read. Rerun the job."
+          exit 2
         fi
         base="${PRIVACY_BASE_REF:-main}"
-        git fetch --no-tags origin "+refs/heads/${base}:refs/remotes/origin/${base}" || soft "the base branch ${base} could not be fetched, so the pull request's own diff was not read."
+        if ! fetch origin "+refs/heads/${base}:refs/remotes/origin/${base}"; then
+          echo "::error title=Privacy date::the base branch ${base} could not be fetched after three tries, so the pull request's own diff was not read. Rerun the job."
+          exit 2
+        fi
         node "$VERIFICATION_GATE_KIT/bin/check-privacy-date.mjs" \
           --config "${{ inputs.privacy-date-config }}" \
-          --base "origin/${base}" || soft "the privacy-date check did not run to a verdict. See this step's log."
+          --base "origin/${base}"
 
     # Opt-in: the footer's AI Use item sat off its neighbours on four sites in four
     # days (plan row 1.215). The check measures it in a browser. Its own config
@@ -443,10 +453,8 @@ runs:
     # Levels spec by what the file says and passes a repository that has none.
     # Compares to the version pinned in this kit, never the network (rule 5).
     # Enforced: AI_USE_VERSION_ENFORCE=1 is set on this step, so a stale or edited
-    # copy fails the job. (The privacy step above reads PRIVACY_DATE_ENFORCE from
-    # the caller's environment, and its checker reads it too; this step sets its
-    # own. Turning enforcement on also took the step out of SOFTENED in
-    # test/orgWorkflows.test.mjs.) The gate rides @main, so the order a new pin
+    # copy fails the job. (Turning enforcement on also took the step out of
+    # SOFTENED in test/orgWorkflows.test.mjs.) The gate rides @main, so the order a new pin
     # rolls in matters: see the pin's $comment. A repository known to carry a
     # copy sets require-ai-use-spec, so a copy that was renamed or put under a
     # fixtures directory reads as a failure and not as "none".
