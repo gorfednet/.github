@@ -799,6 +799,42 @@
       "note": "Landed: the test file set a default env for every child and in-process push that sent OPS_REMOTE to a missing local path (GIT_CONFIG_* insteadOf), with GIT_TERMINAL_PROMPT=0 and credential.helper empty, so no test could reach github.com. A test asserts the redirect is in force before any push. Watched once: the dry default was broken again, the tests went red with ops fleet-local unchanged (one ls-remote), then restored. fleet-local needs no rewrite: the publisher fetches the tip and commits on top, a fast-forward. The first live janitor push replaces the fixture tip. The janitor has not pushed because ~/.fleet-janitor/mode does not exist, so every run is dry and step 1b runs without --apply (runs.log: 5 runs, all 'dry v4'; 16 Nov publish.out says 'dry run ... pass --apply to push').",
       "created": "2026-11-18",
       "updated": "2026-12-18"
+    },
+    {
+      "id": "reviewer-5-6-drops-admitted-gaps",
+      "title": "The 5.6 reviewer drops a real gap when the pull request description admits it",
+      "status": "confirmed-bug",
+      "assignee": "main-model",
+      "userSymptom": "The reviewer stays on the 5.5 models, because a 5.6 review would have passed PR 416 with a flag the shared gate could not pass on.",
+      "evidence": "Row 1.591, PR 446: Opus 5.6 and Sonnet 5.6 each replayed PR 416 at 583777e6, named the missing gate input in their final message, and left it out because the description said no caller needed it yet. Opus 5.5 and Sonnet 5.5 reported it as a Medium, and c803d920 fixed it. On PR 410 at 5960b177, Opus 5.6 rated 5.5's Medium as a Low.",
+      "note": "Add to the prompt in claude-review.yml that a gap the description admits is still a finding. Move the action to a version whose CLI knows the 5.6 ids (2.1.336 logs unrecognized_model), then replay 410 and 416 on both models, with Opus 5.5 as a control. Sonnet 5.6 defaults to medium effort where 5.5 defaults to high, so try it at high too. Sonnet 5.6 also wrote the severity in bold on 2 heads, which ship-bot reads correctly.",
+      "reviewBy": "2027-01-31",
+      "created": "2026-12-21",
+      "updated": "2026-12-21"
+    },
+    {
+      "id": "register-repo-private-claude-md",
+      "title": "register-repo tells a private repository it is listed in the public registry files",
+      "status": "confirmed-bug",
+      "assignee": "main-model",
+      "userSymptom": "A session in a newly registered private repository reads in its CLAUDE.md that the repository is in fleet.json and ship-bot's config.example.json, and finds no row in either.",
+      "evidence": "templates/register/CLAUDE.md line 7 is filled the same way for either visibility, while a private registration skips both files (scripts/register-repo.mjs, PR 441). Read on main 47b6314d, 2026-12-21. Found by the 5.6 replays in PR 446.",
+      "note": "Vary the sentence by visibility and assert the text in the private-registration test.",
+      "reviewBy": "2027-01-31",
+      "created": "2026-12-21",
+      "updated": "2026-12-21"
+    },
+    {
+      "id": "register-repo-mode-off-go-live",
+      "title": "register-repo --mode off prints a go-live command that always fails",
+      "status": "confirmed-bug",
+      "assignee": "main-model",
+      "userSymptom": "Desk is told to run --set-repo-live on a repository registered with --mode off, and the command stops with an error.",
+      "evidence": "deskLines in scripts/register-repo.mjs (line 150) adds the --set-repo-live step for every mode. An off row gets no live key (line 105), and ship-bot/ship-bot.mjs line 658 throws for mode \"off\". Read on main 47b6314d, 2026-12-21. Found by the 5.6 replays in PR 446.",
+      "note": "Leave the go-live clause out when the mode is off, with a test.",
+      "reviewBy": "2027-01-31",
+      "created": "2026-12-21",
+      "updated": "2026-12-21"
     }
   ]
 }
