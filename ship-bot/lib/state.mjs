@@ -73,6 +73,11 @@ export class StateStore {
     delete this.data.prs[`${slug}#${number}`]
   }
 
+  /** What lib/auto-patch.mjs remembers: folder starts, what it last said of a folder, files it is done with, applied and held labels, and the patch whose check has not finished. */
+  autoPatch() {
+    return (this.data.autoPatch ??= { starts: {}, said: {}, seen: {}, applied: {}, held: {} })
+  }
+
   repo(slug) {
     this.data.repos[slug] ??= {}
     return this.data.repos[slug]

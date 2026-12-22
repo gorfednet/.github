@@ -35,10 +35,11 @@ jobs:
           node-version: '22'
 
       # Linux runner, 21 December 2026 (main at 9507c4e7): ship-bot 1050 passed, 0 skipped; capacity 112 passed,
-      # 2 skipped, the 2 being install.sh tests that need macOS. Row 1.568 adds 1 and 12.
+      # 2 skipped, the 2 being install.sh tests that need macOS. Row 1.568 adds 1 and 12; row 1.624 adds
+      # its new tests to ship-bot's.
       - name: ship-bot suite
         if: ${{ !cancelled() }}
-        run: scripts/ci-tool-tests.sh ship-bot 1051 0
+        run: scripts/ci-tool-tests.sh ship-bot 1109 0
 
       - name: capacity suite
         if: ${{ !cancelled() }}
