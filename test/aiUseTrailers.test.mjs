@@ -407,7 +407,7 @@ describe('row 1.595: the models the pinned list knows, and the names it refuses'
     assert.equal(run.code, 0, run.err)
   })
 
-  for (const name of ['Bogus 9.9', 'Opus Bogus 9.9', 'Opusx 9.9', '9.9']) {
+  for (const name of ['Bogus 9.9', 'Opus Bogus9 9.9', 'Opus Bogus 9.9', 'Opusx 9.9', '9.9']) {
     it(`"Claude ${name}" fails, and the message names models.json`, () => {
       const run = gate(repo([good(`Claude ${name}`, [name])]))
       assert.equal(run.code, 1)
