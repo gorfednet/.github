@@ -50,6 +50,56 @@ for (const command of cases.residual) {
   test(`refuses the residual case: ${command}`, () => blocked(command));
 }
 
+// Plan row 1.565: the kill spellings the settings globs miss.
+test('the kill lists are the size row 1.565 names', () => {
+  assert.ok(cases.kill.length >= 25, `kill ${cases.kill.length}`);
+});
+for (const command of cases.kill) {
+  test(`refuses the kill case: ${command}`, () => blocked(command, /refused this command: `(pkill|killall|kill|pgrep|hc run)/));
+}
+test('a shell script with a non-option word first is not read as -c, so the other commands on the line are still judged', () => {
+  blocked(`hc run -- bash run.sh -c "it's"; git push --force`, /force push/);
+});
+test('the kill refusal names what to do instead, not the git advice', () => {
+  const reason = blocked('env pkill -f x');
+  assert.match(reason, /pgrep -fl/);
+  assert.doesNotMatch(reason, /ship-bot|add the label/);
+});
+
+test('the kill near-miss list is the size row 1.565 names', () => {
+  assert.ok(cases.killNearMiss.length >= 20);
+});
+// Text, read-only pgrep, a plain pid, routine killall and a launch with --outlive-parent.
+for (const command of cases.killNearMiss) {
+  test(`passes the kill near miss: ${command}`, () => allowed(command));
+}
+
+// Plan row 1.602: a script inside the line that can't be read refuses the line; raised, it let the rest of the line run unread.
+test('the nested-script lists are the size row 1.602 names', () => {
+  assert.ok(cases.nestedUnread.length >= 9 && cases.nestedUnreadAlone.length >= 7 && cases.nestedReadable.length >= 16 && cases.parsedPast.length >= 13);
+});
+for (const command of cases.nestedUnread) {
+  test(`refuses the line with an unreadable nested script: ${command}`, () => blocked(command));
+}
+// Nothing else on the line is refused, so each of these proves its own wrapper reports the unreadable script.
+for (const command of cases.nestedUnreadAlone) {
+  test(`refuses an unreadable script by itself: ${command}`, () => blocked(command, /can't be read/));
+}
+test('the unreadable-script refusal says what to fix, and a readable reason on the same line wins', () => {
+  const reason = blocked(`bash -c "echo it's"`, /can't be read/);
+  assert.match(reason, /balance the quotes/);
+  assert.doesNotMatch(reason, /UNREAD|ship-bot/);
+  blocked(`bash -c "echo it's"; git push --force origin x`, /force push/);
+});
+// Valid shell with apostrophes, heredocs, shifts and nested expansions: a misread here would be a false refusal.
+for (const command of cases.nestedReadable) {
+  test(`passes the readable nested script: ${command}`, () => allowed(command));
+}
+// The same shapes on the line itself no longer hide the command after them.
+for (const command of cases.parsedPast) {
+  test(`reads past the expansion to the refused command: ${command}`, () => blocked(command, /`killall`/));
+}
+
 test('refuses no everyday case from the settings table', () => {
   for (const command of cases.everyday) allowed(command);
 });
@@ -310,7 +360,7 @@ test('text that names a refused command is data', () => {
   allowed("node -e 'console.log(\"git push --force\")'");
 });
 
-test('it never fails closed: what it cannot read passes to the settings list and the classifier', () => {
+test('a line it cannot read passes to the settings list and the classifier', () => {
   allowed('git push $FORCE origin x'); // a variable in flag position
   allowed('git push "${FLAGS[@]}" origin x');
   allowed("git push origin x 'unbalanced"); // not shell it can read

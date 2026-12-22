@@ -11,6 +11,9 @@ import { describe, it } from 'node:test'
 
 import { parseWorktrees, remoteSweep, run, sessionState } from '../scripts/janitor-prune.mjs'
 
+// git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.
+process.env.GIT_NET_PAUSE ??= '0'
+
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const DAY = 86400000
 

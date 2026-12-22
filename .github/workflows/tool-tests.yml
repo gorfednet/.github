@@ -7,8 +7,8 @@ name: tool-tests
 #
 # Hosted, like verification-kit.yml: this repository is public, and the pool refuses public repositories.
 #
-# Floors come from the runner's own TAP summary (scripts/ci-tool-tests.sh), set about 5% under the
-# count the Linux runner reported. The macOS-only tests skip by name inside their test files; the exact
+# Floors come from the runner's own TAP summary (scripts/ci-tool-tests.sh), set at the
+# count the Linux runner reports (row 1.568), so a dropped test is red and the change that drops it moves the floor. The macOS-only tests skip by name inside their test files; the exact
 # skip count is asserted, so a test that starts or stops skipping fails here.
 #
 # ship-bot/check.sh and capacity/check.sh stay as the install gates on the Mac. Their MIN_TESTS floors
@@ -34,12 +34,12 @@ jobs:
         with:
           node-version: '22'
 
-      # Linux runner, 3 December 2026: ship-bot 869 passed, 0 skipped (floor 825, 5% under);
-      # capacity 81 passed, 2 skipped (floor 77), the 2 being install.sh tests that need macOS.
+      # Linux runner, 21 December 2026 (main at 9507c4e7): ship-bot 1050 passed, 0 skipped; capacity 112 passed,
+      # 2 skipped, the 2 being install.sh tests that need macOS. Row 1.568 adds 1 and 12.
       - name: ship-bot suite
         if: ${{ !cancelled() }}
-        run: scripts/ci-tool-tests.sh ship-bot 825 0
+        run: scripts/ci-tool-tests.sh ship-bot 1051 0
 
       - name: capacity suite
         if: ${{ !cancelled() }}
-        run: scripts/ci-tool-tests.sh capacity 77 2
+        run: scripts/ci-tool-tests.sh capacity 124 2

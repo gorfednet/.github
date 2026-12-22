@@ -13,9 +13,9 @@ import { join } from 'node:path'
 import { Board } from './board.mjs'
 import { HOLD_LABEL, READY_LABEL } from './config.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
-import { DeployLog, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
-import { controlPlaneFiles, draftClaim, draftIneligibleReason } from './drafts.mjs'
-import { CONFLICTED, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, ineligibleReason, unmergeableReason } from './gates.mjs'
+import { DeployLog, deployHostAnswers, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
+import { BUMP_REVIEW_ASKS, DEPENDABOT_LOGIN, bumpContentProblem, bumpIneligibleReason, controlPlaneFiles, draftClaim, draftIneligibleReason, nextBumpReviewAsk } from './drafts.mjs'
+import { CONFLICTED, DOCS_KEY, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, extraBase, ineligibleReason, notDocsReason, sizeBudgetBlock, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
 import { HOTFIX_LABEL, RELEASE_LABEL, planDeploy } from './deploy-plan.mjs'
 import { isTagRunOf, planVersionFileTag, tagDeployStatus } from './release.mjs'
@@ -76,6 +76,10 @@ export async function runOnce(deps) {
     nodePath: deps.nodePath ?? process.execPath,
     baseEnv: deps.baseEnv ?? {},
     fetchImpl: deps.fetchImpl ?? globalThis.fetch,
+    /** The pause before a mergeability re-read (settleMergeable). Tests pass their own. */
+    sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    /** `slug#n` to `unanswered` or `conflict`, for each pull request whose read right before the merge said so this pass. */
+    lateAnswer: new Map(),
     /** This Mac's 1-minute load average and core count, for rows marked needsHeadroom. */
     machineLoad: deps.machineLoad ?? (() => ({ load: os.loadavg()[0], cores: os.availableParallelism?.() ?? os.cpus().length })),
     /** cache.mjs ReadCache: gate script answers reused across passes. Optional. */
@@ -335,6 +339,8 @@ async function processRepo(ctx, repo) {
   const info = await ctx.github.getRepo(repo.slug)
   const defaultBranch = info?.default_branch
   if (!defaultBranch) throw new Error('GitHub did not report a default branch')
+  // After the read above on purpose: a Mac that cannot reach GitHub stops there and never asks the host (waitedSince).
+  if (rs.hostWait) return void (await resumeHostWait(ctx, repo, rs))
   // A release or hotfix goes first (plan row 1.25): its head must contain main, so a plain merge ahead of it would force a new gate and smoke.
   const deploysFirst = (p) => ((p.labels ?? []).some((l) => [RELEASE_LABEL, HOTFIX_LABEL].includes(String(l.name).toLowerCase())) ? 0 : 1)
   const pulls = [...(await ctx.github.listOpenPulls(repo.slug))].sort((a, b) => deploysFirst(a) - deploysFirst(b) || a.number - b.number)
@@ -356,6 +362,12 @@ async function processRepo(ctx, repo) {
       await processDraft(ctx, repo, listed, defaultBranch)
       continue
     }
+    // A Dependabot bump with no label yet (plan row 1.492): the bot asks for its review and labels it on a clean one.
+    if (listed.user?.login === DEPENDABOT_LOGIN && !labels.includes(READY_LABEL)) {
+      await dropStaleNeedsFix(ctx, repo, listed, `no ${READY_LABEL} label`)
+      await processBump(ctx, repo, listed, defaultBranch)
+      continue
+    }
     const skip = ineligibleReason(listed, repo, defaultBranch, ctx.config.allowedAuthors)
     if (skip) {
       // A control-plane pull request the bot took out of draft for its review, still unlabelled: the board row says whose move it is.
@@ -365,20 +377,93 @@ async function processRepo(ctx, repo) {
       continue
     }
     checkQuota(ctx)
-    const pr = await ctx.github.getPull(repo.slug, listed.number)
-    const skip2 = ineligibleReason(pr, repo, defaultBranch, ctx.config.allowedAuthors) ?? unmergeableReason(pr)
+    const pr = await settleMergeable(ctx, repo, await ctx.github.getPull(repo.slug, listed.number), defaultBranch)
+    const skip2 = ineligibleReason(pr, repo, defaultBranch, ctx.config.allowedAuthors) ?? unmergeableReason(pr, repo.slug)
+    // A labelled, eligible pull request: whether GitHub answered on mergeability (trackMergeable). An answer clears the
+    // hour; an answer this pass that the re-read before the merge loses again does not (processPull marks it).
+    const eligible = !ineligibleReason(pr, repo, defaultBranch, ctx.config.allowedAuthors)
+    if (eligible && skip2) trackMergeable(ctx, repo, pr, skip2 === CONFLICTED ? 'conflict' : 'unanswered')
     if (skip2) {
       // Only unmergeableReason answers CONFLICTED, and it is asked only once the full read is eligible: labelled, no hold, not a draft.
       if (skip2 === CONFLICTED) sayConflicted(ctx, repo, pr)
+      else if (NOT_COMPUTED.test(skip2)) await sayNotComputed(ctx, repo, pr, skip2)
       else ctx.say('debug', `${repo.slug}#${pr.number}: ignored (${skip2})`)
       // GitHub's "not computed yet" after a push is transient: keep the label rather than flap it.
       if (!/not computed yet/.test(skip2)) await dropStaleNeedsFix(ctx, repo, pr, skip2)
       continue
     }
+    // The first read answered that it merges: GitHub's last answer is no longer a conflict, whatever the read before the merge finds.
+    forgetConflict(ctx, repo, pr)
     const acted = await processPull(ctx, repo, pr, defaultBranch)
+    if (!ctx.lateAnswer.has(`${repo.slug}#${pr.number}`)) trackMergeable(ctx, repo, pr, 'answered')
     // One merge per repo per run: the next run re-reads everything fresh.
     if (acted) return
   }
+}
+
+/** How long a merge waits for its deploy host, over the whole wait, before the repository is blocked (plan row 3.32). */
+export const HOST_WAIT_MS = 15 * 60_000
+
+/** How many times a waiting deploy starts again. Each can be a full setup, so a host that comes and goes ends in a block. */
+export const HOST_WAIT_TRIES = 3
+
+/**
+ * What the time since the last look adds to a wait. The 15 minutes measure the host, so they run only while the bot is
+ * there to see it: a gap longer than HOST_LOOK_GAP_MS (this Mac asleep, off the network or restarting, or a long pass) adds
+ * HOST_AWAY_MS, whatever its length. Not zero, so a wait always ends.
+ */
+const HOST_LOOK_GAP_MS = 5 * 60_000
+const HOST_AWAY_MS = 60_000
+const waitedSince = (lookedAt, now) => {
+  const gap = now - new Date(lookedAt)
+  return gap >= 0 && gap <= HOST_LOOK_GAP_MS ? gap : HOST_AWAY_MS
+}
+
+/** Why a row marked needsHeadroom has to wait for a quieter Mac, or null. Unreadable numbers wait too. */
+function lacksHeadroom(ctx, repo) {
+  if (!repo.needsHeadroom) return null
+  const { load, cores } = ctx.machineLoad()
+  if (![load, cores].every((n) => Number.isFinite(n) && n > 0)) return `the load (${load}) or core count (${cores}) could not be read`
+  return load > cores ? `the 1-minute load ${load.toFixed(2)} is above ${cores} cores` : null
+}
+
+/**
+ * A merge whose deploy host did not answer (`rs.hostWait`, plan row 3.32). Nothing live has changed, so the repository is
+ * not blocked and nothing else merges in it. Each pass asks the host once and moves on, so no other repository waits.
+ * When it answers, and the config's preflight passes as before any merge that deploys, the deploy starts again from the
+ * beginning. `downMs` and `tries` are kept when the host goes down again.
+ */
+async function resumeHostWait(ctx, repo, rs) {
+  const w = rs.hostWait
+  const waiting = (what, level = 'info') => ctx.say(level, `${repo.slug}: #${w.pr} is merged as ${short(w.mergeSha)} and not deployed yet: ${what}. Nothing else merges here until it is deployed`)
+  if (ctx.dry) return waiting('its deploy host did not answer (a dry run does not ask it again)')
+  const finish = (outcome, deployLog = openDeployLog(ctx, repo, w.pr, w.mergeSha)) => finishDeploy(ctx, repo, { pr: { number: w.pr }, mergeSha: w.mergeSha, outcome, deployLog, release: w.release, plan: w.plan, waited: w })
+  if (repo.mode !== 'deploy') return finish({ status: 'not-started', tagged: w.tagged, error: 'it was waiting for its deploy host when this row stopped being a deploy row' })
+  const host = await deployHostAnswers(ctx, repo)
+  if (host.ok) {
+    const pf = await deployPreflight(ctx)
+    if (!pf.ok) Object.assign(host, { ok: false, why: `the deploy preflight failed: ${pf.reason}` })
+  }
+  const now = ctx.clock.now()
+  if (!host.ok) w.downMs += waitedSince(w.lookedAt, now)
+  w.lookedAt = now.toISOString()
+  ctx.state.save()
+  if (!host.ok) {
+    if (w.downMs > HOST_WAIT_MS) return finish({ status: 'host-down', tagged: w.tagged, why: host.why })
+    return waiting(`its deploy host has not answered for ${Math.floor(w.downMs / 60_000)} of ${HOST_WAIT_MS / 60_000} minutes (${host.why})`)
+  }
+  const busy = lacksHeadroom(ctx, repo)
+  if (busy) return waiting(`its deploy host answers, but this row needs headroom and ${busy}`, 'warn')
+  ctx.pass.merges += 1
+  ctx.say('info', `${repo.slug}: the deploy host answers again; deploying ${short(w.mergeSha)} (#${w.pr})`)
+  // One save: a stop from here on is an interrupted deploy (recoverInterruptedDeploys), never a wait that would run it twice.
+  w.tries += 1
+  delete rs.hostWait
+  rs.deployInProgress = { pr: w.pr, sha: w.sha, mergeSha: w.mergeSha, stage: 'deploy', startedAt: now.toISOString() }
+  ctx.state.save()
+  const deployLog = openDeployLog(ctx, repo, w.pr, w.mergeSha)
+  const outcome = await deployMerged(ctx, repo, { mergeSha: w.mergeSha, log: deployLog, release: w.release && { ...w.release, pushed: w.tagged === 'yes' }, since: rs.lastDeployedSha ?? null, expectParent: w.plan.kind === 'hotfix' ? rs.lastDeployedSha : null })
+  await finish(outcome, deployLog)
 }
 
 /** How long a pushed tag may go with no workflow run before the repository is blocked. */
@@ -496,6 +581,108 @@ export async function plannedTag(github, repo, pr) {
 }
 
 /**
+ * GitHub computes a pull request's mergeability lazily, in a background job a read of that one pull request starts, and
+ * a push to the base throws the answer away. Into ops desk-log, pushed every minute or two, a pass often reads `null`
+ * or `unknown` (plan row 1.493).
+ */
+export const MERGEABILITY_REREADS = 2
+export const MERGEABILITY_REREAD_MS = 5_000
+/** How long a labelled pull request may go with no mergeability answer before the bot says why it waits. */
+export const MERGEABILITY_STUCK_MINUTES = 60
+/**
+ * A gap longer than this between two unanswered reads of a head (a hold, a quota pause, the bot not running) starts the
+ * hour again. Longer than one slow pass (a gate or a deploy runs about 15 minutes, board.mjs BOARD_STALE_MINUTES).
+ */
+export const MERGEABILITY_GAP_MINUTES = 30
+const NOT_COMPUTED = /^mergeability not computed yet/
+
+/**
+ * An eligible pull request with no mergeability answer is read again, at most MERGEABILITY_REREADS times,
+ * MERGEABILITY_REREAD_MS apart, and the last read is what the pass decides on. The re-reads skip the ETag cache: a 304
+ * would hand back the cached unanswered body, and a full read is what starts GitHub's job. It fails closed: a read that
+ * still has no answer is a wait, never a merge, and a re-read that fails (other than on the quota) keeps the last read.
+ */
+async function settleMergeable(ctx, repo, pr, defaultBranch) {
+  let read = pr
+  for (let i = 0; i < MERGEABILITY_REREADS; i += 1) {
+    if (ineligibleReason(read, repo, defaultBranch, ctx.config.allowedAuthors)) return read
+    if (!NOT_COMPUTED.test(unmergeableReason(read, repo.slug) ?? '')) return read
+    await ctx.sleep(MERGEABILITY_REREAD_MS)
+    checkQuota(ctx)
+    try {
+      read = await ctx.github.getPull(repo.slug, pr.number, { fresh: true })
+    } catch (cause) {
+      if (cause instanceof RateLimitError) throw cause
+      ctx.say('info', `${repo.slug}#${pr.number}: a mergeability re-read failed, so the pass keeps the last read: ${ctx.redactor.apply(String(cause.message).split('\n')[0])}`)
+      return read
+    }
+  }
+  return read
+}
+
+/**
+ * Per head: since when the bot has had no mergeability answer to act on, and whether GitHub's last answer was a
+ * conflict. `unanswered`: the pass's last read had no answer; the hour starts if unset or after a gap longer than
+ * MERGEABILITY_GAP_MINUTES. `conflict`: GitHub said it conflicts. `answered`: the pass ended on anything else (a merge,
+ * another gate's wait or refusal). An answer clears the hour. A head with no record gets none for an answer, so a merged
+ * pull request's forgotten state is not made again.
+ */
+function trackMergeable(ctx, repo, pr, answer) {
+  const sha = pr.head?.sha
+  if (!sha) return
+  const now = ctx.clock.now()
+  const nowIso = now.toISOString()
+  if (answer !== 'unanswered') {
+    const headState = answer === 'conflict' ? ctx.state.head(repo.slug, pr.number, sha, nowIso) : ctx.state.data.prs[`${repo.slug}#${pr.number}`]?.heads?.[sha]
+    if (!headState) return
+    delete headState.unknownSince
+    delete headState.unknownLastAt
+    delete headState.unknownSaidAt
+    if (answer === 'conflict') headState.lastAnswerConflict = true
+    else delete headState.lastAnswerConflict
+    return
+  }
+  const headState = ctx.state.head(repo.slug, pr.number, sha, nowIso)
+  const gap = headState.unknownLastAt ? (now.getTime() - new Date(headState.unknownLastAt).getTime()) / 60000 : 0
+  if (!headState.unknownSince || gap > MERGEABILITY_GAP_MINUTES) {
+    headState.unknownSince = nowIso
+    delete headState.unknownSaidAt
+  }
+  headState.unknownLastAt = nowIso
+}
+
+/**
+ * A labelled pull request with no mergeability answer this pass. When GitHub's last answer for the head was a conflict
+ * (ops 543), the board row stays conflicted. Otherwise, under MERGEABILITY_STUCK_MINUTES it is a quiet wait (the
+ * board's `waiting`, which matches "not computed yet"). Past it the row is a decision row on every pass, the log gets
+ * one warning per stuck stretch, and the pull request one comment per head.
+ */
+function forgetConflict(ctx, repo, pr) {
+  const headState = ctx.state.data.prs[`${repo.slug}#${pr.number}`]?.heads?.[pr.head?.sha]
+  if (headState) delete headState.lastAnswerConflict
+}
+
+async function sayNotComputed(ctx, repo, pr, why) {
+  const tag = `${repo.slug}#${pr.number} (${short(pr.head?.sha)})`
+  const nowIso = ctx.clock.now().toISOString()
+  const headState = ctx.state.head(repo.slug, pr.number, pr.head.sha, nowIso)
+  if (headState.lastAnswerConflict) {
+    ctx.board.conflicted(repo.slug, pr.number)
+    return ctx.say('debug', `${tag}: ignored (${why}); GitHub's last answer for this head was that it conflicts with its base`)
+  }
+  const since = headState.unknownSince ?? nowIso
+  const minutes = Math.floor((ctx.clock.now().getTime() - new Date(since).getTime()) / 60000)
+  if (minutes < MERGEABILITY_STUCK_MINUTES) return ctx.say('debug', `${tag}: ignored (${why})`)
+  ctx.board.decide(repo.slug, pr.number)
+  const base = pr.base?.ref ?? 'its base'
+  const text = `not merging: labelled ${READY_LABEL}, but GitHub has given no answer on whether it merges into ${base} for ${minutes} minutes, and the bot does not merge without one. Each push to ${base} restarts GitHub's check, and a conflict can hide behind it: if \`git merge-tree --write-tree origin/${base} ${pr.head.sha}\` reports a conflict, merge ${base} in and push`
+  ctx.say(headState.unknownSaidAt || ctx.dry ? 'debug' : 'warn', `${tag}: ${text}`)
+  if (!ctx.dry) headState.unknownSaidAt ??= nowIso
+  // postOnce keeps to one comment per head itself, so a failed post is tried again next pass.
+  await postOnce(ctx, repo, pr.number, pr.head.sha, 'mergeability-unknown', `Ship bot is ${text}.\n\nIt checks again every couple of minutes. Add the \`${HOLD_LABEL}\` label to make it stop looking.`)
+}
+
+/**
  * A labelled pull request that conflicts with its base (plan row 1.59): someone decided it merges, and nothing
  * will merge it until a person or a session merges the base in. The board is told on every pass, so the row
  * stays a decision. The log gets one warning per head, then debug lines: a pass every 2 minutes would
@@ -535,8 +722,14 @@ function queueDiagnosis(ctx, repo, blocked) {
  */
 async function syncNeedsFix(ctx, repo, pr, result) {
   const labels = (pr.labels ?? []).map((l) => l.name)
-  const wants = result.blocks.some((b) => ['review-threads', 'review-not-clean', 'review-findings-no-threads'].includes(b.key))
+  const wants = result.blocks.some((b) => ['review-threads', 'review-not-clean', 'review-findings-no-threads', DOCS_KEY].includes(b.key))
   const tag = `${repo.slug}#${pr.number}`
+  // A PR at the 3-head stop (row 1.373) keeps no needs-fix: a continue-this-PR job is the push loop the stop ends.
+  if (result.blocks.some((b) => b.key === 'three-head-stop')) {
+    if (!labels.includes(NEEDS_FIX_LABEL)) return
+    if (ctx.dry) return ctx.say('info', `${tag}: would remove ${NEEDS_FIX_LABEL} (3-head stop)`)
+    return ctx.github.removeLabel(repo.slug, pr.number, NEEDS_FIX_LABEL)
+  }
   // Gates stop at the first block, so an earlier block hides the review gate:
   // the label only comes off once every gate has passed.
   if (wants ? labels.includes(NEEDS_FIX_LABEL) : !result.ready || !labels.includes(NEEDS_FIX_LABEL)) return
@@ -573,6 +766,45 @@ function trackStall(ctx, repo, pr, headState, blocks) {
   }
 }
 
+/**
+ * Is this head docs only for its extra base (EXTRA_BASES `docsTriage`, gates.mjs docsOnlyChange)? The file list is GitHub's
+ * compare of the base with this head's sha, so the answer is pinned to the head the gates judge and the merge pins; a push
+ * is a new head, read again. Returns `{docs: true}`, `{docs: false, why}` (a list GitHub may have cut short, 300 files or
+ * more, keeps the clean rule), or `{wait}` when the compare failed: a refusal under the wrong rule would post the wrong
+ * text, add needs-fix and count toward the 3-head stop, so the pass waits instead. A rate limit is the pass's to handle.
+ */
+async function docsOnlyHead(ctx, repo, pr, sha, target) {
+  try {
+    const why = notDocsReason(await ctx.github.compareFiles(repo.slug, pr.base.ref, sha), target.docsTriage, repo.slug)
+    return why === null ? { docs: true } : { docs: false, why }
+  } catch (cause) {
+    if (cause instanceof RateLimitError) throw cause
+    const reason = `could not list the files this head changes (${ctx.redactor.apply(cause.message)}), so whether it is docs only is unknown; the review gate waits for the next pass`
+    ctx.say('info', `${repo.slug}#${pr.number}: ${reason}`)
+    return { wait: { key: 'docs-list-unreadable', kind: 'wait', reason } }
+  }
+}
+
+/**
+ * The review rule a labelled pull request merges under (gates.mjs evaluatePull `rule`), or `{block}`. A clean review is
+ * required for a bot-readied pull request in a deploying repo, a bump the bot labelled, and an extra base that asks for one;
+ * a docs-only head into an extra base with `docsTriage` merges on answered Lows instead (`lowTriage`), unless one of the
+ * first two holds. `docs` is called only for an extra base with `docsTriage`, and only once a head reaches the review gate.
+ */
+export async function reviewRule({ deployByBot, bump, bumpWhy, target, baseRef, docs }) {
+  let docsAnswer = { docs: false, why: null }
+  if (target?.requireClean && target.docsTriage) {
+    docsAnswer = await docs()
+    if (docsAnswer.wait) return { block: docsAnswer.wait }
+  }
+  const baseClean = Boolean(target?.requireClean) && !docsAnswer.docs
+  const requireClean = deployByBot || bump || baseClean
+  const folders = target?.docsTriage ? ` (a pull request whose every file is Markdown under ${target.docsTriage.map((f) => `\`${f}\``).join(', ')}, and no rules file such as \`CLAUDE.md\` or \`SKILL.md\`, merges on answered Lows instead, but ${docsAnswer.why})` : ''
+  // A bump the bot once labelled says so in the refusal, not the readied-draft reason (row 1.492 delta read, finding 8).
+  const cleanWhy = bumpWhy ? BUMP_CLEAN_WHY : baseClean && !deployByBot ? `It merges into ${baseRef}, where only a clean review of the head lets the bot merge${folders}` : null
+  return { requireClean, cleanWhy, lowTriage: docsAnswer.docs && !requireClean }
+}
+
 /** A PR the bot has stopped looking at (hold, no ready label, conflicts) keeps no `needs-fix`: Herdr must not keep fixing a PR the owner paused. */
 async function dropStaleNeedsFix(ctx, repo, pr, why) {
   if (!(pr.labels ?? []).some((l) => l.name === NEEDS_FIX_LABEL)) return
@@ -602,11 +834,23 @@ async function processPull(ctx, repo, pr, defaultBranch) {
       return false
     }
   }
-  const requireClean = repo.mode === 'deploy' && byBot
+  // A base other than the default branch (gates.mjs EXTRA_BASES, plan row 1.431): its own expected checks, a clean review
+  // of the head (every finding answered is not enough, except on a docs-only head: reviewRule), a size budget, and no deploy.
+  const target = pr.base?.ref === defaultBranch ? null : extraBase(repo.slug, pr.base?.ref)
+  const gateRepo = target ? { ...repo, expectedChecks: [...target.expectedChecks] } : repo
+  // A bump the bot labelled (plan row 1.492) merges only on a clean review in every mode: nobody read its findings.
+  const prRecord = ctx.state.pr(repo.slug, pr.number)
+  const bump = Boolean(prRecord.botLabelled?.bump)
+  // Docs only (EXTRA_BASES `docsTriage`, row 1.471 part 6): the base's clean-review rule gives way to answered Lows. Read lazily,
+  // once per pass: only a head that reaches the review gate costs GitHub's compare.
+  let docsRead = null
+  const docs = () => (docsRead ??= docsOnlyHead(ctx, repo, pr, sha, target))
+  const rule = () => reviewRule({ deployByBot: repo.mode === 'deploy' && byBot, bump, bumpWhy: bump || Boolean(byBot && prRecord.botReadied?.bump), target, baseRef: pr.base.ref, docs })
   const controlPlane = async () => controlPlaneFiles(await ctx.github.listPullFiles(repo.slug, pr.number), repo.slug).length > 0
-  let result = await evaluatePull(ctx, repo, pr, { headState, requireClean, controlPlane })
+  const waitForRuns = Boolean(target)
+  let result = await evaluatePull(ctx, gateRepo, pr, { headState, rule, waitForRuns, controlPlane })
   // A merge never rests on a remembered gate answer: run every script again.
-  if (result.ready && result.cached) result = await evaluatePull(ctx, repo, pr, { headState, fresh: true, requireClean, controlPlane })
+  if (result.ready && result.cached) result = await evaluatePull(ctx, gateRepo, pr, { headState, fresh: true, rule, waitForRuns, controlPlane })
   // Only readyForReview asks for a result without the review gate. One here would be a bug: nothing merges on it.
   if (result.reviewSkipped) throw new Error('a gate result without the review reached the merge path')
   ctx.board.gated(repo.slug, pr, result, headState)
@@ -648,14 +892,46 @@ async function processPull(ctx, repo, pr, defaultBranch) {
 
   // Re-read right before merging: a push or a hold label since the gates ran
   // means start again next run.
-  const again = await ctx.github.getPull(repo.slug, pr.number)
-  const changed = again.head?.sha !== sha ? 'the head moved' : ineligibleReason(again, repo, defaultBranch, ctx.config.allowedAuthors)
+  // Fresh: a 304 here would hand back the first read's body, mergeability included.
+  const again = await settleMergeable(ctx, repo, await ctx.github.getPull(repo.slug, pr.number, { fresh: true }), defaultBranch)
+  // The base counts too: the gates above were the ones for pr.base (an extra base has its own), and the merge pins the head only.
+  const changed =
+    again.head?.sha !== sha
+      ? 'the head moved'
+      : again.base?.ref !== pr.base?.ref
+        ? `the base changed from ${pr.base?.ref} to ${again.base?.ref}`
+        : (ineligibleReason(again, repo, defaultBranch, ctx.config.allowedAuthors) ?? unmergeableReason(again, repo.slug))
   // A bot-labelled pull request re-earns its label here too: a wait written
   // under ## Next while the gates ran (round 8 on #119) must not merge.
   if (!changed && ctx.state.pr(repo.slug, pr.number).botLabelled && !(await botLabelStillEarned(ctx, repo, again, tag))) return false
   if (changed) {
     ctx.say('info', `${tag}: changed while being checked (${changed}); will look again next run`)
+    // An unanswered read before the merge counts toward the hour like the first read's, and a conflict found here is
+    // GitHub's last answer like one found there (settleMergeable, trackMergeable, sayNotComputed).
+    if (NOT_COMPUTED.test(changed) || changed === CONFLICTED) {
+      const answer = changed === CONFLICTED ? 'conflict' : 'unanswered'
+      ctx.lateAnswer.set(`${repo.slug}#${pr.number}`, answer)
+      trackMergeable(ctx, repo, again, answer)
+      if (answer === 'conflict') sayConflicted(ctx, repo, again)
+      else await sayNotComputed(ctx, repo, again, changed)
+    }
     return false
+  }
+
+  // The extra base's size budget, on GitHub's test merge of this head into the base as it is now (the re-read above).
+  let budgetFile = null
+  if (target?.sizeBudget) {
+    const files = await ctx.github.listPullFiles(repo.slug, pr.number)
+    const unmerged = again.mergeable === true ? again.merge_commit_sha : null
+    const block = await sizeBudgetBlock(ctx, repo, target.sizeBudget, files, unmerged, defaultBranch)
+    if (block) {
+      ctx.say(block.kind === 'fail' ? 'warn' : 'debug', `${tag}: ready, but not merging: ${block.reason}`)
+      // Keyed on the reason with its numbers masked: the size at the test merge moves with every brief edit on the base, and
+      // the same refusal on the same head is said once.
+      if (block.kind === 'fail') await postOnce(ctx, repo, pr.number, sha, `${block.key}-${createHash('sha1').update(block.reason.replace(/\d+/g, '#')).digest('hex').slice(0, 8)}`, `Ship bot is not merging this: ${block.reason}\n\nIt checks again every couple of minutes.`)
+      return false
+    }
+    if (files.some((f) => f?.filename === target.sizeBudget.file || f?.previous_filename === target.sizeBudget.file)) budgetFile = target.sizeBudget
   }
 
   // Does this merge deploy? (lib/deploy-plan.mjs, plan row 1.25.) Decided
@@ -663,7 +939,8 @@ async function processPull(ctx, repo, pr, defaultBranch) {
   // become a quiet merge-only, and a bad tag-repo `Release:` line must not
   // become a quiet non-release.
   let plan = null
-  if (repo.mode === 'deploy') {
+  // Nothing deploys from an extra base.
+  if (repo.mode === 'deploy' && !target) {
     plan = await planDeploy(repo, again, {
       tags: () => ctx.github.listTags(repo.slug),
       // GitHub's test merge of this head, the closest thing to the merge commit before it exists; liveMerge reads the real one.
@@ -698,14 +975,10 @@ async function processPull(ctx, repo, pr, defaultBranch) {
     // A row whose setup or deploy is timing-sensitive waits for a quiet Mac
     // (papers 35, INCIDENTS.md). Unreadable numbers defer too. Nothing is
     // posted and the repo is not blocked: the next pass looks again.
-    if (repo.needsHeadroom) {
-      const { load, cores } = ctx.machineLoad()
-      const readable = [load, cores].every((n) => Number.isFinite(n) && n > 0)
-      if (!readable || load > cores) {
-        const why = readable ? `the 1-minute load ${load.toFixed(2)} is above ${cores} cores` : `the load (${load}) or core count (${cores}) could not be read`
-        ctx.say('info', `${tag}: ready, but not merging yet: this row needs headroom and ${why}; looked at again next pass`)
-        return false
-      }
+    const busy = lacksHeadroom(ctx, repo)
+    if (busy) {
+      ctx.say('info', `${tag}: ready, but not merging yet: this row needs headroom and ${busy}; looked at again next pass`)
+      return false
     }
   }
 
@@ -727,10 +1000,12 @@ async function processPull(ctx, repo, pr, defaultBranch) {
   if (ctx.dry) {
     // A repository that is not live in a live pass: the owner hears once per head, and the "would merge" lines after that are debug.
     const told = ctx.notLive ? await tellNotLive(ctx, repo, pr, tag) : false
-    await dryRunMerge(told ? { ...ctx, say: (level, text) => ctx.say(level === 'info' ? 'debug' : level, text) } : ctx, repo, pr, tag, plan)
+    const dctx = told ? { ...ctx, say: (level, text) => ctx.say(level === 'info' ? 'debug' : level, text) } : ctx
+    if (target) dctx.say('info', `${tag}: would merge into ${pr.base.ref} (merge commit, sha pinned to ${short(sha)}); nothing deploys from ${pr.base.ref}`)
+    else await dryRunMerge(dctx, repo, pr, tag, plan)
     return true
   }
-  return liveMerge(ctx, repo, pr, tag, plan)
+  return liveMerge(ctx, repo, pr, tag, plan, { target, budgetFile, defaultBranch })
 }
 
 /**
@@ -824,8 +1099,10 @@ async function botLabelStillEarned(ctx, repo, pr, tag) {
   const prState = ctx.state.pr(repo.slug, pr.number)
   const bl = prState.botLabelled ?? (await botLabelFromMarker(ctx, repo, pr, prState))
   if (!bl) return true
-  const { claim, refused } = draftClaim(pr)
-  const why = bl.sha !== pr.head.sha ? `the head moved from ${short(bl.sha)} to ${short(pr.head.sha)} after the bot labelled it` : claim ? null : refused ?? 'the ## Next merge line is gone'
+  // A bump's label (plan row 1.492) rests on its head and its author, not on ## Next: Dependabot writes none.
+  const { claim, refused } = bl.bump ? { claim: 'a Dependabot bump' } : draftClaim(pr)
+  const moved = bl.sha !== pr.head.sha ? `the head moved from ${short(bl.sha)} to ${short(pr.head.sha)} after the bot labelled it` : null
+  const why = moved ?? (bl.bump && pr.user?.login !== DEPENDABOT_LOGIN ? `the bot labelled it as a Dependabot bump and its author is ${pr.user?.login}` : claim ? null : refused ?? 'the ## Next merge line is gone')
   if (!why) return true
   ctx.say('info', `${tag}: not merging: ${READY_LABEL} was the bot's own and ${why}; removing the label and leaving it for a person`)
   if (ctx.dry) {
@@ -836,7 +1113,9 @@ async function botLabelStillEarned(ctx, repo, pr, tag) {
   delete prState.botLabelled
   // The comment marker stays on the pull request; without this, a label a
   // person adds later would be taken for the bot's again on every pass.
-  prState.takenBack = true
+  // A bump whose head moved (a Dependabot rebase) is the bump path's again: its new head is gated and reviewed afresh, and
+  // the bot's own unlabel is no person's take-back (takeBump reads the events).
+  if (!(bl.bump && moved)) prState.takenBack = true
   ctx.state.save()
   return false
 }
@@ -863,9 +1142,11 @@ async function botReadiedIt(ctx, repo, pr) {
   const prState = ctx.state.pr(repo.slug, pr.number)
   if (prState.botLabelled || prState.botReadied) return true
   const comments = await ctx.github.listIssueComments(repo.slug, pr.number)
-  const found = comments.some((c) => isBotLogin(ctx, c.user) && (c.body ?? '').startsWith(DRAFT_READY_COMMENT))
+  const own = comments.filter((c) => isBotLogin(ctx, c.user) && isOwnLabelComment(c.body))
+  const found = own.length > 0
   if (found) {
-    prState.botReadied = { sha: null, at: 'rebuilt-from-draft-ready-comment' }
+    const bump = own.some((c) => String(c.body ?? '').startsWith(BUMP_LABEL_COMMENT))
+    prState.botReadied = { sha: null, at: 'rebuilt-from-draft-ready-comment', ...(bump ? { bump: true } : {}) }
     ctx.state.save()
   }
   return found
@@ -887,14 +1168,26 @@ async function botLabelFromMarker(ctx, repo, pr, prState) {
   // Only the bot's own comment counts: posted as the bot's login and starting
   // with its text. Anyone can comment a hidden marker otherwise.
   const found = comments
-    .filter((c) => isBotLogin(ctx, c.user) && (c.body ?? '').startsWith(DRAFT_READY_COMMENT))
-    .map((c) => re.exec(c.body ?? '')?.[1])
-    .filter(Boolean)
+    .filter((c) => isBotLogin(ctx, c.user) && isOwnLabelComment(c.body))
+    .map((c) => ({ sha: re.exec(c.body ?? '')?.[1], bump: String(c.body ?? '').startsWith(BUMP_LABEL_COMMENT) }))
+    .filter((m) => m.sha)
     .pop()
   if (!found) return null
-  prState.botLabelled = { sha: found, at: 'rebuilt-from-comment-marker' }
+  // A bump's label the bot took off when the head moved records no take-back, so a label now on a later head may be a
+  // person's: it is, unless the newest `labeled` event is the bot's own App (H1 of the row 1.492 Fable read).
+  // With a user token the bot's own label can't be told from a person's: keep the record, so a moved head is stripped once (fail closed).
+  if (found.bump && found.sha !== pr.head?.sha && ctx.config.githubApp) {
+    const lastLabel = (await ctx.github.listIssueEvents(repo.slug, pr.number)).filter((e) => e?.event === 'labeled' && e.label?.name === READY_LABEL).pop()
+    if (!isAppActor(ctx, lastLabel?.actor)) {
+      prState.takenBack = true
+      ctx.state.save()
+      ctx.say('debug', `${repo.slug}#${pr.number}: ${READY_LABEL} on ${short(pr.head?.sha)} is a person's (the bot's bump label was on ${short(found.sha)})`)
+      return null
+    }
+  }
+  prState.botLabelled = { sha: found.sha, at: 'rebuilt-from-comment-marker', ...(found.bump ? { bump: true } : {}) }
   ctx.state.save()
-  ctx.say('debug', `${repo.slug}#${pr.number}: ${READY_LABEL} is the bot's own (rebuilt from its comment marker on ${short(found)})`)
+  ctx.say('debug', `${repo.slug}#${pr.number}: ${READY_LABEL} is the bot's own (rebuilt from its comment marker on ${short(found.sha)})`)
   return prState.botLabelled
 }
 
@@ -914,6 +1207,135 @@ function isBotLogin(ctx, user) {
 }
 
 export const DRAFT_READY_COMMENT = 'Ship-bot: gates clean, marking ready and labelling; merges on the next pass'
+export const BUMP_LABEL_COMMENT = 'Ship-bot: Dependabot bump with green checks and a clean Claude review; labelling, merges on the next pass'
+export const BUMP_GAVE_UP_COMMENT = 'Ship-bot asked for a Claude review of this Dependabot head and none has landed'
+const BUMP_CLEAN_WHY = 'The bot labelled this Dependabot bump itself, so nobody read its findings'
+/** The bot's own comment that came with a label it added: a readied draft's or a bump's. */
+const isOwnLabelComment = (body) => [DRAFT_READY_COMMENT, BUMP_LABEL_COMMENT].some((p) => String(body ?? '').startsWith(p))
+
+/**
+ * A green Dependabot bump (plan row 1.492; lib/drafts.mjs). The bot asks for the Claude review of its head with a
+ * `claude review` comment (the reviewer runs on `issue_comment` with the base branch's workflow and secrets; Dependabot's own
+ * runs get none), up to BUMP_REVIEW_ASKS times an hour apart, and adds `ready-to-merge` once every check is green and the review
+ * of that head is clean with no thread on it. The merge path then takes it like any labelled pull request, on a clean review
+ * only, and takes the label off if the head moves. A bump that changes anything but manifests and lockfiles, has a commit that
+ * isn't Dependabot's, has findings, or had the label taken off by a person is left for a person.
+ */
+async function processBump(ctx, repo, listed, defaultBranch) {
+  const skip = bumpIneligibleReason(listed, repo, defaultBranch, READY_LABEL, ctx.config.allowedAuthors)
+  if (skip) {
+    ctx.say('debug', `${repo.slug}#${listed.number}: Dependabot bump ignored (${skip})`)
+    return
+  }
+  // A bump that cannot be read or written is logged and left; it must not stop the pull requests after it.
+  try {
+    await takeBump(ctx, repo, listed, defaultBranch)
+  } catch (cause) {
+    if (cause instanceof RateLimitError) throw cause
+    ctx.say('warn', `${repo.slug}#${listed.number}: Dependabot bump left alone after an error: ${ctx.redactor.apply(cause.message)}`)
+  }
+}
+
+/**
+ * Is this event actor the bot's own App? By its exact `<slug>[bot]` login; with an App and no slug in the config, any actor of
+ * type Bot (only an App installed on the repository acts as one). With a user token the bot acts as a person's login, so
+ * nothing it does can be told from a person's, and every label change counts as a person's (fail closed).
+ */
+function isAppActor(ctx, actor) {
+  const app = ctx.config.githubApp
+  if (!app) return false
+  if (app.slug) return actor?.login === `${app.slug}[bot]`
+  return actor?.type === 'Bot' && String(actor?.login ?? '').endsWith('[bot]')
+}
+
+/**
+ * Did a person take `ready-to-merge` off after the bot had put it on? Read from the events, so a lost state file doesn't make
+ * the bump the bot's again. A person removing their own label before the bot ever labelled is no take-back, nor is any other label.
+ */
+function labelTakenOffByPerson(ctx, events) {
+  // With a user token the bot's own label changes look like a person's: every take-off counts (fail closed).
+  if (!ctx.config.githubApp) return (events ?? []).some((e) => e?.event === 'unlabeled' && e.label?.name === READY_LABEL)
+  let botLabelled = false
+  for (const e of events ?? []) {
+    if (e?.label?.name !== READY_LABEL) continue
+    if (e.event === 'labeled' && isAppActor(ctx, e.actor)) botLabelled = true
+    if (e.event === 'unlabeled' && botLabelled && !isAppActor(ctx, e.actor)) return true
+  }
+  return false
+}
+
+async function takeBump(ctx, repo, listed, defaultBranch) {
+  checkQuota(ctx)
+  const pr = await ctx.github.getPull(repo.slug, listed.number)
+  const sha = pr.head?.sha
+  const tag = `${repo.slug}#${pr.number} (${short(sha)}, Dependabot)`
+  const skip2 = bumpIneligibleReason(pr, repo, defaultBranch, READY_LABEL, ctx.config.allowedAuthors) ?? unmergeableReason(pr)
+  if (skip2) {
+    ctx.say('debug', `${tag}: bump ignored (${skip2})`)
+    return
+  }
+  // A person who took the label off has taken the bump back, the state file lost or not.
+  if (ctx.state.data.prs[`${repo.slug}#${pr.number}`]?.takenBack || labelTakenOffByPerson(ctx, await ctx.github.listIssueEvents(repo.slug, pr.number))) {
+    ctx.say('debug', `${tag}: bump left alone (a person took ${READY_LABEL} off after the bot added it; it is theirs now)`)
+    return
+  }
+  if (ctx.config.githubApp && !ctx.config.githubApp.slug && !ctx.noSlugSaid) {
+    ctx.noSlugSaid = true
+    ctx.say('warn', `githubApp.slug is not set, so the bot knows its own label changes only as some App's: set it to the App's slug so a Dependabot rebase is told from a person's take-back`)
+  }
+  const files = await ctx.github.listPullFiles(repo.slug, pr.number)
+  const problem = bumpContentProblem({
+    files,
+    commits: await ctx.github.listPullCommits(repo.slug, pr.number),
+    sha,
+    slug: repo.slug,
+    changedFiles: pr.changed_files,
+  })
+  // A paused server path (pausedIfChanged: promptboi, ssatcy) is the owner's to merge (shipping.md "Push, tag and deploy").
+  const paused = problem ? [] : pausingFiles(repo, files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)))
+  const why = problem ?? (paused.length > 0 ? `it changes paused paths (${listPaths(paused)}), whose merge is the owner's` : null)
+  if (why) {
+    ctx.say('info', `${tag}: not labelling the bump: ${why}; a person labels it`)
+    return
+  }
+  const headState = ctx.state.head(repo.slug, pr.number, sha, ctx.clock.now().toISOString())
+  const result = await evaluatePull(ctx, repo, pr, { headState, draft: true, requireClean: true, cleanWhy: BUMP_CLEAN_WHY })
+  ctx.board.gated(repo.slug, pr, result, headState)
+  if (!result.ready) {
+    for (const block of result.blocks) ctx.say(block.kind === 'wait' || block.kind === 'request' ? 'debug' : 'info', `${tag}: not labelling the bump: ${block.reason}`)
+    if (result.blocks.some((b) => b.kind === 'request')) await askBumpReview(ctx, repo, pr, headState, tag)
+    return
+  }
+  ctx.say('info', `${tag}: checks green and the Claude review is clean: labelling ${READY_LABEL}`)
+  // The marker says the label is the bot's own; it is how the fact survives a lost state file (botLabelFromMarker).
+  await postOnce(ctx, repo, pr.number, sha, 'bump-labelled', `${BUMP_LABEL_COMMENT}\n\n${marker('labelled', sha)}`)
+  if (ctx.dry) {
+    ctx.say('info', `${tag}: would add ${READY_LABEL}`)
+    return
+  }
+  await ctx.github.addLabels(repo.slug, pr.number, [READY_LABEL])
+  // Recorded only once the label is really on: a failed addLabels with a record saved would read as a take-back next pass.
+  const prState = ctx.state.pr(repo.slug, pr.number)
+  prState.botLabelled = { sha, at: ctx.clock.now().toISOString(), bump: true }
+  ctx.state.save()
+  ctx.say('info', `${tag}: labelled ${READY_LABEL}; the merge path takes it next pass`)
+}
+
+/** Ask for the review of a bump head (nextBumpReviewAsk), or say once that the asks ran out. */
+async function askBumpReview(ctx, repo, pr, headState, tag) {
+  const sha = pr.head.sha
+  const next = nextBumpReviewAsk(headState.comments, ctx.clock.now().getTime())
+  if (next.wait) return ctx.say('debug', `${tag}: review asked for; asking again in ${next.wait} minute(s) if none has landed`)
+  if (next.exhausted) {
+    ctx.board.decide(repo.slug, pr.number)
+    ctx.say('info', `${tag}: no Claude review landed after the bot asked ${BUMP_REVIEW_ASKS} times; a person looks`)
+    await postOnce(ctx, repo, pr.number, sha, 'bump-review-gave-up', `${BUMP_GAVE_UP_COMMENT} after ${BUMP_REVIEW_ASKS} requests an hour apart. Check the claude-review runs on this repository, then comment \`claude review\` here, or label it yourself after reading the diff.`)
+    return
+  }
+  ctx.say('info', `${tag}: checks green; asking for the Claude review of this head (${next.key})`)
+  // A plain `claude review` line (the trigger matches a whole line), followed only by the hidden marker.
+  await postOnce(ctx, repo, pr.number, sha, next.key, 'claude review')
+}
 
 /**
  * A draft the bot owns (lib/drafts.mjs) is marked ready and labelled once the
@@ -972,6 +1394,8 @@ async function takeDraft(ctx, repo, listed, defaultBranch) {
       // Once per head: the review request is a plain `claude review` line (the
       // trigger matches a whole line), followed only by the hidden marker.
       if (block.kind === 'request') await postOnce(ctx, repo, pr.number, sha, block.key, 'claude review')
+      // A draft at the 3-head stop (row 1.373) gets the hold reason once per head, as a labelled PR does.
+      if (block.key === 'three-head-stop') await postOnce(ctx, repo, pr.number, sha, block.key, block.reason)
     }
     return
   }
@@ -1784,7 +2208,7 @@ async function dryRunMerge(ctx, repo, pr, tag, plan) {
   )
 }
 
-async function liveMerge(ctx, repo, pr, tag, plan) {
+async function liveMerge(ctx, repo, pr, tag, plan, { target = null, budgetFile = null, defaultBranch = null } = {}) {
   const sha = pr.head.sha
   const rs = ctx.state.repo(repo.slug)
   // Written before the merge: a crash from here on blocks the repo next run
@@ -1834,6 +2258,23 @@ async function liveMerge(ctx, repo, pr, tag, plan) {
     return true
   }
   ctx.say('info', `${tag}: merged as ${short(mergeSha)}`)
+  if (target) {
+    // The default branch did not move, so no tool worktree advances. The base may have moved between the test merge and
+    // this merge (Desk pushes to it), so the size budget is read again on the merge commit itself. Over it, the owner hears.
+    const over = await sizeBudgetBlock(ctx, repo, budgetFile, [{ filename: budgetFile?.file }], mergeSha, defaultBranch).catch((cause) => {
+      if (cause instanceof RateLimitError) return { kind: 'wait', reason: 'GitHub refused the read for its rate limit' }
+      throw cause
+    })
+    // Only `over` is known to be over the budget. Anything else (a file or budget it can't read, a failed read) leaves it unknown.
+    const said = over ? (over.over ? `the size budget check did not pass on the merge commit: ${over.reason}` : `the size budget could not be checked on the merge commit, so check it by hand: ${over.reason}`) : null
+    if (said) {
+      ctx.say('error', `${tag}: merged into ${pr.base.ref} as ${short(mergeSha)}, but ${said}`)
+      await notify(ctx, `${repo.name} #${pr.number}: merged into ${pr.base.ref}, but ${over.over ? 'its size budget check did not pass' : 'its size budget could not be checked'} on the merge commit`, true)
+    }
+    await postOnce(ctx, repo, pr.number, mergeSha, 'merged', `Merged into \`${pr.base.ref}\` as ${short(mergeSha)}; nothing deploys from \`${pr.base.ref}\`.${said ? ` But ${said}` : ''}`)
+    ctx.state.forgetPr(repo.slug, pr.number)
+    return true
+  }
   await advanceTools(ctx, repo)
 
   if (!deploys) {
@@ -1846,10 +2287,7 @@ async function liveMerge(ctx, repo, pr, tag, plan) {
   rs.deployInProgress.stage = 'deploy'
   rs.deployInProgress.mergeSha = mergeSha
   ctx.state.save()
-  const stamp = ctx.clock.now().toISOString().replace(/[:.]/g, '-')
-  const deployLog = new DeployLog(join(ctx.config.stateDir, 'logs', 'deploys', `${stamp}-${repo.dir}-pr${pr.number}.log`), ctx.redactor, ctx.fsx)
-  ctx.redactor.add(envSecrets(repo, ctx.fsx))
-  deployLog.write(`[ship-bot] ${repo.slug} #${pr.number}: deploying merge ${mergeSha}\n`)
+  const deployLog = openDeployLog(ctx, repo, pr.number, mergeSha)
 
   let release = plan.tag ?? null
   let unplanned = null
@@ -1882,11 +2320,41 @@ async function liveMerge(ctx, repo, pr, tag, plan) {
     await postOnce(ctx, repo, pr.number, mergeSha, 'tag-pushed', `Merged as ${short(mergeSha)} and ${outcome.status === 'deployed' ? 'tagged' : `began pushing the tag`} ${release.tag}${outcome.status === 'deployed' ? '' : ` (${outcome.error})`}. \`${repo.release.workflow}\` deploys the tag; the bot reports how it ends and merges nothing else in this repo until then.`)
     return true
   }
-  if (outcome.status === 'deployed' && plan.kind === 'release') rs.lastReleasedAt = ctx.clock.now().toISOString()
-  await report(ctx, repo, pr, mergeSha, outcome, deployLog, release?.kind === 'release' ? release : null, plan)
+  await finishDeploy(ctx, repo, { pr, mergeSha, outcome, deployLog, release: release?.kind === 'release' ? release : null, plan })
+  return true
+}
+
+function openDeployLog(ctx, repo, number, mergeSha) {
+  const stamp = ctx.clock.now().toISOString().replace(/[:.]/g, '-')
+  const deployLog = new DeployLog(join(ctx.config.stateDir, 'logs', 'deploys', `${stamp}-${repo.dir}-pr${number}.log`), ctx.redactor, ctx.fsx)
+  // A row that stopped being a deploy row has no env files to mask.
+  if (repo.envFiles) ctx.redactor.add(envSecrets(repo, ctx.fsx))
+  deployLog.write(`[ship-bot] ${repo.slug} #${number}: deploying merge ${mergeSha}\n`)
+  return deployLog
+}
+
+/** What a deploy attempt leaves on record: a wait for the host (`waited` is the wait it came from, if any), or the reported outcome. */
+async function finishDeploy(ctx, repo, { pr, mergeSha, outcome, deployLog, release, plan, waited = null }) {
+  const rs = ctx.state.repo(repo.slug)
+  delete rs.deployInProgress
+  delete rs.hostWait
+  const spent = waited && (waited.downMs > HOST_WAIT_MS || waited.tries >= HOST_WAIT_TRIES)
+  if (outcome.status === 'host-down' && !spent) {
+    const now = ctx.clock.now().toISOString()
+    rs.hostWait = { pr: pr.number, sha: pr.head?.sha ?? waited?.sha ?? null, mergeSha, plan: { kind: plan.kind, exemption: plan.exemption }, release, tagged: outcome.tagged, error: outcome.error ?? waited?.error ?? null, since: waited?.since ?? now, lookedAt: now, downMs: waited?.downMs ?? 0, tries: waited?.tries ?? 0 }
+    ctx.say('warn', `${repo.slug}#${pr.number}: merged as ${short(mergeSha)}, but the deploy host does not answer (${outcome.why}). Nothing live changed; the bot asks again each pass, for up to ${HOST_WAIT_MS / 60_000} minutes, and merges nothing else here`)
+  } else {
+    if (outcome.status === 'host-down') {
+      ctx.say('warn', `${repo.slug}#${pr.number}: gave up on the deploy host (${outcome.why})`)
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(new Date(waited.since))
+      const first = outcome.error ?? waited.error
+      outcome = { status: 'not-started', tagged: outcome.tagged, error: `the bot waited ${Math.floor(waited.downMs / 60_000)} minutes for the deploy host since ${day} ${easternTime(waited.since)}, started again ${waited.tries} of ${HOST_WAIT_TRIES} times, and it does not answer${first ? ` (what failed while it was down: ${first})` : ''}` }
+    }
+    if (outcome.status === 'deployed' && plan.kind === 'release') rs.lastReleasedAt = ctx.clock.now().toISOString()
+    await report(ctx, repo, pr, mergeSha, outcome, deployLog, release, plan)
+  }
   ctx.state.forgetPr(repo.slug, pr.number)
   ctx.state.save()
-  return true
 }
 
 async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = null, plan = null) {
@@ -1955,6 +2423,18 @@ export function tailscaleApprovalLink(text) {
   return /https:\/\/login\.tailscale\.com\/\S+/.exec(text)?.[0] ?? null
 }
 
+const BANNER_TIMEOUT_MS = 15_000
+
+/** Why the Mac banner failed: stderr and the spawn error when they have text, always the exit code, signal and timeout. */
+export function bannerFailure(result, timeoutMs) {
+  const parts = [`exit ${result.code ?? 'none'}`]
+  if (result.signal) parts.push(`signal ${result.signal}`)
+  if (result.timedOut) parts.push(timeoutMs ? `timed out after ${timeoutMs / 1000}s` : 'timed out')
+  const text = [result.stderr, result.error].map((t) => (t ?? '').trim()).filter(Boolean).join(' / ')
+  if (text) parts.push(text)
+  return parts.join(', ')
+}
+
 /**
  * @param {{mac?: boolean}} [opts] mac=false skips the Mac notification (a queued message already shown there)
  * @returns {Promise<boolean>} whether ntfy accepted the message; false when ntfy is not configured or notify is off
@@ -1964,8 +2444,8 @@ async function notify(ctx, message, loud = false, { mac = true } = {}) {
   const text = ctx.redactor.apply(message)
   if (mac) {
     const script = `display notification "${escapeAppleScript(text)}" with title "ship bot"${loud ? ' sound name "Basso"' : ''}`
-    const result = await ctx.runner.run({ kind: 'notify', cmd: 'osascript', args: ['-e', script], env: ctx.baseEnv, timeoutMs: 15_000 })
-    if (result.code !== 0) ctx.say('warn', `notification failed: ${result.stderr ?? result.error ?? ''}`)
+    const result = await ctx.runner.run({ kind: 'notify', cmd: 'osascript', args: ['-e', script], env: ctx.baseEnv, timeoutMs: BANNER_TIMEOUT_MS })
+    if (result.code !== 0) ctx.say('warn', `notification failed: ${bannerFailure(result, BANNER_TIMEOUT_MS)}`)
   }
   return notifyNtfy(ctx, text, loud)
 }
@@ -2009,7 +2489,7 @@ async function notifyNtfy(ctx, text, loud) {
     if (!res.ok) throw new Error(`ntfy answered HTTP ${res.status}`)
     return true
   } catch (cause) {
-    ctx.say('warn', `ntfy notification failed: ${cause.message}`)
+    ctx.say('warn', `ntfy notification failed: ${cause.message}${cause.cause?.code ? ` (cause ${cause.cause.code})` : ''}`)
     return false
   }
 }
@@ -2043,7 +2523,8 @@ async function postOnce(ctx, repo, number, sha, key, text) {
   }
   // The state file can be lost; the marker in the PR's own comments cannot.
   const existing = await ctx.github.listIssueComments(repo.slug, number)
-  if (!existing.some((c) => (c.body ?? '').includes(marker(key, sha)))) {
+  // Only the bot's own comment counts: anyone can paste a hidden marker (row 1.492 Fable read, L5).
+  if (!existing.some((c) => isBotLogin(ctx, c.user) && (c.body ?? '').includes(marker(key, sha)))) {
     await ctx.github.createComment(repo.slug, number, body)
   }
   headState.comments[key] = ctx.clock.now().toISOString()

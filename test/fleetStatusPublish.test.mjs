@@ -90,6 +90,9 @@ describe('fleet-status-local.sh', () => {
       const wrapper = join(repo, 'scripts', 'fleet-status-local.sh')
       writeFileSync(wrapper, readFileSync(new URL('../scripts/fleet-status-local.sh', import.meta.url), 'utf8'))
       chmodSync(wrapper, 0o755)
+      // It fetches the snapshot through scripts/lib/git-net (row 1.511).
+      mkdirSync(join(repo, 'scripts', 'lib'), { recursive: true })
+      writeFileSync(join(repo, 'scripts', 'lib', 'git-net'), readFileSync(new URL('../scripts/lib/git-net', import.meta.url), 'utf8'), { mode: 0o755 })
       // Stand-ins: the reader writes a file and exits 1; the renderer prints a marker.
       writeFileSync(
         join(repo, 'scripts', 'fleet-status.mjs'),
@@ -126,6 +129,9 @@ describe('fleet-status-local.sh', () => {
       const wrapper = join(repo, 'scripts', 'fleet-status-local.sh')
       writeFileSync(wrapper, readFileSync(new URL('../scripts/fleet-status-local.sh', import.meta.url), 'utf8'))
       chmodSync(wrapper, 0o755)
+      // It fetches the snapshot through scripts/lib/git-net (row 1.511).
+      mkdirSync(join(repo, 'scripts', 'lib'), { recursive: true })
+      writeFileSync(join(repo, 'scripts', 'lib', 'git-net'), readFileSync(new URL('../scripts/lib/git-net', import.meta.url), 'utf8'), { mode: 0o755 })
       const argv = join(root, 'argv.json')
       writeFileSync(
         join(repo, 'scripts', 'fleet-status.mjs'),

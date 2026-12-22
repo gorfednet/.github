@@ -3,18 +3,27 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { errorRecord, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers } from '../capacity.mjs'
+import { THRESHOLDS, LIMIT_KEYS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers, opsPush, ntfyErrorText } from '../capacity.mjs'
 
 const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
 
-test('headroom: low load, memory, few sessions; slots capped at 2 builders', () => {
-  assert.deepEqual(classify(base), { state: 'headroom', freeSlots: 2 })
-  assert.equal(classify({ ...base, working: 4 }).freeSlots, 1)
+// Compared with THRESHOLDS, never with literals: install.sh runs these first, so a pinned number would make lowering a limit more than 1 line (row 1.587).
+const { maxWorking, maxBuilders } = THRESHOLDS
+test('headroom: low load, memory, few sessions; slots capped at maxBuilders', () => {
+  assert.ok(maxWorking - base.working > maxBuilders, 'the builder cap is what binds here')
+  assert.deepEqual(classify(base), { state: 'headroom', freeSlots: maxBuilders })
+  assert.equal(classify({ ...base, working: maxWorking - 2 }).freeSlots, Math.min(2, maxBuilders))
+  assert.equal(classify({ ...base, working: maxWorking - 1 }).freeSlots, 1)
 })
 test('steady between thresholds', () => {
   assert.equal(classify({ ...base, load1: 8 }).state, 'steady')
-  assert.equal(classify({ ...base, working: 5 }).state, 'steady')
+  assert.equal(classify({ ...base, working: maxWorking }).state, 'steady')
   assert.equal(classify({ ...base, load1: 7 }).state, 'steady') // 0.7 x cores is not headroom
+})
+test('Desk ceiling of maxWorking sessions (row 1.291): one under still has headroom, at it has none, 5 is no longer a limit', () => {
+  assert.equal(classify({ ...base, working: 5 }).state, 'headroom')
+  assert.equal(classify({ ...base, working: maxWorking - 1 }).state, 'headroom')
+  assert.equal(classify({ ...base, working: maxWorking }).state, 'steady')
 })
 test('hold on load over cores or under 4 GB', () => {
   assert.equal(classify({ ...base, load1: 10.5 }).state, 'hold')
@@ -59,7 +68,7 @@ function harness(prevState, inputs) {
 test('pushes on a state change only', async () => {
   const h = harness('steady', base)
   await run(h.deps)
-  assert.deepEqual(h.pushes, ['headroom for 2, 3 queued'])
+  assert.deepEqual(h.pushes, [`headroom for ${maxBuilders}, 3 queued`])
   assert.equal(h.written.state, 'headroom')
   const same = harness('headroom', base)
   await run(same.deps)
@@ -111,10 +120,10 @@ test('unknown session count never reports headroom', () => {
 // A backup's disk waits inflate the load average (16 November 2026: load 25 to 38 on 10 cores, CPU 56% idle).
 const backingUp = { ...base, load1: 30, backup: 'Time Machine', idlePct: 56, freeGb: 35 }
 test('backup, high load, idle CPU: headroom (load is ignored)', () => {
-  assert.deepEqual(classify(backingUp), { state: 'headroom', freeSlots: 2 })
+  assert.deepEqual(classify(backingUp), { state: 'headroom', freeSlots: maxBuilders })
   assert.equal(classify({ ...backingUp, backup: 'Backblaze' }).state, 'headroom')
   assert.equal(classify({ ...backingUp, idlePct: 40 }).state, 'headroom') // 40% is the floor, as in builder-ok
-  assert.equal(classify({ ...backingUp, working: 5 }).state, 'steady') // slots still cap it
+  assert.equal(classify({ ...backingUp, working: maxWorking }).state, 'steady') // slots still cap it
   assert.equal(classify({ ...backingUp, working: null }).state, 'steady')
 })
 test('backup, busy CPU or low memory: hold', () => {
@@ -183,10 +192,11 @@ test('Herdr working: Claude Code terminals with status working; unreadable is un
 })
 test('working total adds Herdr to the app count; either unknown is unknown', () => {
   assert.equal(addWorking(1, 7), 8)
+  assert.equal(classify({ ...base, working: addWorking(1, maxWorking - 2) }).state, 'headroom') // one under the ceiling
   assert.equal(addWorking(0, 0), 0)
   assert.equal(addWorking(null, 3), null)
   assert.equal(addWorking(3, null), null)
-  assert.equal(classify({ ...base, working: addWorking(1, 7) }).state, 'steady') // 8 working: no slots
+  assert.equal(classify({ ...base, working: addWorking(1, maxWorking - 1) }).state, 'steady') // at the ceiling: no slots
 })
 test('detectBackup: Time Machine, then Backblaze; any failed probe is not a backup', () => {
   const run = (tm, bz) => detectBackup((cmd) => {
@@ -305,9 +315,12 @@ test('afterRun: a stale installed tool pushes once on both paths, a throwing che
   assert.deepEqual(calls2.map((c) => c[0]), ['ping'], 'the dead-man ping is not held back by the check')
 })
 
-test('loadHelpers: a drift helper that fails to import is null and the run still pings', async () => {
+test('loadHelpers: a drift helper that fails to import is null and the run still pings', async (t) => {
   const importer = async (p) => { if (p.includes('installedDrift')) throw new SyntaxError('broken helper\nat line 2'); return {} }
+  const stderr = t.mock.method(console, 'error', () => {})
   const h = await loadHelpers(path.join(import.meta.dirname, '..'), importer)
+  assert.equal(stderr.mock.calls.length, 1)
+  assert.match(stderr.mock.calls[0].arguments[0], /^\d{4}-\d\d-\d\dT[\d:.]+Z capacity: lib\/installedDrift\.mjs failed to load: broken helper$/)
   assert.equal(h.drift, null)
   assert.ok(h.heartbeat && h.usage, 'the other helpers still load')
   const calls = []
@@ -340,6 +353,7 @@ test('loadHelpers: the installed lib/ copy first, the repository path otherwise,
 import fsMod from 'node:fs'
 import osMod from 'node:os'
 import pathMod from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { productionDeps, backupInputs } from '../capacity.mjs'
 function stubHome(script) {
   const home = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-hc-'))
@@ -423,4 +437,88 @@ test('the default exec runs every probe under LC_ALL=C, so a comma-decimal local
     process.env.PATH = saved.PATH
     if (saved.LC_ALL === undefined) delete process.env.LC_ALL; else process.env.LC_ALL = saved.LC_ALL
   }
+})
+
+test('limits (rows 1.300 and 1.355): the ceilings and Desk token points come from THRESHOLDS and nowhere else', () => {
+  // Compared with THRESHOLDS, never with literals, so changing a number is a 1-line change to THRESHOLDS (row 1.355).
+  assert.deepEqual(Object.keys(limits()), LIMIT_KEYS)
+  for (const k of LIMIT_KEYS) assert.ok(Number.isInteger(limits()[k]) && limits()[k] > 0 && limits()[k] === THRESHOLDS[k], k)
+  assert.deepEqual(limits({ ...THRESHOLDS, maxWorking: 7 }).maxWorking, 7)
+  assert.deepEqual(limits({ ...THRESHOLDS, deskRotateTokens: 180_000 }).deskRotateTokens, 180_000)
+  assert.ok(limits().atMacCeiling < limits().maxWorking)
+  // Desk rotates before it's held, and a "leaving the Mac" turn rotates no later than any turn.
+  assert.ok(limits().deskLeavingTokens <= limits().deskRotateTokens)
+  assert.ok(limits().deskRotateTokens < limits().deskHoldTokens)
+  // context-cap.py reads a hold under its 200,000 chat cap as unread; and no context window here is 1,000,000 deep,
+  // so a hold past that is a typo that would never hold Desk at all.
+  assert.ok(limits().deskHoldTokens >= 200_000 && limits().deskHoldTokens <= 1_000_000, 'deskHoldTokens in 200,000 to 1,000,000')
+  assert.ok(limits().deskLeavingTokens >= 100_000, 'a leaving point under 100,000 is under a fresh Desk')
+})
+
+test('errorRecord keeps limits (row 1.300): a failed run must not make every ceiling unknown', () => {
+  const r = errorRecord('headroom', new Error('boom'), Date.now())
+  assert.equal(r.state, 'unknown')
+  assert.deepEqual(r.limits, { ...limits(), holdUsagePctSource: 'default: failed run', holdUsagePctUntil: null })
+})
+
+test('ntfy failure line names the cause code and carries an ISO time (row 1.572), never the token', async () => {
+  const lines = []
+  const now = () => new Date('2026-12-20T15:04:05.000Z')
+  const cause = Object.assign(new Error('connect ECONNREFUSED 192.0.2.1:443'), { code: 'ECONNREFUSED' })
+  const fetchImpl = async () => { throw Object.assign(new TypeError('fetch failed Bearer tk_secret123'), { cause }) }
+  const r = await opsPush('hi', { tokenFile: 'x', fetchImpl, readFile: () => 'tk_secret123\n', err: (l) => lines.push(l), now })
+  assert.equal(r, false)
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /^2026-12-20T15:04:05\.000Z capacity: ntfy failed: TypeError: fetch failed Bearer \[REDACTED\]: cause ECONNREFUSED/)
+  assert.ok(!lines[0].includes('tk_secret123'))
+  assert.match(ntfyErrorText(new DOMException('timed out', 'TimeoutError')), /TimeoutError: timed out/)
+})
+test('ntfy HTTP refusal line is timed too; success logs nothing', async () => {
+  const lines = []
+  const now = () => new Date('2026-12-20T15:04:05.000Z')
+  const mk = (res) => opsPush('hi', { tokenFile: 'x', fetchImpl: async () => res, readFile: () => { throw new Error('none') }, err: (l) => lines.push(l), now })
+  assert.equal(await mk({ ok: false, status: 503 }), false)
+  assert.equal(lines[0], '2026-12-20T15:04:05.000Z capacity: ntfy answered HTTP 503')
+  assert.equal(await mk({ ok: true, status: 200 }), undefined)
+  assert.equal(lines.length, 1)
+})
+test('ntfyErrorText removes the token value even without a Bearer prefix', () => {
+  assert.ok(!ntfyErrorText(new Error('bad header "tk_abc"'), ['tk_abc']).includes('tk_abc'))
+})
+test('ntfyErrorText removes a token holding a CR or a newline whole, in the message and in the cause', () => {
+  for (const token of ['tk_abc\rtk_def', 'tk_abc\ntk_def', 'tk_abc tk_def']) {
+    for (const text of [`invalid header value "Bearer ${token}"`, `bad value ${token}`]) {
+      const out = ntfyErrorText(new TypeError('fetch failed', { cause: new Error(text) }), [token]) + ntfyErrorText(new TypeError(text), [token])
+      assert.ok(!/tk_/.test(out), JSON.stringify(out))
+      assert.match(out, /\[REDACTED\]/)
+    }
+  }
+})
+
+test('production wiring (row 1.576): holdOverride reads ~/.desk/limits.json with its mtime; missing is null, a directory is unreadable', () => {
+  const home = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-limits-'))
+  try {
+    const d = productionDeps({ home, pushOps: async () => {} })
+    assert.equal(d.holdOverride(), null)
+    fsMod.mkdirSync(pathMod.join(home, '.desk'))
+    assert.equal(d.holdOverride(), null)
+    fsMod.writeFileSync(pathMod.join(home, '.desk', 'limits.json'), '{"holdUsagePct":97}')
+    const got = d.holdOverride()
+    assert.equal(got.text, '{"holdUsagePct":97}')
+    assert.ok(Math.abs(got.mtimeMs - Date.now()) < 60000)
+    fsMod.rmSync(pathMod.join(home, '.desk', 'limits.json'))
+    fsMod.mkdirSync(pathMod.join(home, '.desk', 'limits.json'))
+    assert.equal(d.holdOverride(), undefined)
+  } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
+})
+
+test('a run that throws exits 1 with a timed stderr line and leaves an unknown capacity.json', () => {
+  const home = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-fail-'))
+  try {
+    // An empty PATH: the first probe (sysctl) can't start. The home has no heartbeat URL, so nothing is sent.
+    const r = spawnSync(process.execPath, [pathMod.join(import.meta.dirname, '..', 'capacity.mjs')], { env: { HOME: home, PATH: pathMod.join(home, 'none') }, encoding: 'utf8' })
+    assert.equal(r.status, 1, r.stderr)
+    assert.match(r.stderr, /^\d{4}-\d\d-\d\dT[\d:.]+Z capacity: failed /m)
+    assert.equal(JSON.parse(fsMod.readFileSync(pathMod.join(home, '.desk', 'capacity.json'), 'utf8')).state, 'unknown')
+  } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
 })

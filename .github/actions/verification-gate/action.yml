@@ -155,14 +155,23 @@ inputs:
       a path with a reason instead.
     required: false
     default: ""
+  sitemap-slashless-dirs:
+    description: >-
+      "true" passes `--slashless-dirs`: the server answers /x with 200 from
+      x/index.html. Confirm that with a request that does not follow redirects,
+      and set expect-sitemap on the site's production-healthcheck caller, which
+      fails a listed URL that redirects. Empty or "false" leaves it off.
+    required: false
+    default: ""
   privacy-date-config:
     description: >-
       Path to the site's privacy-date config (JSON). Opts the site in to
       check-privacy-date (V78): a privacy page's shown "last changed" date moves
       with its policy text and only then. Reads this pull request's own diff
       (merge base to HEAD), so the step fetches the base branch and full history
-      first. Warns for now (::warning, exit 0) unless PRIVACY_DATE_ENFORCE=1 is
-      set, in which case it fails the job. Empty skips the check.
+      first. Fails the job, and so does a page, date or base branch it cannot
+      read. The config's mode "warn" (with a planRow) turns findings into
+      warnings. Empty skips the check.
     required: false
     default: ""
   footer-align-config:
@@ -203,9 +212,11 @@ runs:
     # change under review decides: the consumer's own build and tests, the
     # executed-count floor that proves they ran, the sitemap step for a caller
     # that opts in (V77: a listed noindex or redirected URL is an unambiguous
-    # defect in build output, not a rendered-quality signal), and the AI Use
+    # defect in build output, not a rendered-quality signal), the privacy date
+    # for a caller that opts in (V78: the page is in the change), the AI Use
     # Levels copy check (plan row 2.18a: the copy is a file the change under
-    # review carries).
+    # review carries), and the runner fallback check (plan row 1.488: so is the
+    # workflow file).
 
     # When a workflow says `uses: gorfednet/.github/.github/actions/verification-gate@<ref>`
     # the runner downloads this whole repository at <ref> and runs the action
@@ -334,7 +345,7 @@ runs:
         fi
 
     - name: Sitemap lists only pages worth indexing
-      if: ${{ !cancelled() && (inputs.sitemap-origin != '' || inputs.sitemap-files != '' || inputs.sitemap-allow-thin != '' || inputs.sitemap-min-words != '') }}
+      if: ${{ !cancelled() && (inputs.sitemap-origin != '' || inputs.sitemap-files != '' || inputs.sitemap-allow-thin != '' || inputs.sitemap-min-words != '' || inputs.sitemap-slashless-dirs != '') }}
       shell: bash
       run: |
         # Fails the job, unlike the steps around it: the sitemap is build
@@ -349,7 +360,15 @@ runs:
           echo "::error title=Sitemap check inputs agree::sitemap-origin is set but publish-root is empty, so there is no built site for the sitemap check to read. Set publish-root."
           exit 1
         fi
-        if ! node "$VERIFICATION_GATE_KIT/bin/check-sitemap-pages.mjs" \
+        case "${{ inputs.sitemap-slashless-dirs }}" in
+          true) slashless=--slashless-dirs ;;
+          ''|false) slashless= ;;
+          *)
+            echo "::error title=Sitemap check inputs agree::sitemap-slashless-dirs takes \"true\" or \"false\"."
+            exit 1
+            ;;
+        esac
+        if ! node "$VERIFICATION_GATE_KIT/bin/check-sitemap-pages.mjs" $slashless \
           --root "${{ inputs.publish-root }}" \
           --origin "${{ inputs.sitemap-origin }}" \
           $(for file in ${{ inputs.sitemap-files }}; do printf -- '--sitemap %s ' "$file"; done) \
@@ -363,25 +382,33 @@ runs:
       if: ${{ !cancelled() && inputs.privacy-date-config != '' }}
       shell: bash
       env:
-        PRIVACY_BASE_REF: ${{ github.base_ref }}
+        PRIVACY_BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
       run: |
-        # Warning-only for now (V78): every way this step can fail warns and exits 0
-        # unless PRIVACY_DATE_ENFORCE=1, until a plan row hardens it. The page and
-        # its date are what this pull request changes, so rule 5 allows it. The diff
-        # is the pull request's own: the merge base to HEAD. A shallow clone cannot
-        # show that, so deepen it.
-        soft() {
-          if [ "${PRIVACY_DATE_ENFORCE:-}" = "1" ]; then echo "::error title=Privacy date::$1"; exit 1; fi
-          echo "::warning title=Privacy date::$1"; exit 0
+        # Fails the job (V78). The page and its date are what this pull request
+        # changes, so rule 5 allows it, and the config's own mode decides whether a
+        # finding fails or warns. The diff is the pull request's own: the merge base
+        # to HEAD. A shallow clone cannot show that, so deepen it. A fetch is tried
+        # three times, then fails in either mode: not told is not a pass.
+        fetch() {
+          local pause
+          for pause in 5 15 0; do
+            if git fetch --no-tags "$@"; then return 0; fi
+            if [ "$pause" != 0 ]; then sleep "$pause"; fi
+          done
+          return 1
         }
-        if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
-          git fetch --no-tags --unshallow origin || soft "the clone could not be deepened, so the pull request's own diff was not read."
+        if [ "$(git rev-parse --is-shallow-repository)" = "true" ] && ! fetch --unshallow origin; then
+          echo "::error title=Privacy date::the clone could not be deepened after three tries, so the pull request's own diff was not read. Rerun the job."
+          exit 2
         fi
         base="${PRIVACY_BASE_REF:-main}"
-        git fetch --no-tags origin "+refs/heads/${base}:refs/remotes/origin/${base}" || soft "the base branch ${base} could not be fetched, so the pull request's own diff was not read."
+        if ! fetch origin "+refs/heads/${base}:refs/remotes/origin/${base}"; then
+          echo "::error title=Privacy date::the base branch ${base} could not be fetched after three tries, so the pull request's own diff was not read. Rerun the job."
+          exit 2
+        fi
         node "$VERIFICATION_GATE_KIT/bin/check-privacy-date.mjs" \
           --config "${{ inputs.privacy-date-config }}" \
-          --base "origin/${base}" || soft "the privacy-date check did not run to a verdict. See this step's log."
+          --base "origin/${base}"
 
     # Opt-in: the footer's AI Use item sat off its neighbours on four sites in four
     # days (plan row 1.215). The check measures it in a browser. Its own config
@@ -426,10 +453,8 @@ runs:
     # Levels spec by what the file says and passes a repository that has none.
     # Compares to the version pinned in this kit, never the network (rule 5).
     # Enforced: AI_USE_VERSION_ENFORCE=1 is set on this step, so a stale or edited
-    # copy fails the job. (The privacy step above reads PRIVACY_DATE_ENFORCE from
-    # the caller's environment, and its checker reads it too; this step sets its
-    # own. Turning enforcement on also took the step out of SOFTENED in
-    # test/orgWorkflows.test.mjs.) The gate rides @main, so the order a new pin
+    # copy fails the job. (Turning enforcement on also took the step out of
+    # SOFTENED in test/orgWorkflows.test.mjs.) The gate rides @main, so the order a new pin
     # rolls in matters: see the pin's $comment. A repository known to carry a
     # copy sets require-ai-use-spec, so a copy that was renamed or put under a
     # fixtures directory reads as a failure and not as "none".
@@ -445,6 +470,17 @@ runs:
             exit 1
           fi
           echo "::warning title=AI Use Levels copy is the published version::A vendored AI Use Levels spec is older than the kit's pinned version, or edited, or none was found where one is required. See this step's log."
+        fi
+
+    # Fails the job (plan row 1.488). It reads only the caller's own workflow
+    # files, so nothing outside the pull request can turn it red.
+    - name: No runner falls back to a hosted one
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        if ! node "$VERIFICATION_GATE_KIT/bin/check-fail-closed.mjs"; then
+          echo "::error title=No runner falls back to a hosted one::A runs-on goes to a hosted runner when its setting is unset, or could not be read. See this step's log."
+          exit 1
         fi
 
     - name: Backlog describes reality

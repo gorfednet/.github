@@ -512,10 +512,12 @@ one is a repair, the other is a routine refresh. Because the second is far
 commoner, the fleet learned to read the checker's red as noise, which is
 precisely the state in which the first goes unnoticed. Split the verdict along
 the response: fail on local modification, warn and exit 0 one release behind,
-fail again once the gap is wide enough to matter. Then the leniency needs a
-date, or it becomes permanent by accident (V51) — this one expires 2026-12-15,
-and the checker reads an override so the expiry is reachable from a test rather
-than only from the calendar. Splitting the verdict then puts weight on the
+fail again once the gap is wide enough to matter. The leniency is bounded by
+that distance, not by a date. It once carried an expiry date (V51), and the
+date would have failed every online run on a kit one release behind the day
+after it, under pull requests that changed nothing the check guards (the
+2026-10 right-sizing rule). Plan row 1.391 removed it. A deadline V51 asks for
+belongs in a scheduled report, never in a check a pull request runs. Splitting the verdict then puts weight on the
 number it splits on: the manifest writer bumped the minor version once per *run*,
 and finishing this change over three runs published two extra minors, which
 would have turned every consumer's routine refresh into the failure reserved for
@@ -1055,7 +1057,10 @@ canonicalized to the home page. anal0g's `/legal/` was a meta-refresh stub.
    path is allow-listed with a reason); and is not byte-for-byte the 404 page or
    the home page under another address.
 2. The listed URL is in the form the server answers 200 to. A directory page is
-   listed with its slash, a flat page without.
+   listed with its slash, a flat page without. A server that answers `/x` with
+   200 from `x/index.html` may list `/x`, and its checker run says so with
+   `--slashless-dirs`. A caller that does also sets `expect-sitemap` on its
+   live healthcheck, since the flag is a claim the build cannot show.
 3. A made-up URL and the error pages requested by name (`/404.html`, `/500.html`)
    answer 404, and `www` redirects to the apex with a 301 or 308.
 4. No rule looks for "not found" wording. A good page can say it and a bad page
@@ -1073,7 +1078,8 @@ check that cannot find the build has checked nothing. Optional inputs reach the
 checker one for one: `sitemap-files` (`--sitemap`, default `sitemap.xml`),
 `sitemap-allow-thin` (`--allow-thin`, one path per entry, each with its reason
 written beside it in the caller) and `sitemap-min-words` (`--min-words`, default
-150; never raised to pass). Any one of the four sitemap inputs runs the step, and
+150; never raised to pass). `sitemap-slashless-dirs` (`"true"` passes
+`--slashless-dirs`) is the fifth. Any one of the five sitemap inputs runs the step, and
 `sitemap-origin` missing then fails it. The checker runs from the kit at the ref
 the caller pinned (`verification-gate@main` today), so tightening it turns every
 opted-in caller red when it merges: a checker change needs a fleet dry run first.
@@ -1094,14 +1100,20 @@ it right, so it becomes a contract.
 1. A pull request that changes a privacy page's policy text moves its shown date
    to the latest author day across the commits in that pull request that changed
    the policy text (read in America/Toronto; an amend or fixup keeps its old
-   author date, so use `--reset-author`), never to an earlier date. A date
-   already showing that day stands, so a second same-day edit passes. Every date a
-   visitor reads inside the matched line must be that same day.
+   author date, so use `--reset-author`), never back from a date that was true. A date
+   already showing that day stands, so a second same-day edit passes. An edit
+   older than the date the base already shows takes the base's date, or the day it
+   was committed when that is later: a branch that waited while main moved on keeps
+   main's date, and an old commit picked onto the page today takes today's. A base
+   date later than the base's own commit was never true and shields nothing. A
+   revert is a change and takes its own day. Entries that read one date (the same
+   place in one `dateFile`) share one required day, the latest of theirs; two
+   constants in one file are two dates. Every date a visitor reads inside the
+   matched line must be that same day.
 2. A shown date that moves with no change to the visible policy text is a
    `::warning`, not a failure: a link target, an attribute, an excluded region or
    text imported from another file can change a policy without changing what the
-   check can see, and entries that share one date file would otherwise fail the
-   untouched entry. A visible text change with no date move still fails.
+   check can see. A visible text change with no date move still fails.
 3. The policy text is the visible text of the page's configured region, with
    tags, comments, whitespace and the date itself taken out, minus any excluded
    pattern. Header, nav and footer are excluded by region or pattern in the
@@ -1111,28 +1123,45 @@ it right, so it becomes a contract.
    the page and its date file untouched passes. An entry's `file` may be
    re-pointed only as a real move (the old file gone at HEAD), never to a copy,
    whatever `dateFile` names. A `dateFile` change is locked like the scope: it
-   fails in a PR that also touches the page or a date file, and passes alone.
-   Dropping a guarded page from the
-   config, or a base config that does not parse, fails, and a renamed config is
-   followed. It fails closed. A configured page that does not exist, a region or date
+   fails in a PR that also touches the page or a date file, and passes alone or when
+   the date file moved without a byte changed.
+   A page redesigned so its old region no longer matches takes two PRs: first the
+   config, with a pattern that matches both, then the page. Dropping a guarded
+   page from the config fails outside warn mode. A config at a new path is held to
+   the one the base had, found by content. That reads one config per repository: a
+   site with several pages lists them in one file.
+   It fails closed. A configured page that does not exist, a region or date
    pattern that matches nothing, a date it cannot parse, a page with under 200
-   characters of policy text left, an empty page list, or a base branch it cannot
-   resolve is an error, never a pass. A site that moves its privacy page updates
-   the config in the same pull request.
+   characters of policy text left, an empty page list, a base config that does not
+   parse, or a base branch it cannot fetch or resolve is an error, never a pass. A
+   page that is unreadable only on the base is judged as a new one, so the PR that
+   repairs it passes on the day of the repair. A commit whose copy cannot be read
+   counts as a change. A
+   site that moves its privacy page updates the config in the same pull request.
 5. It reads only the pull request's own diff (merge base to HEAD, plus its commit
    dates). No network, no other repository, no clock: dates and other
    repositories belong in scheduled reports (rule 5).
 
 Checked by `check-privacy-date.mjs`, run from the kit at the ref the caller pinned
-when the caller sets `privacy-date-config`. Level: **warning** for now (Desk, 21 November 2026):
-the step prints each problem as a `::warning` and exits 0, because the checker's
-open hardening findings wait for a plan row. Set `PRIVACY_DATE_ENFORCE=1` to fail
-the step; the tests do. The intended level is **fail**, for the same reason as
-V77: the page and its date are what the pull request changes. Opt in per site by
-adding the config file and the input; the step deepens a shallow clone and fetches
-the base branch itself. Limits: it compares visible text, so a changed link target
-or attribute with identical words is not seen, and a policy that lives in several
-files needs one entry per file.
+when the caller sets `privacy-date-config`. Level: **fail** since 22 December 2026
+(plan row 2.17), for the same reason as V77: the page and its date are what the
+pull request changes. It warned from 21 November, and in that month six of nine
+sites merged a change to the words of the page with the old date left on it. A config
+opts out with `"mode": "warn"` and a `planRow`, the plan row that fixes the site.
+Warn turns findings into warnings and nothing else: a page, date, config or base it
+cannot read fails in either mode. A PR cannot turn warn on for its own edit, so the
+switch lands first, on its own. Exit 0 is a pass or a warn-mode finding, 1 a finding,
+2 could not tell, a failed fetch and a crash included. Opt in per site by adding
+the config file and the input; the step deepens a shallow clone and fetches the
+base branch itself, three tries each.
+Limits: it compares visible text, so a changed link target or attribute with
+identical words is not seen, and a policy that lives in several files needs one entry
+per file. In a source file (TSX, a string list) the visible text includes the code
+left between tags, so renaming a constant inside the region reads as a change: exclude
+it in a config PR of its own. An edit made only while resolving a merge is dated by
+the PR's latest commit, since the merge itself is not read. Removing the
+`privacy-date-config` input from the caller's workflow switches the check off, and
+only review sees that.
 
 **V79. A footer's items are measured, not eyeballed.**
 
@@ -1151,7 +1180,9 @@ another. Nothing measured it, so each fix was a screenshot and a guess.
    hidden item is an error unless the config says where it hides, and a run that
    measured fewer items than the config implies is an error (rule 1).
 3. An item the row wrapped onto its own line has no baseline to share, so it is
-   not compared. The size and line-height rules still apply.
+   not compared, unless the row sets `"sameLine": true`: then an item dropped
+   clear of its neighbour's text height fails as `wrapped`. The size and
+   line-height rules always apply.
 4. The site owns `verification-kit/footer-align.json`. A site that passes runs it
    in `"enforce"` mode. A site that fails runs it in `"warn"` mode with the plan
    row that fixes it, so a finding is visible and never silent.
@@ -1171,6 +1202,9 @@ pinned when the caller sets `footer-align-config`. Needs `playwright-core` and a
 Chromium in the calling repository; without them an enforced site fails and says so.
 Limits: it measures text boxes, so a button's hit area or a background is not seen,
 and a font that has not loaded when the page settles can read as a drift.
+`sameLine` applies at every configured width, so a footer that stacks by design at a
+narrow width cannot use it on that row. An item whose own text wraps to 2 lines
+still passes, since only its first line is measured.
 
 ## Provenance
 
@@ -1272,9 +1306,10 @@ defect.
 | Page metadata is per-page and correct | Failed on missing or duplicated canonical, title, description or JSON-LD | `::warning`, job passes | The warning, with the checker's output in the log; the consumer's e2e specs for pages it owns; `production-healthcheck.yml`'s live probes of what is actually served |
 | The social card is the image it says it is | Failed on an og:image that is not a real image of the stated size | `::warning`, job passes | The warning; `production-healthcheck.yml` fetches the live card (`check-live-og-image.mjs`), which is the half a pull request could never see |
 | Error pages ship with the site | Failed on a missing or placeholder 404.html or 500.html | `::warning`, job passes | The warning; the live probe in `production-healthcheck.yml` for the server half (V66), which is the stronger check |
-| Sitemap lists only pages worth indexing (V77) | Did not exist in the gate; added 2026-11 as an opt-in step | Fails the job, only for a caller that sets a sitemap input (decided). One of two steps in this table that are not softened, with the AI Use Levels row below: the sitemap is build output the pull request changes, so rule 5 allows it. A site that sets `sitemap-origin` without `publish-root` fails too | The step's own log; `production-healthcheck.yml`'s live sitemap step for what the server answers, which a pull request cannot see |
-| Privacy date moves with the policy text (V78) | Did not exist in the gate; added 2026-11 as an opt-in step | `::warning`, exit 0, only for a caller that sets `privacy-date-config`, unless `PRIVACY_DATE_ENFORCE=1` is set, which fails the job. Like V77 it reads what the pull request changes (its own diff), so rule 5 allows the fail level it is meant to reach | The step's own log; the config names the page, region and date pattern |
+| Sitemap lists only pages worth indexing (V77) | Did not exist in the gate; added 2026-11 as an opt-in step | Fails the job, only for a caller that sets a sitemap input (decided). One of four steps in this table that are not softened, with the privacy date, AI Use Levels and hosted-fallback rows below: the sitemap is build output the pull request changes, so rule 5 allows it. A site that sets `sitemap-origin` without `publish-root` fails too | The step's own log; `production-healthcheck.yml`'s live sitemap step for what the server answers, which a pull request cannot see |
+| Privacy date moves with the policy text (V78) | Did not exist in the gate; added 2026-11 as an opt-in warning, enforced 2026-12 (plan row 2.17) | Fails the job, only for a caller that sets `privacy-date-config`. A config with `"mode": "warn"` and a `planRow` gets a `::warning` for a finding; a page, date or base it cannot read fails in either mode. Not softened: like V77 it reads what the pull request changes (its own diff), so rule 5 allows it. The one thing it takes from outside is the base branch, tried three times | The step's own log; the config names the page, region and date pattern |
 | AI Use Levels copy is the published version (plan row 2.18) | Did not exist in the gate; added 2026-12 as a warning, enforced once the stale copies had rolled to 1.3 | Fails the job (`AI_USE_VERSION_ENFORCE=1` is set on the step): a vendored spec older than the kit's pin, or the pinned version with other content. Not softened: the copy is a file the pull request changes, so rule 5 allows it. The pin is a file in the kit, never the network. A caller that sets `require-ai-use-spec` also fails when no copy is found | The step's own log; `ai-use-levels` publishes the spec and its own checks. Roll order is in the pin's `$comment`: a new minor goes consumers first and pin last, a corrected release goes pin first with both hashes listed, and a patch release (1.3.1) goes pin first with both hashes listed or consumers first like a minor, because a listed hash reads current whatever its version says and an unlisted newer copy only warns |
+| No runner falls back to a hosted one (plan row 1.488) | Did not exist in the gate; added 2026-12 | Fails the job for every caller at `@main`, public ones included: a `runs-on` that picks a hosted runner because a variable or input is unset. Not softened: the workflow file is what the pull request changes, so rule 5 allows it, and every caller passed when it was added | The step's own log; the shared workflows' own expression, which `test/orgWorkflows.test.mjs` evaluates |
 | Paths are derived, not named | Failed on a tracked absolute machine path; failed everywhere on 2026-10-15 if the consumer's vendored kit lacked the checker | `::warning`, job passes. The grace date and its test seam are deleted | The warning; this repository applies the same checker to itself (`selfAppliedCheckers`), enforced. The date logic is gone because a date is not something a pull request can change |
 | No generated files tracked in git | Failed on tracked build output | `::warning`, job passes | The warning; this repository applies the same checker to itself, enforced |
 | Backlog describes reality | Failed on a malformed or lapsed backlog entry, including a `reviewBy` date in the past on a landed entry | `::warning`, job passes | The warning; this repository's own backlog shape is still enforced in `verification-kit.yml`, including `--verify-prs`; `fleet-audit.yml` lists lapsed `reviewBy` dates per repository on its schedule. Since 2026-10-16 `check-backlog.mjs` itself prints a lapsed date as a warning and never fails on one (below) |

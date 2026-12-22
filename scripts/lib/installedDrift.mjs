@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
+import { GIT_NET, gitNetEnv } from './gitNet.mjs'
 import { installedTools } from './installed-tools.mjs'
 
 /** The clones the tools come from; every clone the check reports it read is fetched too (the status row refuses an unfetched one). */
@@ -20,7 +21,8 @@ export const UNMEASURED_RUNS = 3
 
 const realFetch = (dir) => {
   try {
-    execFileSync('git', ['-C', dir, 'fetch', '--quiet', 'origin', 'main'], { stdio: 'ignore', timeout: 30_000 })
+    // Bounded and retried (row 1.511): 2 attempts of 30 s. A fetch that gives up returns false, and the clone reads unfetched.
+    execFileSync(GIT_NET, ['-C', dir, 'fetch', '--quiet', 'origin', 'main'], { stdio: 'ignore', env: gitNetEnv({ bound: 30, tries: 2 }) })
     return true
   } catch {
     return false

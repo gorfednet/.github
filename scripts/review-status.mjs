@@ -13,12 +13,15 @@
  * Exit 0 only for `clean` (reviewed this head, no findings). Exit 1 for `findings` (read the
  * inline comments and triage them on the pull request) or `not-run` (comment "claude review" on
  * the pull request and wait). Exit 2 when GitHub cannot be read. This is the merge gate's review
- * check. A pull request's 4th review round is its last for Low findings (scripts/lib/reviewVerdict.mjs):
- * from round 5 a Low-only round reads `clean` and the Lows are triaged by reply. Cursor Bugbot and its gate were retired on 2026-10-16.
+ * check. A builder never goes past round 3; as a backstop for a PR carried further
+ * (scripts/lib/reviewVerdict.mjs), from round 5 a Low-only round reads `clean` and the Lows are triaged by reply.
+ * A Low-strict PR still fixes every Low on code (shipping.md); this script can't tell one. Each verdict line on this head ends in
+ * `[blocking=<m> verdicts=<k> headBlocking=<x>]` (gateTokens), which ship-bot reads to answer a Markdown Low by reply (plan row 1.352). Cursor Bugbot and its gate were retired on 2026-10-16.
  */
 import { execFileSync } from 'node:child_process'
+import { GIT_NET, gitNetEnv } from './lib/gitNet.mjs'
 import { onlyCleanMergesOfMain } from './lib/mergeOfMain.mjs'
-import { claudeReviewVerdict } from './lib/reviewVerdict.mjs'
+import { claudeReviewVerdict, gateTokens } from './lib/reviewVerdict.mjs'
 
 function arg(name) {
   const at = process.argv.indexOf(`--${name}`)
@@ -45,15 +48,15 @@ try {
   const rounds = `round ${verdict.round} of ${verdict.cap}`
   if (verdict.state === 'clean') {
     if (verdict.triageOnly) {
-      console.log(`#${pr}  clean  Claude reviewed ${short} (${rounds}): ${verdict.findings} Low finding(s), triage by reply  ${verdict.url ?? ''}`.trimEnd())
-      console.log(`  Past the round cap only High or Medium forces a fix. Reply to each Low on the pull request with fix, defer or decline.`)
+      console.log(`#${pr}  clean  Claude reviewed ${short} (${rounds}): ${verdict.findings} Low finding(s), triage by reply ${gateTokens(verdict)}  ${verdict.url ?? ''}`.trimEnd())
+      console.log(`  Past the round cap only High or Medium forces a fix. Reply to each Low on the pull request with defer or decline (a Low-strict PR fixes every Low on code; a Low on a Markdown file is answered by a reply).`)
       process.exit(0)
     }
-    console.log(`#${pr}  clean  Claude reviewed ${short} (${rounds}): no findings  ${verdict.url ?? ''}`.trimEnd())
+    console.log(`#${pr}  clean  Claude reviewed ${short} (${rounds}): no findings ${gateTokens(verdict)}  ${verdict.url ?? ''}`.trimEnd())
     process.exit(0)
   }
   if (verdict.state === 'findings') {
-    console.log(`#${pr}  findings  Claude reviewed ${short} (${rounds}): ${verdict.findings} finding(s)  ${verdict.url ?? ''}`.trimEnd())
+    console.log(`#${pr}  findings  Claude reviewed ${short} (${rounds}): ${verdict.findings} finding(s) ${gateTokens(verdict)}  ${verdict.url ?? ''}`.trimEnd())
     console.log('  Read the inline review comments and triage each on the pull request before merging.')
     process.exit(1)
   }
@@ -71,12 +74,13 @@ try {
     if (usable) try {
       const baseRef = gh(['api', `repos/${repo}/pulls/${pr}`, '--jq', '.base.ref']).trim()
       const mainTip = gh(['api', `repos/${repo}/branches/${baseRef}`, '--jq', '.commit.sha']).trim()
-      git(['fetch', '-q', '--no-write-fetch-head', 'origin', mainTip, `refs/pull/${pr}/head`])
+      // Bounded and retried (row 1.511): 2 attempts of 40 s stay inside ship-bot's 180 s gate timeout.
+      execFileSync(GIT_NET, ['--no-replace-objects', '-C', clone, 'fetch', '-q', '--no-write-fetch-head', 'origin', mainTip, `refs/pull/${pr}/head`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitNetEnv({ bound: 40, tries: 2 }) })
       git(['cat-file', '-e', `${mainTip}^{commit}`])
       merged = onlyCleanMergesOfMain({ git, base, head, main: mainTip })
     } catch (e) {
       // Could not read or fetch (a network blip, a git lock) from a usable clone: exit 2, so the bot waits and a not-run is not cached for 10 minutes.
-      console.error(`review-status: could not read main or fetch it into the clone: ${String(e.message).split('\n')[0]}`)
+      console.error(`review-status: could not read main or fetch it into the clone: ${String(e.stderr || e.message).split('\n')[0]}`)
       process.exit(2)
     }
     if (!merged.ok) console.error(`review-status: not accepted as clean merges of main: ${merged.why}`)

@@ -18,6 +18,11 @@ name: privacy-guard
 # opens reads Dependabot secrets in place of Actions secrets, so the same value is also
 # set as the Dependabot secret PRIVATE_REPOS. Without it every Dependabot pull request
 # here fails closed (exit 2), as 338 and 348 did on 2 December 2026 (plan row 1.242).
+#
+# PRIVATE_ADDRESSES (plan row 1.502) is optional: the salted hashes of mail addresses that may
+# appear in no repository, the same lines as the pre-push hook's local list. The hook is the
+# first stop; this one holds a push made without it. Unset (a fork, a Dependabot run without
+# its own copy), the run says so in a notice and that rule alone doesn't run.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
@@ -45,6 +50,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           PRIVATE_REPOS: ${{ secrets.PRIVATE_REPOS }}
+          PRIVATE_ADDRESSES: ${{ secrets.PRIVATE_ADDRESSES }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |

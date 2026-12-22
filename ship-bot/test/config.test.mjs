@@ -188,12 +188,12 @@ describe('config validation', () => {
       wychwood: 'off',
       // ops has no test CI; its one check is the Claude review caller's review / review (owner, 11 November 2026).
       ops: 'merge-only',
-      // Plan row 5.6's scratch repository, registered by scripts/register-repo.mjs (13 November 2026).
-      'scratch-bootstrap-5-6': 'merge-only',
       // Public, no deploy: its release workflow only publishes a GitHub Release on a v* tag (plan row 5.6a, 17 November 2026).
       'ai-use-levels': 'merge-only',
       // Public, no deploy: a service run by hand from a clone (plan row 6.6d, 20 November 2026).
       'plex-lastfm-sync': 'merge-only',
+      // Public, no deploy: the profile README renders from main (plan row 1.81, 21 November 2026).
+      gorfednet: 'merge-only',
     })
   })
 
@@ -227,9 +227,9 @@ describe('config validation', () => {
       assert.equal(r.live, false, slug)
       assert.deepEqual(r.expectedChecks, checks, slug)
     }
-    // ops: no expected check. The review caller's job attaches only when a PR opens, so it would strand a
-    // pushed head; the verdict is review-status.mjs.
-    assert.deepEqual(rows['gorfednet/ops'].expectedChecks, [])
+    // ops: the review caller's job is no expected check (it attaches only when a PR opens, so it would strand a
+    // pushed head; the verdict is review-status.mjs). The per-PR jobs are (rows 1.375, 1.456, 1.458).
+    assert.deepEqual(rows['gorfednet/ops'].expectedChecks, ['test', 'trailers / trailers', 'wall-contract', 'root-suite'])
     assert.equal(rows['gorfednet/ops'].claudeReview, true)
     assert.equal(rows['gorfednet/ops'].live, false)
     assert.match(rows['gorfednet/ops'].note, /only when a pull request opens/)
@@ -361,6 +361,15 @@ describe('config validation', () => {
     assert.deepEqual(validateConfig({ ...base([deployRepo()]), preflight: [{ name: 'nas', command: ['ssh', 'nas', 'true'] }] }), [])
     assert.match(problemsFor({ ...base([deployRepo()]), preflight: [{ name: 'nas', command: 'ssh nas true' }] }), /preflight\[0\]\.command/)
     assert.match(problemsFor({ ...base([deployRepo()]), preflight: [{ name: 'nas', command: ['x'], onlyIfChanged: ['a/'] }] }), /only deploy steps can be conditional/)
+  })
+
+  it('deployHost is a plain host for a deploy row, null when left out, and never an ssh option (plan row 3.32)', () => {
+    for (const h of ['deploy@web-host', 'nas', 'host.example']) assert.deepEqual(validateConfig(base([deployRepo({ deployHost: h })])), [], h)
+    for (const h of ['', '-oProxyCommand=x', 'a@-oProxyCommand=x', 'host true', 'host;id', 'a@b@c', ['nas'], null]) assert.match(problemsFor(base([deployRepo({ deployHost: h })])), /deployHost: must be a plain host/, String(h))
+    assert.match(problemsFor(base([{ slug: 'a/b', dir: 'b', mode: 'merge-only', reason: 'x', claudeReview: true, expectedChecks: ['c'], deployHost: 'nas' }])), /unknown key "deployHost"/)
+    assert.match(problemsFor(base([deployRepo({ deployHost: 'nas', release: { parts: 4 } })])), /deployHost: a version-file row/)
+    assert.equal(normalizeConfig(base([deployRepo()])).repos[0].deployHost, null)
+    assert.equal(normalizeConfig(base([deployRepo({ deployHost: 'nas' })])).repos[0].deployHost, 'nas')
   })
 
   it('rejects a deploy where every step is conditional', () => {

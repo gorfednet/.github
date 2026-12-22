@@ -9,7 +9,8 @@
 # Quota (16 November 2026): the owner's core quota is 5,000 an hour, shared by every session. Before any
 # live read the free `gh api rate_limit` is compared with the run's estimated cost plus 1,000, and both
 # numbers are printed; the run is refused when the quota cannot afford it (exit 3), and stopped when the
-# quota cannot be read at all, or the guard names no mode (exit 4). Exit 1 stays what it was: some repository was unreadable and the file
+# quota cannot be read at all, or the guard names no mode (exit 4). Exit 5: the report-issue search failed and every repository was read.
+# Exit 1 stays what it was: some repository was unreadable and the file
 # was still written. Test against a saved
 # status.json or a fake `gh`, never repeated live runs. Symlink ~/.local/bin/fleet-status to the copy in
 # the gates-main worktree (ship-bot advances it), never a working checkout.
@@ -37,7 +38,8 @@ from=()
 # view stays full) and no unavailable row (one bad CI read would otherwise exit 1 here all day). Today
 # the published file always redacts the private repositories, so this reads nothing from it; a reuse
 # reads no repository, so it is not counted against the quota.
-if git fetch --quiet origin status 2>/dev/null; then
+# Bounded and retried (scripts/lib/git-net, row 1.511). A fetch that gives up reuses nothing: the run reads live.
+if GIT_NET_BOUND=30 GIT_NET_TRIES=2 "$repo/scripts/lib/git-net" fetch --quiet origin status 2>/dev/null; then
   age=$(( $(date +%s) - $(git log -1 --format=%ct origin/status) ))
   if [ "$age" -lt 86400 ] && git show origin/status:status.json > "$work/prior.json" 2>/dev/null \
     && node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(s.repos.some((r) => r.redacted || r.unavailable) ? 1 : 0)' "$work/prior.json"; then
@@ -66,7 +68,8 @@ node scripts/fleet-status.mjs --local --include-private --inventory --out "$work
 if [ -s "$work/status.json" ]; then
   # A full read becomes the next runs' branch lists. A carried run keeps the cache it came from, so the
   # 23 hours count from the read that made them.
-  if [ "$mode" = full ] && [ "$code" -eq 0 ]; then
+  # Exit 5 read every repository, so its branch lists are whole.
+  if [ "$mode" = full ] && { [ "$code" -eq 0 ] || [ "$code" -eq 5 ]; }; then
     mkdir -p "$cache" && chmod 700 "$cache" && cp "$work/status.json" "$cache/status.json.tmp" && chmod 600 "$cache/status.json.tmp" && mv "$cache/status.json.tmp" "$cache/status.json"
   fi
   node scripts/write-status-md.mjs --in "$work/status.json" --out "$work/STATUS.md"

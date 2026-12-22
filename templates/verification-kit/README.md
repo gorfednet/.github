@@ -24,6 +24,8 @@ an ignore rule that did not cover them.
 | File | What it refuses to let happen |
 |---|---|
 | `bin/assert-tests-executed.mjs` | A test job reporting success while executing zero tests. Reads Playwright and Vitest JSON. |
+| `bin/record-test-results.mjs` | A test's history lasting only as long as its CI log. Writes one JSON record per job from Playwright or Vitest reports: every test, its outcome, attempts and duration. Fails, and writes nothing, on a report it cannot read. |
+| `bin/report-test-history.mjs` | "This test never fails" said from memory. Reads a month of those records: failures, passes on a retry, the slowest 20 and the tests that never failed. A failed or partial read exits 2. |
 | `bin/check-ci-headroom.mjs` | A job quietly growing into its `timeout-minutes`. Green until it is not, and then it lands on an unrelated PR. |
 | `bin/assert-checks-started.mjs` | A pull request whose CI failed to *start*. That produces no check runs, so `gh pr checks` shows nothing at all and it reads as a repo with no CI. Also a run whose jobs failed without running a step (GitHub refusing jobs while an account's payment fails), which reads as a broken branch nobody tested. |
 | `bin/check-backlog.mjs` | The plan of record decaying into prose nobody validates. |
@@ -31,11 +33,12 @@ an ignore rule that did not cover them.
 | `bin/check-tracked-artifacts.mjs` | Generated files reaching `main` under an ignore rule that does not cover them. |
 | `bin/check-kit-drift.mjs` | This copy of the kit silently falling behind the canonical one, or being edited in place. |
 | `bin/mutation-canary.mjs` | A guard nobody has ever seen fail being counted as coverage. |
-| `bin/check-voice.mjs` | Copy drifting back to praise-then-pivot summaries, software metaphors, "delivers value" and "Learn more" links, and warns on runs of "I" openers and commas that join sentences. Enforces the checkable half of [`docs/content-guidelines.md`](../../docs/content-guidelines.md). |
-| `bin/check-privacy-date.mjs` | A privacy page's "last changed" date going stale after a policy edit, or moving with no edit behind it. Reads the pull request's own diff and the commit dates, never the network, and fails closed on a missing page, region or date. Rule V78. Warning-only until hardened (`PRIVACY_DATE_ENFORCE=1` fails). |
+| `bin/check-voice.mjs` | Copy drifting back to praise-then-pivot summaries, software metaphors, "delivers value" and "Learn more" links, and warns on runs of "I" openers, commas that join sentences and a lone digit before a counted noun. Enforces the checkable half of [`docs/content-guidelines.md`](../../docs/content-guidelines.md). |
+| `bin/check-privacy-date.mjs` | A privacy page's "last changed" date going stale after a policy edit, or moving with no edit behind it. Reads the pull request's own diff and the commit dates, never the network, and fails closed on a missing page, region or date. Rule V78. Fails by default; a config with `"mode": "warn"` and a `planRow` turns findings into warnings, never a page, date or base it could not read. Exit 1 is a finding, 2 is could not tell. |
 | `assets/ai-use-item/` | The AI Use footer item written nine times, each with its own baseline fault. One stylesheet (`ai-use-item.css`), the markup contract (`ai-use-item.html`) and a README with the custom properties and the Popover hook. A static site that can't serve the kit path lists a served copy in `kit-copies.json`; `refresh-kit` writes it and `check-kit-drift` holds it, in a site that wires `check-kit-drift --offline` in its own workflow. Plan row 1.216a, design `docs/design/2026-12-footer-shared-item.md`. |
-| `bin/check-footer-alignment.mjs` | A footer item (the AI Use button, Terms, the copyright) sitting off its neighbours: another baseline, size or line-height, overlapping, or off the right edge, at 1440, 1024, 768, 414, 375 and 320 px. An item with `"role": "ai-use"` must have a `"role": "copyright"` item in its row that shares its line at some width, and a tap target of at least 24 by 24px, box or `::before` hit area (row 1.251). Measures in Chromium from the site's own `verification-kit/footer-align.json` (starter in `templates/footer-align.json`), fails closed on a selector that matches nothing or a run that measured fewer items than configured. `mode: "warn"` with a `planRow` for a site that does not pass yet. Rule V79, plan row 1.215. |
+| `bin/check-footer-alignment.mjs` | A footer item (the AI Use button, Terms, the copyright) sitting off its neighbours: another baseline, size or line-height, overlapping, or off the right edge, at 1440, 1024, 768, 414, 375 and 320 px. Measures in Chromium from the site's own `verification-kit/footer-align.json` (starter in `templates/footer-align.json`), fails closed on a selector that matches nothing or a run that measured fewer items than configured. A row with `"sameLine": true` also fails an item dropped clear of its neighbours' text height (check `wrapped`), which the default reads as wrapped and skips. `mode: "warn"` with a `planRow` for a site that does not pass yet. Rule V79, plan row 1.215. |
 | `bin/check-playwright-pinned.mjs` | A workflow that installs `playwright-core`, `playwright` or `@playwright/test` with no exact version (`npm install playwright-core`, `@latest`, `@^1`). A floating install takes the newest release that day, so the footer job goes red under a pull request that touched nothing (rule 5). Reads `.github/workflows` and `.github/actions`, fails closed on none. A bare `npx playwright install` runs what is already installed and is not flagged (a known limit: with no lockfile entry it would fetch the newest). A version that is not a literal `x.y.z` (a variable like `$PW_VERSION`, or a prerelease with a hyphen inside, `1.50.0-alpha-1`) reads as floating and fails closed. Nothing enforces it in a site until the site wires the step. Starter job in `templates/footer-job.yml`. Rule V79 item 6, plan row 1.250. |
+| `bin/check-fail-closed.mjs` | A `runs-on` that goes to a billed hosted runner when its variable or input is unset (`vars.HEAVY_RUNS_ON \|\| '"ubuntu-latest"'`). Evaluates each expression with the settings unset and set, so a plain hosted runner, one a condition picks, and a fallback to a name no runner has all pass. Reads `.github/workflows`, fails closed on none or on an expression it cannot read. Enforced in the gate. |
 | `bin/check-ai-use-version.mjs` | A vendored AI Use Levels spec staying at an old version after a release, or being edited in place. Finds the spec by its content, compares to `lib/ai-use-levels-pin.json` in this kit and never to the network, and reads the same spec re-indented as current. Enforced in the gate: a stale or edited copy fails the job. A repository known to carry a copy sets the gate's `require-ai-use-spec` input, so a copy that is renamed or put under a fixtures directory fails instead of reading as none. Plan rows 2.18 and 2.18a. |
 | `bin/check-links.mjs` | A built page linking to a page, asset, font or #fragment the build does not contain. Reads every page and stylesheet under the root, not a sample. Outbound links are not read: someone else's server belongs in a scheduled report. |
 | `bin/check-html.mjs` | A page the browser quietly repairs before axe sees it: a duplicate id, a stray end tag, a link inside a link. Runs the W3C's Nu Html Checker offline from the repository's `vnu-jar` and needs Java 11 or later. Errors fail; warnings are listed. |
@@ -122,7 +125,9 @@ of a median above 16) and the abstract nouns "judgment", "intent", "posture", "c
 already an error under rule 8. Five register warnings (guideline, 17 November
 2026) read body text and summaries: `i-run`, `i-share`, `i-lead` and `i-join`
 count sentences and paragraphs that open with "I", and `commas` flags a sentence
-with 2 or more commas outside a list. The guideline's Enforcement section gives
+with 2 or more commas outside a list. From v0.92.0 `numbers` warns on a lone
+digit from 1 to 9 before a counted noun in prose ("2 sentences"); Canadian Press
+spells it out. The guideline's Enforcement section gives
 the exact conditions. The allowlist covers warnings too: a repository
 that keeps a positioning sentence with "judgment" lists it with its reason and
 review date, and the list only shrinks.
@@ -204,6 +209,77 @@ on a retry, which the exit code hides and the summary reduces to a count
 (rule 58). Add `--max-flaky <n>` to make that a budget the job enforces rather
 than a line somebody has to read.
 
+## Test history
+
+Two tools keep a per-test record and read a month of it, with the repository's
+own `GITHUB_TOKEN`. There is no threshold: a report says what happened.
+
+In each test job, after the tests, record and upload. Give every matrix shard its
+own `--label` and artifact name, and keep the run attempt in the name. A rerun is
+then counted as the same run. Both steps are `continue-on-error`, so keeping the
+record never fails a gate.
+
+```yaml
+- name: Record test results
+  if: ${{ !cancelled() }}
+  continue-on-error: true
+  run: node verification-kit/bin/record-test-results.mjs --report report.json --label e2e --out test-record/record.json
+
+- name: Upload the test record
+  if: ${{ !cancelled() }}
+  continue-on-error: true
+  uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+  with:
+    name: test-record-e2e-${{ github.run_attempt }}
+    path: test-record/record.json
+    retention-days: 35
+```
+
+Then a weekly job reports on the workflow that uploads them:
+
+```yaml
+on:
+  schedule:
+    - cron: '17 11 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  test-history:
+    name: Test history
+    runs-on: ${{ fromJSON(vars.HEAVY_RUNS_ON) }} # a public repository: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Report the last 30 days
+        run: node verification-kit/bin/report-test-history.mjs --artifact-prefix test-record- --days 30 --workflow ci.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+```
+
+Keep the artifacts a few days longer than the window, so none expires while the
+report is reading. The report splits the default branch (`--main`, default
+`main`) from pull requests, and says for each how many runs had a record and how
+many did not.
+
+A public repository writes `runs-on: ubuntu-latest` instead: a scheduled event
+carries no visibility for an expression to read.
+
+It makes one request per record, one per 100 artifacts in the repository and at
+least one per day of the window. Actions gives a repository 1,000 requests an
+hour across all its workflows, so the report stops at the last 100 and waits for
+the reset. Up to about 1,800 records fit in the job's 150 minutes, and past about
+850 the job waits an hour or more. Count a repository's records (jobs per run,
+times runs in the window) before wiring it.
+
+A step summary holds 1 MiB, so long never-failed lists are cut there and printed
+whole in the job log. Vitest reports no retry count: a pass that kept an error is
+read as a pass on a retry. Its report also names no project, so one file run in
+two Vitest projects is one test, and the worse result stands.
+
 ## Staying current
 
 The kit is distributed by copying, because a project with no package manager
@@ -222,8 +298,9 @@ upstream it, or move the change into a project-local script outside
 `verification-kit/`. **One release behind** **warns and exits 0** — every named
 file is a fix or a rule this project is not getting, so read the upstream commit,
 but a routine refresh should not stop unrelated work. **More than one minor
-release behind** fails again, and so does being behind at all once the tolerance
-expires on 2026-12-15, because an undated leniency becomes permanent by accident.
+release behind** fails again. The tolerance has no expiry date: a date would fail
+every one-behind run after it, under pull requests that changed nothing (the
+2026-10 right-sizing rule, plan row 1.391). The far-behind failure is what ends it.
 Being *ahead* of canonical fails too: it means the kit was edited here and
 version-bumped, which the hash comparison alone would read as staleness.
 

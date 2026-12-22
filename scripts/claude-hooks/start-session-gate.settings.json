@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "start_session|mcp__.*__start_session",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -r ~/.claude/hooks/start-session-gate.py ] || exit 0; python3 -I ~/.claude/hooks/start-session-gate.py",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

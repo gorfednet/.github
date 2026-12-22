@@ -10,7 +10,10 @@ set -euo pipefail
 src=${1:-$(git rev-parse --show-toplevel)}
 dest=${GIT_HOOKS_DIR:-$HOME/.claude/git-hooks}
 rev=${INSTALL_REV:-origin/main}
-[ "$rev" = origin/main ] && git -C "$src" fetch -q origin main
+# Bounded and retried through this repository's git-net (row 1.511) when it has one.
+net="$(dirname "${BASH_SOURCE[0]}")/../lib/git-net"
+[ -x "$net" ] || net=git
+[ "$rev" = origin/main ] && "$net" -C "$src" fetch -q origin main
 current=$(git config --global --get core.hooksPath || true)
 if [ -n "$current" ] && [ "$current" != "$dest" ]; then
   echo "core.hooksPath is already $current. Move its hooks into $dest, or unset it, then run this again." >&2
@@ -32,8 +35,16 @@ done
 git -C "$src" show "$rev:fleet.json" > "$tmp/fleet.json"
 git -C "$src" show "$rev:scripts/claude-hooks/git-hooks/hook" > "$tmp/hook"
 chmod +x "$tmp/hook"
+# The guard reaches the remote through it (row 1.511).
+git -C "$src" show "$rev:scripts/lib/git-net" > "$tmp/git-net"
+chmod +x "$tmp/git-net"
 printf '%s\n' "$NODE_BIN" > "$tmp/node-path"
-for f in public-push-guard.mjs privacy-guard.mjs fleet.json hook node-path; do
+# The private address list (row 1.502), made once and never overwritten: the installed guard refuses every push without it.
+if [ ! -e "$dest/private-addresses.txt" ]; then
+  (umask 077 && echo '# Mail addresses that may appear in no repository, as salted hashes. Add one with public-push-guard.mjs --add-address.' > "$tmp/private-addresses.txt")
+  mv -f "$tmp/private-addresses.txt" "$dest/private-addresses.txt"
+fi
+for f in public-push-guard.mjs privacy-guard.mjs fleet.json hook git-net node-path; do
   mv -f "$tmp/$f" "$dest/$f"
 done
 # Every client and receive-side hook name is linked: a global core.hooksPath hides every repository's .git/hooks, so a

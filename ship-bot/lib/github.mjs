@@ -69,9 +69,10 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     return core && core.remaining < minRemaining ? core : null
   }
 
-  async function request(method, path, body) {
+  async function request(method, path, body, { fresh = false } = {}) {
     const url = `${api}${path}`
-    const cached = method === 'GET' ? cache?.get(url) : undefined
+    // `fresh`: no If-None-Match, so GitHub sends the body as it is now; the answer still refreshes the cache.
+    const cached = method === 'GET' && !fresh ? cache?.get(url) : undefined
     stats.requests += 1
     const endpoint = endpointOf(method, path)
     stats.byEndpoint[endpoint] = (stats.byEndpoint[endpoint] ?? 0) + 1
@@ -153,7 +154,8 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     listTreePaths: (slug, ref) =>
       request('GET', `/repos/${slug}/git/trees/${encodeURIComponent(ref)}?recursive=1`).then((d) => (d && Array.isArray(d.tree) && !d.truncated ? d.tree.filter((t) => t.type === 'blob').map((t) => t.path) : null)),
     listOpenPulls: (slug) => paginate(`/repos/${slug}/pulls?state=open&sort=created&direction=asc`),
-    getPull: (slug, n) => request('GET', `/repos/${slug}/pulls/${n}`),
+    /** `{fresh: true}` skips the ETag cache for this read (lib/bot.mjs settleMergeable, plan row 1.493). */
+    getPull: (slug, n, { fresh = false } = {}) => request('GET', `/repos/${slug}/pulls/${n}`, undefined, { fresh }),
     /** The branch's head commit right now, for a hotfix's "main is still what was deployed" check (lib/deploy-plan.mjs). */
     getBranchSha: (slug, branch) => request('GET', `/repos/${slug}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`).then((r) => r?.object?.sha ?? null),
     /** GitHub's compare of base...head: 'ahead', 'identical', 'behind' or 'diverged'. A release head must contain main (lib/deploy-plan.mjs). */
@@ -161,8 +163,9 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     /** The `limit` most recently merged pull requests (closed-but-unmerged ones are skipped), only those carrying `label` when given. Used by --validate only. */
     /**
      * Every path that changed between base and head (a rename counts as both names), for the --record-deployed
-     * paused-path proof. Returns null when the list may be partial: GitHub caps a compare at 300 files, so a list
-     * that reaches the cap is unusable and the caller refuses.
+     * paused-path proof and the docs-only test into an extra base (bot.mjs docsOnlyHead). Returns null when the list may
+     * be partial: GitHub caps a compare at 300 files, so a list that reaches the cap is unusable and the caller refuses.
+     * An entry with no file name is null too: a list that drops a path can't prove what it lacks.
      */
     async compareFiles(slug, base, head) {
       // The changed-file list is on the first page only and holds at most 300 files for the whole comparison.
@@ -171,8 +174,9 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
       if (!Array.isArray(files) || files.length >= 300) return null
       const names = new Set()
       for (const f of files) {
-        if (f?.filename) names.add(f.filename)
-        if (f?.previous_filename) names.add(f.previous_filename)
+        if (typeof f?.filename !== 'string' || f.filename === '') return null
+        names.add(f.filename)
+        if (f.previous_filename) names.add(f.previous_filename)
       }
       return [...names]
     },
@@ -196,6 +200,8 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
       return merged[0] ?? null
     },
     listPullFiles: (slug, n) => paginate(`/repos/${slug}/pulls/${n}/files`, (d) => d, 3000),
+    /** A pull request's commits, oldest first (GitHub lists at most 250): who wrote each, and its signature (plan row 1.492). */
+    listPullCommits: (slug, n) => paginate(`/repos/${slug}/pulls/${n}/commits`, (d) => d, 250),
     listCheckRuns: (slug, sha) =>
       paginate(`/repos/${slug}/commits/${sha}/check-runs?filter=latest`, (d) => d?.check_runs),
     listWorkflowRuns: (slug, sha) => paginate(`/repos/${slug}/actions/runs?head_sha=${sha}`, (d) => d?.workflow_runs),
@@ -208,6 +214,19 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     getFileText: (slug, path, ref) =>
       request('GET', `/repos/${slug}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`).then(
         (d) => (typeof d?.content === 'string' ? Buffer.from(d.content, 'base64').toString('utf8') : null),
+        (cause) => {
+          if (cause.status === 404) return null
+          throw cause
+        },
+      ),
+    /**
+     * A file's size in bytes at a commit, from the contents API's `size` field, or null when the commit has no such file or the
+     * path is not a regular file. The size is the blob's own, so a file too large for the API to send (over 1 MiB its `content`
+     * is empty) still reads its true size (the extra base's size budget, gates.mjs `sizeBudgetBlock`).
+     */
+    getFileSize: (slug, path, ref) =>
+      request('GET', `/repos/${slug}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`).then(
+        (d) => (d?.type === 'file' && Number.isInteger(d?.size) && d.size >= 0 ? d.size : null),
         (cause) => {
           if (cause.status === 404) return null
           throw cause

@@ -18,6 +18,8 @@ import { nameReadings, slugOf } from '../scripts/claude-hooks/public-push-guard.
 import * as privacyGuard from '../scripts/privacy-guard.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+// git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.
+process.env.GIT_NET_PAUSE ??= '0'
 const INSTALL = join(ROOT, 'scripts', 'claude-hooks', 'install-git-hooks.sh')
 
 const IP = ['10', '20', '30', '40'].join('.') // an invented private-range address
@@ -931,3 +933,125 @@ describe('install-git-hooks.sh: a failed install leaves the hooks that were ther
   })
 })
 
+
+describe('pre-push: an address on the private list, in no repository at all (plan row 1.502)', () => {
+  const HIDDEN = 'quiet.person' + '@' + 'example.com' // invented
+  const listFile = (w) => join(w.hooks, 'private-addresses.txt')
+  const add = (w, input) => spawnSync(process.execPath, [join(w.hooks, 'public-push-guard.mjs'), '--add-address'], { input, encoding: 'utf8', env: envOf(w) })
+  const listed = () => {
+    const w = world()
+    const r = add(w, `${HIDDEN}\n`)
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout, 'Added. The list holds 1.\n')
+    return w
+  }
+  const quiet = (w, text) => {
+    const secrets = [HIDDEN, ...readFileSync(listFile(w), 'utf8').split(/[\s:]+/).filter((t) => /^[0-9a-f]{32,}$/.test(t))]
+    for (const s of secrets) assert.ok(!text.includes(s), 'the address or its hash was printed')
+  }
+
+  it('the list holds no address, only its owner reads it, and a reinstall keeps it', () => {
+    const w = listed()
+    const text = readFileSync(listFile(w), 'utf8')
+    assert.ok(!text.includes(HIDDEN))
+    assert.equal(lstatSync(listFile(w)).mode & 0o777, 0o600)
+    reinstall(w)
+    assert.equal(readFileSync(listFile(w), 'utf8'), text)
+    assert.equal(add(w, HIDDEN.toUpperCase()).stdout, 'Already listed. The list holds 1.\n')
+    for (const bad of ['', 'nobody', `${HIDDEN} ${HIDDEN}`]) assert.equal(add(w, bad).status, 1, bad)
+    assert.equal(readFileSync(listFile(w), 'utf8'), text)
+  })
+
+  for (const [kind, slug] of [['public', PUBLIC], ['private', PRIVATE]]) {
+    const more = (w, name) => {
+      if (kind === 'private') writeFileSync(join(w.hooks, 'private-repos.txt'), `${readFileSync(join(w.hooks, 'private-repos.txt'), 'utf8').trim()}\n${slug}-${name}\n`)
+      return `${slug}-${name}`
+    }
+
+    it(`refuses it on a ${kind} remote, passes a near miss, and passes the same push once the entry is gone`, () => {
+      const w = listed()
+      const r = repo(w, { slug, outgoing: { 'a.md': `mailto:${HIDDEN}\n` } })
+      const x = push(r, 'origin', 'feature')
+      assert.ok(refused(x), x.stderr)
+      assert.ok(!remoteHas(r, 'refs/heads/feature'))
+      quiet(w, x.stderr)
+      const near = repo(w, { slug: more(w, 'near'), outgoing: { 'a.md': `mailto:x${HIDDEN} ${HIDDEN.replace('.com', '.org')}\n` } })
+      const n = push(near, 'origin', 'feature')
+      assert.equal(n.status, 0, n.stderr)
+      writeFileSync(listFile(w), '')
+      const lost = push(r, 'origin', 'feature')
+      assert.ok(refused(lost) && /has lost its addresses/.test(lost.stderr), lost.stderr)
+      rmSync(join(w.hooks, 'private-addresses.filled'))
+      const y = push(r, 'origin', 'feature')
+      assert.equal(y.status, 0, y.stderr)
+      assert.match(y.stderr, /note: the private address list .* holds no address/)
+    })
+
+    it(`reads messages, authors, refs, tags, paths and undone commits on a ${kind} remote`, () => {
+      const cases = {
+        message: (r) => commit(r.dir, r.w, { 'b.md': 'b\n' }, `work\n\n- ${HIDDEN}`),
+        author: (r) => ok(r.dir, r.w, 'commit', '-q', '--allow-empty', '-m', 'x', `--author=Q <${HIDDEN}>`),
+        path: (r) => commit(r.dir, r.w, { [`mail/${HIDDEN}.json`]: '' }),
+        undone: (r) => { commit(r.dir, r.w, { 'c.md': HIDDEN }); commit(r.dir, r.w, { 'c.md': null }) },
+        'utf-16': (r) => commit(r.dir, r.w, { '.gitattributes': '*.json -diff\n', 'm.json': Buffer.from(`\n${HIDDEN}\n`, 'utf16le') }),
+        'other-remote': (r) => { commit(r.dir, r.w, { 'd.md': HIDDEN }); ok(r.dir, r.w, 'update-ref', 'refs/remotes/old/main', 'HEAD'); ok(r.dir, r.w, 'update-ref', 'refs/remotes/origin/x', 'HEAD') },
+        tag: (r) => ok(r.dir, r.w, 'tag', '-a', 'v1', '-m', `by ${HIDDEN}`),
+        ref: (r) => ok(r.dir, r.w, 'branch', `for/${HIDDEN}`),
+      }
+      const w = listed()
+      for (const [name, plant] of Object.entries(cases)) {
+        const r = repo(w, { slug: more(w, name) })
+        plant(r)
+        const x = push(r, 'origin', name === 'tag' ? 'v1' : name === 'ref' ? `for/${HIDDEN}` : 'feature')
+        assert.ok(refused(x), `${name}: ${x.stderr}`)
+        quiet(w, x.stderr)
+      }
+    })
+  }
+
+  it('passes a first push to an empty private repository, and refuses one whose history holds it', () => {
+    const w = listed()
+    const r = repo(w, { slug: PRIVATE })
+    ok(r.bare, w, 'update-ref', '-d', 'refs/heads/main')
+    assert.equal(push(r, 'origin', 'feature').status, 0)
+    ok(r.bare, w, 'update-ref', '-d', 'refs/heads/feature')
+    commit(r.dir, w, { 'a.md': HIDDEN })
+    commit(r.dir, w, { 'a.md': null })
+    assert.ok(refused(push(r, 'origin', 'feature')))
+  })
+
+  it('on a private remote it checks nothing else, lets a line be taken out, and reads what a merge wrote', () => {
+    const w = listed()
+    const r = repo(w, { slug: PRIVATE, baseFiles: { 'old.md': `${HIDDEN}\nkeep\n` }, outgoing: { 'a.md': `${IP}\n`, 'old.md': 'keep\n' } })
+    const x = push(r, 'origin', 'feature')
+    assert.equal(x.status, 0, x.stderr)
+    ok(r.dir, w, 'checkout', '-q', '-b', 'side', 'main')
+    commit(r.dir, w, { 'side.md': 's\n' })
+    ok(r.dir, w, 'merge', '-q', '--no-commit', 'feature')
+    writeFileSync(join(r.dir, 'side.md'), `${HIDDEN}\n`)
+    ok(r.dir, w, 'commit', '-q', '-a', '-m', 'merge')
+    assert.ok(refused(push(r, 'origin', 'side')))
+  })
+
+  it('installed, a missing or broken list refuses every push; run from a checkout, a missing one is a notice', () => {
+    for (const slug of [PUBLIC, PRIVATE]) {
+      for (const wreck of [(w) => rmSync(listFile(w)), (w) => writeFileSync(listFile(w), `${HIDDEN}\n`), (w) => chmodSync(listFile(w), 0)]) {
+        const w = listed()
+        const r = repo(w, { slug })
+        wreck(w)
+        const x = push(r, 'origin', 'feature')
+        assert.ok(refused(x) && /private address list/.test(x.stderr), x.stderr)
+        assert.ok(!x.stderr.includes(HIDDEN))
+      }
+    }
+    const w = world()
+    const r = repo(w)
+    rmSync(join(w.hooks, 'node-path'))
+    rmSync(listFile(w))
+    assert.equal(add(w, HIDDEN).status, 1)
+    assert.ok(!existsSync(listFile(w)), 'a checkout copy wrote a list into its own tree')
+    const x = spawnSync(process.execPath, [join(w.hooks, 'public-push-guard.mjs'), 'origin', `https://github.com/${PUBLIC}.git`], { cwd: r.dir, input: `refs/heads/feature ${ok(r.dir, w, 'rev-parse', 'HEAD').trim()} refs/heads/feature ${'0'.repeat(40)}\n`, encoding: 'utf8', env: envOf(w) })
+    assert.equal(x.status, 0, x.stderr)
+    assert.match(x.stderr, /^public-push-guard: note: no private address list/m)
+  })
+})

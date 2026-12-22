@@ -72,6 +72,7 @@
       "slug": "gorfednet/MoonMan",
       "dir": "MoonMan",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -123,6 +124,7 @@
       "slug": "gorfednet/gorfed.net",
       "dir": "gorfed.net",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -178,6 +180,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "dir": "gorfmusic.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -225,6 +228,7 @@
       "slug": "gorfednet/denseware.com",
       "dir": "denseware.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -270,6 +274,7 @@
       "slug": "gorfednet/ssatcy.com",
       "dir": "ssatcy.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -319,6 +324,7 @@
       "slug": "gorfednet/anal0g.org",
       "dir": "anal0g.org",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -354,6 +360,7 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "dir": "blackpixelrecords.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -386,6 +393,7 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "dir": "rowanmcarthur.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -416,6 +424,7 @@
       "slug": "gorfednet/subrythm.com",
       "dir": "subrythm.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -448,6 +457,7 @@
       "slug": "gorfednet/promptboi.com",
       "dir": "promptboi.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "coveredChecks": [
@@ -499,7 +509,7 @@
       "slug": "gorfednet/bindercurve.com",
       "dir": "bindercurve.com",
       "mode": "merge-only",
-      "reason": "it ships as a tagged release via /ship",
+      "reason": "it ships as a tagged release via /bc-ship",
       "claudeReview": true,
       "live": false,
       "requireChecksAfterLabel": true,
@@ -512,12 +522,9 @@
         "e2e-success",
         "fast",
         "api-postgres",
-        "bundle-budget",
-        "axe-chromium",
-        "axe-firefox",
-        "axe-webkit"
+        "bundle-budget"
       ],
-      "note": "Check names confirmed against #396. heavy-runner-preflight is left out: a pool preflight that label re-runs duplicate; e2e-success and axe-chromium/firefox/webkit prove the full tier ran, after the label (requireChecksAfterLabel). coveredChecks: e2e matrix, e2e-extra and e2e-visual sit behind e2e-success; mutation-canary shards behind mutation-canary-success; axe-${{ and e2e-${{ are matrix jobs cancelled or skipped before their matrix expanded, which GitHub posts under the template name; prune-dist and deploy-check-alert are cleanup and alert jobs; rerun-full-browser-gates is the label re-run helper; review is the Claude reviewer (gate d reads its verdict); smoke is the dispatch-only runner-smoke.",
+      "note": "Check names confirmed against #396. heavy-runner-preflight is left out: a pool preflight that label re-runs duplicate; e2e-success proves the full tier ran, after the label (requireChecksAfterLabel). coveredChecks: e2e matrix, e2e-extra and e2e-visual sit behind e2e-success; mutation-canary shards behind mutation-canary-success; e2e-${{ is the e2e matrix cancelled or skipped before it expanded, which GitHub posts under the template name; prune-dist and deploy-check-alert are cleanup and alert jobs; rerun-full-browser-gates is the label re-run helper; review is the Claude reviewer (gate d reads its verdict); smoke is the dispatch-only runner-smoke.",
       "coveredChecks": [
         "e2e-chromium-",
         "e2e-firefox-",
@@ -525,7 +532,6 @@
         "e2e-extra-",
         "e2e-visual",
         "mutation-canary",
-        "axe-${{",
         "e2e-${{",
         "prune-dist",
         "deploy-check-alert",
@@ -538,6 +544,7 @@
       "slug": "gorfednet/4thcltr.com",
       "dir": "4thcltr.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "requireChecksAfterLabel": true,
@@ -661,9 +668,10 @@
         "kit",
         "guard",
         "trailers / trailers",
-        "tool-tests"
+        "tool-tests",
+        "wall-contract"
       ],
-      "note": "guard is the privacy-guard.yml job (plan row 1.30); tool-tests is tool-tests.yml, ship-bot's and capacity's own suites (row 1.217). A pull request whose workflow never starts shows no check run at all, so it has to be expected by name."
+      "note": "guard is the privacy-guard.yml job (plan row 1.30); tool-tests is tool-tests.yml, ship-bot's and capacity's own suites (row 1.217); wall-contract is wall-contract.yml, the room wall's paths (row 1.375). A pull request whose workflow never starts shows no check run at all, so it has to be expected by name."
     },
     {
       "slug": "gorfednet/assess",
@@ -694,6 +702,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "dir": "heuristics.4thcltr.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -792,6 +801,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "dir": "papers.4thcltr.com",
       "mode": "deploy",
+      "deployHost": "sitedeploy@dapyllil",
       "needsHeadroom": true,
       "claudeReview": true,
       "live": false,
@@ -882,19 +892,13 @@
       "reason": "host configuration and installers; applying them on dapyllil stays a session's job (owner, 11 November 2026: merge-only, gated on the Claude review check)",
       "claudeReview": true,
       "live": false,
-      "expectedChecks": [],
-      "note": "ops has no test CI. Its one workflow is the Claude review caller, whose review / review check attaches only when a pull request opens, so it is not an expected check (a push after ready left ops 62, 74, 76 and 77 waiting on it). The verdict comes from review-status.mjs (claudeReview); a check that does appear must still pass."
-    },
-    {
-      "slug": "gorfednet/scratch-bootstrap-5-6",
-      "dir": "scratch-bootstrap-5-6",
-      "mode": "merge-only",
-      "reason": "a new repository: deploy steps come in a later patch, once it has something to deploy",
-      "claudeReview": true,
-      "live": false,
       "expectedChecks": [
-        "check / check"
-      ]
+        "test",
+        "trailers / trailers",
+        "wall-contract",
+        "root-suite"
+      ],
+      "note": "test, trailers / trailers, wall-contract (row 1.375) and root-suite (row 1.458) run on every pull request into main (row 1.456). Its other workflow is the Claude review caller, whose review / review check attaches only when a pull request opens, so it is not an expected check (a push after ready left ops 62, 74, 76 and 77 waiting on it). The verdict comes from review-status.mjs (claudeReview); a check that does appear must still pass."
     },
     {
       "slug": "gorfednet/ai-use-levels",
@@ -920,6 +924,16 @@
         "test (24)"
       ],
       "note": "ci / test names the matrix legs (Node 22 and 24). review / review and review / trigger come from the Claude reviewer caller (claudeReview): until its workflow (plex-lastfm-sync pull request 3) is on main and the review secret is set, review-status.mjs reads not-run and the bot holds each pull request."
+    },
+    {
+      "slug": "gorfednet/gorfednet",
+      "dir": "gorfednet",
+      "mode": "merge-only",
+      "reason": "no deploy: a profile README that github.com renders from main, with no build, so nothing ships from a merge (plan row 1.81, 21 November 2026)",
+      "claudeReview": true,
+      "live": false,
+      "expectedChecks": [],
+      "note": "The repository has no CI workflow, so expectedChecks is empty. review / review and review / trigger come from the Claude reviewer caller (claudeReview) and the verdict comes from review-status.mjs, so the bot holds each pull request until the review reads clean."
     }
   ]
 }
