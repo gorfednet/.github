@@ -10,20 +10,25 @@
 # moves either way is an error: a test skipped for a new reason, or a skip that stopped skipping, is a
 # decision a person makes, never a silent change.
 #
-# Each file runs in its own process with test isolation off (plan row 1.645). By default `node --test` reads
-# each file's report from a pipe, and on Node 22 a read that ends in the wrong place sends its parser into an
-# endless loop (docs/incidents.md, 2026-12-22). Here the process that runs a file's tests writes the report
-# itself, straight to a file, so nothing is parsed from a pipe. As many files run at once as there are cores.
-# A file still running at FILE_LIMIT is killed with everything it started, and named.
+# Each file runs as a program of its own, `node <file>` with the TAP reporter and no `--test` (plan row 1.645).
+# `node --test` reads each file's report from a pipe, and on Node 22 a read that ends in the wrong place sends
+# its parser into an endless loop (docs/incidents.md, 2026-12-22). Here the process that runs the tests writes
+# the report straight to a file. Not `--test --experimental-test-isolation=none`, which has no pipe either: on
+# Node 22 it exits 0 when a file throws while loading, after its first test. As many files run at once as there
+# are cores. A file still running at its limit is killed with everything it started, and named.
 #
 # Counts are each file's own TAP summary (`# pass`, `# fail`, `# skipped`), added up, never a grep of `ok`
-# lines. Fails closed: no test file, a Node without the flag, a file with no summary or no test, a file over
-# the limit, a failure, a cancelled or todo test, a low pass count, a moved skip count.
+# lines. Fails closed: no test file, a Node without the reporter flags, a file with no summary or no test, a
+# file that exits non-zero or passes its limit, a failure, a cancelled or todo test, a low pass count, a moved
+# skip count.
 set -uo pipefail
 
-# Seconds one file may take: about 3 times the slowest measured on the hosted runner.
-FILE_LIMIT=300
-ISOLATION=--experimental-test-isolation=none
+# Seconds one file may take, about 3 times the slowest measured on 22 December 2026: 51 s on the hosted runner,
+# 280 s on a busy Mac.
+FILE_LIMIT=900
+[[ "${GITHUB_ACTIONS:-}" != true ]] || FILE_LIMIT=150
+# Set inside another node:test run, where it would turn each file's TAP into something else.
+unset NODE_TEST_CONTEXT
 
 dir="${1:-}"; floor="${2:-}"; want_skipped="${3:-}"
 if [[ -z "${dir}" || ! "${floor}" =~ ^[1-9][0-9]*$ || ! "${want_skipped}" =~ ^[0-9]+$ ]]; then
@@ -43,8 +48,8 @@ if [[ "${total}" -eq 0 ]]; then
   echo "::error::No test files match ${dir}/test/*.test.mjs, so nothing was checked." >&2
   exit 1
 fi
-if ! node "${ISOLATION}" -e 0 >/dev/null 2>&1; then
-  echo "::error::Node $(node --version 2>&1 | head -1) does not take ${ISOLATION}, so ${dir} was not run: without it a report can hang the job." >&2
+if ! node --test-reporter=tap --test-reporter-destination=/dev/null -e 0 >/dev/null 2>&1; then
+  echo "::error::Node $(node --version 2>&1 | head -1) does not take --test-reporter-destination, so ${dir} was not run." >&2
   exit 1
 fi
 cores="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)"
@@ -76,8 +81,11 @@ work="$(mktemp -d)" || exit 1
 running=() # indexes into tests, of the files running now
 pids=(); began=(); took=(); status=()
 finish() {
-  local i
-  for i in ${running[@]+"${running[@]}"}; do kill_tree "${pids[i]}"; done
+  local i pid
+  for i in ${running[@]+"${running[@]}"}; do
+    echo "::error::${dir}: stopped while ${tests[i]} was running ($((SECONDS - began[i])) s)" >&2
+  done
+  for pid in $(jobs -rp); do kill_tree "${pid}"; done
   rm -rf "${work}"
 }
 trap finish EXIT
@@ -89,8 +97,8 @@ next=0
 while [[ "${next}" -lt "${total}" || "${#running[@]}" -gt 0 ]]; do
   while [[ "${next}" -lt "${total}" && "${#running[@]}" -lt "${cores}" ]]; do
     set -m # this job leads its own process group, so one signal reaches what it started
-    node --test "${ISOLATION}" --test-reporter=tap --test-reporter-destination="${work}/${next}.tap" \
-      "${tests[next]}" >"${work}/${next}.log" 2>&1 </dev/null &
+    node --test-reporter=tap --test-reporter-destination="${work}/${next}.tap" "${tests[next]}" \
+      >"${work}/${next}.log" 2>&1 </dev/null &
     set +m
     pids[next]=$!; began[next]="${SECONDS}"; running+=("${next}")
     next=$((next + 1))
@@ -100,13 +108,17 @@ while [[ "${next}" -lt "${total}" || "${#running[@]}" -gt 0 ]]; do
   still=()
   for i in "${running[@]}"; do
     took[i]=$((SECONDS - began[i]))
-    if [[ "${alive}" != *" ${pids[i]} "* ]]; then
+    # Ended only when the shell and the system both say so: one empty answer from `jobs` ends no honest file, and
+    # a file that was stopped, not ended, stays here until its limit.
+    if [[ "${alive}" != *" ${pids[i]} "* ]] && ! kill -0 "${pids[i]}" 2>/dev/null; then
       wait "${pids[i]}" 2>/dev/null
       status[i]=$?
-      kill -KILL -- "-${pids[i]}" 2>/dev/null # anything it left in the background
+      kill -KILL -- "-${pids[i]}" 2>/dev/null # what it left running in its group
     elif [[ "${took[i]}" -ge "${limit}" ]]; then
       kill_tree "${pids[i]}"
       status[i]=limit
+      # Said now, so a job that ends before the suite does still names it.
+      echo "::error::${dir}: ${tests[i]} was still running at its limit of ${limit} s, so it was killed" >&2
     else
       still+=("${i}")
     fi
@@ -123,16 +135,13 @@ for i in "${!tests[@]}"; do
     function of(k) { return (k in n) ? n[k] : "?" }
     END { print of("tests"), of("pass"), of("fail"), of("skipped"), of("cancelled"), of("todo") }' "${work}/${i}.tap" 2>/dev/null || echo "? ? ? ? ? ?")
   if [[ "${status[i]}" == limit ]]; then
-    problems+=("${file} was still running at its limit of ${limit} s, so it was killed")
+    problems+=("${file} did not finish")
   elif [[ "${t}${p}${f}${s}${c}${d}" == *\?* ]]; then
-    problems+=("${file}: the TAP summary is missing a count, so nothing can be trusted (exit ${status[i]})")
+    problems+=("${file}: the TAP summary is missing a count, so it ran no test or quit partway (exit ${status[i]})")
   else
     passed=$((passed + p)); failed=$((failed + f)); skipped=$((skipped + s)); cancelled=$((cancelled + c)); todo=$((todo + d))
-    # Node reports a file with no test in it as one passing test named after the file.
-    if [[ "${t}" -eq 0 ]] || { [[ "${t}" -eq 1 && "${p}" -eq 1 ]] && grep -qxF -e "ok 1 - ${file}" -e "ok 1 - ${file#./}" "${work}/${i}.tap"; }; then
-      problems+=("${file} ran no test")
-    fi
-    [[ "${status[i]}" -eq 0 ]] || problems+=("${file}: node --test exited ${status[i]}")
+    [[ "${t}" -gt 0 ]] || problems+=("${file} ran no test")
+    [[ "${status[i]}" -eq 0 ]] || problems+=("${file}: node exited ${status[i]}")
     [[ "${f}" -eq 0 && "${c}" -eq 0 && "${d}" -eq 0 ]] || bad+=("${i}")
   fi
   if [[ "${#problems[@]}" -gt "${before}" && " ${bad[*]-} " != *" ${i} "* ]]; then bad+=("${i}"); fi
@@ -149,7 +158,8 @@ if [[ "${#problems[@]}" -gt 0 ]]; then
   # The failing tests' own detail (error, expected, actual), so a red run is readable from its log.
   for i in ${bad[@]+"${bad[@]}"}; do
     echo "--- ${tests[i]}" >&2
-    grep -E '^ *not ok' "${work}/${i}.tap" >&2 2>/dev/null
+    # An error outside any test (while loading, or after the tests ended) is only a comment in the report.
+    grep -E '^ *not ok|^ *# (Error|Warning): ' "${work}/${i}.tap" >&2 2>/dev/null
     grep -E -A 18 '^ *not ok' "${work}/${i}.tap" 2>/dev/null | head -150 >&2
     tail -n 40 "${work}/${i}.log" >&2
   done
