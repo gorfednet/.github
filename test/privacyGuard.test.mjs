@@ -15,7 +15,10 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import {
+  addressEntry,
   checkCounts,
+  listedAddresses,
+  parseAddressList,
   parseAddedLines,
   fleetSites,
   parseAllowlist,
@@ -1972,5 +1975,91 @@ describe('privacy guard: the public sites fleet.json lists count as said, with n
     const without = run(`Visit https://${OTHER}/\n`, { names: `${NAME},${OTHER}`, fleetFile: null, extra: { '.github/privacy-guard-allow.txt': lines } })
     assert.equal(without.status, 1, without.out)
     assert.match(without.out, /2 new site lines/)
+  })
+})
+
+describe('private-address: an address on a list no committed file names (plan row 1.502)', () => {
+  const HIDDEN = 'quiet.person' + '@' + 'example.com' // invented, at a reserved domain the email rule lets through
+  const ENTRY = addressEntry(HIDDEN)
+  const env = { PRIVATE_ADDRESSES: `# a comment\n${ENTRY}\n` }
+  const [LOCAL, DOMAIN] = HIDDEN.split('@')
+  const quiet = (r) => {
+    for (const secret of [HIDDEN, ...ENTRY.split(':'), createHash('sha1').update(HIDDEN).digest('hex').slice(0, 8)]) assert.ok(!r.out.toLowerCase().includes(secret), 'the address or a hash was printed')
+  }
+
+  it('refuses a file that holds it, passes the same file with the entry gone, and says when the rule did not run', () => {
+    const after = { 'docs/note.md': `first\nwrite to ${HIDDEN}\n` }
+    const r = guard({ after, env })
+    assert.equal(r.status, 1, r.out)
+    assert.match(r.out, /docs\/note\.md:2: .*\[private-address\]/)
+    quiet(r)
+    for (const PRIVATE_ADDRESSES of ['', '# a comment\n', addressEntry('other' + '@' + 'example.com')]) {
+      const x = guard({ after, env: { PRIVATE_ADDRESSES } })
+      assert.equal(x.status, 0, x.out)
+      assert.equal(/note: PRIVATE_ADDRESSES is unset or empty/.test(x.out), !PRIVATE_ADDRESSES.includes(':'), x.out)
+    }
+  })
+
+  const list = parseAddressList(ENTRY)
+  const HELD = {
+    'upper case': HIDDEN.toUpperCase(), mailto: `<a href="mailto:${HIDDEN}?subject=x">`, 'a trailer': `Co-Authored-By: Q <${HIDDEN}>`,
+    JSON: `{"to":"${HIDDEN}"}`, 'a JSON newline': `"hi\\n${HIDDEN}\\nbye"`, 'a JSON escape': `\\u003c${HIDDEN}\\u003e`,
+    'a URL escape': `?to=${LOCAL}%40${DOMAIN}&x`, 'an HTML escape': `${LOCAL}&#64;${DOMAIN}`, 'a plus tag': `${LOCAL}+news@${DOMAIN}`,
+    'markdown emphasis': `_${HIDDEN}_`, 'the end of a sentence': `Ask ${HIDDEN}.`, 'a file name': `mail/${HIDDEN}.json`, 'a run of at signs': `x@y@${HIDDEN}`,
+    'a key file name': `${HIDDEN}.asc`, 'an archive name': `${HIDDEN}.tar.gz`, 'a double URL escape': `%250A${LOCAL}%2540${DOMAIN}`, 'a Markdown escape': `${LOCAL}\\@${DOMAIN}`, 'quoted-printable': `=3D${HIDDEN}`, 'a code point escape': `${LOCAL}\\u{40}${DOMAIN}`,
+  }
+  for (const [name, text] of Object.entries(HELD)) it(`finds it in ${name}`, () => assert.deepEqual(listedAddresses(text, list), [HIDDEN]))
+
+  const NEAR = {
+    'another domain': `${LOCAL}@example.org`, 'a longer domain': `${HIDDEN}.au`, 'a subdomain': `${LOCAL}@mail.${DOMAIN}`, 'one character more': `x${HIDDEN}`,
+    'one character fewer': HIDDEN.slice(1), 'one character changed': HIDDEN.replace('q', 'g'), 'a longer local part': `very.${HIDDEN}`, 'the two halves apart': `${LOCAL} at ${DOMAIN}`,
+  }
+  for (const [name, text] of Object.entries(NEAR)) it(`passes ${name}`, () => assert.deepEqual(listedAddresses(text, list), []))
+
+  it('counts a line of the list as the address, and reads a long unbroken run at once', () => {
+    assert.equal(listedAddresses(`x ${ENTRY.toUpperCase()}`, list).length, 1)
+    const t = Date.now()
+    assert.deepEqual(listedAddresses(`${'a'.repeat(3_000_000)} ${HIDDEN}`, list), [HIDDEN])
+    assert.ok(Date.now() - t < 5000)
+  })
+
+  it('finds an address one decoder would damage while another reveals it', () => {
+    const digits = '42.person' + '@' + DOMAIN
+    assert.deepEqual(listedAddresses(`?to=${digits.replace('@', '%40')} C:\\mail\\n${digits.replace('@', '%40')}`, parseAddressList(addressEntry(digits))), [digits])
+    const newer = parseAddressList(addressEntry('nina' + '@' + DOMAIN))
+    assert.equal(listedAddresses(`C:\\mail\\nina%40${DOMAIN}`, newer).length, 1)
+  })
+
+  it('refuses it in a path, a message, an author line and a commit the tip undid, and prints no hash of it', () => {
+    const author = { GIT_AUTHOR_NAME: 'q', GIT_AUTHOR_EMAIL: HIDDEN }
+    const cases = {
+      path: [{ after: { [HIDDEN]: 'x\n' } }, /a path that holds a listed address:1/],
+      message: [{ message: `work\n\nCo-Authored-By: Q <${HIDDEN}>` }, /commit [0-9a-f]{7}: message line 3/],
+      undone: [{ after: { 'a.md': HIDDEN }, steps: [{ remove: ['a.md'] }] }, /commit [0-9a-f]{7}: a\.md:1/],
+    }
+    for (const [name, [world, want]] of Object.entries(cases)) {
+      const r = guard({ ...world, env })
+      assert.equal(r.status, 1, `${name}: ${r.out}`)
+      assert.match(r.out, want, name)
+      quiet(r)
+    }
+    Object.assign(process.env, author)
+    try {
+      const r = guard({ after: { 'a.md': 'x\n' }, env })
+      assert.equal(r.status, 1, r.out)
+      assert.match(r.out, /author or committer line: .*\[private-address\]/)
+      quiet(r)
+    } finally {
+      for (const k of Object.keys(author)) delete process.env[k]
+    }
+  })
+
+  it('a `path <glob> *` line does not clear it, and a line it cannot read is exit 2 without the line', () => {
+    const before = { '.github/privacy-guard-allow.txt': 'path docs/** *\n' }
+    assert.equal(guard({ before, allow: false, after: { 'docs/a.md': HIDDEN }, env }).status, 1)
+    const r = guard({ after: { 'a.md': 'x\n' }, env: { PRIVATE_ADDRESSES: `${ENTRY}\n${HIDDEN}` } })
+    assert.equal(r.status, 2, r.out)
+    assert.match(r.out, /has a line 2 that is not/)
+    quiet(r)
   })
 })

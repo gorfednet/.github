@@ -39,6 +39,11 @@ chmod +x "$tmp/hook"
 git -C "$src" show "$rev:scripts/lib/git-net" > "$tmp/git-net"
 chmod +x "$tmp/git-net"
 printf '%s\n' "$NODE_BIN" > "$tmp/node-path"
+# The private address list (row 1.502), made once and never overwritten: the installed guard refuses every push without it.
+if [ ! -e "$dest/private-addresses.txt" ]; then
+  (umask 077 && echo '# Mail addresses that may appear in no repository, as salted hashes. Add one with public-push-guard.mjs --add-address.' > "$tmp/private-addresses.txt")
+  mv -f "$tmp/private-addresses.txt" "$dest/private-addresses.txt"
+fi
 for f in public-push-guard.mjs privacy-guard.mjs fleet.json hook git-net node-path; do
   mv -f "$tmp/$f" "$dest/$f"
 done
