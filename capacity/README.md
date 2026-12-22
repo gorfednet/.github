@@ -68,9 +68,11 @@ The reading's validity uses the same line. While the line is above 90 (Herdr's r
 | at or over the line, any age | `hold` |
 | under the line, up to 45 minutes old | the machine's own rules |
 | under the line, older, at 90 or over | `hold` (`reason`: weekly usage was N% at the last reading, too old for the target) |
-| under the line, older, under 90 | the machine's own rules, as under the default line |
-| none this week, or no usage source | `hold` (`reason`: weekly usage unknown while the target is N%) |
+| under the line, under 90, 45 minutes to 2 hours old | the machine's own rules, as under the default line |
+| under 90 and over 2 hours old, none this week, or no usage source | `hold` (`reason`: weekly usage unknown while the target is N%) |
 
-One ntfy line goes out when the line or its source changes: a target starts, lapses, is removed or can't be read. It reads like `weekly usage line: 97% (override file) until Fri 25 Dec, 05:00 ET`. `lastPushedHold` holds the last one ntfy accepted. A refused push is sent again at the next run, and a failed run in between says nothing.
+One failed probe is enough to pass the 45 minutes: Herdr keeps it for 30 more, so at 90 or over the state can be `hold` for about 25 minutes until the next good reading.
+
+One ntfy line goes out when the line, its source or its end changes: a target starts, lapses, is removed or can't be read. It reads like `weekly usage line: 97% (override file) until Fri 25 Dec, 05:00 ET`. `lastPushedHold` holds the last one ntfy accepted. A refused push is sent again at the next run, and a failed run in between says nothing.
 
 A failed run records `holdUsagePctSource: default: failed run`. Expired, unreadable, not valid JSON, `holdUsagePct` not a number from 50 to 100, no `until` or an unreadable one, or a file dated in the future: the line stays 90 and `limits.holdUsagePctSource` says why (`default: ...`). A missing file is `default: no override file`. Any error keeps 90, never a higher line. While an override applies, `limits.holdUsagePctSource` is `override file` and `limits.holdUsagePctUntil` is its ISO end; otherwise that is `null`. `desk-pass` shows both on its CAPACITY line (ops part 2 of 2).

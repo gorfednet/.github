@@ -183,10 +183,17 @@ test('under a raised line, failed probes after a 96 hold once it is over 45 minu
   file = await step(file, { at: NOW + 60 * MIN, line: AT99, usage: { pct: null, at: NOW + 35 * MIN } })
   assert.equal(file.state, 'hold')
 })
-test('under a raised line, an old reading below 90 leaves the machine rules, and one at exactly 90 holds', async () => {
-  const at = NOW - 5 * 3600e3
+test('under a raised line, a reading below 90 leaves the machine rules for 2 hours, then holds as unknown; one at exactly 90 holds', async () => {
+  const at = NOW - 2 * 3600e3
   assert.equal((await step(null, { at: NOW, line: AT99, usage: { pct: 89, at } })).state, 'headroom')
   assert.equal((await step(null, { at: NOW, line: AT99, usage: { pct: 90, at } })).state, 'hold')
+  // A dead probe: Herdr writes null with a fresh time on every run, and the last reading is days old.
+  for (const last of [{ pct: 89, at: at - 1 }, { pct: 89, at: NOW - 30 * 3600e3 }]) {
+    const dead = await step({ weeklyUsageLast: last }, { at: NOW, line: AT99, usage: { pct: null, at: NOW } })
+    assert.equal(dead.state, 'hold')
+    assert.match(dead.reason, /unknown while the target is 99%/)
+    assert.deepEqual(dead.weeklyUsageLast, last)
+  }
 })
 test('a 93 that expired under a raised line holds when the line returns to 90, through failed runs and failed probes', async () => {
   const none = (at) => ({ pct: null, at })
@@ -242,11 +249,15 @@ test('a moved hold line is pushed once: start, lapse, a failed run between, and 
   file = await step(file, { at: NOW + 7 * MIN, usage: usage(NOW), push }) // same line, another source
   assert.equal(said.at(-1), 'weekly usage line: 90% (default: no override file)')
   assert.equal(said.length, 4)
+  const until = (iso) => () => f(`{"holdUsagePct":99,"until":"${iso}"}`)
+  file = await step(file, { at: NOW + 8 * MIN, line: until('2026-12-22T10:00:00Z'), usage: usage(NOW), push })
+  file = await step(file, { at: NOW + 9 * MIN, line: until('2026-12-23T10:00:00Z'), usage: usage(NOW), push }) // same line and source, another end
+  assert.deepEqual(said.slice(4), ['weekly usage line: 99% (override file) until Tue 22 Dec, 05:00 ET', 'weekly usage line: 99% (override file) until Wed 23 Dec, 05:00 ET'])
 })
 test('a capacity.json from before the memo: its own limits are what the owner knows', async () => {
   const said = []
   const push = async (t) => { said.push(t) }
-  const limits = { holdUsagePct: 99, holdUsagePctSource: 'override file' }
+  const limits = { holdUsagePct: 99, holdUsagePctSource: 'override file', holdUsagePctUntil: RESET }
   await step({ lastPushedState: 'headroom', limits }, { at: NOW, line: AT99, usage: { pct: 20, at: NOW }, push })
   assert.deepEqual(said, [])
   await step({ lastPushedState: 'headroom', limits }, { at: NOW, usage: { pct: 20, at: NOW }, push })

@@ -125,9 +125,10 @@ export function listingProblem(o, { ghRun = gh, gitRun = git } = {}) {
   if (o.isPrivate) {
     let allow
     try {
-      // Fetched first: a line main has since dropped must not clear a name.
+      // Fetched first, and read from FETCH_HEAD: a line main has since dropped must not clear a name, and a clone
+      // with a narrowed refspec fetches main without moving origin/main.
       gitRun(['-C', o.githubDir, 'fetch', '-q', 'origin', 'main'])
-      allow = parseAllowlist(gitRun(['-C', o.githubDir, 'show', `origin/main:${ALLOWLIST_PATH}`]))
+      allow = parseAllowlist(gitRun(['-C', o.githubDir, 'show', `FETCH_HEAD:${ALLOWLIST_PATH}`]))
     } catch (e) {
       return `--public-name: could not read ${ALLOWLIST_PATH} on origin/main (${String(e.message).split('\n')[0]})`
     }

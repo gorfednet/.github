@@ -277,8 +277,13 @@ export function message({ state, freeSlots, queued, reason }) {
   return null
 }
 
-/** The hold line and where it came from, as one comparable text. */
-const holdKey = ({ holdUsagePct, holdUsagePctSource }) => `${holdUsagePct}% (${holdUsagePctSource})`
+/** The hold line, where it came from and when it ends (ET), as one comparable text: `97% (override file) until Fri 25 Dec, 05:00 ET`. */
+const holdKey = ({ holdUsagePct, holdUsagePctSource, holdUsagePctUntil }) => {
+  const end = Date.parse(holdUsagePctUntil ?? '')
+  if (!Number.isFinite(end)) return `${holdUsagePct}% (${holdUsagePctSource})`
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Toronto', hourCycle: 'h23', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(end)).map((x) => [x.type, x.value]))
+  return `${holdUsagePct}% (${holdUsagePctSource}) until ${p.weekday} ${p.day} ${p.month}, ${p.hour}:${p.minute} ET`
+}
 const FAILED_RUN = 'default: failed run'
 const PLAIN_HOLD = holdKey({ holdUsagePct: THRESHOLDS.holdUsagePct, holdUsagePctSource: 'default: no override file' })
 
@@ -289,12 +294,8 @@ export function holdMemo(prev) {
   return typeof l?.holdUsagePctSource === 'string' && l.holdUsagePctSource !== FAILED_RUN ? holdKey(l) : null
 }
 
-/** One line for a moved hold line: `weekly usage line: 97% (override file) until Fri 25 Dec, 05:00 ET`. */
-export function holdMessage(hold) {
-  if (hold.holdUsagePctUntil === null) return `weekly usage line: ${holdKey(hold)}`
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Toronto', hourCycle: 'h23', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(hold.holdUsagePctUntil)).map((x) => [x.type, x.value]))
-  return `weekly usage line: ${holdKey(hold)} until ${p.weekday} ${p.day} ${p.month}, ${p.hour}:${p.minute} ET`
-}
+/** The one ntfy line for a moved hold line. */
+export const holdMessage = (hold) => `weekly usage line: ${holdKey(hold)}`
 
 /** Pure decision: push only when the state differs from the last one written. */
 export function shouldPush(previousState, state) {
@@ -321,11 +322,13 @@ export async function run(deps) {
   const weeklyUsage = usage.pct ?? null
   let { state, freeSlots, reason } = classify({ ...inputs, weeklyUsage }, t)
   // A raised line is only safe while usage is visible. With no fresh reading, the last one of the week is judged against the default line
-  // (one under it leaves the machine's own rules, as the default line would); with none at all this week, hold.
-  if (hold.holdUsagePct > THRESHOLDS.holdUsagePct && weeklyUsage === null && !(last && last.pct < THRESHOLDS.holdUsagePct)) {
+  // (one under it leaves the machine's own rules for the default line's 2 hours); older than that, or with none at all this week, hold: a dead probe must not read as room.
+  const lastHolds = last !== null && last.pct >= THRESHOLDS.holdUsagePct
+  const lastClears = last !== null && !lastHolds && now - last.at <= USAGE_MAX_AGE_MS
+  if (hold.holdUsagePct > THRESHOLDS.holdUsagePct && weeklyUsage === null && !lastClears) {
     state = 'hold'
     freeSlots = 0
-    reason = last
+    reason = lastHolds
       ? `weekly usage was ${last.pct}% at the last reading, too old for the ${hold.holdUsagePct}% target, at or over ${THRESHOLDS.holdUsagePct}%`
       : `weekly usage unknown while the target is ${hold.holdUsagePct}%`
   }
