@@ -79,10 +79,11 @@ jobs:
           echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
           echo "FOOTER_ALIGN_BROWSER=1" >> "$GITHUB_ENV"
 
-      # One TAP run gives the kit suite's result and its executed count
-      # (plan row 1.219). The counts come from node:test's own summary, never a
-      # grep of `ok` lines, and the same script runs the other suites in
-      # tool-tests.yml. Floor: 5 under the 743 tests a real run reports
+      # One run gives the kit suite's result and its executed count (plan row
+      # 1.219). The counts come from node:test's own summaries, never a grep of
+      # `ok` lines, and the same script runs the other suites in tool-tests.yml.
+      # Each file is its own process with a time limit, and no report crosses
+      # the pipe Node 22 can hang on (plan row 1.645). Floor: 5 under the 743 tests a real run reports
       # (31 files). An empty glob, a failure, a cancel or a todo fails it.
       - name: Unit and behavioural tests
         if: ${{ !cancelled() }}
