@@ -781,8 +781,8 @@ function unblock(config, name, deps, deployed) {
       return 2
     }
     if (!current) {
-      deps.out(`${repo.slug} is not blocked.`)
-      return 0
+      deps.out(notBlocked(repo, onDisk))
+      return onDisk?.hostWait && deployed ? 2 : 0
     }
     const refused = pausedRefusal(repo, current, deployed)
     if (refused) {
@@ -798,8 +798,13 @@ function unblock(config, name, deps, deployed) {
     const state = new StateStore(join(config.stateDir, 'state.json')).load()
     const rs = state.repo(repo.slug)
     const gaveUp = tagDeployToBlock(rs, deps.clock.now())
+    // A person deployed the waiting merge by hand: the wait becomes a block on that commit, which --deployed has to name.
+    if (rs.hostWait && deployed && !rs.blocked) {
+      rs.blocked = { reason: `#${rs.hostWait.pr} was waiting for its deploy host`, at: deps.clock.now().toISOString(), pr: rs.hostWait.pr, failedSha: rs.hostWait.mergeSha }
+      delete rs.hostWait
+    }
     if (!rs.blocked) {
-      deps.out(`${repo.slug} is not blocked.`)
+      deps.out(notBlocked(repo, rs))
       return 0
     }
     // Nothing is saved on a refusal, so a refused --deployed leaves a recorded tag deploy as it was.
@@ -833,6 +838,10 @@ export function tagDeployToBlock(rs, now) {
   delete rs.tagDeploy
   return what
 }
+
+/** A merge waiting for its deploy host (plan row 3.32) is no block, and dropping the wait would lose the deploy: a plain --unblock says so and changes nothing. */
+const notBlocked = (repo, rs) =>
+  rs?.hostWait ? `${repo.slug} is not blocked: #${rs.hostWait.pr} is merged and waits for its deploy host. The bot deploys it when the host answers, or blocks. If you deployed it by hand, run this between passes with --deployed ${short(rs.hostWait.mergeSha)}. Nothing was changed.` : `${repo.slug} is not blocked.`
 
 const unblockDir = (stateDir) => join(stateDir, 'unblock')
 
@@ -1160,6 +1169,7 @@ async function recordDeployed(config, { name, sha: given }, liveId, deps, print)
     const state = new StateStore(join(config.stateDir, 'state.json')).load()
     const rs = state.repo(repo.slug)
     if (rs.tagDeploy) return refuse(`the deploy of ${rs.tagDeploy.tag} is still out with its workflow; the bot records it when the run ends.`)
+    if (rs.hostWait) return refuse(`the deploy of ${short(rs.hostWait.mergeSha)} is waiting for its host. If it was deployed by hand, record it first with: ship-bot --unblock ${repo.name} --deployed ${short(rs.hostWait.mergeSha)}.`)
     if (rs.deployInProgress) return refuse(`a deploy of ${String(rs.deployInProgress.sha ?? '').slice(0, 7) || 'an unknown commit'} is on record as in progress; the next live pass settles it.`)
     if (rs.blocked) return refuse(`blocked (${rs.blocked.reason}). A block is lifted, and its deploy recorded, with: ship-bot --unblock ${repo.name} --deployed <sha>.`)
     if (rs.lastDeployedSha === sha) {

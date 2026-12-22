@@ -363,6 +363,15 @@ describe('config validation', () => {
     assert.match(problemsFor({ ...base([deployRepo()]), preflight: [{ name: 'nas', command: ['x'], onlyIfChanged: ['a/'] }] }), /only deploy steps can be conditional/)
   })
 
+  it('deployHost is a plain host for a deploy row, null when left out, and never an ssh option (plan row 3.32)', () => {
+    for (const h of ['deploy@web-host', 'nas', 'host.example']) assert.deepEqual(validateConfig(base([deployRepo({ deployHost: h })])), [], h)
+    for (const h of ['', '-oProxyCommand=x', 'a@-oProxyCommand=x', 'host true', 'host;id', 'a@b@c', ['nas'], null]) assert.match(problemsFor(base([deployRepo({ deployHost: h })])), /deployHost: must be a plain host/, String(h))
+    assert.match(problemsFor(base([{ slug: 'a/b', dir: 'b', mode: 'merge-only', reason: 'x', claudeReview: true, expectedChecks: ['c'], deployHost: 'nas' }])), /unknown key "deployHost"/)
+    assert.match(problemsFor(base([deployRepo({ deployHost: 'nas', release: { parts: 4 } })])), /deployHost: a version-file row/)
+    assert.equal(normalizeConfig(base([deployRepo()])).repos[0].deployHost, null)
+    assert.equal(normalizeConfig(base([deployRepo({ deployHost: 'nas' })])).repos[0].deployHost, 'nas')
+  })
+
   it('rejects a deploy where every step is conditional', () => {
     assert.match(problemsFor(base([deployRepo({ deploy: [{ name: 'a', command: ['x'], onlyIfChanged: ['a/'] }] })])), /every step is conditional/)
   })
