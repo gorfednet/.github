@@ -110,11 +110,24 @@ Keeps private detail (private addresses, session ids, tailnet and internal host 
 ### The private address list (plan row 1.502)
 
 - `~/.claude/git-hooks/private-addresses.txt` (mode 600) lists mail addresses that may appear in no repository, private ones included. One `<32 hex salt>:<64 hex HMAC-SHA256 of the lowercased address, keyed by the salt>` a line, `#` for a comment. It holds no address, and it's never committed: a salt beside its hash slows a guess and doesn't stop one.
-- Add one without putting it in the shell history: `read -rs A; printf %s "$A" | node ~/.claude/git-hooks/public-push-guard.mjs --add-address; unset A`. It prints a count, never the address, and runs only from the installed copy. The installer makes an empty list once and never overwrites it.
+- What belongs on it: an address that may appear in no repository, such as a personal one that was never public. Never the address that signs commits: it is in every commit, so listing it refuses every push (22 December 2026, `docs/incidents.md`). Most machines have none to list.
+- The 3 commands, run from the installed copy only. None prints an address:
+
+  ```bash
+  # Add one, kept out of the shell history.
+  read -rs A; printf %s "$A" | node ~/.claude/git-hooks/public-push-guard.mjs --add-address; unset A
+  # Say that none belongs on it. Pushes stop printing the notice.
+  node ~/.claude/git-hooks/public-push-guard.mjs --none-listed
+  # Empty it, whatever state it is in. Pushes print the notice again.
+  node ~/.claude/git-hooks/public-push-guard.mjs --reset
+  ```
+
+- `--add-address` refuses an address that signs commits (row 1.633): one in the global git config or `GIT_AUTHOR_EMAIL` or `GIT_COMMITTER_EMAIL`, in the config of a clone under the `AUDIT_ROOT` the installer ran with (one set at the time wins), or on an author or committer line of `origin`'s default branch in one of those clones. An old address that signed one commit there counts: it is in a repository already, so the list can't keep it out. It says how many clones it couldn't read in full. It compares the way a push is read, so an address whose `+tag` form signs commits is refused too. It reads what the clones hold now and asks no remote. It doesn't read trailers: an address your commits carry in a `Co-Authored-By` line would still refuse them. If pushes are ever refused for the address that signs them, `--reset` is the way back.
+- `--none-listed` and `--reset` drop whatever was listed and say how many entries went. `--none-listed` leaves a `# none-listed` line in the list. The line lives in the file, so a lost file still refuses. The next `--add-address` takes it out. The installer makes an empty list once and never overwrites it.
 - Read in every added line, path, ref name, tag, commit message and author or committer line, in any case and inside a longer string (`mailto:`, a trailer, JSON, URL, HTML and other escapes, a `+tag`, a file name). A longer local part or another domain is another address and passes. A refusal names the place, never the address or its hash.
 - On a private repository every added line counts. On a public one, a value the same file already held at the merge base passes, as for every rule.
-- Installed, a missing or unreadable list refuses every push except one to a path on this machine. So does one that has lost its entries (`private-addresses.filled` marks a list that had some). One never filled prints a one-line notice on each push. Run from a checkout, a missing one is that notice.
-- The CI guard reads the same lines from the optional secret `PRIVATE_ADDRESSES`. Unset, it says so and the rule doesn't run.
+- Installed, a missing or unreadable list refuses every push except one to a path on this machine. So does one that has lost its entries (`private-addresses.filled` marks a list that had some). One never filled prints a one-line notice on each push until `--none-listed`. Run from a checkout, a missing one is that notice.
+- The CI guard reads the same lines from the secret `PRIVATE_ADDRESSES`. Decided 22 December 2026 (row 1.633): it stays optional and unset. There is no address to list, and salted hashes in a second store would be one more copy to keep in step. Unset, the guard writes one plain log line, not an annotation, and the rule doesn't run. Set it only once the local list holds an address and pushes also come from somewhere without this hook.
 - It can't see an address in text sent through `gh` (a PR body, a comment), a push from another host, base64, a compressed file, a merged tag's own header, split over 2 lines, or joined to a word by a letter, digit, hyphen, dot or underscore (`cv-<address>`).
 
 ### Known gaps
@@ -129,6 +142,8 @@ Install it (copies from origin/main, never a working tree):
 ```bash
 bash scripts/claude-hooks/install-git-hooks.sh
 ```
+
+It installs from the checkout the script sits in, whatever folder it is run from. A path given as its argument wins. A copy outside a checkout refuses and prints the line to run.
 
 It puts `hook` in `~/.claude/git-hooks` under every client hook name (`pre-commit`, `commit-msg`, `post-checkout`, `pre-push` and the rest of `git help hooks`) and the four receive-side names (`pre-receive`, `update`, `post-receive`, `post-update`, which fire only inside the repository being pushed to). A global `core.hooksPath` hides every repository's `.git/hooks`, so any name left out would stop running in every clone, wherever it lives and whenever its hook was added. `hook` runs the repository's own hook of the same name afterwards, with the same arguments and input, and leaves at once when there is none. That includes the receive-side hooks of any local repository you push to, bare or not, inside `AUDIT_ROOT` or not. Two names are the exception, because they fire on nearly every git command (`reference-transaction` on each ref update, `post-index-change` on each index write) and linking them slowed git-heavy suites several times over: they are linked only when a clone under `AUDIT_ROOT` (default `~/Developer/gorfednet`) has its own hook of that name, so a hook of either name added later needs a new install. Never linked: `push-to-checkout` (it would replace git's own working-tree update), `proc-receive` (a two-way protocol) and `fsmonitor-watchman` (git expects its output). The installer sets the global `core.hooksPath` and stops if it already points somewhere else. Every file is written through a temp file and renamed, so a failed install keeps the old hooks. The hook runs the Node the installer resolved (`scripts/lib/resolve-node.sh`, recorded in `node-path`).
 
