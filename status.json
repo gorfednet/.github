@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-12-22T04:32:08.009Z",
-  "renderedAt": "2026-12-22T04:32:08.009Z",
+  "generatedAt": "2026-12-22T06:38:40.772Z",
+  "renderedAt": "2026-12-22T06:38:40.772Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 7,
       "lapsedBacklogCount": 10,
       "noPrCount": 108,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 1,
       "updaterFailed": 0,
@@ -24,10 +24,10 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 3,
       "lapsedBacklogCount": 8,
       "noPrCount": 48,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -195,6 +195,20 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 457,
+          "title": "ai-use-trailers: rank Opus 5.6 and Sonnet 5.6, refuse a made-up Claude name (row 1.595)",
+          "ageDays": 0,
+          "labels": [
+            "ready-to-merge"
+          ],
+          "draft": false,
+          "review": "clean",
+          "headSha": "5d4a6292069ed1ceadfe1e9906fa8bf315b881b7",
+          "ci": "green",
+          "next": "Merge once CI and the Claude review are clean on the head.",
+          "author": "gorfednet"
+        },
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
@@ -647,7 +661,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "c1d313e40ae261d013331a329d18d87c93cef21f",
+      "mainSha": "b919926771c97efd4fa3f9f84dfb17916ad6371e",
       "incidents7d": 5,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -668,7 +682,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 16,
+      "openPrCount": 15,
       "lapsedBacklogCount": 2,
       "noPrCount": 58,
       "idlePrCount": 6,
@@ -934,7 +948,7 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 9,
       "idlePrCount": 0,
@@ -951,7 +965,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -1121,11 +1135,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-22T04:32:08.009Z",
+    "measuredAt": "2026-12-22T06:38:40.772Z",
     "counts": {
       "pr": {
-        "total": 47,
-        "orphans": 11
+        "total": 43,
+        "orphans": 9
       },
       "session": null,
       "worktree": null,
@@ -1153,12 +1167,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 9,
+    "hiddenPrivate": 7,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-22T04:32:39.682Z",
+    "measuredAt": "2026-12-22T06:39:19.054Z",
     "branches": 61,
     "merged": 3,
     "exposedFiles": 53,
