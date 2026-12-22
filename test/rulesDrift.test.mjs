@@ -139,6 +139,7 @@ describe('check-rules-drift', () => {
     assert.match(r.out, /control\/claude-home\/agents\/desk\.md:1: model Sonnet 4\.5/)
     // Only the exact fragment is excused: another old model in the same file still fails (row 1.590).
     assert.match(run(opsRepo({ 'control/desk/brief.md': 'Model: Opus 5.5, effort high. Builders: Sonnet 5.5.\n23 jobs held by the retired fleet-coordinator-5.\n' }), '--profile', 'ops').out, /model Sonnet 5\.5 outside the roster/)
+    assert.match(run(opsRepo({ 'control/desk/brief.md': 'Model: Opus 5.5.\n23 jobs held by the retired fleet-coordinator-5.\n' }), '--profile', 'ops').out, /model Opus 5\.5 outside the roster/)
     assert.match(run(opsRepo({ 'control/desk/brief.md': null }), '--profile', 'ops').out, /control\/desk\/brief\.md is named in scope but is not a tracked file/)
     assert.match(run(opsRepo({ 'control/desk/brief.md': 'Model: Opus 5.6.\n' }), '--profile', 'ops').out, /allowlist entry for control\/desk\/brief\.md matched nothing/)
   })
