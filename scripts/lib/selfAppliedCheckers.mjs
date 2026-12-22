@@ -49,6 +49,10 @@ export const NOT_APPLICABLE = {
     'Validates a publish root of HTML pages. This repository publishes no site.',
   'check-links.mjs':
     'Follows links between the pages of a publish root. This repository publishes no site.',
+  'record-test-results.mjs':
+    'Writes a record from a test report a runner produces. This repository has no Playwright or Vitest report to record.',
+  'report-test-history.mjs':
+    'A scheduled report over records a repository uploads. This repository uploads none, and the report is never a check.',
   'report-outbound-links.mjs':
     'A scheduled report over a site\u2019s built pages. This repository publishes no site, and the report is never a check.',
   'sync-report-issues.mjs':

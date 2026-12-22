@@ -22,6 +22,7 @@
  * Accepts Playwright JSON (`suites`) and Vitest JSON (`testResults`).
  */
 import { readFileSync } from 'node:fs'
+import { isVitestReport, passedOnRetry, playwrightCases } from '../lib/testReports.mjs'
 
 function parseArgs(argv) {
   const args = { label: 'test job' }
@@ -62,63 +63,26 @@ try {
   )
 }
 
-function isVitestReport(reportJson) {
-  return typeof reportJson.numTotalTests === 'number' && Array.isArray(reportJson.testResults)
-}
-
 /**
- * Walks the Playwright suite tree and tallies outcomes.
+ * Tallies Playwright outcomes.
  *
  * "Executed" means a test produced a real result. `skipped` does not count,
  * which is the entire point: nine skipped specs must not read as nine specs.
  */
-function tallyPlaywright(node, counts) {
-  for (const spec of node.specs ?? []) {
-    for (const testCase of spec.tests ?? []) {
-      const status = testCase.status ?? 'unknown'
-      if (status === 'skipped') counts.skipped += 1
-      else counts.executed += 1
-      counts.byStatus[status] = (counts.byStatus[status] ?? 0) + 1
+function tallyPlaywright(report, counts) {
+  for (const { node, spec, testCase } of playwrightCases(report)) {
+    const status = testCase.status ?? 'unknown'
+    if (status === 'skipped') counts.skipped += 1
+    else counts.executed += 1
+    counts.byStatus[status] = (counts.byStatus[status] ?? 0) + 1
 
-      /*
-       * A test that failed and passed on a retry. Playwright exits 0 for these
-       * and the aggregate line reads "flaky: 1", which says a count and not a
-       * name — so the one thing needed to act on it, which test, is the one
-       * thing not printed. A run of gorfed.net's suite sat in that state for
-       * weeks: green every time, and the failing assertion only findable by
-       * downloading the JSON report and reading `retry` fields by hand.
-       *
-       * The attempt list is the evidence. `results` holds one entry per attempt,
-       * so a name plus "failed then passed" is enough to go and look.
-       */
-      const attempts = testCase.results ?? []
-
-      /*
-       * A retry that *passed*, which is the narrow thing the exit code hides —
-       * not merely "an attempt failed". Playwright marks a `test.fail()` case
-       * `expected` with a failed attempt, so counting any failed attempt makes
-       * this check report intermittency that does not exist, and a repository
-       * with a `--max-flaky` budget would go red over tests behaving exactly as
-       * written. Bugbot found that on nine consumer pull requests at once.
-       *
-       * The evidence for a retry is an earlier attempt that failed or timed out
-       * and a final attempt that passed. `timedOut` matters as much as `failed`
-       * and the first version of this missed it, which would have hidden the
-       * most common intermittent shape there is.
-       */
-      const finalAttempt = attempts[attempts.length - 1]
-      const failedEarlier = attempts
-        .slice(0, -1)
-        .some((attempt) => attempt.status === 'failed' || attempt.status === 'timedOut')
-      if (status === 'flaky' || (failedEarlier && finalAttempt?.status === 'passed')) {
-        counts.retried.push({
-          name: `${spec.file ?? node.file ?? '?'} › ${spec.title ?? '?'}`,
-          attempts: attempts.map((a) => a.status ?? 'unknown'),
-        })
-      }
+    if (passedOnRetry(testCase)) {
+      counts.retried.push({
+        name: `${spec.file ?? node.file ?? '?'} › ${spec.title ?? '?'}`,
+        attempts: (testCase.results ?? []).map((a) => a.status ?? 'unknown'),
+      })
     }
   }
-  for (const child of node.suites ?? []) tallyPlaywright(child, counts)
 }
 
 function tallyVitest(reportJson, counts) {
@@ -136,9 +100,7 @@ function tallyVitest(reportJson, counts) {
 
 const counts = { executed: 0, skipped: 0, byStatus: {}, retried: [] }
 if (isVitestReport(parsed)) tallyVitest(parsed, counts)
-else {
-  for (const suite of parsed.suites ?? []) tallyPlaywright(suite, counts)
-}
+else tallyPlaywright(parsed, counts)
 
 const summary =
   `executed ${counts.executed}, skipped ${counts.skipped} ` +

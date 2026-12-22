@@ -24,6 +24,8 @@ an ignore rule that did not cover them.
 | File | What it refuses to let happen |
 |---|---|
 | `bin/assert-tests-executed.mjs` | A test job reporting success while executing zero tests. Reads Playwright and Vitest JSON. |
+| `bin/record-test-results.mjs` | A test's history lasting only as long as its CI log. Writes one JSON record per job from Playwright or Vitest reports: every test, its outcome, attempts and duration. Fails, and writes nothing, on a report it cannot read. |
+| `bin/report-test-history.mjs` | "This test never fails" said from memory. Reads a month of those records: failures, passes on a retry, the slowest 20 and the tests that never failed. A failed or partial read exits 2. |
 | `bin/check-ci-headroom.mjs` | A job quietly growing into its `timeout-minutes`. Green until it is not, and then it lands on an unrelated PR. |
 | `bin/assert-checks-started.mjs` | A pull request whose CI failed to *start*. That produces no check runs, so `gh pr checks` shows nothing at all and it reads as a repo with no CI. Also a run whose jobs failed without running a step (GitHub refusing jobs while an account's payment fails), which reads as a broken branch nobody tested. |
 | `bin/check-backlog.mjs` | The plan of record decaying into prose nobody validates. |
@@ -206,6 +208,77 @@ If the report is Playwright's, this also names any test that failed and passed
 on a retry, which the exit code hides and the summary reduces to a count
 (rule 58). Add `--max-flaky <n>` to make that a budget the job enforces rather
 than a line somebody has to read.
+
+## Test history
+
+Two tools keep a per-test record and read a month of it, with the repository's
+own `GITHUB_TOKEN`. There is no threshold: a report says what happened.
+
+In each test job, after the tests, record and upload. Give every matrix shard its
+own `--label` and artifact name, and keep the run attempt in the name. A rerun is
+then counted as the same run. Both steps are `continue-on-error`, so keeping the
+record never fails a gate.
+
+```yaml
+- name: Record test results
+  if: ${{ !cancelled() }}
+  continue-on-error: true
+  run: node verification-kit/bin/record-test-results.mjs --report report.json --label e2e --out test-record/record.json
+
+- name: Upload the test record
+  if: ${{ !cancelled() }}
+  continue-on-error: true
+  uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+  with:
+    name: test-record-e2e-${{ github.run_attempt }}
+    path: test-record/record.json
+    retention-days: 35
+```
+
+Then a weekly job reports on the workflow that uploads them:
+
+```yaml
+on:
+  schedule:
+    - cron: '17 11 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  test-history:
+    name: Test history
+    runs-on: ${{ fromJSON(vars.HEAVY_RUNS_ON) }} # a public repository: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Report the last 30 days
+        run: node verification-kit/bin/report-test-history.mjs --artifact-prefix test-record- --days 30 --workflow ci.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+```
+
+Keep the artifacts a few days longer than the window, so none expires while the
+report is reading. The report splits the default branch (`--main`, default
+`main`) from pull requests, and says for each how many runs had a record and how
+many did not.
+
+A public repository writes `runs-on: ubuntu-latest` instead: a scheduled event
+carries no visibility for an expression to read.
+
+It makes one request per record, one per 100 artifacts in the repository and at
+least one per day of the window. Actions gives a repository 1,000 requests an
+hour across all its workflows, so the report stops at the last 100 and waits for
+the reset. Up to about 1,800 records fit in the job's 150 minutes, and past about
+850 the job waits an hour or more. Count a repository's records (jobs per run,
+times runs in the window) before wiring it.
+
+A step summary holds 1 MiB, so long never-failed lists are cut there and printed
+whole in the job log. Vitest reports no retry count: a pass that kept an error is
+read as a pass on a retry. Its report also names no project, so one file run in
+two Vitest projects is one test, and the worse result stands.
 
 ## Staying current
 
