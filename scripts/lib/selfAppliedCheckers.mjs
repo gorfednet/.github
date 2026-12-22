@@ -28,6 +28,7 @@
 export const SELF_APPLIED = [
   'check-ai-use-version.mjs',
   'check-backlog.mjs',
+  'check-fail-closed.mjs',
   'check-machine-paths.mjs',
   'check-playwright-pinned.mjs',
   'check-rule-citations.mjs',
