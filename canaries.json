@@ -1,5 +1,5 @@
 {
-  "$comment": "The kit's own canaries. A template that ships broken replicates across every project that copies it, so these run in CI on this repo.",
+  "$comment": "The kit's own canaries. A template that ships broken replicates across every project that copies it, so these run in CI on this repo. A canary that runs the whole orgWorkflows file keeps --experimental-test-isolation=none while CI is on Node 22: its report is over 300 KB, and that version's test runner can hang on one that size (docs/incidents.md, 2026-12-22).",
   "canaries": [
     {
       "id": "share-guard-excused-all-prose-instead-of-one-document",
@@ -1320,6 +1320,22 @@
     {"id": "fail-closed-fallback-rule", "guards": "A runs-on that picks a hosted runner only because its setting is unset must be flagged. If it passes, a repository with no HEAVY_RUNS_ON bills hosted minutes and nothing is red (MoonMan, 6 October 2026; plan row 1.488).", "command": "node --test 'templates/verification-kit/test/failClosed.test.mjs'", "file": "templates/verification-kit/bin/check-fail-closed.mjs", "find": "if (!isHosted(evaluate(tree, set, open))) return true", "replace": "if (!isHosted(evaluate(tree, set, open))) return false"},
     {"id": "fail-closed-unreadable-expression", "guards": "An expression the check cannot read must fail (exit 2). If it passes, a new spelling of the fallback reads as clean (rule 2).", "command": "node --test 'templates/verification-kit/test/failClosed.test.mjs'", "file": "templates/verification-kit/bin/check-fail-closed.mjs", "find": "if (unread > 0) return 2", "replace": "if (unread > 0) return 0"},
     {"id": "fail-closed-no-workflows", "guards": "A run that reads no workflow files must fail (exit 2). If it passes, a wrong --root proves nothing and reads as green (rule 2).", "command": "node --test 'templates/verification-kit/test/failClosed.test.mjs'", "file": "templates/verification-kit/bin/check-fail-closed.mjs", "find": "A run that read nothing proves nothing.`)\n    return 2", "replace": "A run that read nothing proves nothing.`)\n    return 0"},
-    {"id": "fail-closed-gate-step-exit", "guards": "The gate step must fail the job on a finding. If it only prints, every caller's fallback merges green (plan row 1.488).", "command": "node --test --test-name-pattern='No runner falls back' test/orgWorkflows.test.mjs", "file": ".github/actions/verification-gate/action.yml", "find": "or could not be read. See this step's log.\"\n          exit 1", "replace": "or could not be read. See this step's log.\"\n          exit 0"}
+    {"id": "fail-closed-gate-step-exit", "guards": "The gate step must fail the job on a finding. If it only prints, every caller's fallback merges green (plan row 1.488).", "command": "node --test --test-name-pattern='No runner falls back' test/orgWorkflows.test.mjs", "file": ".github/actions/verification-gate/action.yml", "find": "or could not be read. See this step's log.\"\n          exit 1", "replace": "or could not be read. See this step's log.\"\n          exit 0"},
+    {
+      "id": "canary-hang-reads-as-caught",
+      "guards": "A canary whose command never finishes. A null or missing exit code is not 0, so read the old way a hang is a pass, and the run is green over a guard nobody saw fail.",
+      "command": "node --test --test-name-pattern='fails a canary that hangs' templates/verification-kit/test/mutationCanary.test.mjs",
+      "file": "templates/verification-kit/bin/mutation-canary.mjs",
+      "find": "  if (result.why !== 'exit') {",
+      "replace": "  if (false) {"
+    },
+    {
+      "id": "canary-hang-leaves-children",
+      "guards": "What a hung command started. Ending the shell alone leaves its children running against a file that is about to be reverted.",
+      "command": "node --test --test-name-pattern='fails a canary that hangs' templates/verification-kit/test/mutationCanary.test.mjs",
+      "file": "templates/verification-kit/bin/mutation-canary.mjs",
+      "find": "  const targets = [-leader, ...tree.map((row) => row.pid)]",
+      "replace": "  const targets = [leader]"
+    }
   ]
 }
