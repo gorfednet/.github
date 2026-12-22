@@ -31,7 +31,7 @@ an ignore rule that did not cover them.
 | `bin/check-tracked-artifacts.mjs` | Generated files reaching `main` under an ignore rule that does not cover them. |
 | `bin/check-kit-drift.mjs` | This copy of the kit silently falling behind the canonical one, or being edited in place. |
 | `bin/mutation-canary.mjs` | A guard nobody has ever seen fail being counted as coverage. |
-| `bin/check-voice.mjs` | Copy drifting back to praise-then-pivot summaries, software metaphors, "delivers value" and "Learn more" links, and warns on runs of "I" openers and commas that join sentences. Enforces the checkable half of [`docs/content-guidelines.md`](../../docs/content-guidelines.md). |
+| `bin/check-voice.mjs` | Copy drifting back to praise-then-pivot summaries, software metaphors, "delivers value" and "Learn more" links, and warns on runs of "I" openers, commas that join sentences and a lone digit before a counted noun. Enforces the checkable half of [`docs/content-guidelines.md`](../../docs/content-guidelines.md). |
 | `bin/check-privacy-date.mjs` | A privacy page's "last changed" date going stale after a policy edit, or moving with no edit behind it. Reads the pull request's own diff and the commit dates, never the network, and fails closed on a missing page, region or date. Rule V78. Warning-only until hardened (`PRIVACY_DATE_ENFORCE=1` fails). |
 | `assets/ai-use-item/` | The AI Use footer item written nine times, each with its own baseline fault. One stylesheet (`ai-use-item.css`), the markup contract (`ai-use-item.html`) and a README with the custom properties and the Popover hook. A static site that can't serve the kit path lists a served copy in `kit-copies.json`; `refresh-kit` writes it and `check-kit-drift` holds it, in a site that wires `check-kit-drift --offline` in its own workflow. Plan row 1.216a, design `docs/design/2026-12-footer-shared-item.md`. |
 | `bin/check-footer-alignment.mjs` | A footer item (the AI Use button, Terms, the copyright) sitting off its neighbours: another baseline, size or line-height, overlapping, or off the right edge, at 1440, 1024, 768, 414, 375 and 320 px. Measures in Chromium from the site's own `verification-kit/footer-align.json` (starter in `templates/footer-align.json`), fails closed on a selector that matches nothing or a run that measured fewer items than configured. A row with `"sameLine": true` also fails an item dropped clear of its neighbours' text height (check `wrapped`), which the default reads as wrapped and skips. `mode: "warn"` with a `planRow` for a site that does not pass yet. Rule V79, plan row 1.215. |
@@ -122,7 +122,9 @@ of a median above 16) and the abstract nouns "judgment", "intent", "posture", "c
 already an error under rule 8. Five register warnings (guideline, 17 November
 2026) read body text and summaries: `i-run`, `i-share`, `i-lead` and `i-join`
 count sentences and paragraphs that open with "I", and `commas` flags a sentence
-with 2 or more commas outside a list. The guideline's Enforcement section gives
+with 2 or more commas outside a list. From v0.92.0 `numbers` warns on a lone
+digit from 1 to 9 before a counted noun in prose ("2 sentences"); Canadian Press
+spells it out. The guideline's Enforcement section gives
 the exact conditions. The allowlist covers warnings too: a repository
 that keeps a positioning sentence with "judgment" lists it with its reason and
 review date, and the list only shrinks.

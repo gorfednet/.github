@@ -85,6 +85,11 @@
  *   - `commas`: a sentence ending in a full stop, "?" or "!" with 2 or more
  *     commas outside a list (see `nonListCommas`).
  *   None of the 5 reads a heading or link text.
+ * One number warning (v0.92.0, Canadian Press):
+ *   - `numbers`: a lone digit 1 to 9 before a counted noun ("2 sentences"), in
+ *     body text or a summary of 4 words or more. Only the nouns in COUNTED are
+ *     read, so a unit, a date or money cannot match; the editor reads the rest.
+ *     Markdown table cells are passed over.
  * A warning prints as `path:where: warning rule X "text"` and never fails the
  * run. The allowlist covers both levels, and an entry for a warning also has to
  * name its string, reason and review date.
@@ -142,7 +147,7 @@ const COMPILED = Object.fromEntries(
 )
 
 /** Words whose hits are warnings, not errors. */
-const WARN_RULES = new Set(['rhythm', 'abstract', 'i-run', 'i-share', 'i-lead', 'i-join', 'commas'])
+const WARN_RULES = new Set(['rhythm', 'abstract', 'i-run', 'i-share', 'i-lead', 'i-join', 'commas', 'numbers'])
 const HINTS = {
   3: 'antithesis: say what each thing is instead of what it is not',
   colon: 'colon-led statement: write one sentence with a subject and a verb',
@@ -152,6 +157,7 @@ const HINTS = {
   'i-share': 'half the sentences open with "I": make the work, the client or the number the subject',
   'i-lead': 'three paragraphs in a row open with "I": open with the thing, the place or the result; an entry under a heading starts with the verb or the role',
   'i-join': 'one "I" per sentence: drop the second after "and", "but" or "so"',
+  numbers: 'Canadian Press: spell out one to nine when counting in prose',
   commas: 'a comma that joins 2 sentences or opens a list of conditions: use a full stop or a colon',
 }
 
@@ -183,6 +189,19 @@ const I_OPEN = /^\(?I(?:'(?:ve|m|ll|d))?(?=[\s,])/
 const I_JOIN = /,\s+(?:and|but|so)\s+I(?:'(?:ve|m|ll|d))?(?=\s)/
 const CLAUSE_WORD = /^\s*(?:because|since|so|but|which|who|with|as|if|when|where|while|then|instead|whatever|including|such)\b/i
 const wordCount = (x) => x.trim().split(/\s+/).filter(Boolean).length
+
+// Numbers (guideline, Canadian Press). A lone 1 to 9 before a counted noun, with
+// at most one lower-case word between ("2 patent filings"). An allowlist of
+// nouns keeps false hits low: units, money and dates never match. Not read: a
+// digit that is part of a longer token (10, 1.3, $5, 3:1, 5-year), one after
+// "page", "step" and the like or a month, the second half of "3 of the 12 pages",
+// a range ("3 to 12 pages") and an age ("3 years old").
+const COUNTED =
+  'sentences?|paragraphs?|words?|pages?|years?|months?|weeks?|days?|clients?|customers?|people|persons?|designers?|developers?|reports?|patents?|filings?|products?|projects?|sites?|apps?|teams?|brands?|companies|company|questions?|queries|query|items?|cards?|buttons?|links?|screens?|steps?|rules?|checks?|causes?|changes?|reasons?|options?|kinds?|lines?|commas?|warnings?|performances?|releases?|tracks?|albums?|locales?|analyses|analysis|findings?'
+const LONE_DIGIT = new RegExp(
+  `(?<![\\w.,$€£#/:+\\-–])(?<!\\d\\sof\\s(?:the\\s)?)(?<!\\b(?:page|step|level|rule|version|v|line|row|chapter|section|figure|table|tier|phase|part|no\\.|age|aged|grade|january|february|march|april|may|june|july|august|september|october|november|december)\\s)[1-9]\\s+(?:(?!(?:of|in|to|or|and|per|px|ms|january|february|march|april|may|june|july|august|september|october|november|december)\\s)[a-z][a-z-]*\\s+)?(?:${COUNTED})(?![\\w-])(?!\\s+old\\b)`,
+  'gi',
+)
 
 /** Commas in one sentence that are neither list commas nor inside parentheses or numbers. */
 export function nonListCommas(sentence) {
@@ -306,6 +325,10 @@ export function checkString(raw, kind, options = {}) {
       const c = nonListCommas(p)
       if (c >= 2) hits.push({ rule: 'commas', text: `${c} commas outside a list: ${p.slice(0, 120)}` })
     }
+  }
+  if ((kind === 'text' || kind === 'summary') && wordCount(open) >= 4) {
+    LONE_DIGIT.lastIndex = 0
+    for (const m of open.matchAll(LONE_DIGIT)) hits.push({ rule: 'numbers', text: m[0] })
   }
   for (const hit of hits) if (WARN_RULES.has(hit.rule)) hit.level = 'warn'
   if (kind === 'label') {
@@ -746,9 +769,9 @@ export function markdownStrings(src) {
       .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, '$1')
       .replace(/\s+/g, ' ')
       .trim()
-  const push = (line, raw, kind) => {
+  const push = (line, raw, kind, table = false) => {
     const text = inline(raw)
-    if (/[A-Za-z]{2}/.test(text)) out.push({ where: `L${line}`, text, kind })
+    if (/[A-Za-z]{2}/.test(text)) out.push({ where: `L${line}`, text, kind, ...(table ? { table } : {}) })
   }
   let i = 0
   if (/^---\s*$/.test(lines[0] ?? '')) {
@@ -813,10 +836,10 @@ export function markdownStrings(src) {
       }
       push(n, text, 'text')
     } else if (l.includes('|') && TABLE_SEP.test(lines[i + 1] ?? '') && lines[i + 1].includes('-')) {
-      for (const c of cells(l)) push(n, c, 'text')
+      for (const c of cells(l)) push(n, c, 'text', true)
       i += 2
       while (i < lines.length && !blank(lines[i]) && lines[i].includes('|')) {
-        for (const c of cells(lines[i])) push(i + 1, c, 'text')
+        for (const c of cells(lines[i])) push(i + 1, c, 'text', true)
         i++
       }
     } else if (/^\s{0,3}(?:=+|-+)\s*$/.test(lines[i + 1] ?? '') && !blank(lines[i + 1])) {
@@ -875,6 +898,7 @@ export function checkFile(rel, src, options = {}) {
   }
   for (const s of strings) {
     for (const hit of checkString(s.text, s.kind, options)) {
+      if (s.table && hit.rule === 'numbers') continue // tables keep digits
       if (hit.rationed) {
         const k = hit.text.toLowerCase().replace(/\s+/g, ' ')
         const seen = (rationed.get(k) ?? 0) + 1
