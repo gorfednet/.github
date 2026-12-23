@@ -645,6 +645,7 @@ async function reviewGate(ctx, repo, pr, sha, { headSince, memo, draft = false, 
   const script = await gate(ctx, ctx.config.scripts.reviewStatus, ['--pr', String(pr.number), '--repo', repo.slug, ...(cloneDir(ctx, repo) ? ['--clone', cloneDir(ctx, repo)] : [])], {}, memo)
   const status = parseReviewStatus(script, pr.number)
   if (seen) seen.reviewStatus = status
+  if (seen) seen.baseMerges = baseMergesFrom(script.stdout)
   // For the board only (lib/board.mjs): review-status's own verdict on this head.
   if (seen) seen.review = status.state
   if (status.state === 'undetermined') {
@@ -842,32 +843,75 @@ const isVerdictComment = (c) => c?.user?.login === 'github-actions[bot]'
 const cantMergePast = (h, strict) => h.worst.blocking || (strict && h.worst.findings)
 
 /**
- * Rule 1.350's 3-head stop, read from the pull request's comments (plan row 1.373). Pure: no GitHub reads.
+ * The reviewed heads review-status names as clean merges of the base on top of the head reviewed before them (its second line,
+ * `  base-merges: <sha> <sha>` or `  base-merges: none`; plan row 1.662). It alone judges a merge. Null when it judged none: no
+ * line (an older script, no usable clone), a line this can't read whole, or more than one.
+ */
+export function baseMergesFrom(stdout) {
+  const lines = String(stdout ?? '').split('\n').filter((l) => l.includes('base-merges:'))
+  const m = lines.length === 1 ? /^ {2}base-merges: (none|[0-9a-f]{40}(?: [0-9a-f]{40})*)$/.exec(lines[0]) : null
+  return m && new Set(m[1] === 'none' ? [] : m[1].split(' '))
+}
+
+/**
+ * Rule 1.350's 3-head stop, read from the pull request's comments (plan row 1.373). Pure: no GitHub or git reads.
  *
  * A count runs from the pull request's opening, and again from each fresh-session line posted while the count before it was
  * stopped (a line posted earlier is ignored). Its heads are the distinct heads whose FIRST verdict ever lands in it, in order,
- * so a forced re-review of an older head after the line doesn't start a new count. H3 is the count's third head.
+ * so a forced re-review of an older head after the line doesn't start a new count.
  *
- *   current count      | current head | H3 (worst verdict)       | state
- *   -------------------|--------------|--------------------------|--------------------------------------------
- *   1 or 2 heads       | any          | n/a                      | null
- *   0 heads, after a line | any       | n/a                      | 'waiting' (no fresh head reviewed yet)
- *   0 heads, no line   | any          | n/a                      | null
- *   3 or more heads    | H3           | any                      | 'atThird' (the caller reads this head's gate)
- *   3 or more heads    | not H3       | can't merge past         | 'stopped'
- *   3 or more heads    | not H3       | can merge past           | null
+ * What a reviewed head adds to its count (plan row 1.662; `baseMerges` is baseMergesFrom's set, null when nobody judged them):
  *
- * Returns `{ state, third, heads, distinct }`: `heads` in the current count, `distinct` heads ever reviewed.
+ *   the reviewed head                              | counts | its verdict
+ *   -----------------------------------------------|--------|-------------------------------------------------------
+ *   new work, a hand-resolved merge, can't be told | yes    | is its round's
+ *   clean base merge, first head of its count      | yes    | is its round's (a fresh session may push only that)
+ *   clean base merge, any other: blocking          | no     | goes to the round under it, and its own gate holds it
+ *   clean base merge, any other: clean or Low      | no     | its own gate only
+ *
+ * A round is a counted head and the base merges on top of it. R3 is the count's third round. It can't be merged past when its
+ * counted head can't, or when a merge in it had a blocking finding.
+ *
+ *   rounds in the count   | current head         | R3                                | state
+ *   ----------------------|----------------------|-----------------------------------|----------------------------------
+ *   1 or 2                | any                  | n/a                               | null (its own gate still holds it)
+ *   0, after a line       | any                  | n/a                               | 'waiting' (no fresh head reviewed yet)
+ *   0, no line            | any                  | n/a                               | null
+ *   3 or more             | R3's counted head    | no merge in it had a blocking one | 'atThird' (the caller reads its gate)
+ *   3 or more             | R3's counted head    | a merge in it had a blocking one  | 'stopped'
+ *   3 or more             | any other            | can't be merged past              | 'stopped'
+ *   3 or more             | any other            | can be merged past                | null
+ *
+ * With `baseMerges` null every head counts. That isn't always the stricter count (a clean merge can be the third head), so
+ * `unsure` says when leaving merges out could stop what this count doesn't: a head from the third ever reviewed on can't be merged
+ * past. It looks across fresh-session lines, because which of them count depends on the merges too.
+ *
+ * Returns `{ state, third, heads, merges, distinct, unsure }`: `heads` counted and `merges` not counted in the current count,
+ * `distinct` heads ever reviewed. `third.worst` is R3's.
  */
-export function threeHeadStop(comments, sha, allowedAuthors, { strict = false } = {}) {
+export function threeHeadStop(comments, sha, allowedAuthors, { strict = false, baseMerges = null } = {}) {
   const at = (c) => String(c?.created_at ?? '')
   const list = [...(Array.isArray(comments) ? comments : [])].sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0))
+  // A count is every head first reviewed in it, in order, each with its own worst verdict.
   const epochs = [[]]
-  const seenHeads = new Set()
+  // Every head ever reviewed, in order, with its worst verdict over all its reviews.
+  const everyHead = new Map()
+  const roundsOf = (epoch) => {
+    const rounds = []
+    for (const h of epoch) {
+      if (rounds.length > 0 && baseMerges?.has(h.head)) rounds[rounds.length - 1].merges.push(h)
+      else rounds.push({ head: h.head, own: h.worst, merges: [] })
+    }
+    return rounds.map((r) => {
+      const mergeBlocking = r.merges.some((h) => h.worst.blocking)
+      return { head: r.head, mergeBlocking, worst: { findings: r.own.findings || mergeBlocking, blocking: r.own.blocking || mergeBlocking } }
+    })
+  }
   for (const c of list) {
     const epoch = epochs[epochs.length - 1]
     if (isFreshSessionLine(c, allowedAuthors)) {
-      if (epoch.length >= 3 && cantMergePast(epoch[2], strict)) epochs.push([])
+      const third = roundsOf(epoch)[2]
+      if (third && cantMergePast(third, strict)) epochs.push([])
       continue
     }
     if (!isVerdictComment(c)) continue
@@ -877,8 +921,9 @@ export function threeHeadStop(comments, sha, allowedAuthors, { strict = false } 
     // or missing. A clean verdict is never blocking, token or not.
     const findings = Number(m[2]) > 0
     const blocking = findings && (m[3] === undefined || Number(m[3]) > 0)
-    if (!seenHeads.has(m[1])) {
-      seenHeads.add(m[1])
+    const ever = everyHead.get(m[1])
+    everyHead.set(m[1], { worst: { findings: findings || Boolean(ever?.worst.findings), blocking: blocking || Boolean(ever?.worst.blocking) } })
+    if (!ever) {
       epoch.push({ head: m[1], worst: { findings, blocking } })
       continue
     }
@@ -890,10 +935,13 @@ export function threeHeadStop(comments, sha, allowedAuthors, { strict = false } 
     }
   }
   const cur = epochs[epochs.length - 1]
-  const base = { heads: cur.length, distinct: seenHeads.size, third: cur[2] ?? null }
-  if (cur.length < 3) return { ...base, state: cur.length === 0 && epochs.length > 1 ? 'waiting' : null }
-  if (cur[2].head === sha) return { ...base, state: 'atThird' }
-  return { ...base, state: cantMergePast(cur[2], strict) ? 'stopped' : null }
+  const rounds = roundsOf(cur)
+  const third = rounds[2] ?? null
+  const unsure = baseMerges === null && [...everyHead.values()].slice(2).some((h) => cantMergePast(h, strict))
+  const base = { heads: rounds.length, merges: cur.length - rounds.length, distinct: everyHead.size, third, unsure }
+  if (!third) return { ...base, state: cur.length === 0 && epochs.length > 1 ? 'waiting' : null }
+  if (third.head === sha && !third.mergeBlocking) return { ...base, state: 'atThird' }
+  return { ...base, state: cantMergePast(third, strict) ? 'stopped' : null }
 }
 
 /** How many distinct heads review-status says were reviewed, or null when its line doesn't tell (then the comments are read). */
@@ -911,17 +959,18 @@ const stopBlock = (sha, found, why) => ({
   key: 'three-head-stop',
   kind: 'fail',
   noStall: true, // a push can't lift it: Desk's design read and a fresh session do
-  reason: `3-head stop (rule 1.350): ${why} This pull request is held, and no label lifts it. Its session writes the \`## Next\` line \`Stopped: 3-head\` and ends. Desk runs one Opus or Fable design read of the whole diff, writes a fresh brief by hand, starts the fresh session and comments \`${FRESH_SESSION_LINE}\` here as the whole comment. Heads count again from the first head reviewed after that comment. Nobody waives it. (Head ${sha.slice(0, 7)}, ${found.heads} head(s) reviewed in this count.)`,
+  reason: `3-head stop (rule 1.350): ${why} This pull request is held, and no label lifts it. Its session writes the \`## Next\` line \`Stopped: 3-head\` and ends. Desk runs one Opus or Fable design read of the whole diff, writes a fresh brief by hand, starts the fresh session and comments \`${FRESH_SESSION_LINE}\` here as the whole comment. Heads count again from the first head reviewed after that comment. Nobody waives it. (Head ${sha.slice(0, 7)}, ${found.heads} head(s) counted${found.merges > 0 ? `, ${found.merges} clean merge(s) of the base not counted` : ''}.)`,
 })
 
 /**
  * Gate (d), with rule 1.350's 3-head stop over it (plan row 1.373; ops 446 reached 14 heads and 449 13 while "no round 4" was
  * written and waived). A pull request whose third reviewed head still has a finding it can't merge past (cantMergePast, or the
  * Low-strict gate refusing it for anything but an unanswered Markdown Low a reply lifts) is held, and so is every later head of
- * the same count, until a head reviewed after Desk's fresh-session line. See threeHeadStop for the table.
+ * the same count, until a head reviewed after Desk's fresh-session line. A clean merge of the base doesn't count as a head
+ * (plan row 1.662). See threeHeadStop for the tables.
  */
 export async function evaluateReview(ctx, repo, pr, sha, opts) {
-  const inner = { review: null, reviewStatus: null }
+  const inner = { review: null, reviewStatus: null, baseMerges: null }
   const result = await reviewGate(ctx, repo, pr, sha, { ...opts, seen: inner })
   if (opts.seen) opts.seen.review = inner.review
   const status = inner.reviewStatus
@@ -930,7 +979,9 @@ export async function evaluateReview(ctx, repo, pr, sha, opts) {
   const known = headsReviewedFrom(status)
   if (known !== null && known < 3) return result
   const comments = await ctx.github.listIssueComments(repo.slug, pr.number)
-  let found = threeHeadStop(comments, sha, ctx.config.allowedAuthors)
+  const { baseMerges } = inner
+  // `distinct` is every head reviewed, base merges too, as review-status's round is; only `heads` leaves them out.
+  let found = threeHeadStop(comments, sha, ctx.config.allowedAuthors, { baseMerges })
   // review-status counted 3 or more heads but the comments show fewer: the two readers of the verdict line disagree. Fail closed.
   if (known !== null && found.distinct < known) {
     return { blocks: [{ key: 'three-head-undetermined', kind: 'wait', reason: `review-status counts ${known} reviewed heads but the verdict comments show ${found.distinct}; the 3-head stop can't be read` }] }
@@ -943,14 +994,14 @@ export async function evaluateReview(ctx, repo, pr, sha, opts) {
   let threads = null
   const reviewerThreads = async () => (threads ??= (await ctx.github.listReviewThreads(repo.slug, pr.number)).filter((t) => isReviewerUser(t.author)))
   const strict = opts.requireClean || Boolean(opts.controlPlane && (await reviewerThreads()).some((t) => !opensWithLow(t.body)) && (await opts.controlPlane()))
-  if (strict) found = threeHeadStop(comments, sha, ctx.config.allowedAuthors, { strict })
+  if (strict) found = threeHeadStop(comments, sha, ctx.config.allowedAuthors, { strict, baseMerges })
   if (found.state === 'waiting') {
     // A draft's unreviewed head keeps the bot's `claude review` request: that review is what releases the hold.
     if (status.state === 'not-run' && result.blocks.some((b) => b.kind === 'request')) return result
     return { blocks: [stopBlock(sha, found, 'the count before the fresh-session comment was stopped, and no head has been reviewed since it.')] }
   }
   if (found.state === 'stopped') {
-    return { blocks: [stopBlock(sha, found, `the third reviewed head (${found.third.head.slice(0, 7)}) had a finding it couldn't merge past (a review of it ${found.third.worst.blocking ? 'had a blocking finding' : 'had findings, and this pull request is Low-strict'}), and a later head doesn't restart the count.`)] }
+    return { blocks: [stopBlock(sha, found, `the third counted head (${found.third.head.slice(0, 7)}) had a finding it couldn't merge past (a review of it, or of a clean merge of the base on top of it, ${found.third.worst.blocking ? 'had a blocking finding' : 'had findings, and this pull request is Low-strict'}), and a later head doesn't restart the count.`)] }
   }
   if (found.state === 'atThird') {
     const blocking = found.third.worst.blocking
@@ -962,8 +1013,14 @@ export async function evaluateReview(ctx, repo, pr, sha, opts) {
       if (onHead.length > 0 && onHead.every((t) => opensWithLow(t.body) && isProsePath(t.path))) strictRefusal = false
     }
     if (blocking || strictRefusal) {
-      return { blocks: [stopBlock(sha, found, `the third reviewed head still has a finding it can't merge past (${[blocking && 'a review of it had a blocking finding', strictRefusal && 'the Low-strict gate refuses it'].filter(Boolean).join('; ')}).`)] }
+      return { blocks: [stopBlock(sha, found, `the third counted head still has a finding it can't merge past (${[blocking && 'a review of it had a blocking finding', strictRefusal && 'the Low-strict gate refuses it'].filter(Boolean).join('; ')}).`)] }
     }
+  }
+  // A clone was there to judge the merges in, and nobody did: every head counts, and where leaving the merges out could stop
+  // this pull request instead, one whose own gate passes waits. Without this a clone that goes missing would lift a stop. A row with no clone
+  // configured never judges them, so there every head counts and nothing waits.
+  if (found.unsure && result.blocks.length === 0 && cloneDir(ctx, repo)) {
+    return { blocks: [{ key: 'three-head-undetermined', kind: 'wait', reason: "review-status did not judge which reviewed heads only merge the base (is the repository's clone usable?), and the 3-head stop depends on it" }] }
   }
   return result
 }

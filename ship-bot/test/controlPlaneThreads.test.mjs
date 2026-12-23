@@ -14,6 +14,11 @@ const answered = (body) => ({
   body,
   comments: [{ author: 'github-actions', createdAt: '2026-10-09T10:00:00Z' }, { author: 'gorfednet', createdAt: '2026-10-09T10:30:00Z' }],
 })
+/** With a clone and 3 or more reviewed heads (pastCapVerdicts), review-status ends its verdict with the merges it judged (row 1.662). */
+const judged = (handle) => (cmd) => {
+  const r = handle(cmd)
+  return r && { ...r, stdout: `${r.stdout}  base-merges: none\n` }
+}
 const run = async (files, body, { resolved = false, handle = findings, onHead = false, commit = null, slug } = {}) => {
   const thread = answered(body)
   if (onHead) thread.comments[0].commit = HEAD
@@ -21,7 +26,7 @@ const run = async (files, body, { resolved = false, handle = findings, onHead = 
   // A head in another repository is a fork and never merges, so the pull's head follows the slug.
   const pulls = slug ? { pulls: [makePr({ head: { sha: HEAD, repo: { full_name: slug } } })] } : {}
   const gh = new FakeGitHub({ threads: [{ ...thread, isResolved: resolved }], files, comments: pastCapVerdicts(), ...pulls })
-  const s = scenario({ repos: [repoEntry({ ...(slug ? { slug } : {}), claudeReview: true, mode: 'merge-only', reason: 'r', envFiles: undefined, setup: undefined, deploy: undefined })].map(({ envFiles, setup, deploy, ...r }) => r), github: gh, runner: makeRunner({ handle }) })
+  const s = scenario({ repos: [repoEntry({ ...(slug ? { slug } : {}), claudeReview: true, mode: 'merge-only', reason: 'r', envFiles: undefined, setup: undefined, deploy: undefined })].map(({ envFiles, setup, deploy, ...r }) => r), github: gh, runner: makeRunner({ handle: judged(handle) }) })
   await s.run()
   return { gh, s }
 }
@@ -157,7 +162,7 @@ describe('a Low on a Markdown file is answered in its thread on a Low-strict con
   const ops = async (threads, handle = oneFinding) => {
     const gh = new FakeGitHub({ threads, files: ['scripts/lib/x.mjs', 'README.md'], comments: pastCapVerdicts(), pulls: [makePr({ head: { sha: HEAD, repo: { full_name: 'gorfednet/ops' } } })] })
     const { envFiles, setup, deploy, ...row } = repoEntry({ slug: 'gorfednet/ops', dir: 'ops', claudeReview: true, mode: 'merge-only', reason: 'r' })
-    const s = scenario({ repos: [row], github: gh, runner: makeRunner({ handle }) })
+    const s = scenario({ repos: [row], github: gh, runner: makeRunner({ handle: judged(handle) }) })
     await s.run()
     return { gh, s, merged: merges(gh).length }
   }

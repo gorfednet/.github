@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after, describe, it } from 'node:test'
+import { after, before, describe, it } from 'node:test'
+import { baseMergesFrom } from '../ship-bot/lib/gates.mjs'
 import { onlyCleanMergesOfMain } from '../scripts/lib/mergeOfMain.mjs'
 import { REVIEW_BOT_LOGIN, claudeReviewVerdict } from '../scripts/lib/reviewVerdict.mjs'
 
@@ -179,5 +180,127 @@ describe('review-status.mjs --clone', () => {
     const after3 = status(code, ['--clone', dir])
     assert.equal(after3.code, 1)
     assert.match(after3.out, /not-run/)
+  })
+})
+
+describe('review-status.mjs names the reviewed heads that only merge the base (plan row 1.662)', () => {
+  /** Runs the real script on a pull request whose reviewed heads are `heads`, in order; ship-bot's reader reads its output. */
+  const named = (heads, { head = heads.at(-1), clone = dir, base = 'main', findings = 1, path = '' } = {}) => {
+    const bin = mkdtempSync(join(tmpdir(), 'mom-gh-'))
+    after(() => rmSync(bin, { recursive: true, force: true }))
+    git(['update-ref', 'refs/pull/9/head', head])
+    const body = [heads.map((h, i) => ({ body: `<!-- claude-review head=${h} findings=${findings} -->`, user: { login: REVIEW_BOT_LOGIN }, created_at: `2026-12-23T10:0${i}:00Z` }))]
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$*" >> "${bin}/calls"\ncase "$*" in\n  *base.ref*) echo ${base} ;;\n  *branches/*) echo ${git(['rev-parse', base === 'main' ? 'refs/remotes/origin/main' : base]).trim()} ;;\n  *pulls/*) echo ${head} ;;\n  *comments*) cat <<'EOF'\n${JSON.stringify(body)}\nEOF\n ;;\nesac\n`, { mode: 0o755 })
+    let code = 0
+    let out
+    try {
+      out = execFileSync('node', ['scripts/review-status.mjs', '--pr', '9', '--repo', 'o/r', ...(clone ? ['--clone', clone] : [])], { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, PATH: `${bin}:${path}${process.env.PATH}` } })
+    } catch (e) {
+      code = e.status
+      out = String(e.stdout)
+    }
+    return { code, out, merges: [...(baseMergesFrom(out) ?? [])], judged: baseMergesFrom(out) !== null, calls: readFileSync(join(bin, 'calls'), 'utf8').trim().split('\n').length }
+  }
+  const at = (rev = 'HEAD') => git(['rev-parse', rev]).trim()
+  const moveMain = (file) => {
+    git(['checkout', '-q', 'main'])
+    commit(file, `${file}\n`, `main adds ${file}`)
+    git(['update-ref', 'refs/remotes/origin/main', 'main'])
+    git(['checkout', '-q', 'heads'])
+  }
+  const mergeMain = () => { git(['merge', '-q', '--no-edit', 'refs/remotes/origin/main']); return at() }
+  let n1, m1, m2, n2
+  before(() => {
+    git(['checkout', '-q', '-b', 'heads', 'refs/remotes/origin/main'])
+    n1 = commit('new.txt', 'n1\n', 'n1')
+    moveMain('later1.txt')
+    m1 = mergeMain()
+    moveMain('later2.txt')
+    m2 = mergeMain()
+    n2 = commit('new.txt', 'n2\n', 'n2')
+  })
+  it('new work, merge, merge, new work: names both merges and neither head of new work', () => {
+    const r = named([n1, m1, m2, n2])
+    assert.equal(r.code, 1)
+    assert.deepEqual(r.merges, [m1, m2])
+    assert.match(r.out, /^#9 {2}findings {2}Claude reviewed .*\(round 4 of 4\)/)
+  })
+  it('names them on a clean and on an unreviewed head too', () => {
+    assert.deepEqual(named([n1, m1, m2, n2], { findings: 0 }).merges, [m1, m2])
+    const next = commit('new.txt', 'n3\n', 'n3')
+    const r = named([n1, m1, m2], { head: next })
+    assert.match(r.out, /not-run/)
+    assert.deepEqual(r.merges, [m1, m2])
+    // Clean heads under an unreviewed one: the merge check and this one share a single read of the base.
+    assert.equal(named([n1, m1, m2], { head: next, findings: 0 }).calls, 4)
+    git(['reset', '-q', '--hard', n2])
+  })
+  it('a merge with one extra edited line is not named', () => {
+    moveMain('later3.txt')
+    git(['merge', '-q', '--no-commit', '--no-ff', 'refs/remotes/origin/main'])
+    writeFileSync(join(dir, 'later3.txt'), 'later3.txt\nextra\n')
+    git(['add', 'later3.txt'])
+    git(['commit', '-q', '-m', 'merge main (with an edit)'])
+    assert.deepEqual(named([n1, m1, n2, at()]).merges, [m1])
+    git(['reset', '-q', '--hard', n2])
+  })
+  it("a merge of a branch that isn't the base is not named, and is once that branch is the base", () => {
+    git(['checkout', '-q', '-b', 'other-base', n2])
+    commit('side2.txt', 's\n', 'side work')
+    git(['checkout', '-q', 'heads'])
+    git(['merge', '-q', '--no-ff', '--no-edit', 'other-base'])
+    const side = at()
+    assert.deepEqual(named([n1, m1, n2, side]).merges, [m1])
+    assert.deepEqual(named([n1, m1, n2, side], { base: 'other-base' }).merges.includes(side), true)
+    git(['reset', '-q', '--hard', n2])
+  })
+  it('new work under a merge is not named: the merge is judged from the head reviewed before it', () => {
+    commit('new.txt', 'unreviewed\n', 'unreviewed work')
+    moveMain('later4.txt')
+    assert.deepEqual(named([n1, m1, n2, mergeMain()]).merges, [m1])
+    git(['reset', '-q', '--hard', n2])
+  })
+  it('a base merge with a hand-resolved conflict is judged and not named', () => {
+    git(['checkout', '-q', 'main'])
+    commit('new.txt', 'from main\n', 'main adds new.txt too')
+    git(['update-ref', 'refs/remotes/origin/main', 'main'])
+    git(['checkout', '-q', 'heads'])
+    try { mergeMain() } catch { /* conflict */ }
+    git(['checkout', '--ours', 'new.txt'])
+    git(['add', 'new.txt'])
+    git(['commit', '-q', '--no-edit'])
+    const r = named([n1, m1, n2, at()])
+    assert.deepEqual([r.code, r.judged, r.merges], [1, true, [m1]])
+    git(['reset', '-q', '--hard', n2])
+  })
+  it('no clone, or one that cannot be used, names none', () => {
+    assert.equal(named([n1, m1, m2, n2], { clone: null }).judged, false)
+    const r = named([n1, m1, m2, n2], { clone: join(dir, 'nowhere') })
+    assert.deepEqual([r.code, r.judged], [1, false])
+    const none = named([b1, n1, n2])
+    assert.deepEqual([none.judged, none.merges], [true, []], 'judged, and none found')
+  })
+  it('a clone whose fetch fails, or a git that dies while judging, is exit 2 even when the head has a clean verdict', () => {
+    const lost = mkdtempSync(join(tmpdir(), 'mom-lost-'))
+    after(() => rmSync(lost, { recursive: true, force: true }))
+    execFileSync('git', ['-C', lost, 'init', '-q'])
+    execFileSync('git', ['-C', lost, 'remote', 'add', 'origin', join(lost, 'nowhere')])
+    assert.equal(named([n1, m1, m2], { clone: lost, findings: 0 }).code, 2)
+    const bin = mkdtempSync(join(tmpdir(), 'mom-git-'))
+    after(() => rmSync(bin, { recursive: true, force: true }))
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    for (const fault of ['kill -9 $$', 'exit 128']) {
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *merge-tree*) ${fault} ;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 })
+      assert.equal(named([n1, m1, m2], { findings: 0, path: `${bin}:` }).code, 2, fault)
+    }
+  })
+  it('a reviewed head the clone lacks is not named, nor is the merge after it', () => {
+    assert.deepEqual(named([n1, 'f'.repeat(40), m2, n2]).merges, [])
+  })
+  it('under 3 reviewed heads it reads nothing more from GitHub, clone or not', () => {
+    const two = named([n1, m1])
+    assert.deepEqual([two.merges.length, two.calls], [0, 2])
+    assert.equal(named([n1, m1], { clone: null }).calls, 2)
+    assert.equal(named([n1, m1, m2]).calls, 4, 'the base ref and its tip, once')
   })
 })
