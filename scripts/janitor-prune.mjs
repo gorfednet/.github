@@ -32,7 +32,7 @@
  *     just cut a branch from main is never taken for a merged one
  *   - its reflog holds no commit that is on no branch or tag (removing the worktree deletes the reflog, the
  *     only thing that still names such a commit)
- * Every git command runs from the repository's main checkout, never from a worktree this run may remove.
+ * Every git command that changes the repository runs from its main checkout, never from a worktree this run may remove.
  * Then `git worktree remove` (no --force: git itself refuses a dirty tree), `git branch -d`
  * (git itself refuses an unmerged branch), and the origin branch is deleted only when
  * it is also an ancestor of origin/<default> and no open pull request has it as its head or its base
@@ -164,8 +164,9 @@ function lastTouched(path) {
     for (const f of ['HEAD', 'index']) bump(join(gitdir.out, f))
     try {
       newest = Math.max(newest, reflogTime(join(gitdir.out, 'logs', 'HEAD')))
-    } catch {
-      /* no reflog */
+    } catch (error) {
+      // No reflog is fine. One that is there and can't be read could name commits, and git would say it has none.
+      if (error.code !== 'ENOENT') return 0
     }
   }
   try {
@@ -189,7 +190,8 @@ export function ignoredLocal(path) {
 /**
  * Commits only this worktree's reflogs still name: `{ commits }`, or `{ error }` when they can't be read. Removing the
  * worktree deletes its HEAD reflog, and deleting its branch deletes that one, so git would later drop these commits.
- * Refs that belong to the worktree itself go with it, so they don't count as naming a commit.
+ * Refs that belong to the worktree itself (`refs/worktree/`, a bisect, a rebase) go with it too: they don't count as
+ * naming a commit, and their own commits are looked at like a reflog's.
  */
 function reflogOnly(wt) {
   const logged = new Set()
@@ -198,6 +200,9 @@ function reflogOnly(wt) {
     if (!log.ok) return { error: log.out.split('\n')[0] }
     for (const sha of log.out.split('\n').filter(Boolean)) logged.add(sha)
   }
+  const own = tryGit(wt.path, 'for-each-ref', '--format=%(objectname)', 'refs/worktree', 'refs/bisect', 'refs/rewritten')
+  if (!own.ok) return { error: own.out.split('\n')[0] }
+  for (const sha of own.out.split('\n').filter(Boolean)) logged.add(sha)
   if (logged.size === 0) return { commits: [] }
   const only = tryGit(wt.path, 'rev-list', ...logged, '--not', '--exclude=refs/worktree/*', '--exclude=refs/bisect/*', '--exclude=refs/rewritten/*', '--all')
   return only.ok ? { commits: only.out.split('\n').filter(Boolean) } : { error: only.out.split('\n')[0] }
@@ -246,7 +251,7 @@ export function judge(wt, { mainRef, keep, live = NOTHING_LIVE, idleMs, now }) {
 }
 
 const NOTHING_LIVE = Object.freeze({ folders: new Map(), named: new Map(), desk: null })
-const isClaude = (argv) => Array.isArray(argv) && argv.some((a) => basename(String(a)) === 'claude')
+const isClaude = (argv) => basename(String(argv?.[0] ?? '')) === 'claude'
 
 function alive(pid) {
   try {
@@ -272,7 +277,8 @@ function* strings(value) {
  * folders it worked from, and the words of its tool calls. A worktree whose folder name is among those words is kept.
  * That keeps some worktrees a session only mentioned. The other error would delete one it is using.
  *
- * Throws when any source can't be read, and when a Herdr terminal runs Claude but its session can't be found.
+ * Throws when any source can't be read, when a Herdr terminal runs Claude but its session can't be found, and when no
+ * running session has a transcript.
  */
 export function readLive({ home = homedir() } = {}) {
   const folders = new Map()
@@ -297,7 +303,7 @@ export function readLive({ home = homedir() } = {}) {
     if (!jobs || typeof jobs !== 'object' || Array.isArray(jobs)) throw new Error('no jobs object')
     for (const [id, job] of Object.entries(jobs)) {
       // A finished job's folder is judged like any other. A parked one waits for a person, and so may one with no flag at all.
-      if ((job.done || job.retired) && !job.parked && !job.live && !job.running) continue
+      if ((job.done || job.retired || job.lastResult === 'retired') && !job.parked && !job.live && !job.running) continue
       for (const path of [job.wt, job.cwd]) if (typeof path === 'string' && path) use(path, `${job.parked ? 'parked' : 'unfinished'} Herdr job ${id}`)
     }
   })
@@ -320,11 +326,13 @@ export function readLive({ home = homedir() } = {}) {
     const { terminals } = JSON.parse(exec('hc', 'ls', '--json'))
     if (!Array.isArray(terminals)) throw new Error('no terminals array')
     for (const t of terminals) {
-      if (typeof t.address !== 'string' || typeof t.cwd !== 'string') throw new Error('a terminal has no address or folder')
+      if (typeof t.address !== 'string') throw new Error('a terminal has no address')
       // machine/terminal: another host's, whose folders are not on this Mac.
       if (t.address.includes('/')) continue
+      if (typeof t.cwd !== 'string' || typeof t.state !== 'string') throw new Error(`terminal ${t.address} has no folder or state`)
       const by = `Herdr session ${t.name ?? t.address}`
       use(t.cwd, by)
+      if (t.state !== 'live') continue
       let one
       try {
         one = JSON.parse(exec('hc', 'get', t.address, '--json'))
@@ -342,9 +350,12 @@ export function readLive({ home = homedir() } = {}) {
   source('Claude transcripts (~/.claude/projects)', () => {
     const projects = join(home, '.claude', 'projects')
     const dirs = readdirSync(projects)
+    let read = 0
     for (const { id, by } of sessions.values()) {
       const files = dirs.map((d) => join(projects, d, `${id}.jsonl`)).filter((f) => existsSync(f))
-      if (files.length === 0) throw new Error(`no transcript for ${by}`)
+      // A session nobody has written to yet has none, and has called no tool: its own folder is held above.
+      if (files.length === 0) continue
+      read++
       for (const d of dirs) {
         const sub = join(projects, d, id, 'subagents')
         if (existsSync(sub)) for (const f of readdirSync(sub, { recursive: true })) if (f.endsWith('.jsonl')) files.push(join(sub, f))
@@ -356,17 +367,22 @@ export function readLive({ home = homedir() } = {}) {
           if (!line.includes('"tool_use"')) continue
           let texts
           try {
-            const content = JSON.parse(line).message?.content
+            const entry = JSON.parse(line)
+            const content = entry.message?.content
             texts = Array.isArray(content) ? content.filter((c) => c?.type === 'tool_use').flatMap((c) => [...strings(c.input)]) : []
+            // A call kept in another place: take every word of the line rather than miss it.
+            if (texts.length === 0) texts = [...strings(entry)]
           } catch {
-            // A line still being written: take every word of it.
-            texts = [line]
+            // A line still being written: the same, with its escapes read as spaces so they don't join two words.
+            texts = [line.replace(/\\[nrt]/g, ' ')]
           }
           for (const text of texts) for (const w of words(text)) if (!named.has(w)) named.set(w, by)
         }
       }
       for (const cwd of seen) use(JSON.parse(cwd), by)
     }
+    // One session may have no transcript. When none has, they are kept somewhere else now.
+    if (sessions.size > 0 && read === 0) throw new Error('no transcript for any running session')
   })
 
   source('process folders (lsof)', () => {
@@ -378,10 +394,15 @@ export function readLive({ home = homedir() } = {}) {
       out = error.status === 1 ? error.stdout : ''
       if (!out) throw error
     }
-    const paths = out.split('\n').filter((l) => l.startsWith('n')).map((l) => l.slice(1))
-    // This process has a folder too: a list without it is not the whole list.
-    if (!paths.some((p) => canonical(p) === canonical(process.cwd()))) throw new Error("this process's own folder is not in the list")
-    for (const path of paths) use(path, 'a running process')
+    // p<pid>, then n<folder>. This process has one too: a list without it is not the whole list.
+    const paths = new Map()
+    let pid = null
+    for (const l of out.split('\n')) {
+      if (l.startsWith('p')) pid = Number(l.slice(1))
+      else if (l.startsWith('n')) paths.set(pid, l.slice(1))
+    }
+    if (canonical(paths.get(process.pid) ?? '/') !== canonical(process.cwd())) throw new Error("this process's own folder is not in the list")
+    for (const path of paths.values()) use(path, 'a running process')
   })
 
   return { folders, named, desk }
@@ -390,7 +411,8 @@ export function readLive({ home = homedir() } = {}) {
 /** Absolute and symlink-free where the path exists, so /var and /private/var compare equal. */
 export function canonical(path) {
   try {
-    return realpathSync(path)
+    // .native also gives each folder its real letter case, which this Mac's disk ignores.
+    return realpathSync.native(path)
   } catch {
     return resolve(path)
   }
@@ -464,7 +486,8 @@ function defaultBranch(clone) {
   return head.ok ? head.out.replace(/^origin\//, '') : 'main'
 }
 
-export function run({ root, keep, live = NOTHING_LIVE, idleMs, apply, now = Date.now(), fetch = true, openBranches = openPullRequestBranches, log = (o) => console.log(JSON.stringify(o)) }) {
+export function run({ root, keep, live, idleMs, apply, now = Date.now(), fetch = true, openBranches = openPullRequestBranches, log = (o) => console.log(JSON.stringify(o)) }) {
+  if (apply && !live) throw new Error('a run that removes worktrees needs what readLive returned')
   const results = []
   const emit = (row) => {
     results.push(row)
@@ -813,7 +836,7 @@ if (isMain(import.meta.url) && process.argv.includes('--remote-sweep')) {
     live = readLive()
   } catch (error) {
     console.log(JSON.stringify({ verdict: 'abort', reason: error.message }))
-    console.log(JSON.stringify({ summary: { aborted: true, prune: 0, keep: 0, skip: 0, stop: 0, dirty: 0, failed: 0, desk: null, applied: process.argv.includes('--apply') } }))
+    console.log(JSON.stringify({ summary: { aborted: true, prune: 0, keep: 0, skip: 0, stop: 0, dirty: 0, failed: 0, applied: process.argv.includes('--apply') } }))
     process.exit(3)
   }
   const results = run({ root, keep, live, idleMs: hours * 3600000, apply: process.argv.includes('--apply') })

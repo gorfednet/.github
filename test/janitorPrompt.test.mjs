@@ -55,7 +55,7 @@ test("janitor step 5 says what an unread live source, a stopped repository and a
   const step = prompt.match(/\n5\. Worktrees\.[^\n]*/)[0];
   assert.match(step, /Exit 3 means a live source couldn't be read, so nothing was judged or removed/);
   assert.match(step, /a `stop` row/);
-  assert.match(step, /A `skip` row is a repository that wasn't judged/);
+  assert.match(step, /A `skip` row is a repository, or a folder that isn't a readable one, that wasn't judged/);
   assert.match(step, /`commits only in its reflog`[^\n]*never remove or rescue one yourself/);
 });
 
