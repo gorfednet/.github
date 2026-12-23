@@ -231,6 +231,8 @@ describe('review-status.mjs names the reviewed heads that only merge the base (p
     const r = named([n1, m1, m2], { head: next })
     assert.match(r.out, /not-run/)
     assert.deepEqual(r.merges, [m1, m2])
+    // Clean heads under an unreviewed one: the merge check and this one share a single read of the base.
+    assert.equal(named([n1, m1, m2], { head: next, findings: 0 }).calls, 4)
     git(['reset', '-q', '--hard', n2])
   })
   it('a merge with one extra edited line is not named', () => {
