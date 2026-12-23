@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-23T12:35:02.504Z",
-  "renderedAt": "2026-12-23T12:35:02.504Z",
+  "generatedAt": "2026-12-23T14:31:52.996Z",
+  "renderedAt": "2026-12-23T14:31:52.996Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 1,
@@ -195,6 +195,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 469,
+          "title": "docs: the fleet page says Desk runs on Opus (row 1.593, part)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "clean",
+          "headSha": "cd34cdaa1395cee6ce279b1f53335bc9e2b50ffa",
+          "ci": "pending",
+          "next": "Merge once the review and checks are clean",
+          "author": "gorfednet"
+        },
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
@@ -641,7 +653,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "c6f0bdfb8ad79e866751a428c987ea631b625464",
+      "mainSha": "3627c051d79fcb9d997e998127661a7b7a1ce7cb",
       "incidents7d": 8,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -856,7 +868,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 24
+        "unreleasedDays": 25
       },
       "alertsUnread": "alerts-off"
     },
@@ -944,8 +956,8 @@
     {
       "slug": "gorfednet/ops",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 8,
+      "mainRed": false,
+      "openPrCount": 9,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -1053,7 +1065,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 12
+        "ageDays": 13
       },
       {
         "slug": null,
@@ -1093,7 +1105,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 29
+        "ageDays": 30
       },
       {
         "slug": null,
@@ -1101,7 +1113,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 29
+        "ageDays": 30
       },
       {
         "slug": null,
@@ -1109,7 +1121,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 1
+        "ageDays": 2
       },
       {
         "slug": null,
@@ -1117,17 +1129,17 @@
         "title": null,
         "label": "worker-health",
         "problem": null,
-        "ageDays": 44
+        "ageDays": 45
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-23T12:35:02.504Z",
+    "measuredAt": "2026-12-23T14:31:52.996Z",
     "counts": {
       "pr": {
-        "total": 39,
-        "orphans": 8
+        "total": 42,
+        "orphans": 10
       },
       "session": null,
       "worktree": null,
@@ -1138,6 +1150,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#469",
+        "label": "docs: the fleet page says Desk runs on Opus (row 1.593, part)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1155,13 +1175,13 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 6,
+    "hiddenPrivate": 7,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-23T12:35:42.106Z",
-    "branches": 59,
+    "measuredAt": "2026-12-23T14:32:33.418Z",
+    "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
