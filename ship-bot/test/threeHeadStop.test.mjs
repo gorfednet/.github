@@ -346,6 +346,8 @@ describe('evaluateReview at the stop, read directly (plan row 1.373)', () => {
     assert.deepEqual(keys(own), ['review-not-clean'])
     const under = await evaluateReview(ctxWith({ stdout: `${CLEAN_R4}${line}`, code: 0, comments: [verdict(H1, 1), verdict(H2, 1), verdict(H3, 1, 0), verdict(HEAD, 0)], threads: [medium] }), { slug: 'gorfednet/ops' }, { number: 7 }, HEAD, cp)
     assert.deepEqual(keys(under), ['three-head-stop'])
+    const early = await evaluateReview(ctxWith({ stdout: `${CLEAN_R4}  base-merges: ${M1} ${M2}\n`, code: 0, comments: [verdict(H1, 1), verdict(M1, 1), verdict(M2, 1, 0), verdict(HEAD, 0)], threads: [medium] }), { slug: 'gorfednet/ops' }, { number: 7 }, HEAD, cp)
+    assert.deepEqual(keys(early), [], 'the Low-strict count leaves the merges out too')
   })
   it("a clone that goes missing doesn't lift a stop: the pull request waits; with no clone configured every head counts, as before", async () => {
     const comments = [verdict(H1, 1), verdict(M1, 0), verdict(H2, 0), verdict(HEAD, 1)]
