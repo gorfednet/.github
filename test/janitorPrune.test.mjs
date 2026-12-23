@@ -224,11 +224,11 @@ describe('janitor-prune', () => {
     })
 
     it('counts a build below the top level as a touch', () => {
-      const old = (f) => {
-        const then = new Date(Date.now() - 5 * DAY)
-        for (const p of ['packages', '.', 'b.txt', 'a.txt', '.git']) utimesSync(join(f.merged, p), then, then)
-      }
-      const { row } = withFiles({ 'packages/api/dist/a.js': '' }, { f: fleet(), before: old, now: Date.now() + DAY / 2 })
+      // Built 2 days after everything else in the worktree, and read 12 hours after that.
+      const built = (f) => utimesSync(join(f.merged, 'packages', 'api', 'dist'), new Date(Date.now() + 2 * DAY), new Date(Date.now() + 2 * DAY))
+      const files = { 'packages/api/dist/a.js': '' }
+      assert.equal(withFiles(files, { now: Date.now() + 2.5 * DAY }).row.verdict, 'prune')
+      const { row } = withFiles(files, { before: built, now: Date.now() + 2.5 * DAY })
       assert.match(row.reason, /^merged but touched 12 h ago/)
     })
   })
