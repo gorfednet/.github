@@ -26,8 +26,8 @@
  *   - its path is not in the keep file (the working folders of the app's live sessions), and nothing live uses it:
  *     no Herdr terminal, no running Claude session, no other process, no parked Herdr job (`readLive` below)
  *   - `git status --porcelain` is empty and nothing is ahead of its upstream
- *   - it holds no ignored file except `node_modules`, `.DS_Store` and build output (`BUILD_OUTPUT` below) with nothing
- *     in it that a build didn't write (git removes ignored files silently)
+ *   - it holds no ignored file except `node_modules`, `.DS_Store` and build output (`BUILD_OUTPUT` below) in which no
+ *     name looks like local state (`NOT_OUTPUT`) and no audio is the only copy (git removes ignored files silently)
  *   - its HEAD is an ancestor of origin/<default branch>, read after a fetch
  *   - nothing in it changed for `--idle-hours` (default 24), so a session that has
  *     just cut a branch from main is never taken for a merged one
@@ -63,17 +63,19 @@ export const PROTECTED_BRANCHES = new Set(['main', 'master', 'status', 'desk-log
 const DISPOSABLE = new Set(['node_modules', '.DS_Store'])
 /**
  * Ignored folders a build or a test run writes and can write again (plan row 1.471h). The prune looks inside each one
- * before it trusts the name (`insideOutput`). Left out because a person or a one-off script writes there too, or the
- * only copy of a result can be there: `out`, `reports`, `.tmp`.
+ * before it trusts the name (`insideOutput`). A build empties `dist` first, and Playwright its 2 folders, so nothing
+ * else lasts there. Left out because a person or a one-off script writes there too, or the only copy of a result can be
+ * there: `out`, `reports`, `.tmp`. `.cache` and `.build` are left out too: any tool may use them, and they free 1 worktree.
  */
-const BUILD_OUTPUT = new Set(['dist', '.build', '.cache', 'test-results', 'playwright-report'])
+const BUILD_OUTPUT = new Set(['dist', 'test-results', 'playwright-report'])
 const BUILD_REPORT = /^\.vitest-report-[^/]+\.json$/
 const isOutput = (path) => BUILD_OUTPUT.has(basename(path)) || BUILD_REPORT.test(basename(path))
 /** Names that keep a worktree when found inside build output: settings, keys, databases, a repository, signed app builds, hand-saved copies. */
 const NOT_OUTPUT = [
-  /^\.env|\.env$|^\.dev\.vars|^\.(npmrc|netrc|pgpass|htpasswd|git-credentials|git|ssh|aws|gnupg)$/i,
-  /credential|secret|service-?account|^id_(rsa|dsa|ecdsa|ed25519)/i,
-  /\.(pem|key|p8|p12|pfx|jks|keystore|ppk|gpg|asc|kdbx|mobileprovision|provisionprofile)$/i,
+  /^\.env|[._-]env$|\.env\.|^env\.|^\.dev\.vars|\.local(\.|$)|\.tfstate/i,
+  /^\.(npmrc|yarnrc\.yml|pypirc|netrc|pgpass|htpasswd|git-credentials|ssh|aws|gnupg)$|\.git$/i,
+  /credential|secret|service-?account|^id_(rsa|dsa|ecdsa|ed25519)|^(auth|token)\.json$|^kubeconfig$/i,
+  /\.(pem|key|p8|p12|pfx|jks|keystore|ppk|gpg|asc|kdbx|token|keychain(-db)?|mobileprovision|provisionprofile)$/i,
   /\.(sqlite3?|db3?|mdb|sql|dump|rdb)(-wal|-shm|-journal)?$/i,
   /\.(ipa|aab|apk|xcarchive|dsym|dmg|pkg|bak|orig|rej|patch|diff)$/i,
 ]
@@ -209,17 +211,17 @@ export function ignoredLocal(path) {
 
 /**
  * What is in a worktree's build output (`paths`, from `ignoredLocal`) that a build didn't write: `kept` names the first
- * such thing, or is null. `touched` is the newest change time of its folders: the idle clock reads top-level entries
- * only, and `packages/api/dist` isn't one. Anything unreadable, linked, of the wrong kind or past `maxEntries` keeps.
+ * such thing, or is null. `touched` is the newest change time in it: the idle clock reads top-level entries only, and
+ * `packages/api/dist` isn't one. A nested `node_modules` is as disposable here as anywhere, so it isn't read. Anything unreadable, linked, of the wrong kind or past `maxEntries` keeps.
  */
 function insideOutput(root, paths, mainRef, maxEntries) {
   let touched = 0
   let left = maxEntries
-  let tracked = null
+  const audio = []
   const keep = (path) => ({ kept: path, touched })
   if (paths.length === 0) return keep(null)
   // A file the default branch tracks at an ignored path: the copy here may be someone's edit of it.
-  const onMain = tryGit(root, 'ls-tree', '-r', '--name-only', mainRef, '--', ...paths)
+  const onMain = tryGit(root, '--literal-pathspecs', 'ls-tree', '-r', '--name-only', mainRef, '--', ...paths)
   if (!onMain.ok || onMain.out !== '') return keep(`${onMain.out.split('\n')[0]} (tracked on the default branch, or not readable there)`)
   for (const top of paths) {
     const stack = [top]
@@ -231,23 +233,27 @@ function insideOutput(root, paths, mainRef, maxEntries) {
         touched = Math.max(touched, stat.mtimeMs)
         if (BUILD_REPORT.test(basename(at)) && stat.isFile()) continue
         if (!stat.isDirectory()) return keep(`${at} (not a folder)`)
-        entries = readdirSync(join(root, at), { withFileTypes: true })
+        entries = readdirSync(join(root, at), { withFileTypes: true }).filter((e) => !DISPOSABLE.has(e.name))
+        left -= entries.length
+        if (left < 0) return keep(`${top} (over ${maxEntries} entries)`)
+        for (const e of entries) if (!e.isDirectory()) touched = Math.max(touched, lstatSync(join(root, at, e.name)).mtimeMs)
       } catch {
         return keep(`${at} (unreadable)`)
       }
-      left -= entries.length
-      if (left < 0) return keep(`${top} (over ${maxEntries} entries)`)
       for (const entry of entries) {
         const path = join(at, entry.name)
         if (NOT_OUTPUT.some((re) => re.test(entry.name))) return keep(path)
         if (entry.isDirectory()) stack.push(path)
-        else if (AUDIO.test(entry.name)) {
-          // Music is copied into a build. A copy of a tracked file can go; any other may be the only one.
-          tracked ??= new Set(tryGit(root, 'ls-files').out.split('\n').map((p) => basename(p)))
-          if (!tracked.has(entry.name)) return keep(path)
-        }
+        else if (AUDIO.test(entry.name)) audio.push(path)
       }
     }
+  }
+  // Music is copied into a build. A copy with the very content git tracks can go; any other may be the only one.
+  if (audio.length > 0) {
+    const tracked = new Set(tryGit(root, 'ls-files', '-s').out.split('\n').map((l) => l.split(' ')[1]))
+    const hashes = tryGit(root, 'hash-object', '--no-filters', '--', ...audio)
+    const at = hashes.ok ? hashes.out.split('\n').findIndex((h) => !tracked.has(h)) : 0
+    if (at >= 0) return keep(audio[at])
   }
   return { kept: null, touched }
 }
