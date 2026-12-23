@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-23T04:31:46.175Z",
-  "renderedAt": "2026-12-23T04:31:46.175Z",
+  "generatedAt": "2026-12-23T06:38:42.569Z",
+  "renderedAt": "2026-12-23T06:38:42.569Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 5,
       "lapsedBacklogCount": 23,
       "noPrCount": 109,
       "idlePrCount": 1,
@@ -1019,6 +1019,14 @@
         "slug": null,
         "number": null,
         "title": null,
+        "label": null,
+        "problem": "unknown label",
+        "ageDays": 0
+      },
+      {
+        "slug": null,
+        "number": null,
+        "title": null,
         "label": "affiliate-terms",
         "problem": null,
         "ageDays": 3
@@ -1115,11 +1123,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-23T04:31:46.175Z",
+    "measuredAt": "2026-12-23T06:38:42.569Z",
     "counts": {
       "pr": {
-        "total": 38,
-        "orphans": 8
+        "total": 37,
+        "orphans": 7
       },
       "session": null,
       "worktree": null,
@@ -1147,12 +1155,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 6,
+    "hiddenPrivate": 5,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-23T04:32:19.027Z",
+    "measuredAt": "2026-12-23T06:39:16.564Z",
     "branches": 61,
     "merged": 3,
     "exposedFiles": 52,
