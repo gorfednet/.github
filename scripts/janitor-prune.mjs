@@ -88,7 +88,7 @@ const MAX_ENTRIES = 20000
 // Optional locks are off: a plain `git status` may rewrite a worktree's index, and that file's time is part of the idle clock.
 function git(dir, ...args) {
   const argv = ['--no-optional-locks', '-C', dir, ...args]
-  return execFileSync(...gitSpawn(argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, subcommand(argv) === 'push' ? PUSH_THROUGH_HOOKS : {})).trim()
+  return execFileSync(...gitSpawn(argv, { encoding: 'utf8', maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'pipe'] }, subcommand(argv) === 'push' ? PUSH_THROUGH_HOOKS : {})).trim()
 }
 
 export function tryGit(dir, ...args) {
@@ -252,7 +252,8 @@ function insideOutput(root, paths, mainRef, maxEntries) {
   if (audio.length > 0) {
     const tracked = new Set(tryGit(root, 'ls-files', '-s').out.split('\n').map((l) => l.split(' ')[1]))
     const hashes = tryGit(root, 'hash-object', '--no-filters', '--', ...audio)
-    const at = hashes.ok ? hashes.out.split('\n').findIndex((h) => !tracked.has(h)) : 0
+    if (!hashes.ok) return keep('(audio not readable)')
+    const at = hashes.out.split('\n').findIndex((h) => !tracked.has(h))
     if (at >= 0) return keep(audio[at])
   }
   return { kept: null, touched }

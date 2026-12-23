@@ -187,7 +187,7 @@ describe('janitor-prune', () => {
     })
 
     it('keeps build output with a setting, key, database, repository, app build or hand-saved copy inside', () => {
-      for (const name of ['.env', '.env.production', 'site.env', '.deploy-env', 'prod.env.json', 'env.json', 'settings.local.json', '.dev.vars', 'x.tfstate', '.npmrc', 'pages.token', 'auth.json', 'my.keychain-db', 'server.pem', 'AuthKey_1.p8', 'id_ed25519', 'credentials.json', 'client_secret.json', 'local.sqlite', 'local.sqlite-wal', 'app.DB', 'backup.sql', 'app.ipa', 'fix.patch', 'copy/.git', 'backup.git']) {
+      for (const name of ['.env', '.envrc', '.env.production', 'site.env', '.deploy-env', 'prod.env.json', 'env.json', 'settings.local.json', '.dev.vars', 'x.tfstate', '.npmrc', 'pages.token', 'auth.json', 'my.keychain-db', 'server.pem', 'AuthKey_1.p8', 'id_ed25519', 'credentials.json', 'client_secret.json', 'local.sqlite', 'local.sqlite-wal', 'app.DB', 'backup.sql', 'app.ipa', 'fix.patch', 'copy/.git', 'backup.git']) {
         keeps({ 'dist/index.html': '', [`dist/deep/${name}`]: 'x' }, `dist/deep/${name}`)
       }
       // Near misses: ordinary build files whose names only resemble those.
@@ -207,6 +207,7 @@ describe('janitor-prune', () => {
       const f = fleet()
       assert.equal(withFiles({ 'dist/audio/song-hash.m4a': 'x' }, { f, before: track }).row.verdict, 'prune')
       keeps({ 'dist/b/song.m4a': 'another take' }, 'dist/b/song.m4a', { f })
+      keeps({ 'dist/a.js': '' }, '(audio not readable)', { before: (g) => symlinkSync('gone', join(g.merged, 'dist', 'x.wav')) })
     })
 
     it('keeps build output at a path the default branch tracks', () => {
