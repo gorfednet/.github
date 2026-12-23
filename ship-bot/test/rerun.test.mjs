@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { FakeGitHub, HEAD, SLUG, makePr, repoEntry, scenario } from './fakes.mjs'
-import { MAX_ANNOTATION_READS, MAX_RERUN_ATTEMPT, RERUN_SETTLE_MINUTES, SUMMARY_CHECKS, TIMEOUT_ANNOTATION, awaitRerunSummaries, cancelledRunsToRerun } from '../lib/gates.mjs'
+import { MAX_ANNOTATION_READS, MAX_RERUN_ATTEMPT, RERUN_SETTLE_MINUTES, SUMMARY_CHECKS, SUMMARY_GAP_MINUTES, TIMEOUT_ANNOTATION, awaitRerunSummaries, cancelledRunsToRerun } from '../lib/gates.mjs'
 import { RateLimitError, createGitHubClient, guardWrites } from '../lib/github.mjs'
 
 const NOW = new Date('2026-10-09T12:00:00Z')
@@ -519,7 +519,7 @@ describe('rerunFailedJobs on the real client', () => {
 describe('a red summary over cancelled shards (plan row 1.637)', () => {
   const EXPECTED = ['check / check', 'e2e-gate']
   /** Run 1 as GitHub reports it: shard 1 green, shard 2 cancelled, the summary red, the run itself `cancelled`. */
-  const shards = (...more) => [jobRun('check / check', 'success', 2, 11), jobRun('e2e (1)', 'success', 1, 20), jobRun('e2e (2)', 'cancelled', 1, 10), jobRun('e2e-gate', 'failure', 1, 30), ...more]
+  const shards = (...more) => [jobRun('check / check', 'success', 2, 11), jobRun('e2e (1)', 'success', 1, 20), jobRun('e2e (2)', 'cancelled', 1, 10), jobRun('e2e-gate', 'failure', 1, 30, { completed_at: SETTLED }), ...more]
   const sum = (over = {}) => plan({ runs: shards(), expectedChecks: EXPECTED, ...over })
   const swap = (name, over) => shards().map((r) => (r.name === name ? { ...r, ...over } : r))
   const reruns = (gh) => gh.writes.filter((w) => w.name === 'rerunFailedJobs')
@@ -545,6 +545,7 @@ describe('a red summary over cancelled shards (plan row 1.637)', () => {
   it('a red summary stays red when its own run has no cancelled shard, or concluded failure', () => {
     const green = swap('e2e (2)', { conclusion: 'success' })
     assert.deepEqual(sum({ runs: green, workflowRuns: [wf(1, { conclusion: 'failure' }), flows()[1]] }), NONE, 'every shard green')
+    assert.deepEqual(sum({ runs: [...green, jobRun('prune', 'cancelled', 1, 41)] }).ids, [1], 'by decision: any cancelled job of the summary’s own run counts, and the rerun judges it again')
     // Another workflow's cancel is no excuse for it.
     const other = { runs: [...green, jobRun('lint', 'cancelled', 3, 40)], workflowRuns: [wf(1, { conclusion: 'failure' }), flows()[1], wf(3, { workflow_id: 902 })] }
     assert.deepEqual(sum(other), NONE, 'the cancel is in another run')
@@ -565,6 +566,11 @@ describe('a red summary over cancelled shards (plan row 1.637)', () => {
     s.clock.advance(2)
     await s.run()
     assert.equal(gh.writes.length, 1, 'no refusal comment and no merge while the rerun is going')
+    // The shard has ended and GitHub has not made the summary's new check run yet.
+    gh.runs = swap('e2e (2)', { id: 50, conclusion: 'success', completed_at: '2026-10-09T12:09:30Z' })
+    s.clock.advance(8)
+    await s.run()
+    assert.equal(gh.writes.length, 1, 'nor in the gap before the new summary appears')
     gh.runs = [...swap('e2e (2)', { id: 50, conclusion: 'success' }).filter((r) => r.name !== 'e2e-gate'), jobRun('e2e-gate', 'success', 1, 60)]
     gh.workflowRuns = [wf(1, { run_attempt: 2, conclusion: 'success' }), flows()[1]]
     s.clock.advance(2)
@@ -577,7 +583,7 @@ describe('a red summary over cancelled shards (plan row 1.637)', () => {
     const gh = world()
     const s = bot(gh)
     await s.run()
-    gh.runs = [...swap('e2e (2)', { id: 50, conclusion: 'success' }).filter((r) => r.name !== 'e2e-gate'), jobRun('e2e-gate', 'failure', 1, 60)]
+    gh.runs = [...swap('e2e (2)', { id: 50, conclusion: 'success' }).filter((r) => r.name !== 'e2e-gate'), jobRun('e2e-gate', 'failure', 1, 60, { completed_at: '2026-10-09T12:01:00Z' })]
     gh.workflowRuns = [wf(1, { run_attempt: 2, conclusion: 'failure' }), flows()[1]]
     s.clock.advance(2)
     await s.run()
@@ -593,17 +599,27 @@ describe('a red summary over cancelled shards (plan row 1.637)', () => {
     assert.match(gh.commentsPosted()[0].body, /e2e \(2\) \(cancelled\), e2e-gate \(failure\)/)
   })
 
-  it('only a listed red summary of a run the bot had rerun, still going, reads as queued', () => {
+  it('only an old red summary of a run the bot had rerun, still going or just ended, reads as queued', () => {
     const going = swap('e2e (2)', { status: 'in_progress', conclusion: null })
-    const gate = (list, reruns) => awaitRerunSummaries(list, reruns).find((r) => r.name === 'e2e-gate').status
-    assert.equal(gate(going, { 1: { at: SETTLED } }), 'queued')
+    const ASK = { 1: { at: '2026-10-09T11:50:00Z' } }
+    const gate = (list, reruns = ASK, now = NOW) => awaitRerunSummaries(list, reruns, now).find((r) => r.name === 'e2e-gate').status
+    assert.equal(gate(going), 'queued')
     assert.equal(gate(going, {}), 'completed', 'nobody asked')
-    assert.equal(gate(going, undefined), 'completed', 'no memory')
-    assert.equal(gate(going, { 1: { at: SETTLED, refused: 'a timeout' } }), 'completed', 'the bot refused the rerun')
-    assert.equal(gate(going, { 1: { at: SETTLED, failed: true } }), 'completed', 'GitHub refused the rerun')
-    assert.equal(gate(shards(), { 1: { at: SETTLED } }), 'completed', 'nothing of the run is going')
-    assert.equal(gate(shards(jobRun('lint', null, 2, 12, { status: 'in_progress' })), { 1: { at: SETTLED } }), 'completed', 'another run is going')
-    const failedShard = awaitRerunSummaries(going.map((r) => (r.name === 'e2e (1)' ? { ...r, conclusion: 'failure' } : r)), { 1: { at: SETTLED } })
+    assert.equal(gate(going, null), 'completed', 'no memory')
+    assert.equal(gate(going, { 1: { ...ASK[1], refused: 'a timeout' } }), 'completed', 'the bot refused the rerun')
+    assert.equal(gate(going, { 1: { ...ASK[1], failed: true } }), 'completed', 'GitHub refused the rerun')
+    const list = (over) => going.map((r) => (r.name === 'e2e-gate' ? { ...r, ...over } : r))
+    assert.equal(gate(list({ completed_at: '2026-10-09T11:55:00Z' })), 'completed', 'the new attempt’s own red, beside a job still going')
+    assert.equal(gate(list({ completed_at: undefined })), 'completed', 'no end time')
+    // Nothing of the run is unfinished: the wait lasts SUMMARY_GAP_MINUTES from the ask, or from the run's last check.
+    const min = (iso, m) => new Date(new Date(iso).getTime() + m * 60000)
+    assert.equal(gate(shards(), ASK, min(ASK[1].at, SUMMARY_GAP_MINUTES - 1)), 'queued', 'attempt 2 has no check run yet')
+    assert.equal(gate(shards(), ASK, min(ASK[1].at, SUMMARY_GAP_MINUTES)), 'completed', 'the wait ends')
+    const ended = swap('e2e (2)', { conclusion: 'success', completed_at: '2026-10-09T12:00:00Z' })
+    assert.equal(gate(ended, ASK, min('2026-10-09T12:00:00Z', 1)), 'queued', 'the last shard has just ended')
+    assert.equal(gate(ended, ASK, min('2026-10-09T12:00:00Z', SUMMARY_GAP_MINUTES)), 'completed', 'GitHub never made the new one')
+    assert.equal(gate(shards(jobRun('lint', null, 2, 12, { status: 'in_progress' }))), 'completed', 'another run is going')
+    const failedShard = awaitRerunSummaries(going.map((r) => (r.name === 'e2e (1)' ? { ...r, conclusion: 'failure' } : r)), ASK, NOW)
     assert.equal(failedShard.find((r) => r.name === 'e2e (1)').conclusion, 'failure', 'a failed shard keeps its red')
   })
 })

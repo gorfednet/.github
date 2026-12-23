@@ -830,20 +830,21 @@ A cancelled check is never a pass. Two things can clear one:
   A rerun counts the same way: a cancelled check from attempt 1 is ignored
   once a later attempt of its own run finished green, and waits while that
   attempt is running.
-- **The bot reruns it, once.** When a labelled head has nothing red, nothing
-  running and nothing replacing the cancelled run, the bot asks GitHub to
+- **The bot reruns it, once.** When a labelled head has nothing red (but for a
+  summary check, below), nothing running and nothing replacing the cancelled run, the bot asks GitHub to
   rerun that run's cancelled jobs (what `gh run rerun <id> --failed` does)
   and logs `reran the cancelled jobs of workflow run <id>`.
 
 The rerun is narrow on purpose:
 
 - every other check and status on the head is green, and no required check
-  is missing or skipped. One red check is allowed: a summary (`root-suite`,
-  `e2e-success`, `e2e-gate` or `mutation-canary-success`, the list
-  `SUMMARY_CHECKS` in `lib/gates.mjs`) in the run being rerun, since a
-  cancelled shard is what turned it red (plan row 1.637). It still blocks the
-  merge until the rerun turns it green. While that rerun is going the old red
-  summary reads as still running, so no refusal comment is posted;
+  is missing or skipped. A red summary check is allowed (`root-suite`,
+  `e2e-success`, `e2e-gate` and `mutation-canary-success`, the list
+  `SUMMARY_CHECKS` in `lib/gates.mjs`) when its own run is being rerun, since
+  a cancelled shard turns it red (plan row 1.637). Any cancelled job of that
+  run counts, not only its shards. It still blocks the merge until the rerun
+  turns it green. While that rerun is going, and for 5 minutes after its last
+  check ends, the old red summary reads as still running: no refusal comment;
 - the run is the newest of its workflow on the head, and the whole run
   ended `cancelled` (GitHub gives a run with cancelled shards and a red
   summary that conclusion, not `failure`);

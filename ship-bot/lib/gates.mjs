@@ -258,17 +258,23 @@ export const TIMEOUT_ANNOTATION = /exceeded the maximum execution time/i
 export const SUMMARY_CHECKS = new Set(['root-suite', 'e2e-success', 'e2e-gate', 'mutation-canary-success'])
 const isRedSummary = (r) => r.status === 'completed' && r.conclusion === 'failure' && SUMMARY_CHECKS.has(r.name)
 
+/** How long after the bot's ask, or after a rerun's last check ended, GitHub may still owe the summary's new check run. */
+export const SUMMARY_GAP_MINUTES = 5
+
 /**
- * The check runs with a red summary put back to queued while the rerun the bot asked for (`reruns`, the head's memory) is going.
- * GitHub creates a summary's new check run only once its shards end, so until then the old attempt's red one is still the
- * latest of its name and would draw a refusal. Queued is a wait, never a pass, and it ends with the run's last unfinished check.
+ * The check runs with an old attempt's red summary put back to queued while the rerun the bot asked for (`reruns`, the head's
+ * memory) is going. GitHub creates a summary's new check run only once its shards end, so until then the old red one is still
+ * the latest of its name and would draw a refusal. Old = it ended before the ask. Going = a check of that run is unfinished, or
+ * the ask or the run's last check is under SUMMARY_GAP_MINUTES old. Queued is a wait, never a pass.
  */
-export function awaitRerunSummaries(runs, reruns = {}) {
+export function awaitRerunSummaries(runs, reruns, now) {
   if (!Array.isArray(runs)) return runs
-  const going = new Set(runs.filter((r) => r.status !== 'completed').map(workflowRunIdOf))
   const waits = (r) => {
-    const ask = reruns?.[workflowRunIdOf(r)]
-    return isRedSummary(r) && ask && !ask.refused && !ask.failed && going.has(workflowRunIdOf(r))
+    const id = workflowRunIdOf(r)
+    const ask = isRedSummary(r) ? reruns?.[id] : null
+    if (!ask?.at || ask.refused || ask.failed || !r.completed_at || new Date(r.completed_at) >= new Date(ask.at)) return false
+    const own = runs.filter((x) => workflowRunIdOf(x) === id)
+    return own.some((x) => x.status !== 'completed') || [ask.at, ...own.map((x) => x.completed_at)].some((t) => t && minutesBetween(t, now) < SUMMARY_GAP_MINUTES)
   }
   return runs.map((r) => (waits(r) ? { ...r, status: 'queued', conclusion: null } : r))
 }
@@ -1030,7 +1036,7 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
     }
   }
   const checkBlocks = evaluateChecks({
-    runs: awaitRerunSummaries(runs, headState.reruns),
+    runs: awaitRerunSummaries(runs, headState.reruns, now),
     workflowRuns,
     sha,
     statuses,
