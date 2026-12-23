@@ -23,12 +23,16 @@
  *   - it is a linked worktree, never a clone's main checkout
  *   - its name is not protected (gates-main and ops' tools-main: installed tools link there, and any detached `<x>-main`, which a row's `toolWorktree` names; desk-log in any clone,
  *     which is Desk's ops worktree since plan row 1.30; janitor-main)
- *   - its path is not in the keep file (the working folders of live sessions)
+ *   - its path is not in the keep file (the working folders of the app's live sessions), and nothing live uses it:
+ *     no Herdr terminal, no running Claude session, no other process, no parked Herdr job (`readLive` below)
  *   - `git status --porcelain` is empty and nothing is ahead of its upstream
  *   - it holds no ignored file except `node_modules` and `.DS_Store` (git removes ignored files silently)
  *   - its HEAD is an ancestor of origin/<default branch>, read after a fetch
  *   - nothing in it changed for `--idle-hours` (default 24), so a session that has
  *     just cut a branch from main is never taken for a merged one
+ *   - its reflog holds no commit that is on no branch or tag (removing the worktree deletes the reflog, the
+ *     only thing that still names such a commit)
+ * Every git command that changes the repository runs from its main checkout, never from a worktree this run may remove.
  * Then `git worktree remove` (no --force: git itself refuses a dirty tree), `git branch -d`
  * (git itself refuses an unmerged branch), and the origin branch is deleted only when
  * it is also an ancestor of origin/<default> and no open pull request has it as its head or its base
@@ -38,11 +42,14 @@
  * Every other worktree is reported with the reason it was kept. A worktree with
  * uncommitted or unpushed work is reported as `dirty`; the janitor rescues those
  * through a handoff and a draft pull request, never here.
+ *
+ * Exit codes: 0 done, 1 a removal failed or a repository was stopped part way, 2 a bad argument, 3 a live
+ * source could not be read, so nothing was judged or removed.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, delimiter, join, resolve } from 'node:path'
 
 import { parseGitHubSlug } from './lib/githubSlug.mjs'
 import { PUSH_THROUGH_HOOKS, gitSpawn, subcommand } from './lib/gitNet.mjs'
@@ -56,8 +63,9 @@ const DISPOSABLE = new Set(['node_modules', '.DS_Store'])
 
 // A call that reaches origin runs through git-net (row 1.511): bounded and retried, and one that gives up fails tryGit.
 // A push gets the room a repository's own pre-push hook needs.
+// Optional locks are off: a plain `git status` may rewrite a worktree's index, and that file's time is part of the idle clock.
 function git(dir, ...args) {
-  const argv = ['-C', dir, ...args]
+  const argv = ['--no-optional-locks', '-C', dir, ...args]
   return execFileSync(...gitSpawn(argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, subcommand(argv) === 'push' ? PUSH_THROUGH_HOOKS : {})).trim()
 }
 
@@ -87,21 +95,61 @@ export function parseWorktrees(text) {
   return out
 }
 
-/** One repository per distinct common git dir under the root. */
-export function clones(root) {
+/**
+ * The main checkout of the repository that `dir` is a checkout of: `{ path }`, or `{ reason }` when there is none.
+ * A repository's folders are read in name order, so `dir` is often a linked worktree. Commands must not run from
+ * one: on 23 December 2026 a run removed the worktree it was working from, and 383 later removals failed.
+ */
+function mainCheckout(dir, common) {
+  const isMainAt = (path) => {
+    const at = tryGit(path, 'rev-parse', '--path-format=absolute', '--is-inside-work-tree', '--git-dir', '--show-toplevel')
+    const [inside, gitDir, top] = at.out.split('\n')
+    return at.ok && inside === 'true' && canonical(gitDir) === canonical(common) && canonical(top) === canonical(path)
+  }
+  if (isMainAt(dir)) return { path: dir }
+  const list = tryGit(dir, 'worktree', 'list', '--porcelain')
+  if (!list.ok) return { reason: `worktree list failed: ${list.out.split('\n')[0]}` }
+  const first = parseWorktrees(list.out)[0]
+  if (first?.bare) return { reason: 'bare repository: it has no main checkout to run from' }
+  if (!first || !isMainAt(first.path)) return { reason: 'main checkout missing or unreadable' }
+  return { path: first.path }
+}
+
+/**
+ * The main checkout of each distinct repository that has a folder under the root. A folder whose repository can't
+ * be read, or has no main checkout, goes to `skipped(name, reason)` and is left out: never guessed at.
+ */
+export function clones(root, skipped = () => {}) {
   const seen = new Map()
   for (const name of readdirSync(root).sort()) {
     const dir = join(root, name)
     if (!existsSync(join(dir, '.git'))) continue
     const common = tryGit(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir')
-    if (!common.ok || seen.has(common.out)) continue
-    // The main checkout is the first entry of `worktree list`, whichever folder we found first.
-    seen.set(common.out, dir)
+    if (!common.ok) {
+      skipped(name, `unreadable: ${common.out.split('\n')[0]}`)
+      continue
+    }
+    if (seen.has(common.out)) continue
+    const main = mainCheckout(dir, common.out)
+    seen.set(common.out, main.path ?? null)
+    if (!main.path) skipped(name, main.reason)
   }
-  return [...seen.values()]
+  return [...seen.values()].filter(Boolean)
 }
 
-/** Newest change time in a worktree's own git admin files and its top-level entries. */
+/**
+ * When the last entry of a reflog was written, from the entry itself. The file's own time says nothing: after a fetch
+ * git may run `maintenance --auto`, whose reflog-expire task (and `git gc`) rewrites the reflog of every worktree of
+ * the repository at once, with no change in any of them. A last line that can't be parsed counts as the file's time.
+ */
+function reflogTime(file) {
+  const last = readFileSync(file, 'utf8').trimEnd().split('\n').pop()
+  if (last === '') return 0
+  const at = /> (\d+) [+-]\d{4}(?:\t|$)/.exec(last)
+  return at ? Number(at[1]) * 1000 : statSync(file).mtimeMs
+}
+
+/** Newest change time in a worktree's own git admin files and its top-level entries. 0 when nothing could be read. */
 function lastTouched(path) {
   let newest = 0
   const bump = (p) => {
@@ -112,7 +160,15 @@ function lastTouched(path) {
     }
   }
   const gitdir = tryGit(path, 'rev-parse', '--path-format=absolute', '--git-dir')
-  if (gitdir.ok) for (const f of ['HEAD', 'index', 'logs/HEAD']) bump(join(gitdir.out, f))
+  if (gitdir.ok) {
+    for (const f of ['HEAD', 'index']) bump(join(gitdir.out, f))
+    try {
+      newest = Math.max(newest, reflogTime(join(gitdir.out, 'logs', 'HEAD')))
+    } catch (error) {
+      // No reflog is fine. One that is there and can't be read could name commits, and git would say it has none.
+      if (error.code !== 'ENOENT') return 0
+    }
+  }
   try {
     for (const name of readdirSync(path)) if (name !== 'node_modules') bump(join(path, name))
   } catch {
@@ -132,10 +188,42 @@ export function ignoredLocal(path) {
 }
 
 /**
+ * Commits only this worktree's reflogs still name: `{ commits }`, or `{ error }` when they can't be read. Removing the
+ * worktree deletes its HEAD reflog, and deleting its branch deletes that one, so git would later drop these commits.
+ * Refs that belong to the worktree itself (`refs/worktree/`, a bisect, a rebase) go with it too: they don't count as
+ * naming a commit, and their own commits are looked at like a reflog's.
+ */
+function reflogOnly(wt) {
+  const logged = new Set()
+  for (const ref of ['HEAD', ...(wt.branch ? [`refs/heads/${wt.branch}`] : [])]) {
+    const log = tryGit(wt.path, 'reflog', 'show', '--format=%H', ref)
+    if (!log.ok) return { error: log.out.split('\n')[0] }
+    for (const sha of log.out.split('\n').filter(Boolean)) logged.add(sha)
+  }
+  const own = tryGit(wt.path, 'for-each-ref', '--format=%(objectname)', 'refs/worktree', 'refs/bisect', 'refs/rewritten')
+  if (!own.ok) return { error: own.out.split('\n')[0] }
+  for (const sha of own.out.split('\n').filter(Boolean)) logged.add(sha)
+  if (logged.size === 0) return { commits: [] }
+  const only = tryGit(wt.path, 'rev-list', ...logged, '--not', '--exclude=refs/worktree/*', '--exclude=refs/bisect/*', '--exclude=refs/rewritten/*', '--all')
+  return only.ok ? { commits: only.out.split('\n').filter(Boolean) } : { error: only.out.split('\n')[0] }
+}
+
+/** The words of a path or command that could name a worktree's folder. */
+const words = (text) => (text.match(/[\w.@+-]+/g) ?? []).map((w) => w.replace(/^[.-]+|\.+$/g, '')).filter(Boolean)
+
+/** What live thing uses the worktree at `path`, or null. `live` is what `readLive` returned. */
+function usedBy(path, live) {
+  const at = canonical(path)
+  for (const [folder, by] of live.folders) if (folder === at || folder.startsWith(`${at}/`)) return by
+  const name = words(basename(path))
+  return name.length > 0 && name.every((w) => live.named.has(w)) ? live.named.get(name[0]) : null
+}
+
+/**
  * The verdict for one linked worktree: `prune`, or `keep` with a reason.
  * Pure apart from git reads, so the tests drive it with real temporary repositories.
  */
-export function judge(wt, { mainRef, keep, idleMs, now }) {
+export function judge(wt, { mainRef, keep, live = NOTHING_LIVE, idleMs, now }) {
   const name = basename(wt.path)
   // A row's own tool worktree (ship-bot `toolWorktree`) is named `<x>-main` and detached: ship-bot advances it and installed commands run from it. A session worktree on a branch that happens to end in -main (same-as-main) is judged like any other.
   if (PROTECTED_NAMES.has(name) || (name.endsWith('-main') && wt.detached)) return { verdict: 'keep', reason: 'protected' }
@@ -150,15 +238,190 @@ export function judge(wt, { mainRef, keep, idleMs, now }) {
   const kept = ignoredLocal(wt.path)
   if (kept.length > 0) return { verdict: 'keep', reason: 'ignored files', ignored: kept.slice(0, 5) }
   if (!tryGit(wt.path, 'merge-base', '--is-ancestor', 'HEAD', mainRef).ok) return { verdict: 'keep', reason: 'not merged' }
-  const idle = now - lastTouched(wt.path)
+  const by = usedBy(wt.path, live)
+  if (by) return { verdict: 'keep', reason: 'in use', by }
+  const touched = lastTouched(wt.path)
+  if (touched === 0) return { verdict: 'keep', reason: 'idle time unknown' }
+  const idle = now - touched
   if (idle < idleMs) return { verdict: 'keep', reason: `merged but touched ${Math.round(idle / 3600000)} h ago` }
+  const lost = reflogOnly(wt)
+  if (lost.error !== undefined) return { verdict: 'keep', reason: 'reflog unreadable', error: lost.error }
+  if (lost.commits.length > 0) return { verdict: 'keep', reason: 'commits only in its reflog', commits: lost.commits.length, sample: lost.commits.slice(0, 5) }
   return { verdict: 'prune', reason: 'merged, clean and idle' }
+}
+
+const NOTHING_LIVE = Object.freeze({ folders: new Map(), named: new Map(), desk: null })
+const isClaude = (argv) => basename(String(argv?.[0] ?? '')) === 'claude'
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code === 'EPERM'
+  }
+}
+
+/** Every tool call in a transcript entry, wherever the entry holds it. */
+function* toolCalls(value) {
+  if (!value || typeof value !== 'object') return
+  if (value.type === 'tool_use') yield value.input
+  else for (const v of Object.values(value)) yield* toolCalls(v)
+}
+
+/** Every string inside a tool call's input. */
+function* strings(value) {
+  if (typeof value === 'string') yield value
+  else if (value && typeof value === 'object') for (const v of Object.values(value)) yield* strings(v)
+}
+
+/**
+ * What is live on this Mac, so no worktree in use is removed: `folders` (path to what uses it), `named` (a word from a
+ * running Claude session's tool calls to that session), `desk` (the name of the running Desk terminal, or null) and
+ * `noTranscript` (how many running sessions have no transcript).
+ *
+ * `hc ls` gives the folder a session started in, nearly always the main clone, not the worktree it then made. So each
+ * running Claude session (`~/.claude/sessions/<pid>.json`) is followed to its transcript, its subagents' included: the
+ * folders it worked from, and the words of its tool calls. A worktree whose folder name is among those words is kept.
+ * That keeps some worktrees a session only mentioned. The other error would delete one it is using.
+ *
+ * Throws when any source can't be read, when a Herdr terminal runs Claude but its session can't be found, and when no
+ * running session has a transcript.
+ */
+export function readLive({ home = homedir() } = {}) {
+  const folders = new Map()
+  const named = new Map()
+  const use = (path, by) => {
+    const at = canonical(path)
+    if (!folders.has(at)) folders.set(at, by)
+  }
+  const source = (name, read) => {
+    try {
+      return read()
+    } catch (error) {
+      throw new Error(`${name} not read: ${String(error.stderr || error.message).trim().split('\n')[0].slice(0, 200)}`)
+    }
+  }
+  // A scheduled run's PATH may lack both folders.
+  const env = { ...process.env, PATH: [process.env.PATH, '/usr/sbin', join(home, '.local', 'bin')].filter(Boolean).join(delimiter) }
+  const exec = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', env, timeout: 60000, maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'pipe'] })
+
+  source('Herdr jobs (~/.herdr-jobs/state.json)', () => {
+    const { jobs } = JSON.parse(readFileSync(join(home, '.herdr-jobs', 'state.json'), 'utf8'))
+    if (!jobs || typeof jobs !== 'object' || Array.isArray(jobs)) throw new Error('no jobs object')
+    for (const [id, job] of Object.entries(jobs)) {
+      // A finished job's folder is judged like any other. A parked one waits for a person, and so may one with no flag at all.
+      if ((job.done || job.retired || job.lastResult === 'retired') && !job.parked && !job.live && !job.running) continue
+      for (const path of [job.wt, job.cwd]) if (typeof path === 'string' && path) use(path, `${job.parked ? 'parked' : 'unfinished'} Herdr job ${id}`)
+    }
+  })
+
+  const sessions = new Map()
+  source('running Claude sessions (~/.claude/sessions)', () => {
+    const dir = join(home, '.claude', 'sessions')
+    for (const file of readdirSync(dir)) {
+      const pid = Number(/^(\d+)\.json$/.exec(file)?.[1])
+      if (!pid || !alive(pid)) continue
+      const record = JSON.parse(readFileSync(join(dir, file), 'utf8'))
+      if (typeof record.sessionId !== 'string' || typeof record.cwd !== 'string') throw new Error(`${file} has no sessionId or cwd`)
+      sessions.set(pid, { id: record.sessionId, by: `Claude session ${record.name ?? record.sessionId}` })
+      use(record.cwd, `Claude session ${record.name ?? record.sessionId}`)
+    }
+  })
+
+  let desk = null
+  let noTranscript = 0
+  source('live Herdr sessions (hc ls)', () => {
+    const { terminals } = JSON.parse(exec('hc', 'ls', '--json'))
+    if (!Array.isArray(terminals)) throw new Error('no terminals array')
+    for (const t of terminals) {
+      if (typeof t.address !== 'string') throw new Error('a terminal has no address')
+      // machine/terminal: another host's, whose folders are not on this Mac.
+      if (t.address.includes('/')) continue
+      if (typeof t.cwd !== 'string' || typeof t.state !== 'string') throw new Error(`terminal ${t.address} has no folder or state`)
+      const by = `Herdr session ${t.name ?? t.address}`
+      use(t.cwd, by)
+      if (t.state !== 'live') continue
+      let one
+      try {
+        one = JSON.parse(exec('hc', 'get', t.address, '--json'))
+      } catch (error) {
+        // It ended since the list was read. Any other failure stops the run.
+        if (String(error.stdout).includes('"not_found"') || String(error.stderr).includes('"not_found"')) continue
+        throw error
+      }
+      if (t.agent !== 'claude-code' && !isClaude(one.argv) && !isClaude(one.foreground?.argv)) continue
+      if (!sessions.has(one.foreground?.pid) && !sessions.has(one.pid)) throw new Error(`${by} runs Claude, but ~/.claude/sessions has no record of it`)
+      if (/^desk-\d{8}-\d{6}/.test(t.name ?? '')) desk = t.name
+    }
+  })
+
+  source('Claude transcripts (~/.claude/projects)', () => {
+    const projects = join(home, '.claude', 'projects')
+    const dirs = readdirSync(projects)
+    let read = 0
+    for (const { id, by } of sessions.values()) {
+      const files = dirs.map((d) => join(projects, d, `${id}.jsonl`)).filter((f) => existsSync(f))
+      // A session nobody has written to yet has none, and has called no tool: its own folder is held above.
+      // It is counted in the summary: a rise would mean transcripts are being missed.
+      if (files.length === 0) {
+        noTranscript++
+        continue
+      }
+      read++
+      for (const d of dirs) {
+        const sub = join(projects, d, id, 'subagents')
+        if (existsSync(sub)) for (const f of readdirSync(sub, { recursive: true })) if (f.endsWith('.jsonl')) files.push(join(sub, f))
+      }
+      const seen = new Set()
+      for (const file of files) {
+        for (const line of readFileSync(file, 'utf8').split('\n')) {
+          for (const m of line.matchAll(/"cwd":("(?:[^"\\]|\\.)*")/g)) seen.add(m[1])
+          if (!line.includes('"tool_use"')) continue
+          let texts
+          try {
+            texts = [...toolCalls(JSON.parse(line))].flatMap((input) => [...strings(input)])
+          } catch {
+            // A line still being written: take every word of it, with its escapes read as spaces so they don't join two words.
+            texts = [line.replace(/\\[nrt]/g, ' ')]
+          }
+          for (const text of texts) for (const w of words(text)) if (!named.has(w)) named.set(w, by)
+        }
+      }
+      for (const cwd of seen) use(JSON.parse(cwd), by)
+    }
+    // One session may have no transcript. When none has, they are kept somewhere else now.
+    if (sessions.size > 0 && read === 0) throw new Error('no transcript for any running session')
+  })
+
+  source('process folders (lsof)', () => {
+    let out
+    try {
+      out = exec('lsof', '-a', '-d', 'cwd', '-Fn')
+    } catch (error) {
+      // lsof exits 1 when it could not read some process, and still lists the rest.
+      out = error.status === 1 ? error.stdout : ''
+      if (!out) throw error
+    }
+    // p<pid>, then n<folder>. This process has one too: a list without it is not the whole list.
+    const paths = new Map()
+    let pid = null
+    for (const l of out.split('\n')) {
+      if (l.startsWith('p')) pid = Number(l.slice(1))
+      else if (l.startsWith('n')) paths.set(pid, l.slice(1))
+    }
+    if (!paths.has(process.pid) || canonical(paths.get(process.pid)) !== canonical(process.cwd())) throw new Error("this process's own folder is not in the list")
+    for (const path of paths.values()) use(path, 'a running process')
+  })
+
+  return { folders, named, desk, noTranscript }
 }
 
 /** Absolute and symlink-free where the path exists, so /var and /private/var compare equal. */
 export function canonical(path) {
   try {
-    return realpathSync(path)
+    // .native also gives each folder its real letter case, which this Mac's disk ignores.
+    return realpathSync.native(path)
   } catch {
     return resolve(path)
   }
@@ -232,9 +495,14 @@ function defaultBranch(clone) {
   return head.ok ? head.out.replace(/^origin\//, '') : 'main'
 }
 
-export function run({ root, keep, idleMs, apply, now = Date.now(), fetch = true, openBranches = openPullRequestBranches, log = (o) => console.log(JSON.stringify(o)) }) {
+export function run({ root, keep, live, idleMs, apply, now = Date.now(), fetch = true, openBranches = openPullRequestBranches, log = (o) => console.log(JSON.stringify(o)) }) {
+  if (apply && !live) throw new Error('a run that removes worktrees needs what readLive returned')
   const results = []
-  for (const clone of clones(root)) {
+  const emit = (row) => {
+    results.push(row)
+    log(row)
+  }
+  for (const clone of clones(root, (name, reason) => emit({ clone: name, verdict: 'skip', reason }))) {
     // The clone's open pull request heads and bases, read at most once, and only when an origin branch is up for deletion.
     let open
     const openPullRequests = () => {
@@ -250,20 +518,29 @@ export function run({ root, keep, idleMs, apply, now = Date.now(), fetch = true,
     if (fetch) {
       const f = tryGit(clone, 'fetch', '--quiet', '--prune', 'origin')
       if (!f.ok) {
-        const row = { clone: basename(clone), verdict: 'skip', reason: `fetch failed: ${f.out.split('\n')[0]}` }
-        results.push(row)
-        log(row)
+        emit({ clone: basename(clone), verdict: 'skip', reason: `fetch failed: ${f.out.split('\n')[0]}` })
         continue
       }
     }
     const base = defaultBranch(clone)
     const mainRef = `refs/remotes/origin/${base}`
     if (!tryGit(clone, 'rev-parse', '--verify', '--quiet', mainRef).ok) continue
-    const wts = parseWorktrees(tryGit(clone, 'worktree', 'list', '--porcelain').out)
-    const label = basename(wts[0]?.path ?? clone)
-    for (const wt of wts.slice(1)) {
-      if (wt.bare) continue
-      const row = { clone: label, path: wt.path, branch: wt.branch, ...judge(wt, { mainRef, keep, idleMs, now }) }
+    const list = tryGit(clone, 'worktree', 'list', '--porcelain')
+    if (!list.ok) {
+      emit({ clone: basename(clone), verdict: 'skip', reason: `worktree list failed: ${list.out.split('\n')[0]}` })
+      continue
+    }
+    const wts = parseWorktrees(list.out).slice(1).filter((wt) => !wt.bare)
+    const label = basename(clone)
+    let stopped = false
+    for (const [i, wt] of wts.entries()) {
+      // With its base folder gone every later command fails: say so once and leave the rest.
+      if (apply && !existsSync(join(clone, '.git'))) {
+        emit({ clone: label, verdict: 'stop', reason: `the main checkout ${clone} is gone: this repository was stopped`, notJudged: wts.length - i })
+        stopped = true
+        break
+      }
+      const row = { clone: label, path: wt.path, branch: wt.branch, ...judge(wt, { mainRef, keep, live, idleMs, now }) }
       if (apply && row.verdict === 'prune') {
         const rm = tryGit(clone, 'worktree', 'remove', wt.path)
         row.removed = rm.ok
@@ -280,11 +557,10 @@ export function run({ root, keep, idleMs, apply, now = Date.now(), fetch = true,
           }
         }
       }
-      results.push(row)
-      log(row)
+      emit(row)
     }
     // Clears only the records of worktrees whose folders are already gone.
-    if (apply) tryGit(clone, 'worktree', 'prune')
+    if (apply && !stopped) tryGit(clone, 'worktree', 'prune')
   }
   return results
 }
@@ -563,9 +839,18 @@ if (isMain(import.meta.url) && process.argv.includes('--remote-sweep')) {
   if (!Number.isFinite(hours) || hours < 1) {
     badArgument('--idle-hours must be at least 1')
   }
-  const results = run({ root, keep, idleMs: hours * 3600000, apply: process.argv.includes('--apply') })
+  // Fail closed: with one source unread, a worktree in use would look idle.
+  let live
+  try {
+    live = readLive()
+  } catch (error) {
+    console.log(JSON.stringify({ verdict: 'abort', reason: error.message }))
+    console.log(JSON.stringify({ summary: { aborted: true, prune: 0, keep: 0, skip: 0, stop: 0, dirty: 0, failed: 0, applied: process.argv.includes('--apply') } }))
+    process.exit(3)
+  }
+  const results = run({ root, keep, live, idleMs: hours * 3600000, apply: process.argv.includes('--apply') })
   const count = (v) => results.filter((r) => r.verdict === v).length
   const failed = results.filter((r) => r.removed === false).length
-  console.log(JSON.stringify({ summary: { prune: count('prune'), keep: count('keep'), skip: count('skip'), dirty: results.filter((r) => r.reason === 'dirty').length, failed, applied: process.argv.includes('--apply') } }))
-  if (failed > 0) process.exit(1)
+  console.log(JSON.stringify({ summary: { prune: count('prune'), keep: count('keep'), skip: count('skip'), stop: count('stop'), dirty: results.filter((r) => r.reason === 'dirty').length, failed, desk: live.desk, noTranscript: live.noTranscript, applied: process.argv.includes('--apply') } }))
+  if (failed > 0 || count('stop') > 0) process.exit(1)
 }

@@ -51,6 +51,20 @@ test("janitor step 5 deletes no origin branch an open pull request uses", () => 
   assert.match(prompt, /origin branch deletes in step 5 and its one `gh pr list --state open` per repository with a branch to delete/);
 });
 
+test("janitor step 5 says what an unread live source, a stopped repository and a skipped one mean (row 1.661)", () => {
+  const step = prompt.match(/\n5\. Worktrees\.[^\n]*/)[0];
+  assert.match(step, /Exit 3 means a live source couldn't be read, so nothing was judged or removed/);
+  assert.match(step, /a `stop` row/);
+  assert.match(step, /A `skip` row is a repository, or a folder that isn't a readable one, that wasn't judged/);
+  assert.match(step, /`commits only in its reflog`[^\n]*never remove or rescue one yourself/);
+});
+
+test("janitor reads Desk from the prune summary: the app's session list shows no Herdr Desk (row 1.661 d)", () => {
+  const step = prompt.match(/\n7\. Desk check\.[^\n]*/)[0];
+  assert.match(step, /Read `desk` in the summary on the last line of `\$R\/prune\.jsonl`/);
+  assert.doesNotMatch(prompt, /no Desk with Remote Control on/);
+});
+
 test("janitor reports last, after the sessions, worktrees and retire tags", () => {
   const order = ["\n4. Sessions.", "\n5. Worktrees.", "\n5b. Remote branches", "\n5c. Listed branch deletes", "\n6. Retire tags.", "\n8. Report, last."].map((s) => prompt.indexOf(s));
   assert.ok(order.every((i) => i > 0), "every step exists");
