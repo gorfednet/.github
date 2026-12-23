@@ -250,6 +250,36 @@ export const MAX_ANNOTATION_READS = 10
  * `cancelled`, never `timed_out`, so the annotation is the only thing that tells a timeout from a cancel.
  */
 export const TIMEOUT_ANNOTATION = /exceeded the maximum execution time/i
+/**
+ * Checks that only sum up other jobs of their own workflow run (`if: always()` over `needs`), so a cancelled shard turns
+ * them red (plan row 1.637). Red here is `failure` alone. Being on this list never makes one a pass (`evaluateChecks` doesn't
+ * read it): it only lets the bot rerun the run whose cancelled jobs it sums up. A job that tests anything itself stays off it.
+ */
+export const SUMMARY_CHECKS = new Set(['root-suite', 'e2e-success', 'e2e-gate', 'mutation-canary-success'])
+const isRedSummary = (r) => r.status === 'completed' && r.conclusion === 'failure' && SUMMARY_CHECKS.has(r.name)
+
+/** How long after the bot's ask, or after a rerun's last check ended, GitHub may still owe the summary's new check run. */
+export const SUMMARY_GAP_MINUTES = 5
+
+/**
+ * The check runs with an old attempt's red summary put back to queued while the rerun the bot asked for (`reruns`, the head's
+ * memory) is going. GitHub creates a summary's new check run only once its shards end, so until then the old red one is still
+ * the latest of its name and would draw a refusal. Old = it ended before the ask. Going = a check of that run is unfinished, or
+ * the ask or the run's last check is under SUMMARY_GAP_MINUTES old. Queued is a wait, never a pass.
+ * Accepted: a rerun cut off before it made a new summary can draw a second comment once the wait ends and the old red one shows.
+ */
+export function awaitRerunSummaries(runs, reruns, now) {
+  if (!Array.isArray(runs)) return runs
+  const waits = (r) => {
+    const id = workflowRunIdOf(r)
+    const ask = isRedSummary(r) ? reruns?.[id] : null
+    // An unreadable time is NaN, which is never less: no wait.
+    if (!ask || ask.refused || ask.failed || !(Date.parse(r.completed_at) < Date.parse(ask.at))) return false
+    const own = runs.filter((x) => workflowRunIdOf(x) === id)
+    return own.some((x) => x.status !== 'completed') || [ask.at, ...own.map((x) => x.completed_at)].some((t) => Math.abs(minutesBetween(t, now)) < SUMMARY_GAP_MINUTES)
+  }
+  return runs.map((r) => (waits(r) ? { ...r, status: 'queued', conclusion: null } : r))
+}
 
 /**
  * The cancelled workflow runs that alone keep this head from green, for the bot to rerun once (plan row 1.59).
@@ -261,13 +291,15 @@ export const TIMEOUT_ANNOTATION = /exceeded the maximum execution time/i
  *
  * A head qualifies only when all of this holds:
  * - the check runs, statuses and workflow runs were all read;
- * - every latest check run is completed, and each is green or cancelled (one red check and nothing is rerun);
+ * - every latest check run is completed, and each is green or cancelled (one red check and nothing is rerun), but for
+ *   a red SUMMARY_CHECKS one that belongs to a run being rerun: its shards were cancelled, and the rerun runs it again;
  * - every latest status is success;
- * - every expected check is on the head, and each is success or one of the cancelled ones (a required check that
+ * - every expected check is on the head, and each is success, one of the cancelled ones or such a summary (a required check that
  *   is missing or was skipped is a refusal no rerun of another run lifts);
  * - no cancelled check may yet be superseded (`dropSupersededCancels` has none waiting), and at least one stands;
  * - each cancelled check maps to a workflow run on this head, and the newest run of that workflow and event on
- *   the head is itself completed with conclusion `cancelled` and below MAX_RERUN_ATTEMPT;
+ *   the head is itself completed with conclusion `cancelled` and below MAX_RERUN_ATTEMPT (a run with cancelled shards and a
+ *   red summary concludes `cancelled` too, so one that concluded `failure` is never rerun);
  * - where the repository requires checks that started after the label (`requireAfterLabel`), that run was
  *   created at or after `labeledAt`: a rerun gives a run from before the label new check runs that start after
  *   it, and those would pass for the labelled run the repository asks for;
@@ -286,14 +318,15 @@ export function cancelledRunsToRerun({ runs, statuses, workflowRuns, sha, now, a
   const dropped = dropSupersededCancels(runs, workflowRuns, sha)
   const latest = latestPerName(dropped.runs)
   if (latest.some((r) => r.status !== 'completed' || dropped.waiting.has(r))) return none
-  if (latest.some((r) => !OK_CONCLUSIONS.has(r.conclusion) && r.conclusion !== 'cancelled')) return none
+  const summaries = latest.filter(isRedSummary)
+  if (latest.some((r) => !OK_CONCLUSIONS.has(r.conclusion) && r.conclusion !== 'cancelled' && !summaries.includes(r))) return none
   if (latestPerContext(statuses).some((s) => s.state !== 'success')) return none
   // A required check that is absent, or present and neither success nor cancelled (skipped, neutral), is a refusal a rerun of something else cannot lift.
   const contexts = new Set(latestPerContext(statuses).map((x) => x.context))
   for (const name of expectedChecks) {
     const named = latest.filter((r) => r.name === name)
     if (named.length === 0 && !contexts.has(name)) return none
-    if (named.some((r) => r.conclusion !== 'success' && r.conclusion !== 'cancelled')) return none
+    if (named.some((r) => r.conclusion !== 'success' && r.conclusion !== 'cancelled' && !summaries.includes(r))) return none
     // The same after-label test evaluateChecks applies: a green required check from before the label still blocks, and no rerun of another run lifts that.
     if (requireAfterLabel && !NO_LABEL_RERUN_CHECKS.has(name)) {
       if (named.some((r) => r.conclusion === 'success' && !(labeledAt && r.started_at && r.started_at >= labeledAt))) return none
@@ -324,6 +357,8 @@ export function cancelledRunsToRerun({ runs, statuses, workflowRuns, sha, now, a
     if (age < RERUN_SETTLE_MINUTES) settling = true
     ids.add(Number(newest.id))
   }
+  // A red summary of a run that is not being rerun stays red: no rerun of another run lifts it.
+  if (summaries.some((r) => !ids.has(workflowRunIdOf(r)))) return none
   if (ids.size === 0 || asked.length + ids.size > MAX_RERUNS_PER_HEAD) return none
   if (Object.values(checks).reduce((n, list) => n + list.length, 0) > MAX_ANNOTATION_READS) return none
   return settling ? { ids: [], settling: true, checks: {} } : { ids: [...ids].sort((a, b) => a - b), settling: false, checks }
@@ -1003,7 +1038,7 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
     }
   }
   const checkBlocks = evaluateChecks({
-    runs,
+    runs: awaitRerunSummaries(runs, headState.reruns, now),
     workflowRuns,
     sha,
     statuses,

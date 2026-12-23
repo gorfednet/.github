@@ -1042,7 +1042,7 @@ async function processPull(ctx, repo, pr, defaultBranch) {
 
 /**
  * Rerun the cancelled workflow runs that alone keep a labelled head from green (plan row 1.59; gates.mjs
- * `cancelledRunsToRerun` decides which). Each run is asked for once per head: the ask is written to the state
+ * `cancelledRunsToRerun` decides which; a red summary of the cancelled jobs doesn't stop it, row 1.637). Each run is asked for once per head: the ask is written to the state
  * file before anything else, so a crash or a refusal never repeats it. A run the bot already asked for and that is
  * cancelled again is a person's, and so is a head that would pass MAX_RERUNS_PER_HEAD asks in all.
  *
@@ -1061,7 +1061,7 @@ async function rerunCancelled(ctx, repo, headState, tag, ids, checks = {}) {
   if (Object.keys(headState.reruns ?? {}).length + fresh.length > MAX_RERUNS_PER_HEAD) return false
   if (ctx.dry) {
     // Nothing is remembered on a dry or observed pass, so this would repeat every pass: debug, and no annotation read.
-    ctx.say('debug', `${tag}: would rerun cancelled workflow run(s) ${fresh.join(', ')} unless an annotation says a job timed out: every other check on this head is green`)
+    ctx.say('debug', `${tag}: would rerun cancelled workflow run(s) ${fresh.join(', ')} unless an annotation says a job timed out: every other check on this head is green or only sums up the cancelled ones`)
     return true
   }
   let asked = 0
@@ -1080,7 +1080,7 @@ async function rerunCancelled(ctx, repo, headState, tag, ids, checks = {}) {
       }
       await ctx.github.rerunFailedJobs(repo.slug, id)
       asked += 1
-      ctx.say('info', `${tag}: reran the cancelled jobs of workflow run ${id}: every other check on this head is green. Once per run and head`)
+      ctx.say('info', `${tag}: reran the cancelled jobs of workflow run ${id}: every other check on this head is green or only sums up the cancelled ones. Once per run and head`)
     } catch (cause) {
       if (cause instanceof RateLimitError) {
         // Refused before it was performed: not an ask.
