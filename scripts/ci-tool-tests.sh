@@ -91,10 +91,11 @@ kill_tree() {
   kill -KILL -- "-$1" ${tree} 2>/dev/null
 }
 
-# Removes a folder this run made, a folder a test left locked included. chmod -R follows no symlink it meets.
+# Removes a folder this run made, a folder a test left locked included. Folders only: a file may be a hard link to
+# one outside, and a symlink is not followed.
 remove_tree() {
   rm -rf "$1" 2>/dev/null && return 0
-  chmod -R u+rwX "$1" 2>/dev/null
+  find "$1" -type d -exec chmod u+rwx {} \; 2>/dev/null
   rm -rf "$1"
 }
 # Has file $1 printed over the limit?
@@ -126,17 +127,6 @@ clear_tmp() {
 # Short names: a Unix socket's path stops at 104 characters on macOS. The real path (/private/var there): a test that
 # compares against what a child prints would otherwise meet both spellings. A bare `mktemp -d` ignores TMPDIR on macOS.
 work="$(mktemp -d "${TMPDIR:-/tmp}/ct.XXXXXX")" && work="$(cd "${work}" && pwd -P)" || exit 1
-# The tests run workflow steps' own scripts, which call a bare `mktemp`.
-if [[ "$(uname)" == Darwin ]]; then
-  mkdir "${work}/bin" || exit 1
-  cat >"${work}/bin/mktemp" <<'SHIM'
-#!/bin/sh
-case "$*" in '' | -d) [ -z "${TMPDIR:-}" ] || exec /usr/bin/mktemp "$@" "${TMPDIR%/}/tmp.XXXXXXXXXX" ;; esac
-exec /usr/bin/mktemp "$@"
-SHIM
-  chmod +x "${work}/bin/mktemp" || exit 1
-  PATH="${work}/bin:${PATH}"
-fi
 running=() # indexes into tests, of the files running now
 pids=(); began=(); took=(); status=()
 finish() {
@@ -152,6 +142,19 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
+# The helper the test files import (scripts/lib/tempDir.mjs) stands aside: this run removes what they make.
+export TEST_TMP_OWNED=1
+# The tests run workflow steps' own scripts, which call a bare `mktemp`.
+if [[ "$(uname)" == Darwin ]]; then
+  mkdir "${work}/bin" || exit 1
+  cat >"${work}/bin/mktemp" <<'SHIM'
+#!/bin/sh
+case "$*" in '' | -d) [ -z "${TMPDIR:-}" ] || exec /usr/bin/mktemp "$@" "${TMPDIR%/}/tmp.XXXXXXXXXX" ;; esac
+exec /usr/bin/mktemp "$@"
+SHIM
+  chmod +x "${work}/bin/mktemp" || exit 1
+  PATH="${work}/bin:${PATH}"
+fi
 next=0; looked=0
 while [[ "${next}" -lt "${total}" || "${#running[@]}" -gt 0 ]]; do
   while [[ "${next}" -lt "${total}" && "${#running[@]}" -lt "${cores}" ]]; do

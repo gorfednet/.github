@@ -27,7 +27,7 @@ function suite({ pass = 0, skip = 0, fail = 0, files = 1 } = {}) {
   return dir
 }
 // NODE_TEST_CONTEXT is what an outer `node --test` sets, and the script has to clear it.
-const env = { ...process.env, NODE_TEST_CONTEXT: 'child-v8' }
+const env = { ...process.env, NODE_TEST_CONTEXT: 'child-v8', TEST_TMP_OWNED: undefined }
 const run = (dir, floor, skipped) => spawnSync('bash', [script, dir, String(floor), String(skipped)], { encoding: 'utf8', env })
 
 test('passes at exactly the floor and the skip count', () => {
@@ -328,6 +328,64 @@ test('makes them', () => {
   assert.match(r.stdout, /left 2 in its temporary folder/)
 })
 
+test('a file\'s folder is removed when that file ends, not only with the run', () => {
+  const seen = join(fresh('s-'), 'a')
+  const waits = `import test from 'node:test'
+import { existsSync, readFileSync } from 'node:fs'
+test('sees the other folder go', async () => {
+  const gone = () => existsSync(${JSON.stringify(seen)}) && !existsSync(JSON.parse(readFileSync(${JSON.stringify(seen)}, 'utf8')).tmp)
+  for (const until = Date.now() + 15_000; !gone(); await new Promise((done) => setTimeout(done, 50))) if (Date.now() > until) throw new Error('still there')
+})
+`
+  const r = runIn(fresh('b-'), suiteOf({ 'a.test.mjs': leaving(seen), 'b.test.mjs': waits }), 2)
+  assert.equal(r.status, 0, r.stderr)
+})
+
+/** A copy of a check.sh beside one test file, its floor lowered to 1. */
+function gate(tool, body) {
+  const dir = fresh('g-')
+  mkdirSync(join(dir, tool, 'test'), { recursive: true })
+  mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true })
+  const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+  writeFileSync(join(dir, 'scripts/lib/resolve-node.sh'), source('scripts/lib/resolve-node.sh'))
+  writeFileSync(join(dir, tool, 'check.sh'), source(`${tool}/check.sh`).replace(/^MIN_TESTS=\d+$/m, 'MIN_TESTS=1'))
+  writeFileSync(join(dir, tool, 'test', 'a.test.mjs'), body)
+  return join(dir, tool, 'check.sh')
+}
+
+test('each check.sh leaves nothing, passed, failed or stopped, a locked folder included', async () => {
+  const body = (seen, last) => `import test from 'node:test'
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+test('leaves a locked folder', () => {
+  const left = mkdtempSync(join(tmpdir(), 'left-'))
+  mkdirSync(join(left, 'locked'))
+  writeFileSync(join(left, 'locked', 'file'), '')
+  chmodSync(join(left, 'locked'), 0o000)
+  writeFileSync(${JSON.stringify(seen)}, '')
+  ${last}
+})
+`
+  for (const tool of ['ship-bot', 'capacity']) {
+    for (const [last, status] of [['', 0], [`throw new Error('planted')`, 1]]) {
+      const base = fresh('b-')
+      const r = spawnSync('bash', [gate(tool, body(join(fresh('s-'), 'a'), last))], { encoding: 'utf8', env: { ...env, NODE_TEST_CONTEXT: undefined, TMPDIR: base } })
+      assert.equal(r.status, status, r.stderr)
+      assert.deepEqual(readdirSync(base), [])
+    }
+    const base = fresh('b-')
+    const seen = join(fresh('s-'), 'a')
+    // Its own process group, stopped as a whole: what Ctrl-C does.
+    const child = spawn('bash', [gate(tool, body(seen, 'return new Promise((done) => setTimeout(done, 30_000))'))], { env: { ...env, NODE_TEST_CONTEXT: undefined, TMPDIR: base }, stdio: 'ignore', detached: true })
+    const ended = once(child, 'close')
+    for (const until = Date.now() + 20_000; !existsSync(seen); await delay(50)) assert.ok(Date.now() < until, 'the file never started')
+    process.kill(-child.pid, 'SIGTERM')
+    assert.equal((await ended)[0], 143)
+    assert.deepEqual(readdirSync(base), [])
+  }
+})
+
 test('a failed run leaves nothing either, a locked folder included, and a link out of it is not followed', () => {
   const base = fresh('b-')
   const outside = fresh('o-')
@@ -372,10 +430,10 @@ const prints = (kib, stays = false) => `import test from 'node:test'
 import { writeSync } from 'node:fs'
 test('prints', async () => {
   for (let i = 0; i < ${kib}; i++) writeSync(1, 'x'.repeat(1023) + '\\n')
-  ${stays ? 'await new Promise((done) => setTimeout(done, 30_000))' : ''}
+  ${stays ? 'await new Promise((done) => setTimeout(done, 40_000))' : ''}
 })
 `
-const capped = { CI_TOOL_TESTS_PRINT_LIMIT: String(1024 * 1024), CI_TOOL_TESTS_FILE_LIMIT: '45' }
+const capped = { CI_TOOL_TESTS_PRINT_LIMIT: String(1024 * 1024), CI_TOOL_TESTS_FILE_LIMIT: '20' }
 
 test('a file that prints over the print limit is killed and named, running or ended', () => {
   for (const stays of [true, false]) {
