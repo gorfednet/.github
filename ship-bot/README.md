@@ -831,9 +831,9 @@ A cancelled check is never a pass. Two things can clear one:
   once a later attempt of its own run finished green, and waits while that
   attempt is running.
 - **The bot reruns it, once.** When a labelled head has nothing red (but for a
-  summary check, below), nothing running and nothing replacing the cancelled run, the bot asks GitHub to
-  rerun that run's cancelled jobs (what `gh run rerun <id> --failed` does)
-  and logs `reran the cancelled jobs of workflow run <id>`.
+  summary check, below), nothing running and nothing replacing the cancelled
+  run, the bot asks GitHub to rerun that run's cancelled jobs (what
+  `gh run rerun <id> --failed` does) and logs `reran the cancelled jobs of workflow run <id>`.
 
 The rerun is narrow on purpose:
 
@@ -843,8 +843,9 @@ The rerun is narrow on purpose:
   `SUMMARY_CHECKS` in `lib/gates.mjs`) when its own run is being rerun, since
   a cancelled shard turns it red (plan row 1.637). Any cancelled job of that
   run counts, not only its shards. It still blocks the merge until the rerun
-  turns it green. While that rerun is going, and for 5 minutes after its last
-  check ends, the old red summary reads as still running: no refusal comment;
+  turns it green. While that rerun is going, and for 5 minutes after the bot's
+  ask or the rerun's last check, the old red summary reads as still running:
+  no refusal comment;
 - the run is the newest of its workflow on the head, and the whole run
   ended `cancelled` (GitHub gives a run with cancelled shards and a red
   summary that conclusion, not `failure`);

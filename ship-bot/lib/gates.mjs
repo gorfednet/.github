@@ -266,15 +266,17 @@ export const SUMMARY_GAP_MINUTES = 5
  * memory) is going. GitHub creates a summary's new check run only once its shards end, so until then the old red one is still
  * the latest of its name and would draw a refusal. Old = it ended before the ask. Going = a check of that run is unfinished, or
  * the ask or the run's last check is under SUMMARY_GAP_MINUTES old. Queued is a wait, never a pass.
+ * Accepted: a rerun cut off before it made a new summary can draw a second comment once the wait ends and the old red one shows.
  */
 export function awaitRerunSummaries(runs, reruns, now) {
   if (!Array.isArray(runs)) return runs
   const waits = (r) => {
     const id = workflowRunIdOf(r)
     const ask = isRedSummary(r) ? reruns?.[id] : null
-    if (!ask?.at || ask.refused || ask.failed || !r.completed_at || new Date(r.completed_at) >= new Date(ask.at)) return false
+    // An unreadable time is NaN, which is never less: no wait.
+    if (!ask || ask.refused || ask.failed || !(Date.parse(r.completed_at) < Date.parse(ask.at))) return false
     const own = runs.filter((x) => workflowRunIdOf(x) === id)
-    return own.some((x) => x.status !== 'completed') || [ask.at, ...own.map((x) => x.completed_at)].some((t) => t && minutesBetween(t, now) < SUMMARY_GAP_MINUTES)
+    return own.some((x) => x.status !== 'completed') || [ask.at, ...own.map((x) => x.completed_at)].some((t) => Math.abs(minutesBetween(t, now)) < SUMMARY_GAP_MINUTES)
   }
   return runs.map((r) => (waits(r) ? { ...r, status: 'queued', conclusion: null } : r))
 }

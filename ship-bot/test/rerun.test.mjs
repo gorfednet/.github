@@ -611,6 +611,9 @@ describe('a red summary over cancelled shards (plan row 1.637)', () => {
     const list = (over) => going.map((r) => (r.name === 'e2e-gate' ? { ...r, ...over } : r))
     assert.equal(gate(list({ completed_at: '2026-10-09T11:55:00Z' })), 'completed', 'the new attempt’s own red, beside a job still going')
     assert.equal(gate(list({ completed_at: undefined })), 'completed', 'no end time')
+    assert.equal(gate(list({ completed_at: 'yesterday' })), 'completed', 'an unreadable end time')
+    assert.equal(gate(going, { 1: { at: 'today' } }), 'completed', 'an unreadable ask')
+    assert.equal(gate(swap('e2e (2)', { completed_at: '2026-10-09T13:00:00Z' })), 'completed', 'a check that ended well in the future')
     // Nothing of the run is unfinished: the wait lasts SUMMARY_GAP_MINUTES from the ask, or from the run's last check.
     const min = (iso, m) => new Date(new Date(iso).getTime() + m * 60000)
     assert.equal(gate(shards(), ASK, min(ASK[1].at, SUMMARY_GAP_MINUTES - 1)), 'queued', 'attempt 2 has no check run yet')
