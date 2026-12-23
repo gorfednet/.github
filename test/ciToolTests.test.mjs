@@ -462,22 +462,48 @@ test('the print limit is 64 MB, shortened for a test, never raised or switched o
   }
 })
 
-test('a direct run of a file that imports the helper leaves nothing, passed, failed or stopped', async () => {
+test('a direct run of a file that imports the helper leaves nothing, passed, failed or stopped, stuck or not', async () => {
   const helper = new URL('../scripts/lib/tempDir.mjs', import.meta.url).href
   const file = (seen, last) => join(suiteOf({ 'a.test.mjs': `import '${helper}'\n${leaving(seen, last)}` }), 'test', 'a.test.mjs')
+  const direct = { ...env, NODE_TEST_CONTEXT: undefined }
+  /** The watcher looks once a second. */
+  const emptied = async (base) => {
+    for (const until = Date.now() + 10_000; readdirSync(base).length > 0 && Date.now() < until; await delay(100)) {}
+    return readdirSync(base)
+  }
   for (const [args, last, code] of [[[], '', 0], [['--test'], '', 0], [[], `throw new Error('planted')`, 1]]) {
     const base = fresh('b-')
-    const r = spawnSync(process.execPath, [...args, file(join(fresh('s-'), 'a'), last)], { env: { ...env, NODE_TEST_CONTEXT: undefined, TMPDIR: base } })
+    const r = spawnSync(process.execPath, [...args, file(join(fresh('s-'), 'a'), last)], { env: { ...direct, TMPDIR: base } })
     assert.equal(r.status, code)
     assert.deepEqual(readdirSync(base), [])
   }
+  // Waiting, or stuck in synchronous code that no signal handler could interrupt. Both end by themselves in the end.
+  for (const last of ['return new Promise((done) => setTimeout(done, 30_000))', 'for (const until = Date.now() + 30_000; Date.now() < until;) {}']) {
+    const base = fresh('b-')
+    const seen = join(fresh('s-'), 'a')
+    const child = spawn(process.execPath, [file(seen, last)], { env: { ...direct, TMPDIR: base }, stdio: 'ignore' })
+    const ended = once(child, 'close')
+    for (const until = Date.now() + 20_000; !existsSync(seen); await delay(50)) assert.ok(Date.now() < until, 'the file never started')
+    const sent = Date.now()
+    child.kill('SIGTERM')
+    assert.equal((await ended)[1], 'SIGTERM')
+    assert.ok(Date.now() - sent < 10_000, 'the signal did not end it')
+    assert.deepEqual(await emptied(base), [])
+  }
+})
+
+test('a run whose reader has gone still ends its files and removes its folder', async (t) => {
   const base = fresh('b-')
-  const seen = join(fresh('s-'), 'a')
-  const child = spawn(process.execPath, [file(seen, 'return new Promise((done) => setTimeout(done, 30_000))')], { env: { ...env, NODE_TEST_CONTEXT: undefined, TMPDIR: base }, stdio: 'ignore' })
-  const ended = once(child, 'close')
-  for (const until = Date.now() + 20_000; !existsSync(seen); await delay(50)) assert.ok(Date.now() < until, 'the file never started')
+  const pidFile = join(fresh('s-'), 'pids')
+  endAfter(t, pidFile)
+  const child = spawn('bash', [script, suiteOf({ 'a.test.mjs': endless(pidFile) }), '1', '0'], { env: { ...env, TMPDIR: base, CI_TOOL_TESTS_FILE_LIMIT: '30' } })
+  const ended = once(child, 'exit')
+  for (const until = Date.now() + 20_000; !existsSync(pidFile) || readFileSync(pidFile, 'utf8') === ''; await delay(50)) assert.ok(Date.now() < until, 'the file never started')
+  child.stdout.destroy()
+  child.stderr.destroy()
   child.kill('SIGTERM')
-  assert.equal((await ended)[0], 143)
+  await ended
+  assert.deepEqual(await leftOf(pidsIn(pidFile)), [], 'a process outlived the run')
   assert.deepEqual(readdirSync(base), [])
 })
 

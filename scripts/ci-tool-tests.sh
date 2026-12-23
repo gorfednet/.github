@@ -106,10 +106,11 @@ loud() {
 }
 # Keeps the end of what a loud file printed, where the failure is, and gives the disk back now.
 cut_loud() {
-  local out
+  local out end
   for out in "${work}/$1.log" "${work}/$1.tap"; do
     [[ -f "${out}" ]] || continue
-    tail -c 65536 "${out}" >"${out}.cut" && mv "${out}.cut" "${out}"
+    end="$(tail -c 65536 "${out}" | tr -d '\0')" # held in memory: a full disk has no room for a second file
+    printf '%s\n' "${end}" >"${out}"
   done
   echo "::error::${dir}: ${tests[$1]} printed over ${print_limit} bytes" >&2
 }
@@ -131,6 +132,7 @@ running=() # indexes into tests, of the files running now
 pids=(); began=(); took=(); status=()
 finish() {
   local i pid
+  trap '' PIPE # a reader that has gone must not end this before the files are killed and the folder removed
   for i in ${running[@]+"${running[@]}"}; do
     echo "::error::${dir}: stopped while ${tests[i]} was running ($((SECONDS - began[i])) s)" >&2
   done
@@ -141,6 +143,7 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+trap 'exit 141' PIPE
 
 # The helper the test files import (scripts/lib/tempDir.mjs) stands aside: this run removes what they make.
 export TEST_TMP_OWNED=1

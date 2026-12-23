@@ -36,6 +36,7 @@ trap clear_run_tmp EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+trap 'exit 141' PIPE # a closed reader still runs the EXIT trap
 export TMPDIR="${run_tmp}"
 # scripts/lib/tempDir.mjs stands aside: this run removes what the tests make.
 export TEST_TMP_OWNED=1
