@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Capacity check: writes ~/.desk/capacity.json and pushes ntfy only when the state changes.
+// Capacity check: writes ~/.desk/capacity.json and pushes ntfy only on a change (the state, the usage line, the low-disk page, the pool).
 // Reads are local, plus the pool check's GitHub reads (a few hundred an hour, mostly 304s). See README.md for thresholds.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -108,35 +108,71 @@ const rememberedReadings = (prev) => [prev?.weeklyUsageLast, { pct: prev?.weekly
 // Bring them back down (this one line) on repeated `hold` readings, swap in use, or sessions queueing for the local gate lock; nothing here reads the last 2.
 // Row 1.355: Desk's token points live here too. deskRotateTokens is where Desk rotates on a turn of any kind, deskLeavingTokens where it
 // rotates on a "leaving the Mac" turn, deskHoldTokens where context-cap.py holds its new work. A change to any of them is this one line.
-export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minIdlePct: 40, maxWorking: 16, maxBuilders: 6, atMacCeiling: 10, perPassStarts: 6, deskRotateTokens: 220_000, deskLeavingTokens: 210_000, deskHoldTokens: 300_000, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
+// Row 1.660 (23 December 2026): free disk fell from 8.8 GB to 0.1 GB in 9 minutes and no hold fired. minDiskGb holds starts, pageDiskGb pages the owner.
+// That fall used 8.7 GB: 15 leaves room for one like it, and under 8 one like it fills the disk.
+export const THRESHOLDS = { headroomLoadFactor: 0.7, minFreeGb: 4, minDiskGb: 15, pageDiskGb: 8, minIdlePct: 40, maxWorking: 16, maxBuilders: 6, atMacCeiling: 10, perPassStarts: 6, deskRotateTokens: 220_000, deskLeavingTokens: 210_000, deskHoldTokens: 300_000, workingWindowMs: 10 * 60 * 1000, holdUsagePct: 90 }
 
 /**
  * Row 1.300: Desk's ceilings live here once and ship in capacity.json as `limits`. maxWorking is the ceiling with the owner away,
  * atMacCeiling the one while he is at the Mac, maxBuilders the free slots one reading offers, perPassStarts the starts one Desk pass makes.
  * Row 1.355 adds Desk's token points: deskRotateTokens, deskLeavingTokens and deskHoldTokens (THRESHOLDS above).
+ * Row 1.660 adds minDiskGb, for a reader that checks the disk live between 2 runs.
  * brief.md, the dispatcher, desk-pass, the rules, the skills and context-cap.py name this file and never a number. A reader that finds no
  * `limits`, or not the key it needs, treats the limit as unknown.
  */
-export const LIMIT_KEYS = ['holdUsagePct', 'maxWorking', 'maxBuilders', 'atMacCeiling', 'perPassStarts', 'deskRotateTokens', 'deskLeavingTokens', 'deskHoldTokens']
+export const LIMIT_KEYS = ['holdUsagePct', 'minDiskGb', 'maxWorking', 'maxBuilders', 'atMacCeiling', 'perPassStarts', 'deskRotateTokens', 'deskLeavingTokens', 'deskHoldTokens']
 export function limits(t = THRESHOLDS) {
   return Object.fromEntries(LIMIT_KEYS.map((k) => [k, t[k]]))
 }
 
+const isGb = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0
+/** Cut down, never rounded up: 14.96 GB must not print as "15.0 GB, under 15 GB". */
+const cutGb = (v, digits = 1) => Math.floor(v * 10 ** digits) / 10 ** digits
+const gb = (v) => cutGb(v).toFixed(1)
+
+/** Free space of the volume that holds `dir`, in GB as `df` counts it for a user (`bavail`), or null when it can't be read. */
+export function readDiskFreeGb(dir, statfs = fs.statfsSync) {
+  try {
+    const { bavail, blocks, bsize } = statfs(dir)
+    // More free than the volume holds is no reading (a negative count read as unsigned, for one).
+    return isGb(bavail) && bavail <= blocks && bsize > 0 ? (bavail * bsize) / 1024 ** 3 : null
+  } catch { return null }
+}
+
+/** Why the disk holds starts, or null when it doesn't. Unread is a hold: it must never look like room. */
+export function diskHold(diskFreeGb, t = THRESHOLDS) {
+  if (!isGb(diskFreeGb)) return 'free disk could not be read'
+  return diskFreeGb < t.minDiskGb ? `${gb(diskFreeGb)} GB of disk free, under ${t.minDiskGb} GB` : null
+}
+
 /**
- * Pure: inputs in, state out.
+ * The low-disk page: the line to send now, or null. `told` is whether the owner has been told the disk is low and not yet that it is back.
+ * It is apart from the state push, which says nothing on a Mac that already holds for another reason. Between the 2 floors, or unread: no news.
+ */
+export function diskPage(diskFreeGb, told, t = THRESHOLDS) {
+  if (!isGb(diskFreeGb)) return null
+  if (!told && diskFreeGb < t.pageDiskGb) return `disk low: ${gb(diskFreeGb)} GB free, under ${t.pageDiskGb} GB; starts are held`
+  if (told && diskFreeGb >= t.minDiskGb) return `disk back: ${gb(diskFreeGb)} GB free`
+  return null
+}
+
+/**
+ * Pure: inputs in, state out. Free disk comes first (row 1.660): of the holds it is the one that gets worse while nobody looks.
  *
  * While a backup runs (`backup` names it: Time Machine or Backblaze) the load average counts the backup's disk waits, so it says
  * nothing about the CPU (16 November 2026: load 25 to 38, CPU 56% idle, `hold`, 4 of 5 slots left empty). The same rule as
  * ops `builder-ok` then applies: hold on CPU idle under 40% or free memory under 4 GB, and ignore load. If the backup or the idle
  * figure could not be read (`backup` falsy, `idlePct` not a finite number), the load rule applies: fail closed.
  */
-export function classify({ load1, cores, freeGb, working, backup = null, idlePct = null, weeklyUsage = null }, t = THRESHOLDS) {
+export function classify({ load1, cores, freeGb, diskFreeGb, working, backup = null, idlePct = null, weeklyUsage = null }, t = THRESHOLDS) {
+  const disk = diskHold(diskFreeGb, t)
+  if (disk) return { state: 'hold', freeSlots: 0, reason: disk }
   // Weekly usage at the limit stops new starts whatever the machine load. Not a finite number (unknown): today's rules apply here; run() decides first while the target is raised.
   if (typeof weeklyUsage === 'number' && Number.isFinite(weeklyUsage) && weeklyUsage >= t.holdUsagePct) {
     return { state: 'hold', freeSlots: 0, reason: `weekly usage at ${weeklyUsage}%, at or over ${t.holdUsagePct}%` }
   }
   const byIdle = Boolean(backup) && typeof idlePct === 'number' && Number.isFinite(idlePct)
-  if (freeGb < t.minFreeGb) return { state: 'hold', freeSlots: 0 }
+  if (freeGb < t.minFreeGb) return { state: 'hold', freeSlots: 0, reason: `${gb(freeGb)} GB of memory free, under ${t.minFreeGb} GB` }
   if (byIdle ? idlePct < t.minIdlePct : load1 > cores) return { state: 'hold', freeSlots: 0 }
   if (working === null) return { state: 'steady', freeSlots: 0 } // session count unknown: never claim headroom
   // The 0.7 x cores margin is a load rule too; during a backup the idle floor above is the whole CPU test, as in builder-ok.
@@ -266,9 +302,29 @@ export function errorRecord(lastPushedState, err, now, prev = null) {
   if (last) usage.weeklyUsageLast = last
   // The hold line last told to the owner, so the next good run can tell whether it moved.
   if (holdMemo(prev) !== null) usage.lastPushedHold = holdMemo(prev)
+  // Whether the owner was told the disk is low, or a failed run would page it again.
+  if (prev?.diskLowPushed === true) usage.diskLowPushed = true
   // The pool memo too, or the next good run would say again what the owner was already told.
   const pool = prev?.pool ? { pool: prev.pool } : {}
   return { state: 'unknown', freeSlots: 0, limits: { ...limits(), holdUsagePctSource: FAILED_RUN, holdUsagePctUntil: null }, lastPushedState, error: String(err.message).slice(0, 200), ...usage, ...pool, at: new Date(now).toISOString() }
+}
+
+/**
+ * What a failed run leaves at `file`: the `unknown` record. When that can't be written either (a full disk, row 1.660), a file that still says
+ * `headroom` is removed, because every reader takes a missing file as unknown and would trust the old one for 30 minutes. Any other old
+ * file already stops starts, so it stays, with what it remembers.
+ */
+export function recordFailure(file, err, now) {
+  let prev = null // keep what the owner was last told, so recovery does not repeat it, and the last good usage reading
+  try { prev = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { /* none */ }
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    // tmp and rename, as the main path does: a reader mid-write (context-cap.py, row 1.355) must never see half a file.
+    fs.writeFileSync(file + '.tmp', JSON.stringify(errorRecord(prev?.lastPushedState ?? null, err, now, prev), null, 2) + '\n')
+    fs.renameSync(file + '.tmp', file)
+  } catch {
+    if (prev?.state === 'headroom') fs.rmSync(file, { force: true })
+  }
 }
 
 export function message({ state, freeSlots, queued, reason }) {
@@ -328,12 +384,12 @@ export async function run(deps) {
   if (hold.holdUsagePct > THRESHOLDS.holdUsagePct && weeklyUsage === null && !lastClears) {
     state = 'hold'
     freeSlots = 0
-    reason = lastHolds
+    reason = diskHold(inputs.diskFreeGb, t) ?? (lastHolds
       ? `weekly usage was ${last.pct}% at the last reading, too old for the ${hold.holdUsagePct}% target, at or over ${THRESHOLDS.holdUsagePct}%`
-      : `weekly usage unknown while the target is ${hold.holdUsagePct}%`
+      : `weekly usage unknown while the target is ${hold.holdUsagePct}%`)
   }
   const queued = deps.queue()
-  const out = { state, freeSlots, limits: { ...limits(t), holdUsagePctSource: hold.holdUsagePctSource, holdUsagePctUntil: hold.holdUsagePctUntil }, load1: inputs.load1, cores: inputs.cores, freeGb: Number(inputs.freeGb.toFixed(2)), backup: inputs.backup ?? null, idlePct: inputs.idlePct ?? null, working: inputs.working, ...(deps.workingApp ? { workingApp: inputs.workingApp, workingHerdr: inputs.workingHerdr } : {}), sessionsKnown: inputs.working !== null, poolQueue: queued, weeklyUsage, weeklyUsageAt: weeklyUsage === null ? null : usage.at ?? null, weeklyUsageReason: weeklyUsage === null ? usage.reason ?? 'unknown' : usage.kept ? 'kept: last reading, the new one was unusable' : null, weeklyUsageLast: last, ...(reason ? { reason } : {}), at: new Date(now).toISOString() }
+  const out = { state, freeSlots, limits: { ...limits(t), holdUsagePctSource: hold.holdUsagePctSource, holdUsagePctUntil: hold.holdUsagePctUntil }, load1: inputs.load1, cores: inputs.cores, freeGb: Number(inputs.freeGb.toFixed(2)), diskFreeGb: isGb(inputs.diskFreeGb) ? cutGb(inputs.diskFreeGb, 2) : null, backup: inputs.backup ?? null, idlePct: inputs.idlePct ?? null, working: inputs.working, ...(deps.workingApp ? { workingApp: inputs.workingApp, workingHerdr: inputs.workingHerdr } : {}), sessionsKnown: inputs.working !== null, poolQueue: queued, weeklyUsage, weeklyUsageAt: weeklyUsage === null ? null : usage.at ?? null, weeklyUsageReason: weeklyUsage === null ? usage.reason ?? 'unknown' : usage.kept ? 'kept: last reading, the new one was unusable' : null, weeklyUsageLast: last, ...(reason ? { reason } : {}), at: new Date(now).toISOString() }
   // Compare with the last state a push actually reached, so a failed POST is retried next run.
   let lastPushed = prev && 'lastPushedState' in prev ? prev.lastPushedState : (prev?.state ?? null)
   const text = message({ state, freeSlots, queued, reason })
@@ -348,6 +404,11 @@ export async function run(deps) {
   let lastHold = holdMemo(prev) ?? PLAIN_HOLD
   if (line !== lastHold && (await push(holdMessage(hold))) !== false) lastHold = line
   out.lastPushedHold = lastHold
+  // Row 1.660: one page when the disk passes the lower floor, one when it is back over the hold floor. The memo moves only on a delivered push.
+  // On both paths, as the pool lines are: either one delivering counts.
+  const told = prev?.diskLowPushed === true
+  const page = diskPage(inputs.diskFreeGb, told, t)
+  out.diskLowPushed = page && (await (deps.poolPush ?? push)(page)) !== false ? !told : told
   // Pool liveness (README): its own state and its own change-only push, apart from the machine's. It never throws.
   if (deps.pool) {
     let p
@@ -447,6 +508,7 @@ export function productionDeps({ home, pushOps, helpers = null, now = Date.now()
       load1: os.loadavg()[0],
       cores: Number(execFileSync('sysctl', ['-n', 'hw.ncpu']).toString()),
       freeGb: parseVmStat(execFileSync('vm_stat').toString()),
+      diskFreeGb: readDiskFreeGb(home),
       ...(exec ? backupInputs(exec) : backupInputs()),
     }),
     usage: (holdPct) => readWeeklyUsage(path.join(home, '.herdr-jobs', 'state.json'), undefined, { now, holdPct }),
@@ -467,7 +529,7 @@ export function productionDeps({ home, pushOps, helpers = null, now = Date.now()
     readPrevious: () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } },
     writeJson: (o) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(o, null, 2) + '\n'); fs.renameSync(file + '.tmp', file) },
     push: (text) => pushOps(text),
-    // Pool lines go on both paths: with the box's ntfy down, "pool down" is exactly the message that must still arrive.
+    // Pool lines and the low-disk page go on both paths: with the box's ntfy down, "pool down" is exactly the message that must still arrive.
     poolPush: makePush({ helpers, home, pushOps }),
   }
   return deps
@@ -523,13 +585,7 @@ if (isMain(import.meta.url)) main().catch((e) => {
     console.error(stamped('capacity: failed'), e)
     // Leave a file Desk can't mistake for a healthy one.
     try {
-      const f = path.join(os.homedir(), '.desk', 'capacity.json')
-      fs.mkdirSync(path.dirname(f), { recursive: true })
-      let prev = null // keep what the owner was last told, so recovery does not repeat it, and the last good usage reading
-      try { prev = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { /* none */ }
-      // tmp and rename, as the main path does: a reader mid-write (context-cap.py, row 1.355) must never see half a file.
-      fs.writeFileSync(f + '.tmp', JSON.stringify(errorRecord(prev?.lastPushedState ?? null, e, Date.now(), prev), null, 2) + '\n')
-      fs.renameSync(f + '.tmp', f)
+      recordFailure(path.join(os.homedir(), '.desk', 'capacity.json'), e, Date.now())
     } catch { /* nothing more to do */ }
     // A failed run tells the dead-man service at once instead of waiting out the grace period.
     loadHelpers().then((h) => h.heartbeat?.ping('capacity', { ok: false })).catch(() => {}).finally(() => process.exit(1))

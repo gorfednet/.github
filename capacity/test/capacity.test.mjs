@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { THRESHOLDS, LIMIT_KEYS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers, opsPush, ntfyErrorText } from '../capacity.mjs'
+import { THRESHOLDS, LIMIT_KEYS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers, opsPush, ntfyErrorText, readDiskFreeGb, recordFailure } from '../capacity.mjs'
 
-const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
+const base = { cores: 10, freeGb: 8, diskFreeGb: 100, working: 2, load1: 3 }
 
 // Compared with THRESHOLDS, never with literals: install.sh runs these first, so a pinned number would make lowering a limit more than 1 line (row 1.587).
 const { maxWorking, maxBuilders } = THRESHOLDS
@@ -56,7 +56,7 @@ function harness(prevState, inputs) {
     get written() { return written },
     deps: {
       now: 0,
-      read: () => ({ load1: inputs.load1, cores: inputs.cores, freeGb: inputs.freeGb, backup: inputs.backup, idlePct: inputs.idlePct }),
+      read: () => ({ load1: inputs.load1, cores: inputs.cores, freeGb: inputs.freeGb, diskFreeGb: inputs.diskFreeGb, backup: inputs.backup, idlePct: inputs.idlePct }),
       working: () => inputs.working,
       queue: () => 3,
       readPrevious: () => (prevState ? { state: prevState } : null),
@@ -521,4 +521,155 @@ test('a run that throws exits 1 with a timed stderr line and leaves an unknown c
     assert.match(r.stderr, /^\d{4}-\d\d-\d\dT[\d:.]+Z capacity: failed /m)
     assert.equal(JSON.parse(fsMod.readFileSync(pathMod.join(home, '.desk', 'capacity.json'), 'utf8')).state, 'unknown')
   } finally { fsMod.rmSync(home, { recursive: true, force: true }) }
+})
+
+// Row 1.660: free disk. The table in README "Free disk": disk over the hold floor, between the floors, under the page floor, unread x told or not x push delivered or refused.
+const { minDiskGb, pageDiskGb } = THRESHOLDS
+test('disk: under the hold floor is a hold that names the figure; at it and just over it stay headroom', () => {
+  assert.ok(pageDiskGb < minDiskGb)
+  assert.deepEqual(classify({ ...base, diskFreeGb: minDiskGb - 0.04 }), { state: 'hold', freeSlots: 0, reason: `${minDiskGb - 1}.9 GB of disk free, under ${minDiskGb} GB` })
+  assert.equal(classify({ ...base, diskFreeGb: 0 }).reason, `0.0 GB of disk free, under ${minDiskGb} GB`)
+  assert.equal(classify({ ...base, diskFreeGb: minDiskGb }).state, 'headroom')
+  assert.equal(limits().minDiskGb, minDiskGb, 'capacity.json carries the floor for a live check')
+  assert.equal(classify({ ...base, diskFreeGb: minDiskGb + 0.1 }).state, 'headroom')
+})
+test('disk: unread is a hold that says so, never headroom', () => {
+  for (const diskFreeGb of [null, undefined, NaN, Infinity, -1, '100']) {
+    assert.deepEqual(classify({ ...base, diskFreeGb }), { state: 'hold', freeSlots: 0, reason: 'free disk could not be read' }, String(diskFreeGb))
+  }
+})
+test('disk: a backup does not lift the hold, and a usage hold does not hide it', () => {
+  assert.match(classify({ ...backingUp, diskFreeGb: 5 }).reason, /5\.0 GB of disk free/)
+  assert.match(classify({ ...base, weeklyUsage: 95, diskFreeGb: 5 }).reason, /5\.0 GB of disk free/)
+})
+test('memory: the hold names the figure and is told apart from the load hold, which still has none', () => {
+  assert.equal(classify({ ...base, freeGb: THRESHOLDS.minFreeGb - 0.04 }).reason, `${THRESHOLDS.minFreeGb - 1}.9 GB of memory free, under ${THRESHOLDS.minFreeGb} GB`)
+  assert.equal(classify({ ...backingUp, freeGb: 1 }).reason, `1.0 GB of memory free, under ${THRESHOLDS.minFreeGb} GB`)
+  assert.equal(classify({ ...base, load1: 12 }).reason, undefined)
+  assert.equal(classify({ ...base, freeGb: THRESHOLDS.minFreeGb }).state, 'headroom')
+})
+/** One run on a Mac already holding on load (so the state push is silent). `told`: the memo in the file before it. */
+async function diskRun(diskFreeGb, { told, refuse = false, prev } = {}) {
+  const h = harness(null, { ...base, load1: 12, diskFreeGb })
+  h.deps.readPrevious = () => prev ?? { state: 'hold', lastPushedState: 'hold', ...(told === undefined ? {} : { diskLowPushed: told }) }
+  if (refuse) h.deps.push = async (t) => { h.pushes.push(t); return false }
+  const out = await run(h.deps)
+  return { out, pushes: h.pushes }
+}
+const LOW = pageDiskGb - 0.5
+const BETWEEN = pageDiskGb + 0.1
+const OVER = minDiskGb + 0.5
+const lowLine = `disk low: ${LOW.toFixed(1)} GB free, under ${pageDiskGb} GB; starts are held`
+const backLine = `disk back: ${OVER.toFixed(1)} GB free`
+const CELLS = [
+  // disk, told before, push refused, lines sent, told after
+  [OVER, false, false, [], false],
+  [OVER, true, false, [backLine], false],
+  [OVER, true, true, [backLine], true],
+  [BETWEEN, false, false, [], false],
+  [BETWEEN, true, false, [], true],
+  [LOW, undefined, false, [lowLine], true],
+  [LOW, false, false, [lowLine], true],
+  [LOW, false, true, [lowLine], false],
+  [LOW, true, false, [], true],
+  [null, false, false, [], false],
+  [null, true, false, [], true],
+]
+for (const [disk, told, refuse, lines, after] of CELLS) {
+  test(`disk page: ${disk === null ? 'unread' : `${disk} GB`}, told ${told}, push ${refuse ? 'refused' : 'delivered'}: ${lines.length} sent, told ${after}`, async () => {
+    const { out, pushes } = await diskRun(disk, { told, refuse })
+    assert.deepEqual(pushes, lines)
+    assert.equal(out.diskLowPushed, after)
+    if (disk === null) assert.equal(out.diskFreeGb, null)
+    else assert.ok(Math.abs(out.diskFreeGb - disk) <= 0.011, String(out.diskFreeGb)) // cut to 2 digits
+    assert.equal(out.state, 'hold')
+  })
+}
+test('disk page: the floors themselves: at the page floor no page, at the hold floor the disk is back', async () => {
+  assert.deepEqual((await diskRun(pageDiskGb, { told: false })).pushes, [])
+  assert.deepEqual((await diskRun(minDiskGb - 0.01, { told: true })).pushes, [])
+  assert.deepEqual((await diskRun(minDiskGb, { told: true })).pushes, [`disk back: ${minDiskGb}.0 GB free`])
+})
+test('disk page: a fall and a recovery over many runs is 2 lines, and a failed run between them repeats nothing', async () => {
+  const sent = []
+  let prev = { state: 'hold', lastPushedState: 'hold' }
+  for (const disk of [OVER, BETWEEN, LOW, LOW, 'throws', LOW, BETWEEN, LOW, null, OVER, OVER]) {
+    if (disk === 'throws') { prev = errorRecord(prev.lastPushedState, new Error('vm_stat odd'), 0, prev); continue }
+    const r = await diskRun(disk, { prev })
+    sent.push(...r.pushes)
+    prev = r.out
+  }
+  assert.deepEqual(sent, [lowLine, backLine])
+})
+test('errorRecord: carries diskLowPushed only when it was set', () => {
+  assert.equal(errorRecord('hold', new Error('x'), 0, { diskLowPushed: true }).diskLowPushed, true)
+  assert.ok(!('diskLowPushed' in errorRecord('hold', new Error('x'), 0, { diskLowPushed: false })))
+  assert.ok(!('diskLowPushed' in errorRecord('hold', new Error('x'), 0, null)))
+})
+test('disk page: goes out on both paths (poolPush) when there is one, and the state push keeps its own', async () => {
+  const h = harness('headroom', { ...base, diskFreeGb: LOW })
+  const both = []
+  h.deps.poolPush = async (t) => { both.push(t) }
+  const out = await run(h.deps)
+  assert.deepEqual(both, [lowLine])
+  assert.deepEqual(h.pushes, [`hold: ${LOW.toFixed(1)} GB of disk free, under ${minDiskGb} GB`])
+  assert.equal(out.reason, `${LOW.toFixed(1)} GB of disk free, under ${minDiskGb} GB`)
+})
+test('disk page: goes out before the write, so a disk too full for capacity.json still pages', async () => {
+  const h = harness('headroom', { ...base, diskFreeGb: 0.1 })
+  h.deps.writeJson = () => { throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }) }
+  await assert.rejects(run(h.deps), /no space left/)
+  assert.ok(h.pushes.some((l) => l.startsWith('disk low: 0.1 GB free')), h.pushes.join(' | '))
+})
+test('a failed run that cannot write its record removes a headroom file, and only that', () => {
+  // A directory where the temporary file goes makes the write fail, as a full disk does.
+  const mk = (prev, blocked) => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-fail-'))
+    const f = path.join(d, 'capacity.json')
+    if (prev !== null) fs.writeFileSync(f, prev)
+    if (blocked) fs.mkdirSync(f + '.tmp')
+    recordFailure(f, new Error('no space left on device'), 0)
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null
+  }
+  const room = JSON.stringify({ state: 'headroom', freeSlots: 6 })
+  const held = JSON.stringify({ state: 'hold', diskLowPushed: true })
+  assert.equal(mk(room, true), null)
+  assert.equal(mk(held, true), held) // it stops starts already, and it holds the memo
+  assert.equal(mk(null, true), null)
+  assert.equal(JSON.parse(mk(room, false)).state, 'unknown')
+  assert.equal(JSON.parse(mk(held, false)).diskLowPushed, true)
+})
+test('disk: a raised usage target with no reading does not hide the disk reason', async () => {
+  const at = Date.parse('2026-11-20T15:00:00Z')
+  const target = () => ({ text: JSON.stringify({ holdUsagePct: 97, until: '2026-11-21T00:00:00Z' }), mtimeMs: at - 60_000 })
+  for (const [diskFreeGb, why] of [[LOW, /of disk free/], [OVER, /weekly usage unknown/]]) {
+    const h = harness('hold', { ...base, diskFreeGb })
+    h.deps.now = at
+    h.deps.holdOverride = target
+    assert.match((await run(h.deps)).reason, why)
+  }
+})
+test('readDiskFreeGb: bavail x bsize; a throw or an impossible answer is null', () => {
+  const G = 1024 ** 3
+  assert.equal(readDiskFreeGb('/x', () => ({ bavail: 3 * G / 4096, bfree: 9 * G / 4096, blocks: 10 * G / 4096, bsize: 4096 })), 3)
+  assert.equal(readDiskFreeGb('/x', () => ({ bavail: 0, blocks: 10, bsize: 4096 })), 0) // a full disk is a reading
+  for (const bad of [{ bavail: 2 ** 64, blocks: 10, bsize: 4096 }, { bavail: NaN, blocks: 10, bsize: 4096 }, { bavail: 1, blocks: 10, bsize: 0 }, {}]) assert.equal(readDiskFreeGb('/x', () => bad), null, JSON.stringify(bad))
+  assert.equal(readDiskFreeGb('/x', () => { throw new Error('EIO') }), null)
+  assert.equal(readDiskFreeGb(path.join(os.tmpdir(), 'no', 'such', 'dir')), null)
+})
+test('production wiring: read() takes free disk from the home volume', () => {
+  // Stubs for the 2 macOS commands, so this runs on CI's Linux runner too (it counts skipped tests exactly).
+  const home = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'capacity-disk-'))
+  const stub = (name, body) => fsMod.writeFileSync(pathMod.join(home, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  stub('sysctl', 'echo 10')
+  stub('vm_stat', 'echo "(page size of 16384 bytes)"; echo "Pages free: 131072."; echo "Pages inactive: 131072."')
+  const saved = process.env.PATH
+  process.env.PATH = `${home}:${saved}`
+  const read = (dir) => productionDeps({ home: dir, pushOps: async () => {}, exec: () => { throw new Error('no probe') } }).read()
+  try {
+    const got = read(home)
+    assert.equal(got.freeGb, 4)
+    assert.ok(Math.abs(got.diskFreeGb - readDiskFreeGb(home)) < 5, String(got.diskFreeGb))
+    assert.equal(read(pathMod.join(home, 'gone')).diskFreeGb, null)
+  } finally { process.env.PATH = saved; fsMod.rmSync(home, { recursive: true, force: true }) }
 })

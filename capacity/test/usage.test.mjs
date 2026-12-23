@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as cap from '../capacity.mjs'
 
-const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
+const base = { cores: 10, freeGb: 8, diskFreeGb: 100, working: 2, load1: 3 }
 const NOW = Date.parse('2026-11-20T15:00:00Z')
 const H = 3600 * 1000
 const opts = { now: NOW }
@@ -56,7 +56,7 @@ function harness(usage) {
     get written() { return written },
     deps: {
       now: Date.parse('2026-11-20T15:00:00Z'),
-      read: () => ({ load1: 3, cores: 10, freeGb: 8, backup: null, idlePct: null }),
+      read: () => ({ load1: 3, cores: 10, freeGb: 8, diskFreeGb: 100, backup: null, idlePct: null }),
       working: () => 2,
       queue: () => null,
       usage,
@@ -142,7 +142,7 @@ test('production wiring passes the usage reading to run', async () => {
 })
 test('an overload hold during a usage hold is the same state: no second push', async () => {
   const h = harness(() => ({ pct: 93, reason: null, at: NOW - H }))
-  h.deps.read = () => ({ load1: 30, cores: 10, freeGb: 8, backup: null, idlePct: null }) // overloaded as well
+  h.deps.read = () => ({ load1: 30, cores: 10, freeGb: 8, diskFreeGb: 100, backup: null, idlePct: null }) // overloaded as well
   h.deps.readPrevious = () => ({ state: 'hold', lastPushedState: 'hold', reason: 'weekly usage at 93%, at or over 90%' })
   await cap.run(h.deps)
   assert.equal(h.written.state, 'hold')
