@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-23T16:31:44.532Z",
-  "renderedAt": "2026-12-23T16:31:44.532Z",
+  "generatedAt": "2026-12-23T18:32:23.419Z",
+  "renderedAt": "2026-12-23T18:32:23.419Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 7,
       "lapsedBacklogCount": 23,
       "noPrCount": 109,
       "idlePrCount": 1,
@@ -641,7 +641,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "79e31a271f62571ffe547f9f694d6cb72a59ad2e",
+      "mainSha": "6dc035edc49a45b86d274c48ec619c4eb21e4de2",
       "incidents7d": 8,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -944,8 +944,8 @@
     {
       "slug": "gorfednet/ops",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 10,
+      "mainRed": true,
+      "openPrCount": 11,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -1123,11 +1123,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-23T16:31:44.532Z",
+    "measuredAt": "2026-12-23T18:32:23.419Z",
     "counts": {
       "pr": {
-        "total": 40,
-        "orphans": 8
+        "total": 43,
+        "orphans": 10
       },
       "session": null,
       "worktree": null,
@@ -1155,12 +1155,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 6,
+    "hiddenPrivate": 8,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-23T16:32:25.358Z",
+    "measuredAt": "2026-12-23T18:33:01.600Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
