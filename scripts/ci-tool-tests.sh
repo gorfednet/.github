@@ -19,14 +19,22 @@
 #
 # Counts are each file's own TAP summary (`# pass`, `# fail`, `# skipped`), added up, never a grep of `ok`
 # lines. Fails closed: no test file, a Node without the reporter flags, a file with no summary or no test, a
-# file that exits non-zero or passes its limit, a failure, a cancelled or todo test, a low pass count, a moved
-# skip count.
+# file that exits non-zero or passes its limit, a file that prints over the print limit, a failure, a cancelled or
+# todo test, a low pass count, a moved skip count.
+#
+# Each file gets a TMPDIR of its own inside the run's folder (plan row 1.668). What it leaves there is named in the
+# log and removed, and the run's folder goes on every way out but SIGKILL. Said, not failed: what was left is gone
+# with it, so it fills no disk. macOS's `mktemp` with no template ignores TMPDIR, so there a `mktemp` first on PATH
+# gives it one.
 set -uo pipefail
 
 # Seconds one file may take, about 3 times the slowest measured on 22 December 2026: 78 s on the hosted runner,
 # 280 s on a busy Mac.
 FILE_LIMIT=900
 [[ "${GITHUB_ACTIONS:-}" != true ]] || FILE_LIMIT=240
+# Bytes one file may print, its report included. A test stuck in a loop that logs would otherwise fill the disk
+# before its time limit.
+PRINT_LIMIT=$((64 * 1024 * 1024))
 # Set inside another node:test run, where it would turn each file's TAP into something else.
 unset NODE_TEST_CONTEXT
 
@@ -39,6 +47,12 @@ fi
 limit="${CI_TOOL_TESTS_FILE_LIMIT:-${FILE_LIMIT}}"
 if [[ ! "${limit}" =~ ^[1-9][0-9]{0,4}$ || "${limit}" -gt "${FILE_LIMIT}" ]]; then
   echo "ci-tool-tests.sh: CI_TOOL_TESTS_FILE_LIMIT must be 1 to ${FILE_LIMIT} seconds, got '${limit}'." >&2
+  exit 2
+fi
+# For this script's own tests, as above.
+print_limit="${CI_TOOL_TESTS_PRINT_LIMIT:-${PRINT_LIMIT}}"
+if [[ ! "${print_limit}" =~ ^[1-9][0-9]{0,8}$ || "${print_limit}" -gt "${PRINT_LIMIT}" ]]; then
+  echo "ci-tool-tests.sh: CI_TOOL_TESTS_PRINT_LIMIT must be 1 to ${PRINT_LIMIT} bytes, got '${print_limit}'." >&2
   exit 2
 fi
 shopt -s nullglob
@@ -77,27 +91,79 @@ kill_tree() {
   kill -KILL -- "-$1" ${tree} 2>/dev/null
 }
 
-work="$(mktemp -d)" || exit 1
+# Removes a folder this run made, a folder a test left locked included. Folders only: a file may be a hard link to
+# one outside, and a symlink is not followed.
+remove_tree() {
+  rm -rf "$1" 2>/dev/null && return 0
+  find "$1" -type d -exec chmod u+rwx {} \; 2>/dev/null
+  rm -rf "$1"
+}
+# Has file $1 printed over the limit?
+loud() {
+  local n
+  n="$(wc -c "${work}/$1.log" "${work}/$1.tap" 2>/dev/null | awk '$2 != "total" { n += $1 } END { print n + 0 }')"
+  [[ "${n}" -gt "${print_limit}" ]]
+}
+# Keeps the end of what a loud file printed, where the failure is, and gives the disk back now.
+cut_loud() {
+  local out end
+  for out in "${work}/$1.log" "${work}/$1.tap"; do
+    [[ -f "${out}" ]] || continue
+    end="$(tail -c 65536 "${out}" | tr -d '\0')" # held in memory: a full disk has no room for a second file
+    printf '%s\n' "${end}" >"${out}"
+  done
+  echo "::error::${dir}: ${tests[$1]} printed over ${print_limit} bytes" >&2
+}
+# Names what file $1 left in its TMPDIR, then removes the folder.
+clear_tmp() {
+  local left n
+  left="$(ls -A "${work}/$1" 2>/dev/null)" || left="(a folder that can't be read)"
+  if [[ -n "${left}" ]]; then
+    n="$(wc -l <<<"${left}")"
+    echo "${tests[$1]}: left $((n)) in its temporary folder, now removed: $(head -5 <<<"${left}" | tr '\r\n' '  ')"
+  fi
+  remove_tree "${work}/$1" || echo "::warning::${dir}: ${tests[$1]}: its temporary folder is not removed yet"
+}
+
+# Short names: a Unix socket's path stops at 104 characters on macOS. The real path (/private/var there): a test that
+# compares against what a child prints would otherwise meet both spellings. A bare `mktemp -d` ignores TMPDIR on macOS.
+work="$(mktemp -d "${TMPDIR:-/tmp}/ct.XXXXXX")" && work="$(cd "${work}" && pwd -P)" || exit 1
 running=() # indexes into tests, of the files running now
 pids=(); began=(); took=(); status=()
 finish() {
   local i pid
+  trap '' PIPE # a reader that has gone must not end this before the files are killed and the folder removed
   for i in ${running[@]+"${running[@]}"}; do
     echo "::error::${dir}: stopped while ${tests[i]} was running ($((SECONDS - began[i])) s)" >&2
   done
   for pid in $(jobs -rp); do kill_tree "${pid}"; done
-  rm -rf "${work}"
+  remove_tree "${work}" || echo "::warning::${dir}: could not remove ${work}" >&2
 }
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+trap 'exit 141' PIPE
 
-next=0
+# The helper the test files import (scripts/lib/tempDir.mjs) stands aside: this run removes what they make.
+export TEST_TMP_OWNED=1
+# The tests run workflow steps' own scripts, which call a bare `mktemp`.
+if [[ "$(uname)" == Darwin ]]; then
+  mkdir "${work}/bin" || exit 1
+  cat >"${work}/bin/mktemp" <<'SHIM'
+#!/bin/sh
+case "$*" in '' | -d) [ -z "${TMPDIR:-}" ] || exec /usr/bin/mktemp "$@" "${TMPDIR%/}/tmp.XXXXXXXXXX" ;; esac
+exec /usr/bin/mktemp "$@"
+SHIM
+  chmod +x "${work}/bin/mktemp" || exit 1
+  PATH="${work}/bin:${PATH}"
+fi
+next=0; looked=0
 while [[ "${next}" -lt "${total}" || "${#running[@]}" -gt 0 ]]; do
   while [[ "${next}" -lt "${total}" && "${#running[@]}" -lt "${cores}" ]]; do
+    mkdir "${work}/${next}" || exit 1
     set -m # this job leads its own process group, so one signal reaches what it started
-    node --test-reporter=tap --test-reporter-destination="${work}/${next}.tap" "${tests[next]}" \
+    TMPDIR="${work}/${next}" node --test-reporter=tap --test-reporter-destination="${work}/${next}.tap" "${tests[next]}" \
       >"${work}/${next}.log" 2>&1 </dev/null &
     set +m
     pids[next]=$!; began[next]="${SECONDS}"; running+=("${next}")
@@ -106,6 +172,8 @@ while [[ "${next}" -lt "${total}" || "${#running[@]}" -gt 0 ]]; do
   sleep 0.1
   alive=" $(jobs -rp | tr '\n' ' ') "
   still=()
+  # The sizes are read once a second, not on each turn.
+  look=$((SECONDS != looked)); looked="${SECONDS}"
   for i in "${running[@]}"; do
     took[i]=$((SECONDS - began[i]))
     # Ended only when the shell and the system both say so: one empty answer from `jobs` ends no honest file, and
@@ -114,11 +182,19 @@ while [[ "${next}" -lt "${total}" || "${#running[@]}" -gt 0 ]]; do
       wait "${pids[i]}" 2>/dev/null
       status[i]=$?
       kill -KILL -- "-${pids[i]}" 2>/dev/null # what it left running in its group
+      if loud "${i}"; then status[i]=loud; cut_loud "${i}"; fi # it may have ended between 2 looks
+      clear_tmp "${i}"
+    elif [[ "${look}" -eq 1 ]] && loud "${i}"; then
+      kill_tree "${pids[i]}"
+      status[i]=loud
+      cut_loud "${i}"
+      clear_tmp "${i}"
     elif [[ "${took[i]}" -ge "${limit}" ]]; then
       kill_tree "${pids[i]}"
       status[i]=limit
       # Said now, so a job that ends before the suite does still names it.
       echo "::error::${dir}: ${tests[i]} was still running at its limit of ${limit} s, so it was killed" >&2
+      clear_tmp "${i}"
     else
       still+=("${i}")
     fi
@@ -136,6 +212,8 @@ for i in "${!tests[@]}"; do
     END { print of("tests"), of("pass"), of("fail"), of("skipped"), of("cancelled"), of("todo") }' "${work}/${i}.tap" 2>/dev/null || echo "? ? ? ? ? ?")
   if [[ "${status[i]}" == limit ]]; then
     problems+=("${file} did not finish")
+  elif [[ "${status[i]}" == loud ]]; then
+    problems+=("${file} printed over ${print_limit} bytes")
   elif [[ "${t}${p}${f}${s}${c}${d}" == *\?* ]]; then
     problems+=("${file}: the TAP summary is missing a count, so it ran no test or quit partway (exit ${status[i]})")
   else
@@ -161,7 +239,7 @@ if [[ "${#problems[@]}" -gt 0 ]]; then
     # An error outside any test (while loading, or after the tests ended) is only a comment in the report.
     grep -E '^ *not ok|^ *# (Error|Warning): ' "${work}/${i}.tap" >&2 2>/dev/null
     grep -E -A 18 '^ *not ok' "${work}/${i}.tap" 2>/dev/null | head -150 >&2
-    tail -n 40 "${work}/${i}.log" >&2
+    tail -c 65536 "${work}/${i}.log" | tail -n 40 >&2
   done
   for p in "${problems[@]}"; do echo "::error::${dir}: ${p}" >&2; done
   exit 1

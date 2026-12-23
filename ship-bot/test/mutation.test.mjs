@@ -1,4 +1,5 @@
 /** The nightly mutation run's pure parts (plan row 1.35). It is a report, never a gate. */
+import '../../scripts/lib/tempDir.mjs'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
