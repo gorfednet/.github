@@ -23,7 +23,7 @@ flowchart TD
 
 Desk is the 1 session I talk to.
 
-- Runs on Fable as 1 long-lived control session and owns no code work
+- Runs on Opus as one long-lived control session and owns no code work
 - Runs in Herdr with Remote Control on, so I can talk to it from my phone
 - Reads a generated status file, ship-bot's state and the session list
 - Starts 1 session per brief, archives finished sessions and handles exceptions
@@ -36,7 +36,7 @@ On rotation a skill writes the day's log and starts a successor from the same br
 
 ```mermaid
 flowchart LR
-  me["Me"] <--> desk["Desk on Fable"]
+  me["Me"] <--> desk["Desk on Opus"]
   status["STATUS.md"] --> desk
   botstate["ship-bot state"] --> desk
   sessions["Session list"] --> desk
@@ -83,8 +83,8 @@ Each task goes to the cheapest tier that does it properly. A cheaper tier is wro
 
 | Tier | Work |
 |------|------|
-| Fable 5.2 | Desk. One whole-diff read on a diff that merges unattended, changes what CI enforces or touches ship-bot. Also security assertions, design decisions and the editor for my own-voice pages. |
-| Opus 5.6 | Planning, root-cause investigations, infrastructure changes and backlog triage. No reviewer checks that work. Also control-plane builders, whose diffs get the Fable read. |
+| Fable 5.2 | One whole-diff read on a diff that merges unattended, changes what CI enforces or touches ship-bot. Also security assertions, design decisions and the editor for my own-voice pages. |
+| Opus 5.6 | Desk, planning, root-cause investigations, infrastructure changes and backlog triage. No reviewer checks that work. Also control-plane builders, whose diffs get the Fable read. |
 | Sonnet 5.6 | Builders for features, first-draft tests, refactors and handoffs. The Claude reviewer reads the diff, so a mistake gets caught. |
 | Haiku 5.5 | Gate runs, reruns, git, label sweeps and mechanical edits a compiler or test checks. Read-only scouts do inventories and broad searches. |
 
@@ -202,6 +202,6 @@ The second line points at my public delegation note, because I delegated the tag
 
 Pages on heuristics.4thcltr.com and papers.4thcltr.com have a tag too. CI fails a page with changed content and an untouched tag.
 
-AI Use: L3 · made · undo · unread · Claude Fable 5.2 + Claude Sonnet 5.6 + Claude Sonnet 5.5
+AI Use: L3 · made · undo · unread · Claude Fable 5.2 + Claude Opus 5.6 + Claude Sonnet 5.6 + Claude Sonnet 5.5
 
 [Read more about AI Use Levels](https://github.com/gorfednet/ai-use-levels)
