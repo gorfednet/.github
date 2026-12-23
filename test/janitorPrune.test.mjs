@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, it } from 'node:test'
+import { after, describe, it } from 'node:test'
 
 import { clones, parseWorktrees, remoteSweep, run, sessionState } from '../scripts/janitor-prune.mjs'
 
@@ -17,8 +17,18 @@ process.env.GIT_NET_PAUSE ??= '0'
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const DAY = 86400000
 
+// Every fixture this file makes goes when it ends: they are whole repositories, and the Mac's temp folder keeps them otherwise.
+const made = []
+const tempFolder = (prefix) => {
+  made.push(mkdtempSync(join(tmpdir(), prefix)))
+  return made.at(-1)
+}
+after(() => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true })
+})
+
 function fleet() {
-  const top = realpathSync(mkdtempSync(join(tmpdir(), 'janitor-prune-')))
+  const top = realpathSync(tempFolder('janitor-prune-'))
   // A path ending in github.com/<owner>/<name>.git reads as that repository's slug: the prune asks for its open pull requests by it.
   const origin = join(top, 'github.com', 'gorfednet', 'site.git')
   mkdirSync(join(top, 'github.com', 'gorfednet'), { recursive: true })
@@ -299,7 +309,7 @@ describe('janitor-prune', () => {
 
 /** A clone with one merged and pushed worktree per name, all idle once `now` is 2 days on. A name with a slash is a path from the root. */
 function mergedFleet(names) {
-  const top = realpathSync(mkdtempSync(join(tmpdir(), 'janitor-live-')))
+  const top = realpathSync(tempFolder('janitor-live-'))
   const origin = join(top, 'github.com', 'gorfednet', 'site.git')
   const root = join(top, 'gorfednet')
   const clone = join(root, 'site')
@@ -363,7 +373,9 @@ describe('janitor-prune: the folder it works from (row 1.661)', () => {
   })
 
   it('refuses to remove anything when it was not told what is live', () => {
-    assert.throws(() => run({ root: tmpdir(), keep: new Set(), idleMs: DAY, apply: true, log: quiet }), /needs what readLive returned/)
+    const f = mergedFleet(['one'])
+    assert.throws(() => later(f, { apply: true }), /needs what readLive returned/)
+    assert.ok(existsSync(f.paths[0]))
   })
 })
 
@@ -461,7 +473,7 @@ describe('janitor-prune: what is live on the Mac (row 1.661 a and c)', () => {
       // The target is in a tool's output and in talk, never in a tool call: that alone doesn't hold it.
       transcript: () => writeFileSync(at('.claude', 'projects', 'p', 's1.jsonl'), tool({ command: 'ls .claude/worktrees/target-2' }) + line({ message: { content: [{ type: 'text', text: 'target' }] } })),
       subagent: () => writeFileSync(at('.claude', 'projects', 'p', 's1', 'subagents', 'agent-1.jsonl'), tool({ command: 'pwd' })),
-      hc: () => exe('hc', `case "$1" in ls) echo '${JSON.stringify({ terminals: [terminal, ...others] })}';; get) [ "$2" = t9 ] && echo '{"pid":1,"argv":["zsh","-c","cd claude"],"foreground":{"pid":1,"argv":["ls","claude"]}}' || echo '${JSON.stringify({ pid: process.pid, argv: ['env', 'claude'], foreground: { pid: process.pid, argv: ['claude'] } })}';; esac`),
+      hc: () => exe('hc', `case "$1" in ls) echo '${JSON.stringify({ terminals: [terminal, ...others] })}';; get) [ "$2" = t8 ] && echo '{"pid":null,"argv":["claude"]}' && exit; [ "$2" = t9 ] && echo '{"pid":1,"argv":["zsh","-c","cd claude"],"foreground":{"pid":1,"argv":["ls","claude"]}}' || echo '${JSON.stringify({ pid: process.pid, argv: ['env', 'claude'], foreground: { pid: process.pid, argv: ['claude'] } })}';; esac`),
       lsof: () => exe('lsof', 'printf "p1\\nfcwd\\nn/\\np%s\\nfcwd\\nn%s\\n" "$PPID" "$(pwd -P)"'),
       gh: () => exe('gh', "echo '[]'"),
     }
@@ -564,7 +576,7 @@ describe('janitor-prune: what is live on the Mac (row 1.661 a and c)', () => {
  * 3 days ago; `fresh` is committed now. Every merged branch is merged into main with a merge commit.
  */
 function sweepFleet() {
-  const top = realpathSync(mkdtempSync(join(tmpdir(), 'janitor-sweep-')))
+  const top = realpathSync(tempFolder('janitor-sweep-'))
   // A path ending in github.com/<owner>/<name>.git reads as that repository's slug, so the keep-file slug filter and the CLI find it.
   const origin = join(top, 'github.com', 'gorfednet', 'site.git')
   mkdirSync(join(top, 'github.com', 'gorfednet'), { recursive: true })
