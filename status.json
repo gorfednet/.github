@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-23T08:32:12.298Z",
-  "renderedAt": "2026-12-23T08:32:12.298Z",
+  "generatedAt": "2026-12-23T10:31:35.008Z",
+  "renderedAt": "2026-12-23T10:31:35.008Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 8,
       "lapsedBacklogCount": 23,
       "noPrCount": 109,
@@ -23,8 +23,8 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 2,
+      "mainRed": false,
+      "openPrCount": 3,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 1,
@@ -945,7 +945,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 10,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -1045,7 +1045,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 14
+        "ageDays": 15
       },
       {
         "slug": null,
@@ -1069,7 +1069,7 @@
         "title": null,
         "label": "production-monitor",
         "problem": null,
-        "ageDays": 42
+        "ageDays": 43
       },
       {
         "slug": null,
@@ -1123,11 +1123,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-23T08:32:12.298Z",
+    "measuredAt": "2026-12-23T10:31:35.008Z",
     "counts": {
       "pr": {
-        "total": 40,
-        "orphans": 7
+        "total": 43,
+        "orphans": 9
       },
       "session": null,
       "worktree": null,
@@ -1155,12 +1155,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 5,
+    "hiddenPrivate": 7,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-23T08:33:01.514Z",
+    "measuredAt": "2026-12-23T10:32:07.002Z",
     "branches": 61,
     "merged": 3,
     "exposedFiles": 52,
