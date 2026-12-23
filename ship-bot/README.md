@@ -838,9 +838,15 @@ A cancelled check is never a pass. Two things can clear one:
 The rerun is narrow on purpose:
 
 - every other check and status on the head is green, and no required check
-  is missing or skipped;
+  is missing or skipped. One red check is allowed: a summary (`root-suite`,
+  `e2e-success`, `e2e-gate` or `mutation-canary-success`, the list
+  `SUMMARY_CHECKS` in `lib/gates.mjs`) in the run being rerun, since a
+  cancelled shard is what turned it red (plan row 1.637). It still blocks the
+  merge until the rerun turns it green. While that rerun is going the old red
+  summary reads as still running, so no refusal comment is posted;
 - the run is the newest of its workflow on the head, and the whole run
-  ended `cancelled`;
+  ended `cancelled` (GitHub gives a run with cancelled shards and a red
+  summary that conclusion, not `failure`);
 - it has sat cancelled for 10 minutes, so a label's own replacement run has
   had time to appear. Until then the head waits: no comment, and the log
   line is `a cancelled workflow run is all that blocks this head`;
