@@ -1,9 +1,10 @@
 // scripts/ci-tool-tests.sh (plan row 1.217): each way it must fail, with the near-miss beside it.
+import '../scripts/lib/tempDir.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -272,6 +273,154 @@ test('the limit can be shortened for a test, never raised or switched off', () =
     assert.equal(r.status, 2, limit)
     assert.match(r.stderr, /CI_TOOL_TESTS_FILE_LIMIT must be 1 to/)
   }
+})
+
+// Plan row 1.668: nothing a test file makes outlives the run, and no file fills the disk with its output.
+
+const fresh = (prefix) => realpathSync(mkdtempSync(join(tmpdir(), prefix)))
+/** A file that makes a folder in its temporary folder and leaves it. `last` is its test's last line. */
+const leaving = (seen, last = '') => `import test from 'node:test'
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+test('leaves a folder', () => {
+  mkdtempSync(join(tmpdir(), 'left-behind-'))
+  writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ tmp: tmpdir(), real: realpathSync(tmpdir()) }))
+  ${last}
+})
+`
+const runIn = (base, dir, floor, extra = {}) =>
+  spawnSync('bash', [script, dir, String(floor), '0'], { encoding: 'utf8', env: { ...env, TMPDIR: base, ...extra }, timeout: 60_000, killSignal: 'SIGKILL' })
+
+test('each file gets a temporary folder of its own, by its real path, and what it leaves is named and removed', () => {
+  const base = fresh('b-')
+  const seen = fresh('s-')
+  const r = runIn(base, suiteOf({ 'a.test.mjs': leaving(join(seen, 'a')), 'b.test.mjs': leaving(join(seen, 'b')), 'c.test.mjs': passing(1) }), 3)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /a\.test\.mjs: left 1 in its temporary folder, now removed: left-behind-/)
+  assert.match(r.stdout, /b\.test\.mjs: left 1 in its temporary folder/)
+  assert.doesNotMatch(r.stdout, /c\.test\.mjs: left/, 'near-miss: a file that leaves nothing is not named')
+  const [a, b] = ['a', 'b'].map((name) => JSON.parse(readFileSync(join(seen, name), 'utf8')))
+  assert.notEqual(a.tmp, b.tmp)
+  assert.equal(a.tmp, a.real)
+  assert.ok(a.tmp.startsWith(`${base}/`), a.tmp)
+  assert.deepEqual(readdirSync(base), [])
+})
+
+test('a bare mktemp lands in the file\'s temporary folder, and one with a template goes where it says', () => {
+  const elsewhere = fresh('e-')
+  const seen = join(fresh('s-'), 'a')
+  const calls = `import test from 'node:test'
+import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+const made = (...args) => execFileSync('mktemp', args, { encoding: 'utf8' }).trim()
+test('makes them', () => {
+  writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ tmp: tmpdir(), file: made(), dir: made('-d'), named: made(${JSON.stringify(join(elsewhere, 'n.XXXXXX'))}) }))
+})
+`
+  const r = runIn(fresh('b-'), suiteOf({ 'a.test.mjs': calls }), 1)
+  assert.equal(r.status, 0, r.stderr)
+  const got = JSON.parse(readFileSync(seen, 'utf8'))
+  assert.ok(got.file.startsWith(`${got.tmp}/`), got.file)
+  assert.ok(got.dir.startsWith(`${got.tmp}/`), got.dir)
+  assert.ok(got.named.startsWith(`${elsewhere}/n.`), got.named)
+  assert.match(r.stdout, /left 2 in its temporary folder/)
+})
+
+test('a failed run leaves nothing either, a locked folder included, and a link out of it is not followed', () => {
+  const base = fresh('b-')
+  const outside = fresh('o-')
+  writeFileSync(join(outside, 'keep'), '')
+  chmodSync(outside, 0o500)
+  const locks = `import test from 'node:test'
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+test('locks and fails', () => {
+  const locked = join(tmpdir(), 'locked')
+  mkdirSync(join(locked, 'inner'), { recursive: true })
+  writeFileSync(join(locked, 'inner', 'file'), '')
+  symlinkSync(${JSON.stringify(outside)}, join(locked, 'out'))
+  chmodSync(join(locked, 'inner'), 0o000)
+  chmodSync(locked, 0o500)
+  throw new Error('planted')
+})
+`
+  const r = runIn(base, suiteOf({ 'a.test.mjs': locks }), 1)
+  assert.equal(r.status, 1)
+  assert.deepEqual(readdirSync(base), [], r.stderr)
+  assert.equal(statSync(outside).mode & 0o777, 0o500)
+  assert.ok(existsSync(join(outside, 'keep')))
+  chmodSync(outside, 0o700)
+})
+
+test('a run that is stopped leaves no folder', async () => {
+  const base = fresh('b-')
+  const seen = join(fresh('s-'), 'a')
+  const stays = leaving(seen, 'return new Promise((done) => setTimeout(done, 30_000))')
+  const child = spawn('bash', [script, suiteOf({ 'a.test.mjs': stays }), '1', '0'], { env: { ...env, TMPDIR: base }, stdio: 'ignore' })
+  const ended = once(child, 'close')
+  for (const until = Date.now() + 20_000; !existsSync(seen); await delay(50)) assert.ok(Date.now() < until, 'the file never started')
+  child.kill('SIGTERM')
+  assert.equal((await ended)[0], 143)
+  assert.deepEqual(readdirSync(base), [])
+})
+
+/** A file that prints `kib` KiB and stops there, so a broken cap costs no more disk than that; `stays` then keeps it running. */
+const prints = (kib, stays = false) => `import test from 'node:test'
+import { writeSync } from 'node:fs'
+test('prints', async () => {
+  for (let i = 0; i < ${kib}; i++) writeSync(1, 'x'.repeat(1023) + '\\n')
+  ${stays ? 'await new Promise((done) => setTimeout(done, 30_000))' : ''}
+})
+`
+const capped = { CI_TOOL_TESTS_PRINT_LIMIT: String(1024 * 1024), CI_TOOL_TESTS_FILE_LIMIT: '45' }
+
+test('a file that prints over the print limit is killed and named, running or ended', () => {
+  for (const stays of [true, false]) {
+    const base = fresh('b-')
+    const r = runIn(base, suiteOf({ 'a.test.mjs': passing(2), 'b.test.mjs': prints(2048, stays) }), 2, capped)
+    assert.equal(r.status, 1, r.stdout)
+    assert.match(r.stderr, /b\.test\.mjs printed over 1048576 bytes/)
+    assert.doesNotMatch(r.stderr, /a\.test\.mjs|still running at its limit/)
+    assert.match(r.stdout, /2 files, 2 passed/)
+    assert.ok(r.stderr.length < 200_000, `${r.stderr.length} bytes reached the log`)
+    assert.deepEqual(readdirSync(base), [])
+  }
+})
+
+test('near-miss: a file that prints just under the print limit passes', () => {
+  const r = runIn(fresh('b-'), suiteOf({ 'a.test.mjs': prints(1000) }), 1, capped)
+  assert.equal(r.status, 0, r.stderr)
+})
+
+test('the print limit is 64 MB, shortened for a test, never raised or switched off', () => {
+  assert.match(readFileSync(script, 'utf8'), /^PRINT_LIMIT=\$\(\(64 \* 1024 \* 1024\)\)$/m)
+  for (const limit of ['0', '-1', 'none', String(64 * 1024 * 1024 + 1)]) {
+    const r = runIn(fresh('b-'), suite({ pass: 1 }), 1, { CI_TOOL_TESTS_PRINT_LIMIT: limit })
+    assert.equal(r.status, 2, limit)
+    assert.match(r.stderr, /CI_TOOL_TESTS_PRINT_LIMIT must be 1 to/)
+  }
+})
+
+test('a direct run of a file that imports the helper leaves nothing, passed, failed or stopped', async () => {
+  const helper = new URL('../scripts/lib/tempDir.mjs', import.meta.url).href
+  const file = (seen, last) => join(suiteOf({ 'a.test.mjs': `import '${helper}'\n${leaving(seen, last)}` }), 'test', 'a.test.mjs')
+  for (const [args, last, code] of [[[], '', 0], [['--test'], '', 0], [[], `throw new Error('planted')`, 1]]) {
+    const base = fresh('b-')
+    const r = spawnSync(process.execPath, [...args, file(join(fresh('s-'), 'a'), last)], { env: { ...env, NODE_TEST_CONTEXT: undefined, TMPDIR: base } })
+    assert.equal(r.status, code)
+    assert.deepEqual(readdirSync(base), [])
+  }
+  const base = fresh('b-')
+  const seen = join(fresh('s-'), 'a')
+  const child = spawn(process.execPath, [file(seen, 'return new Promise((done) => setTimeout(done, 30_000))')], { env: { ...env, NODE_TEST_CONTEXT: undefined, TMPDIR: base }, stdio: 'ignore' })
+  const ended = once(child, 'close')
+  for (const until = Date.now() + 20_000; !existsSync(seen); await delay(50)) assert.ok(Date.now() < until, 'the file never started')
+  child.kill('SIGTERM')
+  assert.equal((await ended)[0], 143)
+  assert.deepEqual(readdirSync(base), [])
 })
 
 test('the ship-bot row expects tool-tests (a head whose workflow never starts is blocked) and keeps the trailers gate', () => {
