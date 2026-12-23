@@ -399,6 +399,7 @@ jobs:
 
       - name: Review
         if: steps.dup.outputs.skip != 'true'
+        id: review
         uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         with:
           anthropic_api_key: ${{ steps.auth.outputs.kind == 'api' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
@@ -492,3 +493,60 @@ jobs:
             --model ${{ steps.model.outputs.model }}
             --permission-mode default
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr view:*),Bash(git show:*),Bash(git log:*),Bash(git diff:*),Read,Grep,Glob"
+
+      # Token counts for every run, one line per model, in the log and the step summary (plan row
+      # 1.674). The execution file holds message content and these logs can be public, so only
+      # numbers and model names leave it, and an error never carries the parser's own message. A
+      # counting fault warns and exits 0: the verdict is the gate. Inline, because the checkout here
+      # is the caller's repository. `turns` is the whole run's, repeated on each model's line.
+      - name: Record the review's token counts
+        if: ${{ !cancelled() && steps.dup.outputs.skip != 'true' }}
+        env:
+          EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+        run: |
+          node --input-type=module - <<'JS' || echo "::warning::claude-review-usage unread: the counting script failed"
+          import { appendFileSync, readFileSync } from 'node:fs'
+
+          const { EXECUTION_FILE: file, PR_NUMBER: pr, HEAD_SHA: head, GITHUB_STEP_SUMMARY: summary } = process.env
+
+          function record(line) {
+            console.log(line)
+            if (summary) appendFileSync(summary, `${line}\n\n`)
+          }
+          class Unread extends Error {}
+          const unread = (reason) => { throw new Unread(reason) }
+          const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : unread('a count is missing or not a number'))
+          const cost = (value) => (Number.isFinite(value) && value >= 0 ? value.toFixed(4) : unread('a cost is missing or not a number'))
+          const name = (value) => (typeof value === 'string' && /^[A-Za-z0-9._\[\]-]{1,80}$/.test(value) ? value : unread('a model name is missing or not one'))
+
+          try {
+            if (!file) unread('the review step gave no execution file')
+            let text
+            try { text = readFileSync(file, 'utf8') } catch { unread('the execution file cannot be read') }
+            let messages
+            try { messages = JSON.parse(text) } catch { unread('the execution file is not JSON') }
+            if (!Array.isArray(messages)) unread('the execution file is not a list')
+            const result = messages.findLast((m) => m?.type === 'result')
+            if (!result) unread('no result entry')
+            const turns = count(result.num_turns)
+            // modelUsage covers every model the run used; usage is the fallback, under the model the run started on.
+            let rows = Object.entries(result.modelUsage ?? {}).map(([model, u]) =>
+              [model, u?.inputTokens, u?.cacheReadInputTokens, u?.cacheCreationInputTokens, u?.outputTokens, u?.costUSD])
+            if (rows.length === 0) {
+              const u = result.usage
+              const model = messages.find((m) => m?.type === 'system' && m.subtype === 'init')?.model
+              rows = [[model, u?.input_tokens, u?.cache_read_input_tokens, u?.cache_creation_input_tokens, u?.output_tokens, result.total_cost_usd]]
+            }
+            // Every line is built before any is written, so a bad second model leaves no half record.
+            const lines = rows.map(([model, input, read, write, output, usd]) =>
+              `claude-review-usage pr=${count(Number(pr || NaN))} head=${/^[0-9a-f]{40}$/.test(head) ? head : unread('no head sha')} model=${name(model)} ` +
+              `input=${count(input)} cache_read=${count(read)} cache_write=${count(write)} output=${count(output)} turns=${turns} cost_usd=${cost(usd)}`)
+            lines.forEach(record)
+          } catch (error) {
+            const reason = error instanceof Unread ? error.message : 'unexpected fault'
+            console.log(`::warning::claude-review-usage unread: ${reason}`)
+            record(`claude-review-usage unread: ${reason}`)
+          }
+          JS

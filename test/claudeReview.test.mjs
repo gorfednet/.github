@@ -331,7 +331,8 @@ describe('one finished review per head', () => {
     const after = workflow.slice(workflow.indexOf('- name: Skip a head that already has a verdict'))
     const steps = after.split('\n      - ').slice(1)
     assert.ok(steps.length >= 5, `found ${steps.length} later steps`)
-    for (const text of steps) assert.match(text, /\n\s+if: steps\.dup\.outputs\.skip != 'true'\n/, text.split('\n')[0])
+    // The token-count step also carries !cancelled(), so a failed review is still counted (row 1.674).
+    for (const text of steps) assert.match(text, /\n\s+if: (steps\.dup\.outputs\.skip != 'true'|\$\{\{ !cancelled\(\) && steps\.dup\.outputs\.skip != 'true' \}\})\n/, text.split('\n')[0])
   })
 
   it('still queues rather than cancels, so a newer head’s review is never dropped', () => {
