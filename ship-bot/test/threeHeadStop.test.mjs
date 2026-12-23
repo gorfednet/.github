@@ -160,6 +160,15 @@ describe("a clean merge of the base doesn't count as a head (plan row 1.662)", (
     const unjudged = threeHeadStop(c, H3, AUTHORS)
     assert.deepEqual([unjudged.state, unjudged.unsure], [null, true])
     assert.equal(stop(c, H3, []).unsure, false, 'judged, none found')
+    // The line counts here only because nobody judged M1: with M1 left out it is early, and H3 is the third head.
+    const line = [verdict(H1, 1), verdict(M1, 1), verdict(H2, 1), fresh(), verdict(H3, 1)]
+    assert.equal(stop(line, H3).state, 'atThird')
+    const across = threeHeadStop(line, H3, AUTHORS)
+    assert.deepEqual([across.state, across.heads, across.unsure], [null, 1, true])
+    // A later verdict on a head from the count before the line still says so.
+    const later = [verdict(H1, 1), verdict(M1, 1), verdict(H2, 1), fresh(), verdict(H3, 0)]
+    assert.equal(threeHeadStop([verdict(H1, 1), verdict(H2, 0), verdict(H3, 0), verdict(H3, 1)], H4, AUTHORS).unsure, true, 'the worst of all its reviews')
+    assert.equal(threeHeadStop(later, H3, AUTHORS).unsure, true)
     assert.equal(threeHeadStop([verdict(H1, 1), verdict(M1, 1), verdict(H2, 0), verdict(H3, 0)], H3, AUTHORS).unsure, false, 'nothing from the third head on holds it')
   })
   it('the first head after a fresh-session line counts even when it only merges the base, so it releases the hold', () => {
@@ -281,7 +290,7 @@ describe('ship-bot holds a PR at the 3-head stop and releases it on a fresh sess
     })
     assert.equal(merges(waiting.gh).length, 0, waiting.s.logs.join('\n'))
     assert.match(waiting.gh.commentsPosted()[0].body, /no head has been reviewed since it/)
-    const released = await run({ comments: [...before, verdict(HEAD, 0)], stdout: CLEAN_R4, code: 0, threads: [] })
+    const released = await run({ comments: [...before, verdict(HEAD, 0)], stdout: `${CLEAN_R4}  base-merges: none\n`, code: 0, threads: [] })
     assert.equal(merges(released.gh).length, 1, released.s.logs.join('\n'))
   })
 })

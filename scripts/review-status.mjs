@@ -16,7 +16,7 @@
  * Exit 0 only for `clean` (reviewed this head, no findings). Exit 1 for `findings` (read the
  * inline comments and triage them on the pull request) or `not-run` (comment "claude review" on
  * the pull request and wait). Exit 2 when GitHub cannot be read, or
- * when --clone is needed and a fetch into it fails or a git command there is killed, even if this head has its own verdict. This is the merge gate's review
+ * when --clone is needed and a fetch into it or a git command there fails, even if this head has its own verdict. This is the merge gate's review
  * check. A builder never goes past round 3; as a backstop for a PR carried further
  * (scripts/lib/reviewVerdict.mjs), from round 5 a Low-only round reads `clean` and the Lows are triaged by reply.
  * A Low-strict PR still fixes every Low on code (shipping.md); this script can't tell one. Each verdict line on this head ends in
@@ -48,7 +48,8 @@ function gh(args) {
  * The tip comes from GitHub, never from the clone's own refs, and the clone must contain it. Replace refs are off.
  * `{ why }` for a clone that is missing, not a repository or without an origin: it never clears anything, and that is no wait.
  * A read or fetch that fails (a network blip, a git lock) from a usable clone ends the run with exit 2, so the bot waits and
- * no half-judged answer is cached. So does a git command killed at its timeout: it would otherwise read as "not a clean merge".
+ * no half-judged answer is cached. So does a git command killed at its timeout, and a merge-tree
+ * that fails for anything but a conflict: each would otherwise read as "not a clean merge".
  */
 let opened
 function openClone(repo, clone) {
@@ -57,8 +58,9 @@ function openClone(repo, clone) {
     try {
       return execFileSync('git', ['--no-replace-objects', '-C', clone, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 })
     } catch (e) {
-      if (typeof e.status === 'number') throw e
-      console.error(`review-status: git ${args[0]} did not finish in the clone: ${String(e.message).split('\n')[0]}`)
+      // merge-tree exits 1 on a conflict, the one failure of its own that answers the question.
+      if (typeof e.status === 'number' && (args[0] !== 'merge-tree' || e.status === 1)) throw e
+      console.error(`review-status: git ${args[0]} failed in the clone: ${String(e.message).split('\n')[0]}`)
       process.exit(2)
     }
   }

@@ -260,6 +260,19 @@ describe('review-status.mjs names the reviewed heads that only merge the base (p
     assert.deepEqual(named([n1, m1, n2, mergeMain()]).merges, [m1])
     git(['reset', '-q', '--hard', n2])
   })
+  it('a base merge with a hand-resolved conflict is judged and not named', () => {
+    git(['checkout', '-q', 'main'])
+    commit('new.txt', 'from main\n', 'main adds new.txt too')
+    git(['update-ref', 'refs/remotes/origin/main', 'main'])
+    git(['checkout', '-q', 'heads'])
+    try { mergeMain() } catch { /* conflict */ }
+    git(['checkout', '--ours', 'new.txt'])
+    git(['add', 'new.txt'])
+    git(['commit', '-q', '--no-edit'])
+    const r = named([n1, m1, n2, at()])
+    assert.deepEqual([r.code, r.judged, r.merges], [1, true, [m1]])
+    git(['reset', '-q', '--hard', n2])
+  })
   it('no clone, or one that cannot be used, names none', () => {
     assert.equal(named([n1, m1, m2, n2], { clone: null }).judged, false)
     const r = named([n1, m1, m2, n2], { clone: join(dir, 'nowhere') })
@@ -267,7 +280,7 @@ describe('review-status.mjs names the reviewed heads that only merge the base (p
     const none = named([b1, n1, n2])
     assert.deepEqual([none.judged, none.merges], [true, []], 'judged, and none found')
   })
-  it('a clone whose fetch fails, or a git killed while judging, is exit 2 even when the head has a clean verdict', () => {
+  it('a clone whose fetch fails, or a git that dies while judging, is exit 2 even when the head has a clean verdict', () => {
     const lost = mkdtempSync(join(tmpdir(), 'mom-lost-'))
     after(() => rmSync(lost, { recursive: true, force: true }))
     execFileSync('git', ['-C', lost, 'init', '-q'])
@@ -276,8 +289,10 @@ describe('review-status.mjs names the reviewed heads that only merge the base (p
     const bin = mkdtempSync(join(tmpdir(), 'mom-git-'))
     after(() => rmSync(bin, { recursive: true, force: true }))
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
-    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *merge-tree*) kill -9 $$ ;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 })
-    assert.equal(named([n1, m1, m2], { findings: 0, path: `${bin}:` }).code, 2)
+    for (const fault of ['kill -9 $$', 'exit 128']) {
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *merge-tree*) ${fault} ;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 })
+      assert.equal(named([n1, m1, m2], { findings: 0, path: `${bin}:` }).code, 2, fault)
+    }
   })
   it('a reviewed head the clone lacks is not named, nor is the merge after it', () => {
     assert.deepEqual(named([n1, 'f'.repeat(40), m2, n2]).merges, [])

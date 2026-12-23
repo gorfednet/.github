@@ -883,7 +883,8 @@ export function baseMergesFrom(stdout) {
  *   3 or more             | any other            | can be merged past                | null
  *
  * With `baseMerges` null every head counts. That isn't always the stricter count (a clean merge can be the third head), so
- * `unsure` says when leaving merges out could stop what this count doesn't: a head from the third on can't be merged past.
+ * `unsure` says when leaving merges out could stop what this count doesn't: a head from the third ever reviewed on can't be merged
+ * past. It looks across fresh-session lines, because which of them count depends on the merges too.
  *
  * Returns `{ state, third, heads, merges, distinct, unsure }`: `heads` counted and `merges` not counted in the current count,
  * `distinct` heads ever reviewed. `third.worst` is R3's.
@@ -893,7 +894,8 @@ export function threeHeadStop(comments, sha, allowedAuthors, { strict = false, b
   const list = [...(Array.isArray(comments) ? comments : [])].sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0))
   // A count is every head first reviewed in it, in order, each with its own worst verdict.
   const epochs = [[]]
-  const seenHeads = new Set()
+  // Every head ever reviewed, in order, with its worst verdict over all its reviews.
+  const everyHead = new Map()
   const roundsOf = (epoch) => {
     const rounds = []
     for (const h of epoch) {
@@ -919,8 +921,9 @@ export function threeHeadStop(comments, sha, allowedAuthors, { strict = false, b
     // or missing. A clean verdict is never blocking, token or not.
     const findings = Number(m[2]) > 0
     const blocking = findings && (m[3] === undefined || Number(m[3]) > 0)
-    if (!seenHeads.has(m[1])) {
-      seenHeads.add(m[1])
+    const ever = everyHead.get(m[1])
+    everyHead.set(m[1], { worst: { findings: findings || Boolean(ever?.worst.findings), blocking: blocking || Boolean(ever?.worst.blocking) } })
+    if (!ever) {
       epoch.push({ head: m[1], worst: { findings, blocking } })
       continue
     }
@@ -934,8 +937,8 @@ export function threeHeadStop(comments, sha, allowedAuthors, { strict = false, b
   const cur = epochs[epochs.length - 1]
   const rounds = roundsOf(cur)
   const third = rounds[2] ?? null
-  const unsure = baseMerges === null && cur.slice(2).some((h) => cantMergePast(h, strict))
-  const base = { heads: rounds.length, merges: cur.length - rounds.length, distinct: seenHeads.size, third, unsure }
+  const unsure = baseMerges === null && [...everyHead.values()].slice(2).some((h) => cantMergePast(h, strict))
+  const base = { heads: rounds.length, merges: cur.length - rounds.length, distinct: everyHead.size, third, unsure }
   if (!third) return { ...base, state: cur.length === 0 && epochs.length > 1 ? 'waiting' : null }
   if (third.head === sha && !third.mergeBlocking) return { ...base, state: 'atThird' }
   return { ...base, state: cantMergePast(third, strict) ? 'stopped' : null }
