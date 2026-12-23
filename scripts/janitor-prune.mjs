@@ -262,6 +262,13 @@ function alive(pid) {
   }
 }
 
+/** Every tool call in a transcript entry, wherever the entry holds it. */
+function* toolCalls(value) {
+  if (!value || typeof value !== 'object') return
+  if (value.type === 'tool_use') yield value.input
+  else for (const v of Object.values(value)) yield* toolCalls(v)
+}
+
 /** Every string inside a tool call's input. */
 function* strings(value) {
   if (typeof value === 'string') yield value
@@ -270,7 +277,8 @@ function* strings(value) {
 
 /**
  * What is live on this Mac, so no worktree in use is removed: `folders` (path to what uses it), `named` (a word from a
- * running Claude session's tool calls to that session) and `desk` (the name of the running Desk terminal, or null).
+ * running Claude session's tool calls to that session), `desk` (the name of the running Desk terminal, or null) and
+ * `noTranscript` (how many running sessions have no transcript).
  *
  * `hc ls` gives the folder a session started in, nearly always the main clone, not the worktree it then made. So each
  * running Claude session (`~/.claude/sessions/<pid>.json`) is followed to its transcript, its subagents' included: the
@@ -322,6 +330,7 @@ export function readLive({ home = homedir() } = {}) {
   })
 
   let desk = null
+  let noTranscript = 0
   source('live Herdr sessions (hc ls)', () => {
     const { terminals } = JSON.parse(exec('hc', 'ls', '--json'))
     if (!Array.isArray(terminals)) throw new Error('no terminals array')
@@ -354,7 +363,11 @@ export function readLive({ home = homedir() } = {}) {
     for (const { id, by } of sessions.values()) {
       const files = dirs.map((d) => join(projects, d, `${id}.jsonl`)).filter((f) => existsSync(f))
       // A session nobody has written to yet has none, and has called no tool: its own folder is held above.
-      if (files.length === 0) continue
+      // It is counted in the summary: a rise would mean transcripts are being missed.
+      if (files.length === 0) {
+        noTranscript++
+        continue
+      }
       read++
       for (const d of dirs) {
         const sub = join(projects, d, id, 'subagents')
@@ -367,13 +380,9 @@ export function readLive({ home = homedir() } = {}) {
           if (!line.includes('"tool_use"')) continue
           let texts
           try {
-            const entry = JSON.parse(line)
-            const content = entry.message?.content
-            texts = Array.isArray(content) ? content.filter((c) => c?.type === 'tool_use').flatMap((c) => [...strings(c.input)]) : []
-            // A call kept in another place: take every word of the line rather than miss it.
-            if (texts.length === 0) texts = [...strings(entry)]
+            texts = [...toolCalls(JSON.parse(line))].flatMap((input) => [...strings(input)])
           } catch {
-            // A line still being written: the same, with its escapes read as spaces so they don't join two words.
+            // A line still being written: take every word of it, with its escapes read as spaces so they don't join two words.
             texts = [line.replace(/\\[nrt]/g, ' ')]
           }
           for (const text of texts) for (const w of words(text)) if (!named.has(w)) named.set(w, by)
@@ -401,11 +410,11 @@ export function readLive({ home = homedir() } = {}) {
       if (l.startsWith('p')) pid = Number(l.slice(1))
       else if (l.startsWith('n')) paths.set(pid, l.slice(1))
     }
-    if (canonical(paths.get(process.pid) ?? '/') !== canonical(process.cwd())) throw new Error("this process's own folder is not in the list")
+    if (!paths.has(process.pid) || canonical(paths.get(process.pid)) !== canonical(process.cwd())) throw new Error("this process's own folder is not in the list")
     for (const path of paths.values()) use(path, 'a running process')
   })
 
-  return { folders, named, desk }
+  return { folders, named, desk, noTranscript }
 }
 
 /** Absolute and symlink-free where the path exists, so /var and /private/var compare equal. */
@@ -842,6 +851,6 @@ if (isMain(import.meta.url) && process.argv.includes('--remote-sweep')) {
   const results = run({ root, keep, live, idleMs: hours * 3600000, apply: process.argv.includes('--apply') })
   const count = (v) => results.filter((r) => r.verdict === v).length
   const failed = results.filter((r) => r.removed === false).length
-  console.log(JSON.stringify({ summary: { prune: count('prune'), keep: count('keep'), skip: count('skip'), stop: count('stop'), dirty: results.filter((r) => r.reason === 'dirty').length, failed, desk: live.desk, applied: process.argv.includes('--apply') } }))
+  console.log(JSON.stringify({ summary: { prune: count('prune'), keep: count('keep'), skip: count('skip'), stop: count('stop'), dirty: results.filter((r) => r.reason === 'dirty').length, failed, desk: live.desk, noTranscript: live.noTranscript, applied: process.argv.includes('--apply') } }))
   if (failed > 0 || count('stop') > 0) process.exit(1)
 }

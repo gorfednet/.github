@@ -471,7 +471,7 @@ describe('janitor-prune: what is live on the Mac (row 1.661 a and c)', () => {
       jobs: () => writeFileSync(at('.herdr-jobs', 'state.json'), JSON.stringify({ jobs: { finished: { done: true, wt: target, cwd: f.clone } } })),
       sessions: () => writeFileSync(at('.claude', 'sessions', `${process.pid}.json`), JSON.stringify({ sessionId: 's1', cwd: f.clone, name: 'a session' })),
       // The target is in a tool's output and in talk, never in a tool call: that alone doesn't hold it.
-      transcript: () => writeFileSync(at('.claude', 'projects', 'p', 's1.jsonl'), tool({ command: 'ls .claude/worktrees/target-2' }) + line({ message: { content: [{ type: 'text', text: 'target' }] } })),
+      transcript: () => writeFileSync(at('.claude', 'projects', 'p', 's1.jsonl'), tool({ command: 'ls .claude/worktrees/target-2' }) + line({ message: { content: [{ type: 'text', text: 'target' }], stop_reason: 'tool_use' } })),
       subagent: () => writeFileSync(at('.claude', 'projects', 'p', 's1', 'subagents', 'agent-1.jsonl'), tool({ command: 'pwd' })),
       hc: () => exe('hc', `case "$1" in ls) echo '${JSON.stringify({ terminals: [terminal, ...others] })}';; get) [ "$2" = t8 ] && echo '{"pid":null,"argv":["claude"]}' && exit; [ "$2" = t9 ] && echo '{"pid":1,"argv":["zsh","-c","cd claude"],"foreground":{"pid":1,"argv":["ls","claude"]}}' || echo '${JSON.stringify({ pid: process.pid, argv: ['env', 'claude'], foreground: { pid: process.pid, argv: ['claude'] } })}';; esac`),
       lsof: () => exe('lsof', 'printf "p1\\nfcwd\\nn/\\np%s\\nfcwd\\nn%s\\n" "$PPID" "$(pwd -P)"'),
@@ -559,7 +559,7 @@ describe('janitor-prune: what is live on the Mac (row 1.661 a and c)', () => {
     writeFileSync(m.at('.claude', 'sessions', '1.json'), JSON.stringify({ sessionId: 'new', cwd: m.clone }))
     m.exe('hc', `[ "$1" = ls ] && echo '${JSON.stringify({ terminals: [m.terminal] })}' || { echo '{"error":{"kind":"not_found"}}'; exit 3; }`)
     const out = m.cli()
-    assert.deepEqual([out.status, out.first.removed, out.summary.desk], [0, true, null], out.stderr)
+    assert.deepEqual([out.status, out.first.removed, out.summary.desk, out.summary.noTranscript], [0, true, null, 1], out.stderr)
   })
 
   it('exits 1 when a repository was stopped part way', () => {
@@ -659,14 +659,14 @@ describe('janitor-prune --remote-sweep', () => {
 
   it('never deletes a protected name, even merged and old', () => {
     const f = sweepFleet()
-    const v = verdicts(sweep(f, { live: NONE, apply: true, keep: new Set() }))
+    const v = verdicts(sweep(f, { apply: true, keep: new Set() }))
     for (const b of ['status', 'desk-log', 'gates-main', 'tools-main', 'janitor-main', 'master', 'main']) assert.equal(v[b], 'keep:protected', b)
     for (const b of ['status', 'desk-log', 'gates-main', 'tools-main', 'janitor-main', 'master', 'main']) assert.ok(remoteHeads(f).includes(b), `${b} is still on origin`)
   })
 
   it('with apply deletes exactly the merged, old, unprotected, unclaimed branches, in batches', () => {
     const f = sweepFleet()
-    const r = sweep(f, { live: NONE, apply: true, batchSize: 2, keep: new Set([f.live, f.elsewhere]) })
+    const r = sweep(f, { apply: true, batchSize: 2, keep: new Set([f.live, f.elsewhere]) })
     assert.deepEqual([r.summary.deleted, r.summary.failed], [3, 0])
     const left = remoteHeads(f)
     for (const b of ['feat/old-merged-1', 'feat/old-merged-2', 'feat/old-merged-3']) assert.ok(!left.includes(b), b)
@@ -676,12 +676,12 @@ describe('janitor-prune --remote-sweep', () => {
   it('fails closed: a failed open-pull-request list, a failed fetch or a shallow clone deletes nothing', () => {
     const f = sweepFleet()
     const before = remoteHeads(f)
-    const boom = sweep(f, { live: NONE, apply: true, openBranches: () => { throw new Error('gh: rate limited') } })
+    const boom = sweep(f, { apply: true, openBranches: () => { throw new Error('gh: rate limited') } })
     assert.equal(boom.aborted, true)
     assert.match(boom.rows[0].reason, /open pull request list failed: gh: rate limited/)
     assert.deepEqual(remoteHeads(f), before)
     git(f.clone, 'remote', 'set-url', 'origin', join(f.top, 'no-such-origin.git'))
-    const noFetch = sweep(f, { live: NONE, apply: true })
+    const noFetch = sweep(f, { apply: true })
     assert.equal(noFetch.aborted, true)
     assert.match(noFetch.rows[0].reason, /fetch failed/)
     git(f.clone, 'remote', 'set-url', 'origin', f.origin)
@@ -700,7 +700,7 @@ describe('janitor-prune --remote-sweep', () => {
     git(other, 'add', '.')
     git(other, 'commit', '--quiet', '-m', 'late')
     git(other, 'push', '--quiet', 'origin', 'feat/old-merged-2')
-    const r = sweep(f, { live: NONE, apply: true, fetch: false })
+    const r = sweep(f, { apply: true, fetch: false })
     const row = r.rows.find((x) => x.branch === 'feat/old-merged-2')
     assert.equal(row.reason, 'pushed to since the fetch')
     assert.equal(row.deleted, false)
@@ -713,7 +713,7 @@ describe('janitor-prune --remote-sweep', () => {
     const hook = join(f.origin, 'hooks', 'update')
     writeFileSync(hook, '#!/bin/sh\n[ "$1" = refs/heads/feat/old-merged-2 ] && { echo refused >&2; exit 1; }\nexit 0\n')
     chmodSync(hook, 0o755)
-    const r = sweep(f, { live: NONE, apply: true, batchSize: 20, keep: new Set([f.live, f.elsewhere]) })
+    const r = sweep(f, { apply: true, batchSize: 20, keep: new Set([f.live, f.elsewhere]) })
     assert.deepEqual([r.summary.deleted, r.summary.failed], [2, 1])
     assert.equal(r.rows.find((x) => x.branch === 'feat/old-merged-2').deleted, false)
     assert.equal(r.rows.find((x) => x.branch === 'feat/old-merged-1').deleted, true)
@@ -725,7 +725,7 @@ describe('janitor-prune --remote-sweep', () => {
     const f = sweepFleet()
     const before = remoteHeads(f)
     for (const bad of [null, undefined, 'x', {}, { entries: 'x' }]) {
-      const r = sweep(f, { live: NONE, apply: true, keepList: bad })
+      const r = sweep(f, { apply: true, keepList: bad })
       assert.equal(r.aborted, true, JSON.stringify(bad))
       assert.match(r.rows[0].reason, /keep list not read/)
     }
@@ -748,7 +748,7 @@ describe('janitor-prune --remote-sweep', () => {
     git(other, 'add', '.')
     git(other, 'commit', '--quiet', '-m', 'late')
     let pushes = 0
-    const r = sweep(f, { live: NONE, apply: true, keep: new Set([f.live, f.elsewhere]), beforePush: () => { if (pushes++ === 0) git(other, 'push', '--quiet', 'origin', 'feat/old-merged-2') } })
+    const r = sweep(f, { apply: true, keep: new Set([f.live, f.elsewhere]), beforePush: () => { if (pushes++ === 0) git(other, 'push', '--quiet', 'origin', 'feat/old-merged-2') } })
     const row = r.rows.find((x) => x.branch === 'feat/old-merged-2')
     assert.equal(row.reason, 'pushed to since the fetch')
     assert.equal(pushes, 1, 'no second push for the branch that moved')
@@ -759,7 +759,7 @@ describe('janitor-prune --remote-sweep', () => {
     const f = sweepFleet()
     const shallow = join(f.top, 'shallow')
     execFileSync('git', ['clone', '--quiet', '--depth', '1', `file://${f.origin}`, shallow], { stdio: 'ignore' })
-    const r = remoteSweep({ clone: shallow, slug: 'gorfednet/site', keepList: KEEP_LIST, openBranches: OPEN, fetch: false, live: NONE, apply: true, log: quiet })
+    const r = remoteSweep({ clone: shallow, slug: 'gorfednet/site', keepList: KEEP_LIST, openBranches: OPEN, fetch: false, apply: true, log: quiet })
     assert.equal(r.aborted, true)
     assert.match(r.rows[0].reason, /shallow clone/)
   })
