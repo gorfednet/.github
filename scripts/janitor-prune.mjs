@@ -26,7 +26,8 @@
  *   - its path is not in the keep file (the working folders of the app's live sessions), and nothing live uses it:
  *     no Herdr terminal, no running Claude session, no other process, no parked Herdr job (`readLive` below)
  *   - `git status --porcelain` is empty and nothing is ahead of its upstream
- *   - it holds no ignored file except `node_modules` and `.DS_Store` (git removes ignored files silently)
+ *   - it holds no ignored file except `node_modules`, `.DS_Store` and build output (`BUILD_OUTPUT` below) with nothing
+ *     in it that a build didn't write (git removes ignored files silently)
  *   - its HEAD is an ancestor of origin/<default branch>, read after a fetch
  *   - nothing in it changed for `--idle-hours` (default 24), so a session that has
  *     just cut a branch from main is never taken for a merged one
@@ -47,7 +48,7 @@
  * source could not be read, so nothing was judged or removed.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, join, resolve } from 'node:path'
 
@@ -60,6 +61,25 @@ export const PROTECTED_NAMES = new Set(['gates-main', 'tools-main', 'desk-log', 
 export const PROTECTED_BRANCHES = new Set(['main', 'master', 'status', 'desk-log', 'gates-main', 'tools-main', 'janitor-main'])
 /** Ignored paths a worktree may hold that are safe to delete with it. Anything else ignored keeps the worktree. */
 const DISPOSABLE = new Set(['node_modules', '.DS_Store'])
+/**
+ * Ignored folders a build or a test run writes and can write again (plan row 1.471h). The prune looks inside each one
+ * before it trusts the name (`insideOutput`). Left out because a person or a one-off script writes there too, or the
+ * only copy of a result can be there: `out`, `reports`, `.tmp`.
+ */
+const BUILD_OUTPUT = new Set(['dist', '.build', '.cache', 'test-results', 'playwright-report'])
+const BUILD_REPORT = /^\.vitest-report-[^/]+\.json$/
+const isOutput = (path) => BUILD_OUTPUT.has(basename(path)) || BUILD_REPORT.test(basename(path))
+/** Names that keep a worktree when found inside build output: settings, keys, databases, a repository, signed app builds, hand-saved copies. */
+const NOT_OUTPUT = [
+  /^\.env|\.env$|^\.dev\.vars|^\.(npmrc|netrc|pgpass|htpasswd|git-credentials|git|ssh|aws|gnupg)$/i,
+  /credential|secret|service-?account|^id_(rsa|dsa|ecdsa|ed25519)/i,
+  /\.(pem|key|p8|p12|pfx|jks|keystore|ppk|gpg|asc|kdbx|mobileprovision|provisionprofile)$/i,
+  /\.(sqlite3?|db3?|mdb|sql|dump|rdb)(-wal|-shm|-journal)?$/i,
+  /\.(ipa|aab|apk|xcarchive|dsym|dmg|pkg|bak|orig|rej|patch|diff)$/i,
+]
+const AUDIO = /\.(wav|aiff?|flac|mp3|m4a|aac|ogg|opus)$/i
+/** Entries read inside one worktree's build output before it is kept unread. The largest folder seen held about 2,900. */
+const MAX_ENTRIES = 20000
 
 // A call that reaches origin runs through git-net (row 1.511): bounded and retried, and one that gives up fails tryGit.
 // A push gets the room a repository's own pre-push hook needs.
@@ -188,6 +208,51 @@ export function ignoredLocal(path) {
 }
 
 /**
+ * What is in a worktree's build output (`paths`, from `ignoredLocal`) that a build didn't write: `kept` names the first
+ * such thing, or is null. `touched` is the newest change time of its folders: the idle clock reads top-level entries
+ * only, and `packages/api/dist` isn't one. Anything unreadable, linked, of the wrong kind or past `maxEntries` keeps.
+ */
+function insideOutput(root, paths, mainRef, maxEntries) {
+  let touched = 0
+  let left = maxEntries
+  let tracked = null
+  const keep = (path) => ({ kept: path, touched })
+  if (paths.length === 0) return keep(null)
+  // A file the default branch tracks at an ignored path: the copy here may be someone's edit of it.
+  const onMain = tryGit(root, 'ls-tree', '-r', '--name-only', mainRef, '--', ...paths)
+  if (!onMain.ok || onMain.out !== '') return keep(`${onMain.out.split('\n')[0]} (tracked on the default branch, or not readable there)`)
+  for (const top of paths) {
+    const stack = [top]
+    while (stack.length > 0) {
+      const at = stack.pop()
+      let entries
+      try {
+        const stat = lstatSync(join(root, at))
+        touched = Math.max(touched, stat.mtimeMs)
+        if (BUILD_REPORT.test(basename(at)) && stat.isFile()) continue
+        if (!stat.isDirectory()) return keep(`${at} (not a folder)`)
+        entries = readdirSync(join(root, at), { withFileTypes: true })
+      } catch {
+        return keep(`${at} (unreadable)`)
+      }
+      left -= entries.length
+      if (left < 0) return keep(`${top} (over ${maxEntries} entries)`)
+      for (const entry of entries) {
+        const path = join(at, entry.name)
+        if (NOT_OUTPUT.some((re) => re.test(entry.name))) return keep(path)
+        if (entry.isDirectory()) stack.push(path)
+        else if (AUDIO.test(entry.name)) {
+          // Music is copied into a build. A copy of a tracked file can go; any other may be the only one.
+          tracked ??= new Set(tryGit(root, 'ls-files').out.split('\n').map((p) => basename(p)))
+          if (!tracked.has(entry.name)) return keep(path)
+        }
+      }
+    }
+  }
+  return { kept: null, touched }
+}
+
+/**
  * Commits only this worktree's reflogs still name: `{ commits }`, or `{ error }` when they can't be read. Removing the
  * worktree deletes its HEAD reflog, and deleting its branch deletes that one, so git would later drop these commits.
  * Refs that belong to the worktree itself (`refs/worktree/`, a bisect, a rebase) go with it too: they don't count as
@@ -223,7 +288,7 @@ function usedBy(path, live) {
  * The verdict for one linked worktree: `prune`, or `keep` with a reason.
  * Pure apart from git reads, so the tests drive it with real temporary repositories.
  */
-export function judge(wt, { mainRef, keep, live = NOTHING_LIVE, idleMs, now }) {
+export function judge(wt, { mainRef, keep, live = NOTHING_LIVE, idleMs, now, maxEntries = MAX_ENTRIES }) {
   const name = basename(wt.path)
   // A row's own tool worktree (ship-bot `toolWorktree`) is named `<x>-main` and detached: ship-bot advances it and installed commands run from it. A session worktree on a branch that happens to end in -main (same-as-main) is judged like any other.
   if (PROTECTED_NAMES.has(name) || (name.endsWith('-main') && wt.detached)) return { verdict: 'keep', reason: 'protected' }
@@ -235,14 +300,17 @@ export function judge(wt, { mainRef, keep, live = NOTHING_LIVE, idleMs, now }) {
   if (status.out !== '') return { verdict: 'keep', reason: 'dirty', uncommitted: status.out.split('\n').length }
   const ahead = tryGit(wt.path, 'rev-list', '--count', '@{u}..HEAD')
   if (ahead.ok && Number(ahead.out) > 0) return { verdict: 'keep', reason: 'dirty', unpushed: Number(ahead.out) }
-  const kept = ignoredLocal(wt.path)
+  const ignored = ignoredLocal(wt.path)
+  const kept = ignored.filter((p) => !isOutput(p))
   if (kept.length > 0) return { verdict: 'keep', reason: 'ignored files', ignored: kept.slice(0, 5) }
   if (!tryGit(wt.path, 'merge-base', '--is-ancestor', 'HEAD', mainRef).ok) return { verdict: 'keep', reason: 'not merged' }
   const by = usedBy(wt.path, live)
   if (by) return { verdict: 'keep', reason: 'in use', by }
   const touched = lastTouched(wt.path)
   if (touched === 0) return { verdict: 'keep', reason: 'idle time unknown' }
-  const idle = now - touched
+  const output = insideOutput(wt.path, ignored, mainRef, maxEntries)
+  if (output.kept) return { verdict: 'keep', reason: 'ignored files', ignored: [output.kept] }
+  const idle = now - Math.max(touched, output.touched)
   if (idle < idleMs) return { verdict: 'keep', reason: `merged but touched ${Math.round(idle / 3600000)} h ago` }
   const lost = reflogOnly(wt)
   if (lost.error !== undefined) return { verdict: 'keep', reason: 'reflog unreadable', error: lost.error }
@@ -495,7 +563,7 @@ function defaultBranch(clone) {
   return head.ok ? head.out.replace(/^origin\//, '') : 'main'
 }
 
-export function run({ root, keep, live, idleMs, apply, now = Date.now(), fetch = true, openBranches = openPullRequestBranches, log = (o) => console.log(JSON.stringify(o)) }) {
+export function run({ root, keep, live, idleMs, apply, maxEntries, now = Date.now(), fetch = true, openBranches = openPullRequestBranches, log = (o) => console.log(JSON.stringify(o)) }) {
   if (apply && !live) throw new Error('a run that removes worktrees needs what readLive returned')
   const results = []
   const emit = (row) => {
@@ -540,7 +608,7 @@ export function run({ root, keep, live, idleMs, apply, now = Date.now(), fetch =
         stopped = true
         break
       }
-      const row = { clone: label, path: wt.path, branch: wt.branch, ...judge(wt, { mainRef, keep, live, idleMs, now }) }
+      const row = { clone: label, path: wt.path, branch: wt.branch, ...judge(wt, { mainRef, keep, live, idleMs, now, maxEntries }) }
       if (apply && row.verdict === 'prune') {
         const rm = tryGit(clone, 'worktree', 'remove', wt.path)
         row.removed = rm.ok

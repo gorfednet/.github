@@ -4,12 +4,12 @@
  */
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 
-import { clones, parseWorktrees, remoteSweep, run, sessionState } from '../scripts/janitor-prune.mjs'
+import { clones, judge, parseWorktrees, remoteSweep, run, sessionState } from '../scripts/janitor-prune.mjs'
 
 // git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.
 process.env.GIT_NET_PAUSE ??= '0'
@@ -140,6 +140,97 @@ describe('janitor-prune', () => {
     assert.equal(row.reason, 'ignored files')
     assert.deepEqual(row.ignored, ['.env'])
     assert.deepEqual(sessionState(f.merged, { fetch: false }).ignored, ['.env'])
+  })
+
+  describe('build output (row 1.471h)', () => {
+    let shared
+    /** The verdict on the merged worktree while it holds `files` (path to text). One fixture serves every case that brings no `f` of its own. */
+    const withFiles = (files, { f = (shared ??= fleet()), ignore = 'dist\n.build\n.cache\ntest-results\nplaywright-report\n.vitest-report-*.json\n.env\nout\nreports\n.tmp\n', now = Date.now() + 2 * DAY, before = () => {}, after = () => {}, ...opts } = {}) => {
+      writeFileSync(join(f.clone, '.git', 'info', 'exclude'), ignore)
+      for (const [name, text] of Object.entries(files)) {
+        mkdirSync(join(f.merged, name, '..'), { recursive: true })
+        writeFileSync(join(f.merged, name), text)
+      }
+      before(f)
+      const row = judge({ path: f.merged, branch: 'feat/merged' }, { mainRef: 'refs/remotes/origin/main', keep: new Set(), live: NONE, idleMs: DAY, now, ...opts })
+      after(f)
+      if (f === shared) for (const name of ['dist', ...Object.keys(files)]) rmSync(join(f.merged, name.split('/')[0]), { recursive: true, force: true })
+      return { f, row }
+    }
+    const keeps = (files, ignored, opts) => {
+      const { row } = withFiles(files, opts)
+      assert.deepEqual([row.verdict, row.reason, row.ignored], ['keep', 'ignored files', [ignored]])
+    }
+
+    it('removes a worktree holding only build output, and still tells the session step about it', () => {
+      const { f, row } = withFiles({
+        'dist/index.html': '', 'packages/api/dist/deep/er/x.js': '', '.build/validate/a.css': '', '.cache/thumbs/a.webp': '',
+        'test-results/.last-run.json': '{}', 'playwright-report/index.html': '', '.vitest-report-test:unit.json': '{}',
+      }, { f: fleet() })
+      assert.deepEqual([row.verdict, row.reason], ['prune', 'merged, clean and idle'])
+      // Archiving a session deletes its folder too, and that rule did not change.
+      assert.equal(sessionState(f.merged, { fetch: false }).ignored.length, 5)
+      const done = run({ root: f.root, keep: new Set([f.live]), live: NONE, idleMs: DAY, apply: true, now: Date.now() + 2 * DAY, fetch: false, openBranches: () => [], log: quiet })
+      assert.equal(done.find((r) => r.path === f.merged).removed, true)
+      assert.equal(existsSync(f.merged), false)
+    })
+
+    it('keeps build output beside a settings file or an ignored name it does not know', () => {
+      keeps({ 'dist/a.js': '', '.env': 'A=1\n' }, '.env')
+      for (const name of ['out', 'reports', '.tmp']) keeps({ 'dist/a.js': '', [`${name}/a.json`]: '' }, name)
+      keeps({ 'dist/a.js': '', 'dist-old/a.js': '' }, 'dist-old', { ignore: 'dist\ndist-old\n' })
+      keeps({ '.vitest-report-notes.md': '' }, '.vitest-report-notes.md', { ignore: '.vitest-report-*\n' })
+    })
+
+    it('keeps build output with a setting, key, database, repository, app build or hand-saved copy inside', () => {
+      for (const name of ['.env', '.env.production', 'site.env', '.dev.vars', '.npmrc', 'server.pem', 'AuthKey_1.p8', 'id_ed25519', 'credentials.json', 'client_secret.json', 'local.sqlite', 'local.sqlite-wal', 'app.DB', 'backup.sql', 'app.ipa', 'fix.patch', 'copy/.git']) {
+        keeps({ 'dist/index.html': '', [`dist/deep/${name}`]: 'x' }, name === 'copy/.git' ? 'dist/deep/copy/.git' : `dist/deep/${name}`)
+      }
+      // Near misses: ordinary build files whose names only resemble those.
+      assert.equal(withFiles({ 'dist/environment.js': '', 'dist/keyboard.js': '', 'dist/db.js': '', 'dist/.gitignore': '', 'dist/a.keys.json': '' }).row.verdict, 'prune')
+    })
+
+    it('keeps audio in build output unless git tracks a file of that name', () => {
+      keeps({ 'dist/audio/song.m4a': 'x' }, 'dist/audio/song.m4a')
+      const track = (f) => {
+        writeFileSync(join(f.merged, 'song.m4a'), 'x')
+        git(f.merged, 'add', 'song.m4a')
+        git(f.merged, 'commit', '--quiet', '-m', 'song')
+        git(f.merged, 'push', '--quiet')
+        git(f.clone, 'merge', '--quiet', '--no-ff', '-m', 'song', 'feat/merged')
+        git(f.clone, 'push', '--quiet', 'origin', 'main')
+      }
+      assert.equal(withFiles({ 'dist/audio/song.m4a': 'x' }, { f: fleet(), before: track }).row.verdict, 'prune')
+    })
+
+    it('keeps build output at a path the default branch tracks', () => {
+      const before = (f) => {
+        mkdirSync(join(f.clone, 'dist'))
+        writeFileSync(join(f.clone, 'dist', 'a.js'), 'main\n')
+        git(f.clone, 'add', '-f', 'dist/a.js')
+        git(f.clone, 'commit', '--quiet', '-m', 'track dist')
+        git(f.clone, 'push', '--quiet', 'origin', 'main')
+      }
+      assert.match(withFiles({ 'dist/a.js': 'mine\n' }, { f: fleet(), before }).row.ignored[0], /^dist\/a\.js \(tracked on the default branch/)
+    })
+
+    it('keeps build output over the entry cap, unreadable, or that is a link or a plain file', () => {
+      const three = { 'dist/a': '', 'dist/b/c': '' }
+      assert.equal(withFiles(three, { maxEntries: 3 }).row.verdict, 'prune')
+      keeps(three, 'dist (over 2 entries)', { maxEntries: 2 })
+      keeps({ 'dist/b/c': '' }, 'dist/b (unreadable)', { before: (f) => chmodSync(join(f.merged, 'dist', 'b'), 0), after: (f) => chmodSync(join(f.merged, 'dist', 'b'), 0o755) })
+      keeps({ dist: 'notes' }, 'dist (not a folder)')
+      keeps({}, 'dist (not a folder)', { before: (f) => symlinkSync(f.clone, join(f.merged, 'dist')) })
+    })
+
+    it('counts a build below the top level as a touch', () => {
+      const old = (f) => {
+        const then = new Date(Date.now() - 5 * DAY)
+        for (const p of ['packages', '.', 'b.txt', 'a.txt', '.git']) utimesSync(join(f.merged, p), then, then)
+      }
+      const { row } = withFiles({ 'packages/api/dist/a.js': '' }, { f: fleet(), before: old, now: Date.now() + DAY / 2 })
+      assert.match(row.reason, /^merged but touched 12 h ago/)
+    })
   })
 
   it('keeps a merged worktree with an unpushed commit', () => {
