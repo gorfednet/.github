@@ -1,16 +1,17 @@
 # Capacity check (plan row 1.9)
 
-A LaunchAgent (`net.gorfed.capacity`, every 15 minutes) that makes local reads, plus the pool check's GitHub reads with the `gh` token, and writes `~/.desk/capacity.json`. Desk reads it first on every pass and fills free slots from the plan. It carries `limits`, the one home of Desk's numbers: its ceilings `maxWorking`, `maxBuilders`, `atMacCeiling` and `perPassStarts` (row 1.300), and its token points (row 1.355): `deskRotateTokens` (rotate on a turn of any kind past it), `deskLeavingTokens` (rotate on a "leaving the Mac" turn past it) and `deskHoldTokens` (where `context-cap.py` holds Desk's new work). Change a number in `THRESHOLDS` here and nowhere else: the tests compare with `THRESHOLDS`, so it's a 1-line change, live at the first run after `install.sh`. Every other reader (desk-pass, the dispatcher, the hook, the Desk brief, rules and skills) names the key, never the number.
+A LaunchAgent (`net.gorfed.capacity`, every 15 minutes) that makes local reads, plus the pool check's GitHub reads with the `gh` token, and writes `~/.desk/capacity.json`. Desk reads it first on every pass and fills free slots from the plan. It carries `limits`, the one home of Desk's numbers: the disk floor `minDiskGb` (row 1.660), its ceilings `maxWorking`, `maxBuilders`, `atMacCeiling` and `perPassStarts` (row 1.300), and its token points (row 1.355): `deskRotateTokens` (rotate on a turn of any kind past it), `deskLeavingTokens` (rotate on a "leaving the Mac" turn past it) and `deskHoldTokens` (where `context-cap.py` holds Desk's new work). Change a number in `THRESHOLDS` here and nowhere else: the tests compare with `THRESHOLDS`, so it's a 1-line change, live at the first run after `install.sh`. Every other reader (desk-pass, the dispatcher, the hook, the Desk brief, rules and skills) names the key, never the number.
 
 | State | Rule | Free slots |
 |-------|------|-----------|
-| `headroom` | 1-minute load under 0.7 x cores, at least 4 GB free, fewer than `maxWorking` working sessions | `maxWorking` minus working, capped at `maxBuilders` |
-| `hold` | load over cores, or under 4 GB free | 0 |
-| during a backup | CPU idle under 40% or under 4 GB free is `hold`; load is ignored. Otherwise `headroom` if fewer than `maxWorking` sessions are working | as `headroom` |
+| `headroom` | 1-minute load under 0.7 x cores, at least 4 GB of memory and 15 GB of disk free, fewer than `maxWorking` working sessions | `maxWorking` minus working, capped at `maxBuilders` |
+| `hold` on disk | under 15 GB of disk free, or free disk unread (`reason` says which). It comes before every other rule | 0 |
+| `hold` | load over cores, or under 4 GB of memory free (`reason` names the figure) | 0 |
+| during a backup | CPU idle under 40% or under 4 GB of memory free is `hold`; load is ignored. Otherwise `headroom` if fewer than `maxWorking` sessions are working | as `headroom` |
 | `hold` on usage | weekly usage at the hold line or over: 90, or the owner's weekly target (`reason` says so) | 0 |
 | `steady` | anything between | 0 |
 
-Inputs: `os.loadavg()` against `sysctl -n hw.ncpu`; free plus inactive pages from `vm_stat`; working sessions = non-archived files under the Claude app's `claude-code-sessions` store with `lastActivityAt` in the last 10 minutes (the store has no explicit running flag, so this is a proxy), plus Herdr sessions: Claude Code terminals with status `working` in `~/.local/bin/hc ls` (absolute path, since launchd's PATH lacks it). If either count can't be read, `working` is `null` and the state is at most `steady`.
+Inputs: `os.loadavg()` against `sysctl -n hw.ncpu`; free plus inactive pages from `vm_stat` (`freeGb`, memory); free space of the home volume from `statfs`, blocks open to a user x block size (`diskFreeGb`, `null` when unread); working sessions = non-archived files under the Claude app's `claude-code-sessions` store with `lastActivityAt` in the last 10 minutes (the store has no explicit running flag, so this is a proxy), plus Herdr sessions: Claude Code terminals with status `working` in `~/.local/bin/hc ls` (absolute path, since launchd's PATH lacks it). If either count can't be read, `working` is `null` and the state is at most `steady`.
 
 CPU idle (read only while a backup runs) is the median of 5 `top` samples taken 5 seconds apart, after dropping the first (it covers the time since boot). One spike can't set `hold` (2 December 2026: one 2-second sample read 9.4% idle at load 41.8, the next five read 71 to 83%). Any unreadable sample, or fewer than 3 samples, is unknown (`idlePct: null`), so the load rule applies. Thresholds are unchanged.
 
@@ -18,7 +19,26 @@ Backups: Time Machine (`tmutil status` shows `Running = 1`) and Backblaze (a `bz
 
 Pool queue: set `CAPACITY_QUEUE_CMD` to a command that prints one number (one cached read of the pool, never per repo). Unset, `poolQueue` is `null` and the message says "unknown queued". Weekly usage is `usage.pct` in `~/.herdr-jobs/state.json`, the file `scripts/lib/usageAlert.mjs` reads. At the hold line (90, or the owner's target below) or over the state is `hold`. A missing or unreadable file, or a value that isn't a number from 0 to 1000, leaves the usual rules (except under a raised target, below) and records `weeklyUsage: null` with `weeklyUsageReason`. A reading's age comes from `usage.at` (epoch ms or ISO text) alone, never the file's mtime, which the reconciler rewrites on every job change. With no usable `usage.at` the reason is `no-timestamp`; more than 5 minutes in the future is `future-dated`. Usage only rises within a week, so a reading at or over the hold line taken after the most recent Friday 05:00 America/Toronto reset (from the time-zone database) stays valid at any age, because Herdr skips refreshes while its hold file exists. A reading under the hold line is `stale` after `USAGE_MAX_AGE_MS` (2 hours; 45 minutes, `RAISED_USAGE_MAX_AGE_MS`, while the line is above 90), and a reading over the line from before the reset is `stale` too, so it can't hold starts after the weekly reset. When Herdr's refresh fails it writes `usage.pct: null`; the check then keeps the last valid reading from `capacity.json` (`weeklyUsage`, `weeklyUsageAt`, reason `kept: ...`) instead of reading headroom. `weeklyUsageLast` (`{pct, at}`) is the newest reading since the last reset, whether or not it still counts, so a reading that expired under a raised target holds again when the line drops to it or under it. It lives through failed runs, and the weekly reset clears it. The hold pushes "hold: weekly usage at N%, ..." once, like any other hold: pushes follow the state, so an overload hold that begins or ends during a usage hold (still `hold`) pushes nothing more.
 
-ntfy topic `ops-report` (token from `~/.ship-bot/ntfy.token`) gets "headroom for N, M queued" or "overloaded, hold" only when the state changes. A change into `steady` pushes nothing.
+ntfy topic `ops-report` (token from `~/.ship-bot/ntfy.token`) gets "headroom for N, M queued", "hold: <reason>" or, for a load or CPU hold, "overloaded, hold" only when the state changes. The low-disk page is apart from it (below). A change into `steady` pushes nothing.
+
+## Free disk (row 1.660)
+
+On 23 December 2026 free disk fell from 8.8 GB to 0.1 GB in 9 minutes while a runaway test wrote its log, and nothing held. There are 2 floors in `THRESHOLDS`: `minDiskGb` (15) holds starts, and `pageDiskGb` (8) pages the owner. That fall used 8.7 GB: 15 leaves room for one like it, and under 8 one like it fills the disk.
+
+The state push goes out only on a change of state, so a Mac already holding on load would never say the disk is low. The page has its own memo, `diskLowPushed`: true from the delivered "disk low" line until the delivered "disk back" one. A failed run keeps it.
+
+| Free disk | `diskLowPushed` before | Sent | After, delivered | After, refused |
+|-----------|------------------------|------|------------------|----------------|
+| 15 GB or over | false | nothing | false | |
+| 15 GB or over | true | `disk back: N GB free` | false | true, sent again next run |
+| 8 to under 15 GB (`hold`) | false or true | nothing | unchanged | |
+| under 8 GB (`hold`) | false | `disk low: N GB free, under 8 GB; starts are held` | true | false, sent again next run |
+| under 8 GB (`hold`) | true | nothing | true | |
+| unread (`hold`) | false or true | nothing | unchanged | |
+
+Both lines go to the box's ntfy and the off-box one, and either delivering counts. When the state changes in the same run, its own "hold: N GB of disk free, under 15 GB" goes out too.
+
+Three limits. The job runs every 15 minutes, longer than those 9, so a fast fall can fill the disk between 2 runs: `builder-ok` reading the disk live is part 2 of the row, in ops. On a disk with no room for `capacity.json` itself the page still goes out, because it is sent before the write, but the memo can't be saved, so it repeats each run until there is room. An old file that says `headroom` is then removed (a missing file is unknown, so nothing starts); any other old file already stops starts and stays. And a run that fails before it reads the disk (`sysctl` or `vm_stat`) sends no page: it records `unknown`, which stops starts, and pings the dead-man service as failed.
 
 ## Pool liveness (`pool` in capacity.json, owner 20 November 2026)
 

@@ -8,7 +8,7 @@ import * as cap from '../capacity.mjs'
 // Row 1.576: the owner's weekly usage target moves the hold for that week only.
 const NOW = Date.parse('2026-12-20T15:00:00Z') // Sunday; next reset Fri 25 Dec 05:00 EST = 10:00Z
 const RESET = '2026-12-25T10:00:00.000Z'
-const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
+const base = { cores: 10, freeGb: 8, diskFreeGb: 100, working: 2, load1: 3 }
 const iso = (ms) => new Date(ms).toISOString()
 
 test('nextWeeklyReset: Friday 05:00 Toronto across both DST changes, and exactly at the boundary', () => {
@@ -76,7 +76,7 @@ function harness(holdOverride, pct) {
     get written() { return written },
     deps: {
       now: NOW,
-      read: () => ({ load1: 3, cores: 10, freeGb: 8, backup: null, idlePct: null }),
+      read: () => ({ load1: 3, cores: 10, freeGb: 8, diskFreeGb: 100, backup: null, idlePct: null }),
       working: () => 2, queue: () => null,
       usage: () => ({ pct, reason: null, at: NOW }),
       readPrevious: () => ({ state: 'headroom' }),
@@ -156,7 +156,7 @@ const AT99 = () => target(99)
 async function step(file, { at, line, usage, push }) {
   let written
   await cap.run({
-    now: at, read: () => ({ load1: 3, cores: 10, freeGb: 8, backup: null, idlePct: null }), working: () => 2, queue: () => null,
+    now: at, read: () => ({ load1: 3, cores: 10, freeGb: 8, diskFreeGb: 100, backup: null, idlePct: null }), working: () => 2, queue: () => null,
     holdOverride: () => (line ? line() : null), readPrevious: () => file, writeJson: (o) => { written = JSON.parse(JSON.stringify(o)) },
     usage: (holdPct) => cap.readWeeklyUsage('x', () => JSON.stringify({ usage }), { now: at, holdPct }), push: push ?? (async () => {}),
   })
