@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-22T22:32:06.465Z",
-  "renderedAt": "2026-12-22T22:32:06.465Z",
+  "generatedAt": "2026-12-23T00:43:20.931Z",
+  "renderedAt": "2026-12-23T00:43:20.931Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 8,
       "lapsedBacklogCount": 23,
       "noPrCount": 108,
       "idlePrCount": 1,
@@ -195,18 +195,6 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 465,
-          "title": "ci-tool-tests: no suite can hang on Node 22's report pipe (row 1.645)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "ccbf555358deb5642d347d5f4ccb55584d9edecc",
-          "ci": "pending",
-          "next": "Merge: ship-bot",
-          "author": "gorfednet"
-        },
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
@@ -649,8 +637,8 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "5c5809da65fd2a4c940c4d15d8a2468aeae2ee8e",
-      "incidents7d": 7,
+      "mainSha": "c6f0bdfb8ad79e866751a428c987ea631b625464",
+      "incidents7d": 8,
       "dependabotRed": 0,
       "updaterFailed": 1,
       "kitVersion": "0.96.0",
@@ -673,7 +661,7 @@
       "openPrCount": 15,
       "lapsedBacklogCount": 2,
       "noPrCount": 58,
-      "idlePrCount": 9,
+      "idlePrCount": 11,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 2,
@@ -953,7 +941,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 11,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -1123,11 +1111,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-22T22:32:06.465Z",
+    "measuredAt": "2026-12-23T00:43:20.931Z",
     "counts": {
       "pr": {
-        "total": 38,
-        "orphans": 8
+        "total": 43,
+        "orphans": 9
       },
       "session": null,
       "worktree": null,
@@ -1155,13 +1143,13 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 6,
+    "hiddenPrivate": 7,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-22T22:32:46.005Z",
-    "branches": 62,
+    "measuredAt": "2026-12-23T00:43:50.665Z",
+    "branches": 61,
     "merged": 3,
     "exposedFiles": 52,
     "rulesNotChecked": [],
