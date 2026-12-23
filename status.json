@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-23T10:31:35.008Z",
-  "renderedAt": "2026-12-23T10:31:35.008Z",
+  "generatedAt": "2026-12-23T12:35:02.504Z",
+  "renderedAt": "2026-12-23T12:35:02.504Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 6,
       "lapsedBacklogCount": 23,
       "noPrCount": 109,
       "idlePrCount": 1,
@@ -944,8 +944,8 @@
     {
       "slug": "gorfednet/ops",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 10,
+      "mainRed": true,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
       "noPrCount": 46,
       "idlePrCount": 0,
@@ -969,46 +969,46 @@
   "localCounts": {
     "rows": {
       "dirtyClones": {
-        "count": null,
-        "measuredAt": null
+        "count": 61,
+        "measuredAt": "2026-12-23T12:14:22.099Z"
       },
       "behindClones": {
-        "count": null,
-        "measuredAt": null
+        "count": 28,
+        "measuredAt": "2026-12-23T12:14:22.099Z"
       },
       "oldWorktrees": {
-        "count": null,
-        "measuredAt": null
+        "count": 2124,
+        "measuredAt": "2026-12-23T12:14:22.099Z"
       },
       "idleSessions": {
-        "count": null,
-        "measuredAt": null
+        "count": 0,
+        "measuredAt": "2026-12-23T12:14:22.099Z"
       },
       "installedTools": {
-        "count": null,
-        "measuredAt": null
+        "count": 2,
+        "measuredAt": "2026-12-23T12:14:22.099Z"
       },
       "keptBranches": {
-        "count": null,
-        "measuredAt": null
+        "count": 0,
+        "measuredAt": "2026-12-23T12:13:33.810Z"
       }
     },
     "inventory": {
       "session": {
-        "total": null,
-        "orphans": null,
-        "measuredAt": null
+        "total": 3,
+        "orphans": 2,
+        "measuredAt": "2026-12-23T12:13:33.810Z"
       },
       "worktree": {
-        "total": null,
-        "orphans": null,
-        "measuredAt": null,
-        "janitorOwned": null
+        "total": 2546,
+        "orphans": 1073,
+        "measuredAt": "2026-12-23T12:13:33.810Z",
+        "janitorOwned": 1171
       },
       "job": {
-        "total": null,
-        "orphans": null,
-        "measuredAt": null
+        "total": 230,
+        "orphans": 178,
+        "measuredAt": "2026-12-23T12:13:33.810Z"
       }
     }
   },
@@ -1061,7 +1061,7 @@
         "title": null,
         "label": "kit-drift",
         "problem": null,
-        "ageDays": 8
+        "ageDays": 9
       },
       {
         "slug": null,
@@ -1085,7 +1085,7 @@
         "title": null,
         "label": "seed-freshness",
         "problem": null,
-        "ageDays": 22
+        "ageDays": 23
       },
       {
         "slug": null,
@@ -1123,11 +1123,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-23T10:31:35.008Z",
+    "measuredAt": "2026-12-23T12:35:02.504Z",
     "counts": {
       "pr": {
-        "total": 43,
-        "orphans": 9
+        "total": 39,
+        "orphans": 8
       },
       "session": null,
       "worktree": null,
@@ -1155,14 +1155,14 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 7,
+    "hiddenPrivate": 6,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-23T10:32:07.002Z",
-    "branches": 61,
-    "merged": 3,
+    "measuredAt": "2026-12-23T12:35:42.106Z",
+    "branches": 59,
+    "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
     "readmeMissing": [
