@@ -4,12 +4,12 @@
  */
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
-import { parseWorktrees, remoteSweep, run, sessionState } from '../scripts/janitor-prune.mjs'
+import { clones, parseWorktrees, remoteSweep, run, sessionState } from '../scripts/janitor-prune.mjs'
 
 // git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.
 process.env.GIT_NET_PAUSE ??= '0'
@@ -293,6 +293,220 @@ describe('janitor-prune', () => {
       assert.equal(out.status, 2, args.join(' '))
       assert.match(out.stderr, cause)
     }
+  })
+})
+
+/** A clone with one merged and pushed worktree per name, all idle once `now` is 2 days on. A name with a slash is a path from the root. */
+function mergedFleet(names) {
+  const top = realpathSync(mkdtempSync(join(tmpdir(), 'janitor-live-')))
+  const origin = join(top, 'github.com', 'gorfednet', 'site.git')
+  const root = join(top, 'gorfednet')
+  const clone = join(root, 'site')
+  mkdirSync(root)
+  execFileSync('git', ['init', '--quiet', '--bare', '-b', 'main', origin])
+  execFileSync('git', ['clone', '--quiet', origin, clone], { stdio: 'ignore' })
+  git(clone, 'config', 'user.email', 't@example.com')
+  git(clone, 'config', 'user.name', 't')
+  git(clone, 'commit', '--quiet', '--allow-empty', '-m', 'a')
+  const paths = names.map((name) => {
+    const path = name.startsWith('/') ? join(root, name) : join(clone, '.claude', 'worktrees', name)
+    git(clone, 'worktree', 'add', '--quiet', '-b', `feat/${name.replace('/', '')}`, path, 'main')
+    git(path, 'commit', '--quiet', '--allow-empty', '-m', name)
+    return path
+  })
+  for (const name of names) git(clone, 'merge', '--quiet', '--no-ff', '-m', `merge ${name}`, `feat/${name.replace('/', '')}`)
+  git(clone, 'push', '--quiet', 'origin', '--all')
+  git(clone, 'remote', 'set-head', 'origin', 'main')
+  return { top, root, clone, paths }
+}
+const adminDir = (path) => git(path, 'rev-parse', '--path-format=absolute', '--git-dir')
+const later = (f, extra = {}) => run({ root: f.root, keep: new Set(), idleMs: DAY, apply: false, now: Date.now() + 2 * DAY, fetch: false, log: quiet, openBranches: () => [], ...extra })
+
+describe('janitor-prune: the folder it works from (row 1.661)', () => {
+  it('works from the main checkout when a linked worktree sorts before it, so removing that worktree fails nothing else', () => {
+    const f = mergedFleet(['/a-early', 'one', 'two'])
+    assert.deepEqual(clones(f.root), [f.clone])
+    const rows = later(f, { apply: true })
+    assert.deepEqual(rows.map((r) => [r.clone, r.verdict, r.removed, r.error]), Array(3).fill(['site', 'prune', true, undefined]))
+    for (const path of f.paths) assert.ok(!existsSync(path), path)
+  })
+
+  it('reports a bare repository and a missing main checkout, and works from neither', () => {
+    const f = mergedFleet(['/a-early'])
+    const bare = join(f.top, 'bare.git')
+    execFileSync('git', ['clone', '--quiet', '--bare', f.clone, bare], { stdio: 'ignore' })
+    git(bare, 'worktree', 'add', '--quiet', '-b', 'of-bare', join(f.root, 'b-of-bare'), 'main')
+    renameSync(f.clone, join(f.top, 'moved'))
+    const rows = later(f, { apply: true })
+    assert.deepEqual(rows.map((r) => [r.clone, r.verdict]), [['a-early', 'skip'], ['b-of-bare', 'skip']])
+    assert.match(rows[0].reason, /^unreadable: /)
+    assert.match(rows[1].reason, /^bare repository/)
+    assert.ok(existsSync(f.paths[0]) && existsSync(join(f.root, 'b-of-bare')))
+  })
+
+  it('stops a repository with one line when its main checkout goes away part way', () => {
+    const f = mergedFleet(['one', 'two', 'three'])
+    // The open pull request read comes just after the first removal: the clone moves away there.
+    const rows = later(f, { apply: true, openBranches: () => (renameSync(f.clone, join(f.top, 'moved')), []) })
+    assert.deepEqual(rows.map((r) => r.verdict), ['prune', 'stop'])
+    assert.equal(rows[0].removed, true)
+    assert.equal(rows[1].notJudged, 2)
+    assert.match(rows[1].reason, /main checkout .* is gone/)
+  })
+})
+
+describe('janitor-prune: the idle clock (row 1.661 b)', () => {
+  it('reads the last reflog entry, not the file time that git maintenance rewrites', () => {
+    const f = mergedFleet(['one'])
+    const log = join(adminDir(f.paths[0]), 'logs', 'HEAD')
+    const now = Date.now() + 2 * DAY
+    // What reflog-expire does to every worktree of a repository at once: the same entries, a new file.
+    utimesSync(log, new Date(now), new Date(now))
+    assert.equal(later(f, { now })[0].verdict, 'prune')
+    const head = git(f.paths[0], 'rev-parse', 'HEAD')
+    const entry = `${head} ${head} t <t@example.com> ${Math.round(now / 1000) - 3600} +0000\treset: moving to HEAD\n`
+    writeFileSync(log, readFileSync(log, 'utf8') + entry)
+    assert.equal(later(f, { now })[0].reason, 'merged but touched 1 h ago')
+    writeFileSync(log, 'not a reflog line\n')
+    utimesSync(log, new Date(now), new Date(now))
+    assert.equal(later(f, { now })[0].verdict, 'keep', 'a line it cannot parse never makes the worktree older')
+  })
+
+  it('does not reset the clock itself: judging a worktree leaves its index file alone', () => {
+    const f = fleet()
+    const index = join(adminDir(f.merged), 'index')
+    const old = new Date(Date.now() - 5 * DAY)
+    utimesSync(join(f.merged, 'a.txt'), old, old) // a stale stat entry: a plain `git status` would refresh the index
+    utimesSync(index, old, old)
+    run({ root: f.root, keep: new Set(), idleMs: DAY, apply: false, fetch: false, log: quiet })
+    assert.equal(statSync(index).mtimeMs, old.getTime())
+  })
+})
+
+describe('janitor-prune: commits only a reflog names (row 1.661)', () => {
+  it('keeps a merged worktree whose HEAD or branch reflog holds a commit on no branch', () => {
+    const f = mergedFleet(['amended', 'moved', 'plain'])
+    const [amended, moved, plain] = f.paths
+    const wip = git(f.clone, 'commit-tree', '-m', 'wip', '-p', 'main~1', 'main^{tree}')
+    const tip = git(amended, 'rev-parse', 'HEAD')
+    git(amended, 'checkout', '--quiet', '--detach', wip)
+    git(amended, 'checkout', '--quiet', 'feat/amended')
+    // Only the branch's own reflog names this one: the ref moved and came back from outside the worktree.
+    const branchTip = git(moved, 'rev-parse', 'HEAD')
+    const wip2 = git(f.clone, 'commit-tree', '-m', 'wip2', '-p', 'main~1', 'main^{tree}')
+    git(f.clone, 'update-ref', '--create-reflog', 'refs/heads/feat/moved', wip2)
+    git(f.clone, 'update-ref', 'refs/heads/feat/moved', branchTip)
+    assert.equal(git(amended, 'rev-parse', 'HEAD'), tip)
+    const by = Object.fromEntries(later(f, { apply: true }).map((r) => [r.path, r]))
+    assert.deepEqual([by[amended].reason, by[amended].sample], ['commits only in its reflog', [wip]])
+    assert.deepEqual([by[moved].reason, by[moved].sample], ['commits only in its reflog', [wip2]])
+    assert.equal(by[plain].removed, true, 'the near miss: every commit in its reflog is on main')
+    assert.ok(existsSync(amended) && existsSync(moved))
+  })
+})
+
+describe('janitor-prune: what is live on the Mac (row 1.661 a and c)', () => {
+  const script = new URL('../scripts/janitor-prune.mjs', import.meta.url).pathname
+  /** A home folder with fake hc, lsof and gh, one running Claude session in one Herdr terminal, and a worktree idle for 5 days. */
+  function mac() {
+    const f = mergedFleet(['target'])
+    const [target] = f.paths
+    const old = new Date(Date.now() - 5 * DAY)
+    const admin = adminDir(target)
+    writeFileSync(join(admin, 'logs', 'HEAD'), readFileSync(join(admin, 'logs', 'HEAD'), 'utf8').replace(/> \d+ /g, `> ${Math.round(old / 1000)} `))
+    for (const p of [join(admin, 'HEAD'), join(admin, 'index'), join(target, '.git')]) utimesSync(p, old, old)
+    const home = join(f.top, 'home')
+    const at = (...p) => join(home, ...p)
+    for (const d of ['bin', '.herdr-jobs', '.claude/sessions', '.claude/projects/p/s1/subagents']) mkdirSync(at(d), { recursive: true })
+    const exe = (name, body) => {
+      writeFileSync(at('bin', name), `#!/bin/sh\n${body}\n`)
+      chmodSync(at('bin', name), 0o755)
+    }
+    const line = (o) => `${JSON.stringify(o)}\n`
+    const tool = (input) => line({ cwd: f.clone, message: { content: [{ type: 'tool_use', name: 'Bash', input }] } })
+    const terminal = { address: 't1', agent: 'claude-code', cwd: f.clone, name: 'desk-20261223-070000', state: 'live' }
+    const good = {
+      jobs: () => writeFileSync(at('.herdr-jobs', 'state.json'), JSON.stringify({ jobs: { finished: { done: true, wt: target, cwd: f.clone } } })),
+      sessions: () => writeFileSync(at('.claude', 'sessions', `${process.pid}.json`), JSON.stringify({ sessionId: 's1', cwd: f.clone, name: 'a session' })),
+      // The target is in a tool's output and in talk, never in a tool call: that alone doesn't hold it.
+      transcript: () => writeFileSync(at('.claude', 'projects', 'p', 's1.jsonl'), tool({ command: 'ls .claude/worktrees/target-2' }) + line({ message: { content: [{ type: 'text', text: 'target' }] } })),
+      subagent: () => writeFileSync(at('.claude', 'projects', 'p', 's1', 'subagents', 'agent-1.jsonl'), tool({ command: 'pwd' })),
+      hc: () => exe('hc', `case "$1" in ls) echo '${JSON.stringify({ terminals: [terminal, { address: 'other/t1', agent: 'claude-code', cwd: target }] })}';; get) echo '${JSON.stringify({ pid: process.pid, argv: ['claude'] })}';; esac`),
+      lsof: () => exe('lsof', 'printf "p1\\nfcwd\\nn/\\np2\\nfcwd\\nn%s\\n" "$(pwd -P)"'),
+      gh: () => exe('gh', "echo '[]'"),
+    }
+    for (const set of Object.values(good)) set()
+    const keepFile = at('keep.txt')
+    writeFileSync(keepFile, '')
+    const cli = () => {
+      const out = spawnSync(process.execPath, [script, '--root', f.root, '--keep-file', keepFile, '--apply'], { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${at('bin')}:${process.env.PATH}` } })
+      const rows = out.stdout.trim().split('\n').map((l) => JSON.parse(l))
+      return { status: out.status, stderr: out.stderr, first: rows[0], summary: rows.at(-1).summary }
+    }
+    return { ...f, target, at, exe, tool, line, terminal, good, cli }
+  }
+
+  it('keeps a worktree that a live Herdr session, a parked job or a process uses, and removes it once none does', () => {
+    const m = mac()
+    const holds = (name, by) => {
+      const out = m.cli()
+      assert.deepEqual([out.status, out.first.verdict, out.first.reason], [0, 'keep', 'in use'], `${name}: ${out.stderr}`)
+      assert.match(out.first.by, by, name)
+      assert.ok(existsSync(m.target), name)
+    }
+    // hc ls gives the main clone as the session's folder. Its worktree shows only in its tool calls.
+    writeFileSync(m.at('.claude', 'projects', 'p', 's1.jsonl'), m.tool({ command: 'git worktree add\n"$PWD/.claude/worktrees/target" && cd x' }))
+    holds('a live session that made it', /a session/)
+    m.good.transcript()
+    writeFileSync(m.at('.claude', 'projects', 'p', 's1', 'subagents', 'agent-1.jsonl'), m.line({ cwd: join(m.target, 'src') }))
+    holds("a live session's subagent working in it", /a session/)
+    m.good.subagent()
+    m.exe('hc', `case "$1" in ls) echo '${JSON.stringify({ terminals: [{ address: 't2', agent: 'zsh', cwd: m.target }] })}';; get) echo '{"pid":1,"argv":["zsh"]}';; esac`)
+    holds('a live terminal opened in it', /Herdr session t2/)
+    m.good.hc()
+    writeFileSync(m.at('.herdr-jobs', 'state.json'), JSON.stringify({ jobs: { j1: { parked: true, wt: m.target, cwd: m.clone } } }))
+    holds('a parked job', /parked Herdr job j1/)
+    writeFileSync(m.at('.herdr-jobs', 'state.json'), JSON.stringify({ jobs: { j1: { wt: m.target } } }))
+    holds('an unfinished job with no flag', /unfinished Herdr job j1/)
+    m.good.jobs()
+    m.exe('lsof', `printf "n%s\\nn%s\\n" "$(pwd -P)" '${m.target}/src'; exit 1`)
+    holds('a process running in it', /a running process/)
+    m.good.lsof()
+    const out = m.cli()
+    assert.deepEqual([out.status, out.first.removed, out.summary.desk], [0, true, 'desk-20261223-070000'], out.stderr)
+    assert.ok(!existsSync(m.target))
+  })
+
+  it('removes nothing and exits 3 when any live source cannot be read', () => {
+    const m = mac()
+    const breaks = {
+      'no Herdr job file': [() => rmSync(m.at('.herdr-jobs', 'state.json')), m.good.jobs, /Herdr jobs/],
+      'a job file cut short': [() => writeFileSync(m.at('.herdr-jobs', 'state.json'), '{"jobs":'), m.good.jobs, /Herdr jobs/],
+      'hc fails': [() => m.exe('hc', 'echo no server >&2; exit 1'), m.good.hc, /hc ls\) not read: no server/],
+      'hc prints another shape': [() => m.exe('hc', 'echo "{}"'), m.good.hc, /no terminals array/],
+      'a terminal that cannot be read': [() => m.exe('hc', `[ "$1" = ls ] && echo '${JSON.stringify({ terminals: [m.terminal] })}' || { echo broken >&2; exit 1; }`), m.good.hc, /hc ls\) not read: broken/],
+      'a session record cut short': [() => writeFileSync(m.at('.claude', 'sessions', `${process.pid}.json`), '{'), m.good.sessions, /running Claude sessions/],
+      'a Claude terminal with no session record': [() => rmSync(m.at('.claude', 'sessions', `${process.pid}.json`)), m.good.sessions, /has no record of it/],
+      'no transcript': [() => rmSync(m.at('.claude', 'projects', 'p', 's1.jsonl')), m.good.transcript, /no transcript for/],
+      'lsof fails': [() => m.exe('lsof', 'exit 1'), m.good.lsof, /process folders/],
+      'lsof lists only part': [() => m.exe('lsof', 'echo n/'), m.good.lsof, /own folder is not in the list/],
+    }
+    for (const [name, [breakIt, mend, cause]] of Object.entries(breaks)) {
+      breakIt()
+      const out = m.cli()
+      assert.deepEqual([out.status, out.first.verdict, out.summary.aborted], [3, 'abort', true], name)
+      assert.match(out.first.reason, cause, name)
+      assert.ok(existsSync(m.target), name)
+      mend()
+    }
+    assert.equal(m.cli().first.removed, true, 'with every source readable again the same worktree goes')
+  })
+
+  it('a terminal that ended since the list was read stops nothing', () => {
+    const m = mac()
+    m.exe('hc', `[ "$1" = ls ] && echo '${JSON.stringify({ terminals: [m.terminal] })}' || { echo '{"error":{"kind":"not_found"}}'; exit 3; }`)
+    const out = m.cli()
+    assert.deepEqual([out.status, out.first.removed, out.summary.desk], [0, true, null], out.stderr)
   })
 })
 
