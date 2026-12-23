@@ -530,6 +530,7 @@ test('disk: under the hold floor is a hold that names the figure; at it and just
   assert.deepEqual(classify({ ...base, diskFreeGb: minDiskGb - 0.04 }), { state: 'hold', freeSlots: 0, reason: `${minDiskGb - 1}.9 GB of disk free, under ${minDiskGb} GB` })
   assert.equal(classify({ ...base, diskFreeGb: 0 }).reason, `0.0 GB of disk free, under ${minDiskGb} GB`)
   assert.equal(classify({ ...base, diskFreeGb: minDiskGb }).state, 'headroom')
+  assert.equal(limits().minDiskGb, minDiskGb, 'capacity.json carries the floor for a live check')
   assert.equal(classify({ ...base, diskFreeGb: minDiskGb + 0.1 }).state, 'headroom')
 })
 test('disk: unread is a hold that says so, never headroom', () => {
@@ -542,7 +543,7 @@ test('disk: a backup does not lift the hold, and a usage hold does not hide it',
   assert.match(classify({ ...base, weeklyUsage: 95, diskFreeGb: 5 }).reason, /5\.0 GB of disk free/)
 })
 test('memory: the hold names the figure and is told apart from the load hold, which still has none', () => {
-  assert.equal(classify({ ...base, freeGb: 3.96 }).reason, `3.9 GB of memory free, under ${THRESHOLDS.minFreeGb} GB`)
+  assert.equal(classify({ ...base, freeGb: THRESHOLDS.minFreeGb - 0.04 }).reason, `${THRESHOLDS.minFreeGb - 1}.9 GB of memory free, under ${THRESHOLDS.minFreeGb} GB`)
   assert.equal(classify({ ...backingUp, freeGb: 1 }).reason, `1.0 GB of memory free, under ${THRESHOLDS.minFreeGb} GB`)
   assert.equal(classify({ ...base, load1: 12 }).reason, undefined)
   assert.equal(classify({ ...base, freeGb: THRESHOLDS.minFreeGb }).state, 'headroom')

@@ -32,13 +32,13 @@ The state push goes out only on a change of state, so a Mac already holding on l
 | 15 GB or over | false | nothing | false | |
 | 15 GB or over | true | `disk back: N GB free` | false | true, sent again next run |
 | 8 to under 15 GB (`hold`) | false or true | nothing | unchanged | |
-| under 8 GB (`hold`) | false | `disk low: N GB free, under 8 GB; starts are held` | true | false, sent again next run |
+| under 8 GB (`hold`) | false | `disk low: N GB free, under 8 GB; starts are held` | true | false, sent again next run if still under 8 GB |
 | under 8 GB (`hold`) | true | nothing | true | |
 | unread (`hold`) | false or true | nothing | unchanged | |
 
 Both lines go to the box's ntfy and the off-box one, and either delivering counts. When the state changes in the same run, its own "hold: N GB of disk free, under 15 GB" goes out too.
 
-Three limits. The job runs every 15 minutes, longer than those 9, so a fast fall can fill the disk between 2 runs: `builder-ok` reading the disk live is part 2 of the row, in ops. On a disk with no room for `capacity.json` itself the page still goes out, because it is sent before the write, but the memo can't be saved, so it repeats each run until there is room. An old file that says `headroom` is then removed (a missing file is unknown, so nothing starts); any other old file already stops starts and stays. And a run that fails before it reads the disk (`sysctl` or `vm_stat`) sends no page: it records `unknown`, which stops starts, and pings the dead-man service as failed.
+Three limits. The job runs every 15 minutes, longer than those 9, so a fast fall can fill the disk between 2 runs: `builder-ok` reading the disk live is part 2 of the row, in ops. On a disk with no room for `capacity.json` itself the page still goes out, because it is sent before the write, but nothing it remembers can be saved, so the page, and any other line due that run, repeats each run until there is room. If the old file says `headroom` the run removes it (a missing file is unknown, so nothing starts), and with it the last usage reading and the pool memo; if even that fails, the old file counts until it is 30 minutes old. Any other old file already stops starts and stays. And a run that fails before it reads the disk (`sysctl` or `vm_stat`) sends no page: it records `unknown`, which stops starts, and pings the dead-man service as failed.
 
 ## Pool liveness (`pool` in capacity.json, owner 20 November 2026)
 
@@ -63,7 +63,7 @@ One ntfy line on each change of state or of the set of queued repositories, so a
 
 Install: `capacity/install.sh` (runs the tests first), from the gates-main worktree only. The script refuses any other checkout, because a copy installed from a working checkout drifts behind main (13 November 2026: 3 commits behind). fleet-status's "Installed tools behind main" row reports a stale copy. Remove: `capacity/install.sh --uninstall`. Tests: `capacity/check.sh`.
 
-Failure handling: if a run throws, it writes `state: "unknown"` with an `error` and exits 1. If the session store is missing or empty, `working` is `null` and the state is at most `steady`. Desk treats a missing file, `unknown`, or `at` older than 30 minutes as unknown. A push is retried each run until it succeeds (`lastPushedState`). The installed plist sets no `CAPACITY_QUEUE_CMD`; add it to the plist's EnvironmentVariables by hand and note that re-running `install.sh` overwrites it. This job is a standing automation; the owner asked for the scheduled check on 13 November 2026.
+Failure handling: if a run throws, it writes `state: "unknown"` with an `error` and exits 1 (when that can't be written either, see "Free disk"). If the session store is missing or empty, `working` is `null` and the state is at most `steady`. Desk treats a missing file, `unknown`, or `at` older than 30 minutes as unknown. A push is retried each run until it succeeds (`lastPushedState`). The installed plist sets no `CAPACITY_QUEUE_CMD`; add it to the plist's EnvironmentVariables by hand and note that re-running `install.sh` overwrites it. This job is a standing automation; the owner asked for the scheduled check on 13 November 2026.
 
 ## Owner weekly usage target (row 1.576)
 
