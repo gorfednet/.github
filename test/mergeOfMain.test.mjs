@@ -185,7 +185,7 @@ describe('review-status.mjs --clone', () => {
 
 describe('review-status.mjs names the reviewed heads that only merge the base (plan row 1.662)', () => {
   /** Runs the real script on a pull request whose reviewed heads are `heads`, in order; ship-bot's reader reads its output. */
-  const named = (heads, { head = heads.at(-1), clone = dir, base = 'main', findings = 1 } = {}) => {
+  const named = (heads, { head = heads.at(-1), clone = dir, base = 'main', findings = 1, path = '' } = {}) => {
     const bin = mkdtempSync(join(tmpdir(), 'mom-gh-'))
     after(() => rmSync(bin, { recursive: true, force: true }))
     git(['update-ref', 'refs/pull/9/head', head])
@@ -194,12 +194,12 @@ describe('review-status.mjs names the reviewed heads that only merge the base (p
     let code = 0
     let out
     try {
-      out = execFileSync('node', ['scripts/review-status.mjs', '--pr', '9', '--repo', 'o/r', ...(clone ? ['--clone', clone] : [])], { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
+      out = execFileSync('node', ['scripts/review-status.mjs', '--pr', '9', '--repo', 'o/r', ...(clone ? ['--clone', clone] : [])], { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, PATH: `${bin}:${path}${process.env.PATH}` } })
     } catch (e) {
       code = e.status
       out = String(e.stdout)
     }
-    return { code, out, merges: [...baseMergesFrom(out)], calls: readFileSync(join(bin, 'calls'), 'utf8').trim().split('\n').length }
+    return { code, out, merges: [...(baseMergesFrom(out) ?? [])], judged: baseMergesFrom(out) !== null, calls: readFileSync(join(bin, 'calls'), 'utf8').trim().split('\n').length }
   }
   const at = (rev = 'HEAD') => git(['rev-parse', rev]).trim()
   const moveMain = (file) => {
@@ -261,9 +261,23 @@ describe('review-status.mjs names the reviewed heads that only merge the base (p
     git(['reset', '-q', '--hard', n2])
   })
   it('no clone, or one that cannot be used, names none', () => {
-    assert.deepEqual(named([n1, m1, m2, n2], { clone: null }).merges, [])
+    assert.equal(named([n1, m1, m2, n2], { clone: null }).judged, false)
     const r = named([n1, m1, m2, n2], { clone: join(dir, 'nowhere') })
-    assert.deepEqual([r.code, r.merges.length], [1, 0])
+    assert.deepEqual([r.code, r.judged], [1, false])
+    const none = named([b1, n1, n2])
+    assert.deepEqual([none.judged, none.merges], [true, []], 'judged, and none found')
+  })
+  it('a clone whose fetch fails, or a git killed while judging, is exit 2 even when the head has a clean verdict', () => {
+    const lost = mkdtempSync(join(tmpdir(), 'mom-lost-'))
+    after(() => rmSync(lost, { recursive: true, force: true }))
+    execFileSync('git', ['-C', lost, 'init', '-q'])
+    execFileSync('git', ['-C', lost, 'remote', 'add', 'origin', join(lost, 'nowhere')])
+    assert.equal(named([n1, m1, m2], { clone: lost, findings: 0 }).code, 2)
+    const bin = mkdtempSync(join(tmpdir(), 'mom-git-'))
+    after(() => rmSync(bin, { recursive: true, force: true }))
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *merge-tree*) kill -9 $$ ;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 })
+    assert.equal(named([n1, m1, m2], { findings: 0, path: `${bin}:` }).code, 2)
   })
   it('a reviewed head the clone lacks is not named, nor is the merge after it', () => {
     assert.deepEqual(named([n1, 'f'.repeat(40), m2, n2]).merges, [])

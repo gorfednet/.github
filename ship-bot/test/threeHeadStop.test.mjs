@@ -108,7 +108,7 @@ describe('threeHeadStop reads the count from the comments (plan row 1.373)', () 
   })
 })
 
-// Plan row 1.662: ops 758 was stopped on 23 December 2026 with one real finding, because reviewed merges of its base counted.
+// Plan row 1.662: a plan pull request was stopped on 23 December 2026 with one real finding, because reviewed merges of its base counted.
 const M1 = 'a1'.repeat(20)
 const M2 = 'a2'.repeat(20)
 describe("a clean merge of the base doesn't count as a head (plan row 1.662)", () => {
@@ -134,8 +134,9 @@ describe("a clean merge of the base doesn't count as a head (plan row 1.662)", (
   it('a blocking finding on a merge of the third head stops the pull request, on that merge and on any later head', () => {
     const c = [verdict(H1, 1), verdict(H2, 1), verdict(H3, 0), verdict(M1, 1)]
     const r = stop(c, M1)
-    assert.equal(r.state, 'atThird')
+    assert.equal(r.state, 'stopped')
     assert.equal(r.third.worst.blocking, true)
+    assert.equal(stop(c, H3).state, 'stopped', 'back on the third head')
     assert.equal(stop(c, H4).state, 'stopped')
     assert.equal(stop([...c, verdict(M2, 0)], M2).state, 'stopped', 'a clean merge on top does not lift it')
   })
@@ -143,36 +144,45 @@ describe("a clean merge of the base doesn't count as a head (plan row 1.662)", (
     assert.equal(stop([...stoppedAtThird(), verdict(M1, 0)], M1).state, 'stopped')
     const low = [verdict(H1, 1), verdict(H2, 1), verdict(H3, 1, 0), verdict(M1, 0)]
     assert.equal(stop(low, M1, [M1], { strict: true }).state, 'stopped')
-    assert.equal(stop(low, M1).state, 'atThird', 'an ordinary PR: the merge head has its own gate')
+    assert.equal(stop(low, M1).state, null, 'an ordinary PR: the merge head has its own gate')
   })
-  it('a Low on a merge of a clean third head goes to that round: past it only on a PR that is not Low-strict', () => {
+  it("a Low on a merge of a clean third head is that merge's own gate's, Low-strict or not: a base that moves again is no stop", () => {
     const c = [verdict(H1, 1), verdict(H2, 1), verdict(H3, 0), verdict(M1, 1, 0)]
-    assert.equal(stop(c, M1, [M1], { strict: true }).state, 'atThird')
-    assert.equal(stop(c, H4, [M1], { strict: true }).state, 'stopped')
-    assert.equal(stop(c, H4).state, null)
+    for (const strict of [true, false]) {
+      assert.equal(stop(c, M1, [M1], { strict }).state, null)
+      assert.equal(stop([...c, verdict(M2, 0)], M2, [M1, M2], { strict }).state, null)
+      assert.equal(stop(c, H4, [M1], { strict }).state, null)
+    }
+  })
+  it('says when nobody judged the merges and leaving them out could stop what the full count does not', () => {
+    const c = [verdict(H1, 1), verdict(M1, 0), verdict(H2, 0), verdict(H3, 1)]
+    assert.equal(stop(c, H3).state, 'atThird')
+    const unjudged = threeHeadStop(c, H3, AUTHORS)
+    assert.deepEqual([unjudged.state, unjudged.unsure], [null, true])
+    assert.equal(stop(c, H3, []).unsure, false, 'judged, none found')
+    assert.equal(threeHeadStop([verdict(H1, 1), verdict(M1, 1), verdict(H2, 0), verdict(H3, 0)], H3, AUTHORS).unsure, false, 'nothing from the third head on holds it')
   })
   it('the first head after a fresh-session line counts even when it only merges the base, so it releases the hold', () => {
     const c = [...stoppedAtThird(), fresh(), verdict(M1, 0), verdict(M2, 0)]
     assert.deepEqual([stop(c, M2).state, stop(c, M2).heads, stop(c, M2).merges], [null, 1, 1])
   })
-  it('a fresh-session line that answered a stop counted with the merges in still closes that count', () => {
+  it('a fresh-session line posted while only the full count is stopped is early, and ignored', () => {
     const c = [verdict(H1, 1), verdict(M1, 1), verdict(H2, 1), fresh()]
-    assert.equal(stop(c, H2).state, 'waiting')
-    assert.equal(stop([...c, verdict(H3, 1)], H3).heads, 1)
-    // Neither way of counting is stopped: the line is early, and ignored.
-    assert.equal(stop([verdict(H1, 1), verdict(M1, 1), fresh(), verdict(H2, 1)], H2).heads, 2)
+    assert.deepEqual([stop(c, H2).state, stop(c, H2).heads], [null, 2])
+    assert.equal(stop([...c, verdict(H3, 1)], H3).state, 'atThird')
   })
-  it('a fresh-session line closes a stop only the count without the merges shows', () => {
-    const c = [verdict(H1, 1), verdict(M1, 0), verdict(H2, 0), verdict(H3, 1), fresh()]
-    assert.equal(stop(c, H3).state, 'waiting')
+  it('a fresh-session line closes a stop that a merge of the third head, or the count without the merges, made', () => {
+    assert.equal(stop([verdict(H1, 1), verdict(H2, 1), verdict(H3, 0), verdict(M1, 1), fresh()], M1).state, 'waiting')
+    assert.equal(stop([verdict(H1, 1), verdict(M1, 0), verdict(H2, 0), verdict(H3, 1), fresh()], H3).state, 'waiting')
   })
   it('reads the base-merges line whole or not at all', () => {
     const first = '#7  findings  Claude reviewed aaaaaaaaa (round 4 of 4): 1 finding(s) [blocking=1 verdicts=1 headBlocking=1]'
     assert.deepEqual([...baseMergesFrom(`${first}\n  base-merges: ${M1} ${M2}\n  Read the inline\n`)], [M1, M2])
-    for (const bad of ['', `  base-merges: ${M1.slice(0, 9)}`, `  base-merges: ${M1} ?`, `  base-merges: ${M1},${M2}`, '  base-merges: ', `x base-merges: ${M1}`, `  base-merges: ${M1}\n  base-merges: ${M2}`]) {
-      assert.equal(baseMergesFrom(`${first}\n${bad}\n`).size, 0, bad)
+    for (const bad of ['', `  base-merges: ${M1.slice(0, 9)}`, `  base-merges: ${M1} ?`, `  base-merges: ${M1},${M2}`, '  base-merges: ', `x base-merges: ${M1}`, `  base-merges: none ${M1}`, `  base-merges: ${M1}\n  base-merges: ${M2}`]) {
+      assert.equal(baseMergesFrom(`${first}\n${bad}\n`), null, bad)
     }
-    assert.equal(baseMergesFrom(undefined).size, 0)
+    assert.equal(baseMergesFrom(undefined), null)
+    assert.equal(baseMergesFrom(`${first}\n  base-merges: none\n`).size, 0, 'judged, and none')
     // A ship-bot from before the line reads the verdict as before.
     const parse = (out) => parseReviewStatus({ code: 1, stdout: out }, 7)
     assert.deepEqual(parse(`${first}\n  base-merges: ${M1}\n`), parse(`${first}\n`))
@@ -329,13 +339,23 @@ describe('evaluateReview at the stop, read directly (plan row 1.373)', () => {
     const code = await evaluateReview(ctxWith({ ...atThirdLow, threads: [medium, lowOnHead('scripts/x.mjs', true)] }), { slug: 'gorfednet/ops' }, { number: 7 }, HEAD, cp)
     assert.deepEqual(keys(code), ['three-head-stop'])
   })
-  it("a merge of the base on a Low-strict third head: the merge's own code Low is a stop, and so is the third head's under a clean merge", async () => {
+  it("a merge of the base on a Low-strict third head: its own code Low takes a push, no stop; the third head's own Low is a stop under a clean merge", async () => {
     const onMerge = [verdict(H1, 1), verdict(H2, 1), verdict(H3, 0), verdict(HEAD, 1, 0)]
     const line = `  base-merges: ${HEAD}\n`
     const own = await evaluateReview(ctxWith({ stdout: `#7  findings  Claude reviewed aaaaaaaaa (round 4 of 4): 1 finding(s) [blocking=0 verdicts=1 headBlocking=0]\n${line}`, code: 1, comments: onMerge, threads: [medium, lowOnHead('scripts/x.mjs', true)] }), { slug: 'gorfednet/ops' }, { number: 7 }, HEAD, cp)
-    assert.deepEqual(keys(own), ['three-head-stop'])
+    assert.deepEqual(keys(own), ['review-not-clean'])
     const under = await evaluateReview(ctxWith({ stdout: `${CLEAN_R4}${line}`, code: 0, comments: [verdict(H1, 1), verdict(H2, 1), verdict(H3, 1, 0), verdict(HEAD, 0)], threads: [medium] }), { slug: 'gorfednet/ops' }, { number: 7 }, HEAD, cp)
     assert.deepEqual(keys(under), ['three-head-stop'])
+  })
+  it("a clone that goes missing doesn't lift a stop: the pull request waits; with no clone configured every head counts, as before", async () => {
+    const comments = [verdict(H1, 1), verdict(M1, 0), verdict(H2, 0), verdict(HEAD, 1)]
+    const answered = { ...lowOnHead('docs/x.mjs', true), body: 'Medium: x' }
+    const at = (tail, repo) => evaluateReview(ctxWith({ stdout: `#7  findings  Claude reviewed aaaaaaaaa (round 4 of 4): 1 finding(s) [blocking=1 verdicts=1 headBlocking=1]\n${tail}`, code: 1, comments, threads: [answered] }), { slug: 'gorfednet/site', ...repo }, { number: 7 }, HEAD, { headSince: new Date(0), memo: null })
+    const cloned = { sourceDir: '/x/site' }
+    assert.deepEqual(keys(await at(`  base-merges: ${M1}\n`, cloned)), ['three-head-stop'])
+    assert.deepEqual(keys(await at('', cloned)), ['three-head-undetermined'])
+    assert.deepEqual(keys(await at('  base-merges: none\n', cloned)), [])
+    assert.deepEqual(keys(await at('', {})), [])
   })
   it('on a bot-readied PR in a deploying repo every Low at the third head is a stop', async () => {
     const r = await evaluateReview(ctxWith({ ...atThirdLow, threads: [lowOnHead('README.md', true)] }), { slug: 'gorfednet/site' }, { number: 7 }, HEAD, { headSince: new Date(0), memo: null, requireClean: true })

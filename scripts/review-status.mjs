@@ -10,12 +10,13 @@
  * With --clone (a local clone of the target repository), a head with no review of its own reads `clean`
  * when the last clean-reviewed head is followed only by clean merges of main (scripts/lib/mergeOfMain.mjs).
  * With --clone and 3 or more reviewed heads, a second line names each reviewed head that only adds clean merges of the pull
- * request's base to the head reviewed before it: `  base-merges: <sha> <sha>` (whole shas). ship-bot's 3-head stop doesn't count
- * those (plan row 1.662). No line means none, or not judged, and then every head counts.
+ * request's base to the head reviewed before it: `  base-merges: <sha> <sha>` (whole shas), or `  base-merges: none`. ship-bot's
+ * 3-head stop doesn't count those (plan row 1.662). No line means nobody judged them (no clone, or one that can't be used).
  *
  * Exit 0 only for `clean` (reviewed this head, no findings). Exit 1 for `findings` (read the
  * inline comments and triage them on the pull request) or `not-run` (comment "claude review" on
- * the pull request and wait). Exit 2 when GitHub cannot be read. This is the merge gate's review
+ * the pull request and wait). Exit 2 when GitHub cannot be read, or
+ * when --clone is needed and a fetch into it fails or a git command there is killed, even if this head has its own verdict. This is the merge gate's review
  * check. A builder never goes past round 3; as a backstop for a PR carried further
  * (scripts/lib/reviewVerdict.mjs), from round 5 a Low-only round reads `clean` and the Lows are triaged by reply.
  * A Low-strict PR still fixes every Low on code (shipping.md); this script can't tell one. Each verdict line on this head ends in
@@ -47,12 +48,20 @@ function gh(args) {
  * The tip comes from GitHub, never from the clone's own refs, and the clone must contain it. Replace refs are off.
  * `{ why }` for a clone that is missing, not a repository or without an origin: it never clears anything, and that is no wait.
  * A read or fetch that fails (a network blip, a git lock) from a usable clone ends the run with exit 2, so the bot waits and
- * no half-judged answer is cached.
+ * no half-judged answer is cached. So does a git command killed at its timeout: it would otherwise read as "not a clean merge".
  */
 let opened
 function openClone(repo, clone) {
   if (opened) return opened
-  const git = (args) => execFileSync('git', ['--no-replace-objects', '-C', clone, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 })
+  const git = (args) => {
+    try {
+      return execFileSync('git', ['--no-replace-objects', '-C', clone, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 })
+    } catch (e) {
+      if (typeof e.status === 'number') throw e
+      console.error(`review-status: git ${args[0]} did not finish in the clone: ${String(e.message).split('\n')[0]}`)
+      process.exit(2)
+    }
+  }
   try { git(['remote', 'get-url', 'origin']) } catch (e) { return (opened = { why: `the clone cannot be used (${String(e.message).split('\n')[0]})` }) }
   try {
     const baseRef = gh(['api', `repos/${repo}/pulls/${pr}`, '--jq', '.base.ref']).trim()
@@ -62,7 +71,7 @@ function openClone(repo, clone) {
     git(['cat-file', '-e', `${tip}^{commit}`])
     return (opened = { git, tip })
   } catch (e) {
-    console.error(`review-status: could not read main or fetch it into the clone: ${String(e.stderr || e.message).split('\n')[0]}`)
+    console.error(`review-status: could not read the base or fetch it into the clone: ${String(e.stderr || e.message).split('\n')[0]}`)
     process.exit(2)
   }
 }
@@ -79,8 +88,9 @@ try {
   const heads = [...new Set(verdict.reviewedHeads)]
   const at = clone && heads.length >= 3 ? openClone(repo, clone) : {}
   const baseMerges = at.git ? heads.filter((h, i) => i > 0 && onlyCleanMergesOfMain({ git: at.git, base: heads[i - 1], head: h, main: at.tip }).ok) : []
-  /** The verdict line, and under it the heads the 3-head stop doesn't count. */
-  const say = (line) => console.log(baseMerges.length > 0 ? `${line}\n  base-merges: ${baseMerges.join(' ')}` : line)
+  if (at.why) console.error(`review-status: base merges not judged: ${at.why}`)
+  /** The verdict line, and under it, when they were judged, the heads the 3-head stop doesn't count. */
+  const say = (line) => console.log(at.git ? `${line}\n  base-merges: ${baseMerges.join(' ') || 'none'}` : line)
   if (verdict.state === 'clean') {
     if (verdict.triageOnly) {
       say(`#${pr}  clean  Claude reviewed ${short} (${rounds}): ${verdict.findings} Low finding(s), triage by reply ${gateTokens(verdict)}  ${verdict.url ?? ''}`.trimEnd())
