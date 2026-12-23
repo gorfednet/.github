@@ -498,7 +498,8 @@ jobs:
       # 1.674). The execution file holds message content and these logs can be public, so only
       # numbers and model names leave it, and an error never carries the parser's own message. A
       # counting fault warns and exits 0: the verdict is the gate. Inline, because the checkout here
-      # is the caller's repository. `turns` is the whole run's, repeated on each model's line.
+      # is the caller's repository. `turns` and `ok` (0 for a failed run) are the whole run's,
+      # repeated on each model's line.
       - name: Record the review's token counts
         if: ${{ !cancelled() && steps.dup.outputs.skip != 'true' }}
         env:
@@ -511,15 +512,20 @@ jobs:
 
           const { EXECUTION_FILE: file, PR_NUMBER: pr, HEAD_SHA: head, GITHUB_STEP_SUMMARY: summary } = process.env
 
-          function record(line) {
-            console.log(line)
-            if (summary) appendFileSync(summary, `${line}\n\n`)
+          // The log first and whole, then the summary once: a summary that can't be written loses no line.
+          function record(lines) {
+            lines.forEach((line) => console.log(line))
+            try {
+              if (summary) appendFileSync(summary, lines.map((line) => `${line}\n\n`).join(''))
+            } catch {
+              console.log('::warning::claude-review-usage: the step summary could not be written')
+            }
           }
           class Unread extends Error {}
           const unread = (reason) => { throw new Unread(reason) }
           const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : unread('a count is missing or not a number'))
           const cost = (value) => (Number.isFinite(value) && value >= 0 ? value.toFixed(4) : unread('a cost is missing or not a number'))
-          const name = (value) => (typeof value === 'string' && /^[A-Za-z0-9._\[\]-]{1,80}$/.test(value) ? value : unread('a model name is missing or not one'))
+          const name = (value) => (typeof value === 'string' && /^claude-[a-z0-9.-]{1,60}(\[1m\])?$/.test(value) ? value : unread('a model name is missing or not one'))
 
           try {
             if (!file) unread('the review step gave no execution file')
@@ -531,6 +537,7 @@ jobs:
             const result = messages.findLast((m) => m?.type === 'result')
             if (!result) unread('no result entry')
             const turns = count(result.num_turns)
+            const ok = result.subtype === 'success' && !result.is_error ? 1 : 0
             // modelUsage covers every model the run used; usage is the fallback, under the model the run started on.
             let rows = Object.entries(result.modelUsage ?? {}).map(([model, u]) =>
               [model, u?.inputTokens, u?.cacheReadInputTokens, u?.cacheCreationInputTokens, u?.outputTokens, u?.costUSD])
@@ -542,11 +549,11 @@ jobs:
             // Every line is built before any is written, so a bad second model leaves no half record.
             const lines = rows.map(([model, input, read, write, output, usd]) =>
               `claude-review-usage pr=${count(Number(pr || NaN))} head=${/^[0-9a-f]{40}$/.test(head) ? head : unread('no head sha')} model=${name(model)} ` +
-              `input=${count(input)} cache_read=${count(read)} cache_write=${count(write)} output=${count(output)} turns=${turns} cost_usd=${cost(usd)}`)
-            lines.forEach(record)
+              `input=${count(input)} cache_read=${count(read)} cache_write=${count(write)} output=${count(output)} turns=${turns} cost_usd=${cost(usd)} ok=${ok}`)
+            record(lines)
           } catch (error) {
             const reason = error instanceof Unread ? error.message : 'unexpected fault'
             console.log(`::warning::claude-review-usage unread: ${reason}`)
-            record(`claude-review-usage unread: ${reason}`)
+            record([`claude-review-usage unread: ${reason}`])
           }
           JS

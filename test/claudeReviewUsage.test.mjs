@@ -61,7 +61,7 @@ test('the step runs after a failed review, reads the review step’s file and ta
 
 test('a normal file gives one line, in the log and the summary, and no message content', () => {
   const got = run(json(init, chatter, result()))
-  const want = line('claude-opus-5-6', 'input=10 cache_read=2000 cache_write=300 output=40 turns=7 cost_usd=1.2500')
+  const want = line('claude-opus-5-6', 'input=10 cache_read=2000 cache_write=300 output=40 turns=7 cost_usd=1.2500 ok=1')
   assert.equal(got.status, 0, got.out)
   assert.deepEqual(got.lines, [want])
   assert.equal(got.out.trim(), want)
@@ -73,15 +73,15 @@ test('two models give a line each, from modelUsage', () => {
   const got = run(json(init, chatter, result({ modelUsage })))
   assert.equal(got.status, 0, got.out)
   assert.deepEqual(got.lines, [
-    line('claude-opus-5-6[1m]', 'input=1 cache_read=2 cache_write=3 output=4 turns=7 cost_usd=0.5000'),
-    line('claude-haiku-5-5', 'input=5 cache_read=6 cache_write=7 output=8 turns=7 cost_usd=0.0100'),
+    line('claude-opus-5-6[1m]', 'input=1 cache_read=2 cache_write=3 output=4 turns=7 cost_usd=0.5000 ok=1'),
+    line('claude-haiku-5-5', 'input=5 cache_read=6 cache_write=7 output=8 turns=7 cost_usd=0.0100 ok=1'),
   ])
   assert.doesNotMatch(got.out + got.summary, /PLANTED/)
 })
 
 test('a count of zero that the file states is printed as zero', () => {
-  const got = run(json(init, result({ modelUsage: { m: model(0, 0, 0, 0, 0) } })))
-  assert.deepEqual(got.lines, [line('m', 'input=0 cache_read=0 cache_write=0 output=0 turns=7 cost_usd=0.0000')])
+  const got = run(json(init, result({ modelUsage: { 'claude-m': model(0, 0, 0, 0, 0) } })))
+  assert.deepEqual(got.lines, [line('claude-m', 'input=0 cache_read=0 cache_write=0 output=0 turns=7 cost_usd=0.0000 ok=1')])
 })
 
 test('no result entry is unread', () => assertUnread(run(json(init, chatter)), 'no result entry'))
@@ -95,8 +95,25 @@ test('a missing count is unread, never 0', () =>
 test('a count that is text is unread and not echoed', () =>
   assertUnread(run(json(init, result({ num_turns: PLANTED }))), 'a count is missing or not a number'))
 test('a model name that is not one is unread and not echoed, with no half record', () => {
-  const modelUsage = { good: model(1, 2, 3, 4, 0.5), [`${PLANTED}\n::error::x`]: model(1, 2, 3, 4, 0.5) }
-  assertUnread(run(json(init, result({ modelUsage }))), 'a model name is missing or not one')
+  for (const bad of [PLANTED, 'claude-x\n::error::x']) {
+    const modelUsage = { 'claude-good': model(1, 2, 3, 4, 0.5), [bad]: model(1, 2, 3, 4, 0.5) }
+    assertUnread(run(json(init, result({ modelUsage }))), 'a model name is missing or not one')
+  }
+})
+test('a failed run is marked, so it is not averaged in as a review', () => {
+  for (const extra of [{ is_error: true }, { subtype: 'error_max_turns' }]) {
+    const got = run(json(init, result(extra)))
+    assert.equal(got.status, 0, got.out)
+    assert.ok(got.lines[0].endsWith(' ok=0'), got.out)
+  }
+})
+test('a summary that cannot be written loses no line in the log', () => {
+  const modelUsage = { 'claude-a': model(1, 2, 3, 4, 0.5), 'claude-b': model(5, 6, 7, 8, 0.01) }
+  const got = run(json(init, result({ modelUsage })), { GITHUB_STEP_SUMMARY: '/nonexistent/summary' })
+  assert.equal(got.status, 0, got.out)
+  assert.equal(got.out.match(/^claude-review-usage pr=12 /gm)?.length, 2, got.out)
+  assert.match(got.out, /::warning::claude-review-usage: the step summary could not be written/)
+  assert.doesNotMatch(got.out, /unread/)
 })
 test('a script that cannot run warns and leaves the step green', () => {
   const got = spawnSync('/bin/bash', ['-eo', 'pipefail', '-c', script], { encoding: 'utf8', env: { PATH: '/nonexistent' } })
