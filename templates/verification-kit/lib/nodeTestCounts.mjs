@@ -1,7 +1,8 @@
 /**
  * The node:test reporter bin/run-node-tests.mjs gives each test file. It adds to the file its own URL names (?report=): a
- * line for each failure as it happens, and one with the counts when the run ends.
+ * line when the first test is made, one for each failure as it happens, and one with the counts when the run ends.
  *
+ *   {"pid":71,"main":true,"tests":true}
  *   {"pid":71,"main":true,"failure":true}
  *   {"pid":71,"main":true,"executed":3,"skipped":1,"failed":1}
  *
@@ -21,6 +22,7 @@ import { isMainThread } from 'node:worker_threads'
 const [write, pid] = [writeSync, process.pid]
 const report = openSync(new URL(import.meta.url).searchParams.get('report'), 'a')
 const add = line => write(report, `${JSON.stringify({ pid, main: isMainThread, ...line })}\n`)
+add({ tests: true })
 
 export default async function* counts(source) {
   const n = { executed: 0, skipped: 0, failed: 0 }
