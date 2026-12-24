@@ -20,14 +20,15 @@
 # Counts are each file's own TAP summary (`# pass`, `# fail`, `# skipped`), added up, never a grep of `ok`
 # lines. Fails closed: no test file, a Node without the reporter flags, a file with no summary or no test, a
 # file that exits non-zero or passes its limit, a file that prints over the print limit, a failure, a cancelled or
-# todo test, a low pass count, a moved skip count, a hook that fails outside any test.
+# todo test, a low pass count, a moved skip count, a hook or a `describe` that fails outside any test.
 #
 # That last one is in neither the counts nor the exit code (plan row 1.695): an `after` hook that throws, at the top of
-# a file or in a `describe`, leaves `# fail 0` and exit 0. Its `not ok` line is read from the report by structure:
+# a file or in a `describe`, leaves `# fail 0` and exit 0, and so does a `describe` whose body throws before its first
+# test. Its `not ok` line is read from the report by structure:
 # never inside an error's detail, a comment or a test's name, and what a test prints is not in the report at all. A
 # top-level `after` that never settles leaves no line either, so scripts/lib/after-hooks-ended.mjs, loaded ahead of
 # each file, marks that they all ended. Known gap: a hook that never settles, added below a top-level `await` once
-# every earlier test and hook has ended. If that hook throws instead, its line is still read.
+# every earlier test and hook has ended. With no test below it Node never runs that hook, so a throw is lost too.
 #
 # Each file gets a TMPDIR of its own inside the run's folder (plan row 1.668). What it leaves there is named in the
 # log and removed, and the run's folder goes on every way out but SIGKILL. Said, not failed: what was left is gone
@@ -240,7 +241,7 @@ for i in "${!tests[@]}"; do
     [[ "${status[i]}" -eq 0 ]] || problems+=("${file}: node exited ${status[i]}")
     if [[ "${x}" -gt 0 ]]; then
       # A failed test has its own count and message.
-      [[ $((f + c + d)) -gt 0 ]] || problems+=("${file}: a hook failed outside any test, so no count shows it")
+      [[ $((f + c + d)) -gt 0 ]] || problems+=("${file}: a hook or a describe failed outside any test, so no count shows it")
     elif [[ ! -f "${work}/${i}.ended" ]]; then
       problems+=("${file}: a top-level after hook never ended")
     fi

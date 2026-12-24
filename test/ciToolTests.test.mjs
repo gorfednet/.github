@@ -214,7 +214,7 @@ test('a file that throws while loading, after its first test, fails the suite', 
 // Plan row 1.695: Node ends with exit code 0 and `# fail 0` for each of these. The timer in 'held' ends by itself.
 const boom = `throw new Error('planted')`
 const held = `new Promise(() => { setTimeout(() => {}, 300) })`
-const FAILED = /b\.test\.mjs: a hook failed outside any test/
+const FAILED = /b\.test\.mjs: a hook or a describe failed outside any test/
 const hiddenHooks = [
   ['throws', `() => { ${boom} }`, FAILED],
   ['rejects', `async () => { await null; ${boom} }`, FAILED],
@@ -227,7 +227,7 @@ const inDescribe = (body) => `describe('d', () => {\n${body}\n})`
 for (const [what, hook, top] of hiddenHooks) {
   const body = `after(${hook})\ntest('one', () => {})`
   // In a describe Node 22 reports the hook that never settles; Node 24 waits on it, so there the limit ends it.
-  const inside = what.startsWith('never') ? /b\.test\.mjs( was still running at its limit|: a hook failed outside any test)/ : FAILED
+  const inside = what.startsWith('never') ? /b\.test\.mjs( was still running at its limit|: a hook or a describe failed outside any test)/ : FAILED
   for (const [where, text, says] of [
     ['at the top of a file', body, top],
     ['in a describe', inDescribe(body), inside],
@@ -242,6 +242,13 @@ for (const [what, hook, top] of hiddenHooks) {
     })
   }
 }
+
+test('a describe whose body throws before its first test fails the suite and names the file', () => {
+  const throws = `${imports}describe('d', () => { ${boom} })\ntest('one', () => {})\n`
+  const r = run(suiteOf({ 'a.test.mjs': passing(5), 'b.test.mjs': throws }), 5, 0)
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stderr, FAILED)
+})
 
 test('near-miss: hooks that end, and "not ok" in what a test prints, its name or its diagnostics, pass', () => {
   const line = `not ok 2 - x\\n  ---\\n  failureType: 'hookFailed'\\n  ...\\nnot ok 3 - y`
@@ -274,7 +281,7 @@ test('"not ok" inside a detail is passed over, and the same line after the detai
   assert.equal(quoted.status, 0, quoted.stderr)
   const real = go(['not ok 2 - a.test.mjs'])
   assert.equal(real.status, 1)
-  assert.match(real.stderr, /a\.test\.mjs: a hook failed outside any test/)
+  assert.match(real.stderr, /a\.test\.mjs: a hook or a describe failed outside any test/)
 })
 
 test('a child or a worker that inherits the flags neither disturbs the report nor marks the hooks as ended', () => {
