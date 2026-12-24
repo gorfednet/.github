@@ -221,7 +221,9 @@ what ran itself, so there is no report to read and no second step:
 
 Quote a glob so that one matching nothing fails by name. Flags for node itself go
 before the script. A file that ends its own process (`process.exit` in a test or in
-an `after` hook) is red: its report can't be known to be whole.
+an `after` hook) is red: its report can't be known to be whole. So is a todo that
+fails, and a test that fails in a worker or a `fork()`ed child; fork a child that is
+meant to fail with `execArgv: []`.
 
 ## Test history
 

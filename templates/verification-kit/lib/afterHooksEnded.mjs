@@ -14,11 +14,9 @@ import { after } from 'node:test'
 
 const mark = process.env.RUN_NODE_TESTS_MARK
 if (mark) {
-  // For this process only. A worker loads this file too and must not write the mark. A forked child must not open the
-  // report its parent is writing: fork() hands on execArgv, and the runner put its own flags first.
+  // For this process only. A worker and a forked child load this file too: one must not vouch for its parent, and a hook
+  // added in one that holds no test would print a report of its own.
   delete process.env.RUN_NODE_TESTS_MARK
-  process.execArgv.splice(0, Number(process.env.RUN_NODE_TESTS_FLAGS))
-  delete process.env.RUN_NODE_TESTS_FLAGS
   // Made outside every hook: `after` called straight from a hook would add to that hook, not to the file.
   const outside = new AsyncResource('after-hooks-ended')
   after(() => outside.runInAsyncScope(() => after(() => writeFileSync(mark, ''))))

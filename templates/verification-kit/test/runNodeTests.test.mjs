@@ -70,7 +70,8 @@ describe('a file that proves nothing is red', () => {
     ['no test in it', '', /a\.test\.mjs: (ran no test|left no whole report)/],
     ['only an empty describe', suite(''), /a\.test\.mjs: ran no test/],
     ['quits after its first test, exit 0', "test('one', () => {}); test('two', () => process.exit(0))", /a\.test\.mjs: left no whole report.*\(exit 0\)/],
-    ['throws while loading, after its first test', `${PASSING}throw new Error('boom')`, /a\.test\.mjs: .*exit 1/],
+    // 7 on Node 24, when the throw comes before node has loaded the reporters.
+    ['throws while loading, after its first test', `${PASSING}throw new Error('boom')`, /a\.test\.mjs: .*exit [17]/],
     ['a failing test', "test('one', () => { throw new Error('boom') })", /a\.test\.mjs: 1 failed; node ended with exit 1/],
   ]) it(name, () => red(run(body), why))
 
@@ -115,29 +116,41 @@ describe(line, () => { after(() => {}); test(line, () => {}) })`)
     green(run(`${PASSING}after(() => new Promise(done => setTimeout(done, 300))); before(() => { after(() => {}) })`), '1 passed')
   })
 
-  it('a child that loads node:test: it neither writes over the report nor vouches for its parent', () => {
-    const files = hook => ({
-      // Enough tests that its counts, written over the parent's, leave a report that can't be read.
-      'child.mjs': "for (let i = 0; i < 100; i += 1) test(`in the child ${i}`, () => {})",
-      'a.test.mjs': `import { fork } from 'node:child_process'
+  // Enough tests that counts written over the parent's would leave a report that can't be read.
+  const many = "for (let i = 0; i < 100; i += 1) test(`in the child ${i}`, () => {})"
+  const starts = {
+    'a worker': "new Worker(new URL('./child.mjs', import.meta.url))",
+    'a forked child': "fork('./child.mjs', { stdio: 'ignore' })",
+  }
+  const parent = (start, hook = '() => {}') => `import { fork } from 'node:child_process'
 import { once } from 'node:events'
-test('one', async () => { await once(fork('./child.mjs', { stdio: 'ignore' }), 'exit') })
-after(${hook})`,
+import { Worker } from 'node:worker_threads'
+test('one', async () => { await once(${start}, 'exit') })
+after(${hook})`
+  for (const [name, start] of Object.entries(starts)) {
+    it(`${name} with passing tests: they neither count here nor vouch for its parent's hooks`, () => {
+      green(run({ 'child.mjs': many, 'a.test.mjs': parent(start) }), '1 files, 1 passed, 0 skipped, 0 failed')
+      red(run({ 'child.mjs': many, 'a.test.mjs': parent(start, NEVER) }), unended)
+      red(run({ 'child.mjs': '', 'a.test.mjs': parent(start, NEVER) }), unended)
     })
-    green(run(files('() => {}')), '1 files, 1 passed')
-    red(run(files(NEVER)), unended)
+
+    it(`${name} with a failing test is red, as in node --test`, () => {
+      red(run({ 'child.mjs': `test('in the child', ${THROWS})`, 'a.test.mjs': parent(start) }), /a\.test\.mjs: 1 failed in a worker or a forked child/)
+    })
+  }
+
+  it('a forked child that holds no test: nothing is added to what it prints', () => {
+    green(run({
+      'child.mjs': "console.log('only this')",
+      'a.test.mjs': `import assert from 'node:assert'
+import { fork } from 'node:child_process'
+import { text } from 'node:stream/consumers'
+test('one', async () => assert.equal(await text(fork('./child.mjs', { silent: true }).stdout), 'only this\\n'))`,
+    }), '1 passed')
   })
 
-  it('a worker: it does not vouch for the file that started it', () => {
-    const files = hook => ({
-      'worker.mjs': 'setTimeout(() => {}, 50)', // from a file: an eval worker loads no --import module
-      'a.test.mjs': `import { once } from 'node:events'
-import { Worker } from 'node:worker_threads'
-test('one', async () => { await once(new Worker(new URL('./worker.mjs', import.meta.url)), 'exit') })
-after(${hook})`,
-    })
-    green(run(files('() => {}')), '1 files, 1 passed')
-    red(run(files(NEVER)), unended)
+  it('a child meant to fail, forked with execArgv: []', () => {
+    green(run({ 'child.mjs': `test('in the child', ${THROWS})`, 'a.test.mjs': parent("fork('./child.mjs', { stdio: 'ignore', execArgv: [] })") }), '1 passed')
   })
 
   it('run from inside another node:test run', () => {
@@ -156,6 +169,10 @@ describe('selection and counts fail closed', () => {
     green(run(two, { args: ['--min', '2', '**/*.test.mjs', './a.test.mjs'] }), '2 files, 2 passed')
   })
 
+  it("a dependency's tests are not this project's", () => {
+    green(run({ 'a.test.mjs': PASSING, 'node_modules/dep/b.test.mjs': PASSING }, { args: ['--min', '1', '**/*.test.mjs'] }), '1 files, 1 passed')
+  })
+
   for (const [name, args, why] of [
     ['a glob that matches nothing, beside one that does', ['--min', '1', 'a.test.mjs', 'gone/*.test.mjs'], /no test file matches gone\/\*\.test\.mjs/],
     ['a folder', ['--min', '1', 'sub'], /no test file matches sub/],
@@ -171,6 +188,10 @@ describe('selection and counts fail closed', () => {
     const body = `${PASSING}test.skip('two', () => {}); describe.skip('d', () => { test('three', () => {}) }); test.todo('four')`
     red(run(body), /3 skipped or todo, at most 0 allowed/)
     green(run(body, { args: ['--min', '1', '--max-skipped', '3', 'a.test.mjs'] }), '1 passed, 3 skipped')
+  })
+
+  it('a todo that fails is a failure, whatever --max-skipped says', () => {
+    red(run(`${PASSING}test.todo('two', ${THROWS})`, { args: ['--min', '1', '--max-skipped', '9', 'a.test.mjs'] }), hidden)
   })
 
   it('one bad file among good ones is named, and nothing is left behind', () => {

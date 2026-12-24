@@ -11,7 +11,11 @@
  *
  * A file fails, by name, when: a test, a hook or a `describe` failed, a top-level `after` never ended, it ran no test, it
  * quit before its report was whole (exit 0 included), node exited non-zero, it was still running at its limit, or it
- * printed over PRINT_LIMIT. Verdicts come from node's own events, so a test may print `not ok` or be named it.
+ * printed over PRINT_LIMIT. Verdicts come from node's own events, so a test may print `not ok` or be named it. A todo that
+ * fails is a failure.
+ *
+ * A test that fails in a worker or a fork()ed child fails the file that started it. A child meant to fail is forked with
+ * `execArgv: []`. One started with spawn() is the test's own to check, by its exit code.
  *
  * The run fails when a pattern matches no file, fewer than --min tests passed, or more than --max-skipped (0 unless given)
  * were skipped or todo. Set --min to what the suite runs today. The exit code is the verdict: nothing else reads a report.
@@ -21,10 +25,10 @@
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, fstatSync, globSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync } from 'node:fs'
 import { availableParallelism, constants, tmpdir } from 'node:os'
-import { join, normalize } from 'node:path'
+import { basename, join, normalize } from 'node:path'
 import { rejectUnknownArgument } from '../lib/cliArgs.mjs'
 
-/** Seconds one file may take: about 3 times the slowest measured in this kit's own suite. --limit only shortens it. */
+/** Seconds one file may take: about 3 times the slowest measured where this method is used. --limit only shortens it. */
 const FILE_LIMIT = process.env.GITHUB_ACTIONS === 'true' ? 270 : 900
 /** Bytes one file may print, so a test stuck in a loop that logs can't fill the disk before its limit. */
 const PRINT_LIMIT = 64 * 1024 * 1024
@@ -50,7 +54,9 @@ function parse(argv) {
       continue
     }
     // A file's own name first: a path may hold a character a glob gives a meaning.
-    const found = (existsSync(arg) ? [arg] : globSync(arg)).filter(path => statSync(path).isFile())
+    // node_modules is left out, as `node --test` does: a dependency's tests must not hold up this project's floor.
+    const exclude = path => basename(path) === 'node_modules'
+    const found = (existsSync(arg) ? [arg] : globSync(arg, { exclude })).filter(path => statSync(path).isFile())
     if (found.length === 0) fail(`no test file matches ${arg}, so nothing was checked`)
     for (const path of found) files.add(normalize(path))
   }
@@ -77,26 +83,28 @@ function tail(path) {
 }
 
 /** What is wrong with a file that ended, and its counts. */
-function judge({ code, signal, report, hooksEnded }) {
+function judge({ pid, code, signal, report, hooksEnded }) {
   const ended = signal ? `killed by ${signal}` : `exit ${code}`
-  let counts
-  try {
-    counts = JSON.parse(readFileSync(report, 'utf8'))
-  } catch {
+  // One line from the file itself, and one from each worker or forked child that ran a test.
+  const lines = existsSync(report) ? readFileSync(report, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+  const counts = lines.find(line => line.main && line.pid === pid)
+  const inChildren = lines.reduce((n, line) => n + (line === counts ? 0 : line.failed), 0)
+  if (!counts) {
     return { problems: [`left no whole report, so it ran no test or quit partway (${ended})`] }
   }
   const problems = []
   if (counts.executed + counts.skipped + counts.failed === 0) problems.push('ran no test')
   if (counts.failed > 0) problems.push(`${counts.failed} failed`)
+  if (inChildren > 0) problems.push(`${inChildren} failed in a worker or a forked child`)
   if (code !== 0) problems.push(`node ended with ${ended}`)
   // Only alone: a file that is red already may have ended before its hooks ran.
   if (problems.length === 0 && !existsSync(hooksEnded)) problems.push('a top-level after hook never ended')
-  return { counts, problems }
+  return { counts: { ...counts, failed: counts.failed + inChildren }, problems }
 }
 
 /** Process groups of the files running now. */
 const running = new Map()
-/** Ends a file and what it started: each file leads its own process group. */
+/** Ends a file and what it started, but for a child started `detached`: each file leads its own process group. */
 const killGroup = pid => {
   try {
     process.kill(-pid, 'SIGKILL')
@@ -107,13 +115,15 @@ const killGroup = pid => {
 
 function runFile(file, base, limit) {
   return new Promise(done => {
-    const [spec, log, report, mark] = ['spec', 'log', 'json', 'mark'].map(kind => `${base}.${kind}`)
+    const [log, report, mark] = ['log', 'json', 'mark'].map(kind => `${base}.${kind}`)
+    const counts = new URL(COUNTS)
+    counts.searchParams.set('report', report)
     const flags = [
       `--import=${HOOKS_ENDED}`,
-      '--test-reporter=spec', `--test-reporter-destination=${spec}`,
-      `--test-reporter=${COUNTS}`, `--test-reporter-destination=${report}`,
+      '--test-reporter=spec', '--test-reporter-destination=stdout',
+      `--test-reporter=${counts.href}`, '--test-reporter-destination=/dev/null',
     ]
-    const env = { ...process.env, RUN_NODE_TESTS_MARK: mark, RUN_NODE_TESTS_FLAGS: String(flags.length) }
+    const env = { ...process.env, RUN_NODE_TESTS_MARK: mark }
     delete env.NODE_TEST_CONTEXT // set inside another node:test run, where it turns the report into something else
     const fd = openSync(log, 'a')
     const child = spawn(process.execPath, [...flags, ...process.execArgv, file], { env, stdio: ['ignore', fd, fd], detached: true })
@@ -125,7 +135,7 @@ function runFile(file, base, limit) {
       stopped ??= why
       killGroup(child.pid)
     }
-    const loud = () => sizeOf(spec) + sizeOf(log) > PRINT_LIMIT
+    const loud = () => sizeOf(log) > PRINT_LIMIT
     const tooLoud = `printed over ${PRINT_LIMIT / 1024 / 1024} MB, so it was stopped`
     const timer = setTimeout(() => stop(`was still running at its limit of ${limit} s, so it was stopped`), limit * 1000)
     const meter = setInterval(() => loud() && stop(tooLoud), 500)
@@ -133,15 +143,15 @@ function runFile(file, base, limit) {
       clearTimeout(timer)
       clearInterval(meter)
       running.delete(child.pid)
-      const said = tail(spec) + tail(log)
-      for (const path of [spec, log]) rmSync(path, { force: true })
+      const said = tail(log)
+      rmSync(log, { force: true })
       done({ file, said, seconds: Math.round((Date.now() - began) / 1000), counts: { executed: 0, skipped: 0, failed: 0 }, ...verdict })
     }
     child.on('error', cause => end({ problems: [`could not start: ${cause.message}`] }))
     child.on('exit', (code, signal) => {
       killGroup(child.pid) // what it left running
       if (loud()) stopped ??= tooLoud // it may have ended between two looks
-      end(stopped ? { problems: [stopped] } : judge({ code, signal, report, hooksEnded: mark }))
+      end(stopped ? { problems: [stopped] } : judge({ pid: child.pid, code, signal, report, hooksEnded: mark }))
     })
   })
 }
@@ -177,4 +187,7 @@ if (results.length !== files.length) problems.push(`${results.length} of ${files
 if (executed < min) problems.push(`${executed} passed, at least ${min} expected`)
 if (skipped > maxSkipped) problems.push(`${skipped} skipped or todo, at most ${maxSkipped} allowed`)
 console.log(`\nrun-node-tests: ${files.length} files, ${executed} passed, ${skipped} skipped, ${total('failed')} failed (at least ${min} passed, at most ${maxSkipped} skipped)`)
-if (problems.length > 0) fail(problems.join('\n  '))
+if (problems.length > 0) {
+  console.error(`✗ run-node-tests: ${problems.join('\n  ')}`)
+  process.exitCode = 1 // not exit(): a slow reader of a pipe would lose the end of the log
+}

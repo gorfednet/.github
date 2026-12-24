@@ -75,7 +75,8 @@ export function wiredViaSharedWorkflow(text) {
  */
 export function wiredDirectly(text) {
   let lowest = null
-  const pattern = /(assert-tests-executed|run-node-tests)\.mjs[\s\S]{0,600}?--min[ \t]+["']?(\d+)/g
+  // Never past the next binary's name: its floor is not this one's.
+  const pattern = /(assert-tests-executed|run-node-tests)\.mjs(?:(?!assert-tests-executed|run-node-tests)[\s\S]){0,600}?--min[ \t]+["']?(\d+)/g
   for (const [, binary, floor] of text.matchAll(pattern)) {
     const value = Number(floor)
     if (value > FLOOR_ABOVE && (lowest === null || value < lowest.value)) lowest = { binary, value }
