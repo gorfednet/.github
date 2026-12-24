@@ -1,5 +1,5 @@
 {
-  "version": "0.97.0",
+  "version": "0.97.1",
   "files": {
     "README.md": "8d8513c6af42eb6049161f609e34dea724b14323a0fb1ba202cc91f804fdab7b",
     "assets/ai-use-item/README.md": "d514cf528b8db7804f686ecbf196efcbf471463d6085b1ccf0cde4d35952328c",
@@ -85,7 +85,7 @@
     "test/refreshKitHandoff.test.mjs": "58f2380adcc2829e66ddb9654d95441eb25de716af2574f1e2f741dbc5f34336",
     "test/reportIssues.test.mjs": "1e9829bab43d2a5207ddd98e5c1f110a551dcc1aacd9a8d77a9912a31c9e6b61",
     "test/ruleCitations.test.mjs": "adca35331c0a5b6b6b62ff5c51aa4e7229bba09f4b9420d152fb45f9c98821ba",
-    "test/runNodeTests.test.mjs": "01e4164ec27c0a781b98e2c55f52f4670a4cdd5e823cc6dafb382a3922815c9c",
+    "test/runNodeTests.test.mjs": "0bcc56476119e3ac33a03aad0d3e0a02682aeddfbb40070c7462a68465faeb9e",
     "test/sitemapPages.test.mjs": "5e0cb81c42f999e3f35b76d5ede39bb556e4de359c5a3ecca239d6c1832236ba",
     "test/testHistory.test.mjs": "ae758c1508c7b0746a20040847625051ffd2f66b155aec8a10954a17f6521946",
     "test/voice.test.mjs": "3270a2a7e2bd1e013d96ad31d40f2d22f78ff26ceec51cace5724ca6e6c129c0"

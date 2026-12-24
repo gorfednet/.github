@@ -33,11 +33,12 @@ function run(files, { args = ['--min', '1', 'a.test.mjs'], nodeArgs = [], env = 
   return { status, stdout, stderr, dir, tmp }
 }
 
-function red(result, why) {
+// Named assert…: a linter for tests that assert nothing knows a helper by that.
+function assertRed(result, why) {
   assert.equal(result.status, 1, result.stdout + result.stderr)
   assert.match(result.stderr, why)
 }
-function green(result, counts) {
+function assertGreen(result, counts) {
   assert.equal(result.status, 0, result.stdout + result.stderr)
   assert.ok(result.stdout.includes(counts), result.stdout)
 }
@@ -62,7 +63,7 @@ describe('what node --test lets through is red, and names the file', () => {
     ['an after in a describe that never settles', suite(`${PASSING}after(${NEVER})`), failedOrStopped, short],
     ['a describe whose body throws', PASSING + suite("throw new Error('boom')"), hidden],
     ['a describe whose async body rejects', `${PASSING}describe('d', async () => { throw new Error('boom') })`, hidden],
-  ]) it(name, () => red(run(body, options), why))
+  ]) it(name, () => assertRed(run(body, options), why))
 })
 
 describe('a file that proves nothing is red', () => {
@@ -73,7 +74,7 @@ describe('a file that proves nothing is red', () => {
     // 7 on Node 24, when the throw comes before node has loaded the reporters.
     ['throws while loading, after its first test', `${PASSING}throw new Error('boom')`, /a\.test\.mjs: .*exit [17]/],
     ['a failing test', "test('one', () => { throw new Error('boom') })", /a\.test\.mjs: 1 failed; node ended with exit 1/],
-  ]) it(name, () => red(run(body), why))
+  ]) it(name, () => assertRed(run(body), why))
 
   it('still running at its limit: stopped, with what it started', () => {
     const result = run(`import { spawn } from 'node:child_process'
@@ -82,7 +83,7 @@ test('one', async () => {
   writeFileSync('pid', String(spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20_000)']).pid))
   await new Promise(done => setTimeout(done, 20_000))
 })`, short)
-    red(result, /a\.test\.mjs: was still running at its limit of 3 s/)
+    assertRed(result, /a\.test\.mjs: was still running at its limit of 3 s/)
     const pid = Number(readFileSync(join(result.dir, 'pid'), 'utf8'))
     assert.ok(pid > 0)
     // A killed process stays listed until its new parent reaps it.
@@ -96,7 +97,7 @@ test('one', async () => {
 
   it('prints over the limit', () => {
     const result = run("import { writeSync } from 'node:fs'\nconst mb = 'x'.repeat(2 ** 20)\ntest('one', () => { for (let i = 0; i < 65; i += 1) writeSync(1, mb) })")
-    red(result, /a\.test\.mjs: printed over 64 MB/)
+    assertRed(result, /a\.test\.mjs: printed over 64 MB/)
     assert.ok(result.stdout.length < 2 ** 20, 'the log gets the end of it, not all of it')
   })
 })
@@ -108,12 +109,12 @@ describe('what is not a failure stays green', () => {
 for (const hook of [before, beforeEach, afterEach, after]) hook(async () => { console.log(line) })
 test(line, t => { console.log(line); console.error(line); t.diagnostic(line) })
 describe(line, () => { after(() => {}); test(line, () => {}) })`)
-    green(result, '1 files, 2 passed, 0 skipped, 0 failed')
+    assertGreen(result, '1 files, 2 passed, 0 skipped, 0 failed')
     assert.ok(result.stdout.includes(line), 'the log carries what the test printed')
   })
 
   it('a slow after hook that does end, and one added by a hook', () => {
-    green(run(`${PASSING}after(() => new Promise(done => setTimeout(done, 300))); before(() => { after(() => {}) })`), '1 passed')
+    assertGreen(run(`${PASSING}after(() => new Promise(done => setTimeout(done, 300))); before(() => { after(() => {}) })`), '1 passed')
   })
 
   // Enough tests that counts written over the parent's would leave a report that can't be read.
@@ -129,13 +130,13 @@ test('one', async () => { await once(${start}, 'exit') })
 after(${hook})`
   for (const [name, start] of Object.entries(starts)) {
     it(`${name} with passing tests: they neither count here nor vouch for its parent's hooks`, () => {
-      green(run({ 'child.mjs': many, 'a.test.mjs': parent(start) }), '1 files, 1 passed, 0 skipped, 0 failed')
-      red(run({ 'child.mjs': many, 'a.test.mjs': parent(start, NEVER) }), unended)
-      red(run({ 'child.mjs': '', 'a.test.mjs': parent(start, NEVER) }), unended)
+      assertGreen(run({ 'child.mjs': many, 'a.test.mjs': parent(start) }), '1 files, 1 passed, 0 skipped, 0 failed')
+      assertRed(run({ 'child.mjs': many, 'a.test.mjs': parent(start, NEVER) }), unended)
+      assertRed(run({ 'child.mjs': '', 'a.test.mjs': parent(start, NEVER) }), unended)
     })
 
     it(`${name} with a failing test is red, as in node --test`, () => {
-      red(run({ 'child.mjs': `test('in the child', ${THROWS})`, 'a.test.mjs': parent(start) }), /a\.test\.mjs: 1 failed in a worker or a forked child/)
+      assertRed(run({ 'child.mjs': `test('in the child', ${THROWS})`, 'a.test.mjs': parent(start) }), /a\.test\.mjs: 1 failed in a worker or a forked child/)
     })
   }
 
@@ -143,11 +144,11 @@ after(${hook})`
     const failsThen = rest => `test('in the child', ${THROWS})\n${rest}`
     const quits = failsThen("test('next', () => { setTimeout(() => process.exit(1), 50); return new Promise(() => {}) })")
     for (const start of Object.values(starts)) {
-      red(run({ 'child.mjs': quits, 'a.test.mjs': parent(start) }), /1 failed in a worker or a forked child/)
+      assertRed(run({ 'child.mjs': quits, 'a.test.mjs': parent(start) }), /1 failed in a worker or a forked child/)
     }
     const waits = failsThen(`import { parentPort } from 'node:worker_threads'
 test('next', () => new Promise(done => { setTimeout(() => parentPort.postMessage('failed'), 100); setTimeout(done, 5000) }))`)
-    red(run({
+    assertRed(run({
       'child.mjs': waits,
       'a.test.mjs': `import { once } from 'node:events'
 import { Worker } from 'node:worker_threads'
@@ -160,7 +161,7 @@ test('one', async () => {
   })
 
   it('a test that stubs node:fs or process.pid and leaves it so', () => {
-    green(run(`import fs from 'node:fs'
+    assertGreen(run(`import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { mock } from 'node:test'
 test('one', () => {
@@ -171,7 +172,7 @@ test('one', () => {
   })
 
   it('a forked child that holds no test: nothing is added to what it prints', () => {
-    green(run({
+    assertGreen(run({
       'child.mjs': "console.log('only this')",
       'a.test.mjs': `import assert from 'node:assert'
 import { fork } from 'node:child_process'
@@ -181,15 +182,15 @@ test('one', async () => assert.equal(await text(fork('./child.mjs', { silent: tr
   })
 
   it('a child meant to fail, forked with execArgv: []', () => {
-    green(run({ 'child.mjs': `test('in the child', ${THROWS})`, 'a.test.mjs': parent("fork('./child.mjs', { stdio: 'ignore', execArgv: [] })") }), '1 passed')
+    assertGreen(run({ 'child.mjs': `test('in the child', ${THROWS})`, 'a.test.mjs': parent("fork('./child.mjs', { stdio: 'ignore', execArgv: [] })") }), '1 passed')
   })
 
   it('run from inside another node:test run', () => {
-    green(run(PASSING, { env: { NODE_TEST_CONTEXT: 'child-v8' } }), '1 passed')
+    assertGreen(run(PASSING, { env: { NODE_TEST_CONTEXT: 'child-v8' } }), '1 passed')
   })
 
   it("node's own flags reach each file", () => {
-    green(run("import assert from 'node:assert'\ntest('one', () => assert.ok(process.execArgv.includes('--no-deprecation')))", { nodeArgs: ['--no-deprecation'] }), '1 passed')
+    assertGreen(run("import assert from 'node:assert'\ntest('one', () => assert.ok(process.execArgv.includes('--no-deprecation')))", { nodeArgs: ['--no-deprecation'] }), '1 passed')
   })
 })
 
@@ -197,11 +198,11 @@ describe('selection and counts fail closed', () => {
   const two = { 'a.test.mjs': PASSING, 'sub/b.test.mjs': PASSING }
 
   it('a quoted glob is read here, and a file named twice runs once', () => {
-    green(run(two, { args: ['--min', '2', '**/*.test.mjs', './a.test.mjs'] }), '2 files, 2 passed')
+    assertGreen(run(two, { args: ['--min', '2', '**/*.test.mjs', './a.test.mjs'] }), '2 files, 2 passed')
   })
 
   it("a dependency's tests are not this project's", () => {
-    green(run({ 'a.test.mjs': PASSING, 'node_modules/dep/b.test.mjs': PASSING }, { args: ['--min', '1', '**/*.test.mjs'] }), '1 files, 1 passed')
+    assertGreen(run({ 'a.test.mjs': PASSING, 'node_modules/dep/b.test.mjs': PASSING }, { args: ['--min', '1', '**/*.test.mjs'] }), '1 files, 1 passed')
   })
 
   for (const [name, args, why] of [
@@ -213,21 +214,21 @@ describe('selection and counts fail closed', () => {
     ['a floor above what ran', ['--min', '3', '**/*.test.mjs'], /2 passed, at least 3 expected/],
     ['a limit above the runner\'s own', ['--min', '1', '--limit', '901', 'a.test.mjs'], /--limit must be 1 to/],
     ['a flag it does not know', ['--min', '1', '--mni', '4', 'a.test.mjs'], /unknown argument "--mni"/],
-  ]) it(name, () => red(run(two, { args }), why))
+  ]) it(name, () => assertRed(run(two, { args }), why))
 
   it('a skip, a skipped describe and a todo count, and need --max-skipped', () => {
     const body = `${PASSING}test.skip('two', () => {}); describe.skip('d', () => { test('three', () => {}) }); test.todo('four')`
-    red(run(body), /3 skipped or todo, at most 0 allowed/)
-    green(run(body, { args: ['--min', '1', '--max-skipped', '3', 'a.test.mjs'] }), '1 passed, 3 skipped')
+    assertRed(run(body), /3 skipped or todo, at most 0 allowed/)
+    assertGreen(run(body, { args: ['--min', '1', '--max-skipped', '3', 'a.test.mjs'] }), '1 passed, 3 skipped')
   })
 
   it('a todo that fails is a failure, whatever --max-skipped says', () => {
-    red(run(`${PASSING}test.todo('two', ${THROWS})`, { args: ['--min', '1', '--max-skipped', '9', 'a.test.mjs'] }), hidden)
+    assertRed(run(`${PASSING}test.todo('two', ${THROWS})`, { args: ['--min', '1', '--max-skipped', '9', 'a.test.mjs'] }), hidden)
   })
 
   it('one bad file among good ones is named, and nothing is left behind', () => {
     const result = run({ ...two, 'c.test.mjs': `${PASSING}after(${NEVER})` }, { args: ['--min', '1', '**/*.test.mjs'] })
-    red(result, /c\.test\.mjs: a top-level after hook never ended/)
+    assertRed(result, /c\.test\.mjs: a top-level after hook never ended/)
     assert.doesNotMatch(result.stderr, /[ab]\.test\.mjs/)
     assert.ok(existsSync(result.tmp))
     assert.deepEqual(readdirSync(result.tmp), [])
