@@ -61,7 +61,8 @@ export function unread(messages) {
 }
 
 // A hung call becomes an error line instead of holding the job until it is cancelled with nothing published.
-const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], timeout: 240_000, killSignal: 'SIGKILL' })
+const CALL_MS = 240_000
+const gh = (args, timeout = CALL_MS) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], timeout, killSignal: 'SIGKILL' })
 
 /**
  * One site: `{ slug, missing }` (a public repository) or `{ slug, count }`, `{ slug, byPage }`, or
@@ -114,13 +115,19 @@ const summarize = (rows, now) => ({
   byPage: rows.filter((row) => row.byPage).map((row) => row.slug),
 })
 
-// Under the workflow step's 8 minutes, so a slow fleet publishes what was read.
+// Under the workflow step's 8 minutes, so a slow fleet publishes what was read. It bounds every call,
+// not just the start of each site.
 const BUDGET_MS = 360_000
 
 export function report(records = readFleet(), run = gh, now = new Date(), options = {}) {
   const { clock = Date.now } = options
-  const start = clock()
-  const rows = Object.entries(records).map(([slug, path]) => (clock() - start > BUDGET_MS ? { slug, error: 'not read in time' } : judge(slug, path, run, options)))
+  const deadline = clock() + BUDGET_MS
+  const bounded = (args) => {
+    const left = deadline - clock()
+    if (left <= 0) throw Object.assign(new Error('out of time'), { code: 'ETIMEDOUT' })
+    return run(args, Math.min(CALL_MS, left))
+  }
+  const rows = Object.entries(records).map(([slug, path]) => (clock() >= deadline ? { slug, error: 'not read in time' } : judge(slug, path, bounded, options)))
   return summarize(rows, now)
 }
 

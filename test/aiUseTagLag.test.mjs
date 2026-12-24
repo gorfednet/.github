@@ -83,8 +83,16 @@ describe('AI use tag lag', () => {
   })
   it('a slow fleet, a hung call and a missing record path are all errors', () => {
     let at = 0
-    const slow = report({ 'o/a': 'p', 'o/b': 'p' }, run(clean), new Date(), { clock: () => (at += 200_000) })
-    assert.deepEqual(slow.errors, [{ slug: 'o/b', error: 'not read in time' }])
+    const limits = []
+    // Each call takes 150 s: the second site runs out mid-read, and the third never starts.
+    const slowRun = (args, timeout) => {
+      limits.push(timeout)
+      at += 150_000
+      return run(clean)(args)
+    }
+    const slow = report({ 'o/a': 'p', 'o/b': 'p', 'o/c': 'p' }, slowRun, new Date(), { clock: () => at })
+    assert.deepEqual(limits, [240_000, 210_000, 60_000])
+    assert.deepEqual(slow.errors, [{ slug: 'o/b', error: 'commits not readable (timed out)' }, { slug: 'o/c', error: 'not read in time' }])
     const hung = () => { throw Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) }
     assert.equal(judge('o/r', 'p', hung).error, 'tag record not readable (timed out)')
     assert.equal(judge('o/r', null, hung).error, 'no tag record named in fleet.json')
