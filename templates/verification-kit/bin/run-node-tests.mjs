@@ -1,0 +1,180 @@
+#!/usr/bin/env node
+/**
+ * Runs node:test files and fails on what `node --test` lets through.
+ *
+ *   node verification-kit/bin/run-node-tests.mjs --min <n> [--max-skipped <n>] [--limit <seconds>] <file or 'glob'>...
+ *
+ * `node --test` exits 0 when an `after` hook in a `describe` fails or a `describe` body throws (Node 22), when a top-level
+ * `after` never settles (Node 22 and 24), and when a file or a glob holds no test. On Node 22 it can also hang on the pipe
+ * it reads each file's report from. So each file runs here as `node <file>`, a program of its own that writes its report
+ * to a file, as many at once as `node --test` would run.
+ *
+ * A file fails, by name, when: a test, a hook or a `describe` failed, a top-level `after` never ended, it ran no test, it
+ * quit before its report was whole (exit 0 included), node exited non-zero, it was still running at its limit, or it
+ * printed over PRINT_LIMIT. Verdicts come from node's own events, so a test may print `not ok` or be named it.
+ *
+ * The run fails when a pattern matches no file, fewer than --min tests passed, or more than --max-skipped (0 unless given)
+ * were skipped or todo. Set --min to what the suite runs today. The exit code is the verdict: nothing else reads a report.
+ *
+ * Node flags go before the script, as for `node --test`: node --disable-warning=ExperimentalWarning .../run-node-tests.mjs
+ */
+import { spawn } from 'node:child_process'
+import { closeSync, existsSync, fstatSync, globSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync } from 'node:fs'
+import { availableParallelism, constants, tmpdir } from 'node:os'
+import { join, normalize } from 'node:path'
+import { rejectUnknownArgument } from '../lib/cliArgs.mjs'
+
+/** Seconds one file may take: about 3 times the slowest measured in this kit's own suite. --limit only shortens it. */
+const FILE_LIMIT = process.env.GITHUB_ACTIONS === 'true' ? 270 : 900
+/** Bytes one file may print, so a test stuck in a loop that logs can't fill the disk before its limit. */
+const PRINT_LIMIT = 64 * 1024 * 1024
+/** Bytes of a file's output that reach the log: the end of it, where the failures are. */
+const SHOWN = 256 * 1024
+const COUNTS = new URL('../lib/nodeTestCounts.mjs', import.meta.url).href
+const HOOKS_ENDED = new URL('../lib/afterHooksEnded.mjs', import.meta.url).href
+
+const fail = message => {
+  console.error(`✗ run-node-tests: ${message}`)
+  process.exit(1)
+}
+
+function parse(argv) {
+  const options = { '--min': '', '--max-skipped': '0', '--limit': String(FILE_LIMIT) }
+  const files = new Set()
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (arg.startsWith('--')) {
+      if (!(arg in options)) rejectUnknownArgument('run-node-tests', arg)
+      options[arg] = argv[(i += 1)] ?? ''
+      if (!/^\d{1,9}$/.test(options[arg])) fail(`${arg} needs a whole number, got "${options[arg]}"`)
+      continue
+    }
+    // A file's own name first: a path may hold a character a glob gives a meaning.
+    const found = (existsSync(arg) ? [arg] : globSync(arg)).filter(path => statSync(path).isFile())
+    if (found.length === 0) fail(`no test file matches ${arg}, so nothing was checked`)
+    for (const path of found) files.add(normalize(path))
+  }
+  const [min, maxSkipped, limit] = Object.values(options).map(Number)
+  if (min < 1) fail('--min must be at least 1: a floor of 0 passes over a suite that ran nothing')
+  if (limit < 1 || limit > FILE_LIMIT) fail(`--limit must be 1 to ${FILE_LIMIT} seconds, got ${limit}`)
+  if (files.size === 0) fail('name at least one test file')
+  return { min, maxSkipped, limit, files: [...files].sort() }
+}
+
+const sizeOf = path => statSync(path, { throwIfNoEntry: false })?.size ?? 0
+
+function tail(path) {
+  if (!existsSync(path)) return ''
+  const fd = openSync(path, 'r')
+  try {
+    const { size } = fstatSync(fd)
+    const buffer = Buffer.alloc(Math.min(size, SHOWN))
+    const got = readSync(fd, buffer, 0, buffer.length, size - buffer.length)
+    return `${size > SHOWN ? `[the first ${size - SHOWN} bytes are left out]\n` : ''}${buffer.toString('utf8', 0, got)}`
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** What is wrong with a file that ended, and its counts. */
+function judge({ code, signal, report, hooksEnded }) {
+  const ended = signal ? `killed by ${signal}` : `exit ${code}`
+  let counts
+  try {
+    counts = JSON.parse(readFileSync(report, 'utf8'))
+  } catch {
+    return { problems: [`left no whole report, so it ran no test or quit partway (${ended})`] }
+  }
+  const problems = []
+  if (counts.executed + counts.skipped + counts.failed === 0) problems.push('ran no test')
+  if (counts.failed > 0) problems.push(`${counts.failed} failed`)
+  if (code !== 0) problems.push(`node ended with ${ended}`)
+  // Only alone: a file that is red already may have ended before its hooks ran.
+  if (problems.length === 0 && !existsSync(hooksEnded)) problems.push('a top-level after hook never ended')
+  return { counts, problems }
+}
+
+/** Process groups of the files running now. */
+const running = new Map()
+/** Ends a file and what it started: each file leads its own process group. */
+const killGroup = pid => {
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch {
+    // Already gone.
+  }
+}
+
+function runFile(file, base, limit) {
+  return new Promise(done => {
+    const [spec, log, report, mark] = ['spec', 'log', 'json', 'mark'].map(kind => `${base}.${kind}`)
+    const flags = [
+      `--import=${HOOKS_ENDED}`,
+      '--test-reporter=spec', `--test-reporter-destination=${spec}`,
+      `--test-reporter=${COUNTS}`, `--test-reporter-destination=${report}`,
+    ]
+    const env = { ...process.env, RUN_NODE_TESTS_MARK: mark, RUN_NODE_TESTS_FLAGS: String(flags.length) }
+    delete env.NODE_TEST_CONTEXT // set inside another node:test run, where it turns the report into something else
+    const fd = openSync(log, 'a')
+    const child = spawn(process.execPath, [...flags, ...process.execArgv, file], { env, stdio: ['ignore', fd, fd], detached: true })
+    closeSync(fd)
+    if (child.pid) running.set(child.pid, file)
+    const began = Date.now()
+    let stopped
+    const stop = why => {
+      stopped ??= why
+      killGroup(child.pid)
+    }
+    const loud = () => sizeOf(spec) + sizeOf(log) > PRINT_LIMIT
+    const tooLoud = `printed over ${PRINT_LIMIT / 1024 / 1024} MB, so it was stopped`
+    const timer = setTimeout(() => stop(`was still running at its limit of ${limit} s, so it was stopped`), limit * 1000)
+    const meter = setInterval(() => loud() && stop(tooLoud), 500)
+    const end = verdict => {
+      clearTimeout(timer)
+      clearInterval(meter)
+      running.delete(child.pid)
+      const said = tail(spec) + tail(log)
+      for (const path of [spec, log]) rmSync(path, { force: true })
+      done({ file, said, seconds: Math.round((Date.now() - began) / 1000), counts: { executed: 0, skipped: 0, failed: 0 }, ...verdict })
+    }
+    child.on('error', cause => end({ problems: [`could not start: ${cause.message}`] }))
+    child.on('exit', (code, signal) => {
+      killGroup(child.pid) // what it left running
+      if (loud()) stopped ??= tooLoud // it may have ended between two looks
+      end(stopped ? { problems: [stopped] } : judge({ code, signal, report, hooksEnded: mark }))
+    })
+  })
+}
+
+const { min, maxSkipped, limit, files } = parse(process.argv.slice(2))
+const work = mkdtempSync(join(tmpdir(), 'run-node-tests-'))
+process.on('exit', () => {
+  for (const [pid, file] of running) {
+    console.error(`✗ stopped while ${file} was running`)
+    killGroup(pid)
+  }
+  rmSync(work, { recursive: true, force: true })
+})
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(128 + constants.signals[signal]))
+
+const results = []
+const queue = files.entries()
+const lane = async () => {
+  for (const [i, file] of queue) {
+    const result = await runFile(file, join(work, String(i)), limit)
+    results.push(result)
+    console.log(`\n── ${file} (${result.seconds} s)\n${result.said}`)
+    // Said now too, so a job that ends before the suite does still names it.
+    if (result.problems.length > 0) console.log(`✗ ${file}: ${result.problems.join('; ')}`)
+  }
+}
+await Promise.all(Array.from({ length: Math.max(availableParallelism() - 1, 1) }, lane))
+
+const total = key => results.reduce((n, { counts }) => n + counts[key], 0)
+const [executed, skipped] = [total('executed'), total('skipped')]
+const problems = results.filter(r => r.problems.length > 0).map(r => `${r.file}: ${r.problems.join('; ')}`)
+if (results.length !== files.length) problems.push(`${results.length} of ${files.length} files were run`)
+if (executed < min) problems.push(`${executed} passed, at least ${min} expected`)
+if (skipped > maxSkipped) problems.push(`${skipped} skipped or todo, at most ${maxSkipped} allowed`)
+console.log(`\nrun-node-tests: ${files.length} files, ${executed} passed, ${skipped} skipped, ${total('failed')} failed (at least ${min} passed, at most ${maxSkipped} skipped)`)
+if (problems.length > 0) fail(problems.join('\n  '))

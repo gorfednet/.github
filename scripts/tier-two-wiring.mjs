@@ -69,17 +69,18 @@ export function wiredViaSharedWorkflow(text) {
 }
 
 /**
- * The kit's own binary, called directly with a floor. The lowest qualifying
- * floor is reported, since that is the weakest thing the repository enforces.
+ * One of the kit's own binaries, called directly with a floor: assert-tests-executed
+ * over a report, or run-node-tests, which runs node:test files and counts them
+ * itself. The lowest qualifying floor is reported, since that is the weakest thing the repository enforces.
  */
 export function wiredDirectly(text) {
   let lowest = null
-  const pattern = /assert-tests-executed\.mjs[\s\S]{0,600}?--min[ \t]+["']?(\d+)/g
-  for (const match of text.matchAll(pattern)) {
-    const value = Number(match[1])
-    if (value > FLOOR_ABOVE && (lowest === null || value < lowest)) lowest = value
+  const pattern = /(assert-tests-executed|run-node-tests)\.mjs[\s\S]{0,600}?--min[ \t]+["']?(\d+)/g
+  for (const [, binary, floor] of text.matchAll(pattern)) {
+    const value = Number(floor)
+    if (value > FLOOR_ABOVE && (lowest === null || value < lowest.value)) lowest = { binary, value }
   }
-  return lowest === null ? null : { how: `assert-tests-executed --min ${lowest}` }
+  return lowest === null ? null : { how: `${lowest.binary} --min ${lowest.value}` }
 }
 
 /**
