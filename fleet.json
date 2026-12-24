@@ -11,6 +11,7 @@
   "projects": [
     {
       "slug": "gorfednet/bindercurve.com",
+      "aiUseRecord": "src/content/ai-use.json",
       "archetype": "react-spa-plus-api",
       "tier": 3,
       "monitorClass": "active-product",
@@ -25,6 +26,7 @@
     },
     {
       "slug": "gorfednet/4thcltr.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "vite-spa",
       "tier": 3,
@@ -35,6 +37,7 @@
     },
     {
       "slug": "gorfednet/gorfed.net",
+      "aiUseRecord": "docs/ai-use/ai-use.json",
       "buildStamp": true,
       "archetype": "static-make-python-esbuild",
       "tier": 1,
@@ -45,6 +48,7 @@
     },
     {
       "slug": "gorfednet/subrythm.com",
+      "aiUseRecord": "content/ai-use.json",
       "archetype": "static-no-npm",
       "tier": 1,
       "monitorClass": "static-marketing",
@@ -54,6 +58,7 @@
     },
     {
       "slug": "gorfednet/anal0g.org",
+      "aiUseRecord": "docs/ai-use/record.json",
       "archetype": "static-no-npm",
       "tier": 1,
       "monitorClass": "static-marketing",
@@ -63,6 +68,7 @@
     },
     {
       "slug": "gorfednet/blackpixelrecords.com",
+      "aiUseRecord": "docs/ai-use/ai-use.json",
       "archetype": "static-no-npm",
       "tier": 1,
       "monitorClass": "static-marketing",
@@ -72,6 +78,7 @@
     },
     {
       "slug": "gorfednet/denseware.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "vite-spa",
       "tier": 1,
@@ -82,6 +89,7 @@
     },
     {
       "slug": "gorfednet/gorfmusic.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "vite-spa",
       "tier": 1,
@@ -92,6 +100,7 @@
     },
     {
       "slug": "gorfednet/promptboi.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "fullstack",
       "tier": 2,
@@ -102,6 +111,7 @@
     },
     {
       "slug": "gorfednet/rowanmcarthur.com",
+      "aiUseRecord": "docs/ai-use/ai-use.json",
       "archetype": "static-no-npm",
       "tier": 1,
       "monitorClass": "static-marketing",
@@ -111,6 +121,7 @@
     },
     {
       "slug": "gorfednet/ssatcy.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "vite-spa",
       "tier": 1,
@@ -162,6 +173,7 @@
     },
     {
       "slug": "gorfednet/MoonMan",
+      "aiUseRecord": "docs/ai-use/ai-use.json",
       "archetype": "vite-spa",
       "tier": 0,
       "monitorClass": "active-site",
@@ -189,6 +201,7 @@
     },
     {
       "slug": "gorfednet/heuristics.4thcltr.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "static-node-build",
       "tier": 2,
@@ -199,6 +212,7 @@
     },
     {
       "slug": "gorfednet/papers.4thcltr.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "static-node-build",
       "tier": 2,
