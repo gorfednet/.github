@@ -126,7 +126,8 @@ function runFile(file, base, limit) {
     const flags = [
       `--import=${HOOKS_ENDED}`,
       '--test-reporter=spec', '--test-reporter-destination=stdout',
-      `--test-reporter=${counts.href}`, '--test-reporter-destination=/dev/null',
+      // It prints nothing there. Not /dev/null: node syncs a destination file at the end, and Linux refuses that one.
+      `--test-reporter=${counts.href}`, '--test-reporter-destination=stderr',
     ]
     const env = { ...process.env, RUN_NODE_TESTS_MARK: mark }
     delete env.NODE_TEST_CONTEXT // set inside another node:test run, where it turns the report into something else

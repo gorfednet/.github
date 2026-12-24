@@ -36,5 +36,5 @@ export default async function* counts(source) {
     else if (!suite) n.executed += 1
   }
   add(n)
-  yield ''
+  yield '' // nothing for the destination node insists on
 }
