@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-24T06:38:46.699Z",
-  "renderedAt": "2026-12-24T06:38:46.699Z",
+  "generatedAt": "2026-12-24T08:32:21.532Z",
+  "renderedAt": "2026-12-24T08:32:21.532Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 9,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 1,
@@ -65,7 +65,7 @@
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
-      "kitVersion": "0.88.0",
+      "kitVersion": "0.97.1",
       "kitPin": {
         "ref": "main"
       },
@@ -82,7 +82,7 @@
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
-      "kitVersion": "0.88.0",
+      "kitVersion": "0.97.1",
       "kitPin": {
         "ref": "main"
       },
@@ -92,14 +92,14 @@
       "slug": "gorfednet/blackpixelrecords.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 9,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
-      "kitVersion": "0.88.0",
+      "kitVersion": "0.97.1",
       "kitPin": {
         "ref": "main"
       },
@@ -116,7 +116,7 @@
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
-      "kitVersion": "0.88.0",
+      "kitVersion": "0.97.1",
       "kitPin": {
         "ref": "main"
       },
@@ -133,7 +133,7 @@
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
-      "kitVersion": "0.88.0",
+      "kitVersion": "0.97.1",
       "kitPin": {
         "ref": "main"
       },
@@ -184,7 +184,7 @@
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
-      "kitVersion": "0.88.0",
+      "kitVersion": "0.97.1",
       "kitPin": {
         "ref": "main"
       },
@@ -662,7 +662,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 16,
+      "openPrCount": 17,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 13,
@@ -724,7 +724,7 @@
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
-      "kitVersion": "0.88.0",
+      "kitVersion": "0.97.1",
       "kitPin": {
         "ref": "main"
       },
@@ -846,7 +846,7 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "97882b2147d20bb362321d6166be3a946d35541b",
+      "mainSha": "fb4c169541d318ae0c89e9c5166c4d1f6736ad00",
       "incidents7d": 0,
       "dependabotRed": 0,
       "updaterFailed": 0,
@@ -1041,7 +1041,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 15
+        "ageDays": 16
       },
       {
         "slug": null,
@@ -1127,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-24T06:38:46.699Z",
+    "measuredAt": "2026-12-24T08:32:21.532Z",
     "counts": {
       "pr": {
-        "total": 40,
-        "orphans": 8
+        "total": 45,
+        "orphans": 9
       },
       "session": null,
       "worktree": null,
@@ -1159,12 +1159,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 6,
+    "hiddenPrivate": 7,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-24T06:39:25.973Z",
+    "measuredAt": "2026-12-24T08:33:02.751Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
