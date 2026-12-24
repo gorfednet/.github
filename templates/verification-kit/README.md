@@ -24,6 +24,7 @@ an ignore rule that did not cover them.
 | File | What it refuses to let happen |
 |---|---|
 | `bin/assert-tests-executed.mjs` | A test job reporting success while executing zero tests. Reads Playwright and Vitest JSON. |
+| `bin/run-node-tests.mjs` | A `node:test` suite that is green over a failure. `node --test` exits 0 when an `after` hook in a `describe` fails or a `describe` body throws (Node 22), when a top-level `after` never settles (Node 22 and 24) and when a file holds no test. Runs each file by itself, fails on all of those by name, and holds the floor (`--min`) and the skips (`--max-skipped`, 0 unless given). Plan row 1.699. |
 | `bin/record-test-results.mjs` | A test's history lasting only as long as its CI log. Writes one JSON record per job from Playwright or Vitest reports: every test, its outcome, attempts and duration. Fails, and writes nothing, on a report it cannot read. |
 | `bin/report-test-history.mjs` | "This test never fails" said from memory. Reads a month of those records: failures, passes on a retry, the slowest 20 and the tests that never failed. A failed or partial read exits 2. |
 | `bin/check-ci-headroom.mjs` | A job quietly growing into its `timeout-minutes`. Green until it is not, and then it lands on an unrelated PR. |
@@ -71,7 +72,8 @@ cp docs/content-guidelines.md docs/content-guidelines.md      # from gorfednet/.
 - **Tier 1**: the vendored kit, `docs/backlog.json`, the drift check, and
   `check-voice` in every repository with user-facing copy (a site, an app, a
   published report). A tool with no visitor-facing text skips `check-voice`.
-- **Tier 2**: tier 1 plus `assert-tests-executed` on every test job.
+- **Tier 2**: tier 1 plus `assert-tests-executed` on every test job, or
+  `run-node-tests` where the tests are `node:test` files.
 - **Tier 3**: tier 2 plus `canaries.json` run by `mutation-canary`.
 
 `scripts/check-fleet.mjs` asks for the files each tier requires; it does not
@@ -208,6 +210,20 @@ If the report is Playwright's, this also names any test that failed and passed
 on a retry, which the exit code hides and the summary reduces to a count
 (rule 58). Add `--max-flaky <n>` to make that a budget the job enforces rather
 than a line somebody has to read.
+
+For `node:test` files, run them through the kit instead of `node --test`. It counts
+what ran itself, so there is no report to read and no second step:
+
+```yaml
+- name: Unit tests
+  run: node verification-kit/bin/run-node-tests.mjs --min 60 'test/*.test.mjs'
+```
+
+Quote a glob so that one matching nothing fails by name. Flags for node itself go
+before the script. A file that ends its own process (`process.exit` in a test or in
+an `after` hook) is red: its report can't be known to be whole. So is a todo that
+fails, and a test that fails in a worker or a `fork()`ed child; fork a child that is
+meant to fail with `execArgv: []`.
 
 ## Test history
 

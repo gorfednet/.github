@@ -1,7 +1,7 @@
 {
-  "version": "0.96.0",
+  "version": "0.97.0",
   "files": {
-    "README.md": "281960ef9e89f7eb0aa9db86bb894dc555a3a28982aa496bddbf6d8e6a01ebcb",
+    "README.md": "8d8513c6af42eb6049161f609e34dea724b14323a0fb1ba202cc91f804fdab7b",
     "assets/ai-use-item/README.md": "d514cf528b8db7804f686ecbf196efcbf471463d6085b1ccf0cde4d35952328c",
     "assets/ai-use-item/ai-use-item.css": "18d07c9915d2a5a12c7faf431fe5de459cb408b3f13a2b1a54e7e4fefd90d474",
     "assets/ai-use-item/ai-use-item.html": "42c4224604590b01f97a2626dcfc3a7f80c38528ceed5b3fbdf9c90379a6cc41",
@@ -31,8 +31,10 @@
     "bin/refresh-kit.mjs": "4b18a02ff09b253b02f3886aa5aca2b35038092ecb66896c504e137b5e84fa6d",
     "bin/report-outbound-links.mjs": "bb8aa516f0b66674bec18b2c9cbf8f989ef4d4d7be2bab0987d0404dd48cea26",
     "bin/report-test-history.mjs": "0e5ff2255241c55a86fe9fdb9219c7183de6c735a34cecf1c1de71f797ebcb33",
+    "bin/run-node-tests.mjs": "8a7690375ebd91d477436d0c51b8860f9a4bd876049b8e1616401f207554d741",
     "bin/sync-report-issues.mjs": "7ff83651ee590035d777e752eeaa74179bfc6fa2e10c2a75ccddc5b690f6b96c",
     "bin/write-manifest.mjs": "69d22a6aeae0edf098c9c353b90f1514c809081ac69a9147a96f0d45e2c43f02",
+    "lib/afterHooksEnded.mjs": "d6889a678276169bad88c1e3da14f3fa1614b3878b1f318c63a2d41ee08243a4",
     "lib/ai-use-levels-pin.json": "4fb24e7a416773ee2e5531662fefc470b9a7cf60641ef7a518361fe361b5f572",
     "lib/backlogSchema.mjs": "425e58c9d3f78852f86e8f110135b4db6d8bd93deeb1fb18cfb2567f31b626ec",
     "lib/cliArgs.mjs": "e0cac2ec05d80a3a914d6014a20bf8f9afc2cd8811dc317b86d809d160b81ecc",
@@ -42,6 +44,7 @@
     "lib/imageMeta.mjs": "47c3e89005da729ed20a5d4e7013d2024489f9fd4c387ed2095640b16109d7e8",
     "lib/isMain.mjs": "bd3c354d760cb4bbceb2a022d36ae86a903db69865180c58c42d807c74a5fdb4",
     "lib/kitCopies.mjs": "40eabba65d7526237c895df87dc72c7d46fd9b5f8a4a84b532e111cd60e1f062",
+    "lib/nodeTestCounts.mjs": "a42413e5657474d9a7b526ce459df895015cd74bf2f7eae7f6c62cb81d5a17bb",
     "lib/playwrightPinned.mjs": "89a28b52b1eebd836256e64aabd287c50a08c3330dd8f7abe629f41c7ba39143",
     "lib/testReports.mjs": "5b6082255ee4c42d4c3b070cdd377ef914334a354f7186661713823cabb948d9",
     "test/aiUseItemBrowser.test.mjs": "baec1a0ba755f1aecca1a7e23732a0e75698cdbf54e89ab43afdd90365b1b1fc",
@@ -82,6 +85,7 @@
     "test/refreshKitHandoff.test.mjs": "58f2380adcc2829e66ddb9654d95441eb25de716af2574f1e2f741dbc5f34336",
     "test/reportIssues.test.mjs": "1e9829bab43d2a5207ddd98e5c1f110a551dcc1aacd9a8d77a9912a31c9e6b61",
     "test/ruleCitations.test.mjs": "adca35331c0a5b6b6b62ff5c51aa4e7229bba09f4b9420d152fb45f9c98821ba",
+    "test/runNodeTests.test.mjs": "01e4164ec27c0a781b98e2c55f52f4670a4cdd5e823cc6dafb382a3922815c9c",
     "test/sitemapPages.test.mjs": "5e0cb81c42f999e3f35b76d5ede39bb556e4de359c5a3ecca239d6c1832236ba",
     "test/testHistory.test.mjs": "ae758c1508c7b0746a20040847625051ffd2f66b155aec8a10954a17f6521946",
     "test/voice.test.mjs": "3270a2a7e2bd1e013d96ad31d40f2d22f78ff26ceec51cace5724ca6e6c129c0"

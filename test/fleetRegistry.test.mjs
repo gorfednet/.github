@@ -364,6 +364,17 @@ describe('fleet registry', () => {
       assert.match(tierTwoWiring(text).how, /--min 96$/)
     })
 
+    it('accepts the node:test runner called with a floor, and not without one', () => {
+      const run = 'run: node verification-kit/bin/run-node-tests.mjs'
+      assert.equal(tierTwoWiring(`${run} --min 60 test/*.test.js`).how, 'run-node-tests --min 60')
+      assert.equal(tierTwoWiring(`${run} --min 1 test/*.test.js`), null)
+      assert.equal(tierTwoWiring(`${run} test/*.test.js`), null)
+      const both = `run: node verification-kit/bin/assert-tests-executed.mjs --report a.json\n${run} --min 60 a.test.js`
+      assert.equal(tierTwoWiring(both).how, 'run-node-tests --min 60')
+      const named = 'run: node verification-kit/bin/assert-tests-executed.mjs --report out/run-node-tests.json --min 96'
+      assert.equal(tierTwoWiring(named).how, 'assert-tests-executed --min 96')
+    })
+
     it('rejects the binary called with no floor, or with one', () => {
       assert.equal(tierTwoWiring('run: node verification-kit/bin/assert-tests-executed.mjs --report a.json'), null)
       assert.equal(
