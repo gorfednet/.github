@@ -9,15 +9,15 @@
  * it reads each file's report from. So each file runs here as `node <file>`, a program of its own that writes its report
  * to a file, as many at once as `node --test` would run.
  *
- * A file fails, by name, when: a test, a hook or a `describe` failed, a top-level `after` never ended, it ran no test, it
+ * A file fails, by name, when: a test, a hook or a `describe` failed, a top-level hook never ended, it ran no test, it
  * quit before its report was whole (exit 0 included), node exited non-zero, it was still running at its limit, or it
  * printed over PRINT_LIMIT. Verdicts come from node's own events, so a test may print `not ok` or be named it. A todo that
  * fails is a failure.
  *
  * A test that fails in a worker or a fork()ed child fails the file that started it. A child meant to fail is forked with
  * `execArgv: []`. One started with spawn() is the test's own to check. A forked child still running when the file ends is
- * waited for, up to the file's limit, when it runs tests. Anything else left running is stopped, but for a child started
- * `detached`: that one is out of reach, so the test that starts it ends it.
+ * waited for, up to the file's limit, when it uses node:test. Anything else left running is stopped, but for a child
+ * started `detached` that isn't waited for: that one is out of reach, so the test that starts it ends it.
  *
  * The run fails when a pattern matches no file, fewer than --min tests passed, or more than --max-skipped (0 unless given)
  * were skipped or todo. Set --min to what the suite runs today. The exit code is the verdict: nothing else reads a report.
@@ -37,7 +37,10 @@ const FILE_LIMIT = process.env.GITHUB_ACTIONS === 'true' ? 270 : 900
 const PRINT_LIMIT = 64 * 1024 * 1024
 /** Bytes of a file's output that reach the log: the end of it, where the failures are. */
 const SHOWN = 256 * 1024
-/** Milliseconds a forked child gets from its start to its first test. After that it is taken for a program without one. */
+/**
+ * Milliseconds a forked child left running gets to its first use of node:test, from when it is seen to have loaded. After
+ * that it is taken for a program without tests.
+ */
 const FIRST_TEST = 5000
 const COUNTS = new URL('../lib/nodeTestCounts.mjs', import.meta.url).href
 const HOOKS_ENDED = new URL('../lib/afterHooksEnded.mjs', import.meta.url).href
@@ -96,7 +99,7 @@ function linesOf(report) {
 }
 
 /** What is wrong with a file that ended, and its counts. */
-function judge({ pid, code, signal, report, hooksEnded }) {
+function judge({ pid, code, signal, report }) {
   const ended = signal ? `killed by ${signal}` : `exit ${code}`
   const lines = linesOf(report)
   const own = line => line.main && line.pid === pid
@@ -111,11 +114,11 @@ function judge({ pid, code, signal, report, hooksEnded }) {
   if (inChildren > 0) problems.push(`${inChildren} failed in a worker or a forked child`)
   if (code !== 0) problems.push(`node ended with ${ended}`)
   // Only alone: a file that is red already may have ended before its hooks ran.
-  if (problems.length === 0 && !existsSync(hooksEnded)) problems.push('a top-level after hook never ended')
+  if (problems.length === 0 && !lines.findLast(line => own(line) && 'hooksEnded' in line)?.hooksEnded) problems.push('a top-level after hook never ended, or a before hook added late')
   return { counts: { ...counts, failed: counts.failed + inChildren }, problems }
 }
 
-/** Process groups of the files running now. */
+/** The files running now, by process group, each with the forked children it left that are waited for. */
 const running = new Map()
 const kill = pid => {
   try {
@@ -141,26 +144,30 @@ function isRunning(pid) {
   }
 }
 
-/** Waits for the forked children a file left running that run tests. True when one still is at the deadline. */
-async function childrenOutlast(deadline, report, isStopped) {
+/**
+ * Waits for the forked children a file left running that run tests, with their pids in `waiting`. Says whether one still
+ * is at the deadline, and how many were let go for want of a test.
+ */
+async function childrenEnd({ deadline, report, waiting, isStopped }) {
   const loadedAt = new Map()
   let read = -1
   for (;;) {
     const lines = linesOf(report)
-    const waiting = new Set(lines.flatMap(line => line.left ?? []).filter(isRunning))
+    waiting.clear()
+    for (const pid of lines.flatMap(line => line.left ?? [])) if (isRunning(pid)) waiting.add(pid)
+    const testless = new Set()
     for (const pid of waiting) {
       const said = lines.filter(line => line.pid === pid)
       if (said.length === 0 || said.some(line => line.tests)) continue // still starting, or in its tests
       if (!loadedAt.has(pid)) loadedAt.set(pid, Date.now())
+      testless.add(pid)
       if (Date.now() - loadedAt.get(pid) > FIRST_TEST) waiting.delete(pid)
     }
-    if (isStopped()) return false
+    if (isStopped()) return { late: false, testless: 0 }
     // One more look after the last has gone: it may have left a child of its own.
-    if (waiting.size === 0 && lines.length === read) return false
+    if (waiting.size === 0 && lines.length === read) return { late: false, testless: testless.size }
     if (Date.now() > deadline) {
-      const late = [...waiting].filter(pid => !loadedAt.has(pid) || lines.some(line => line.pid === pid && line.tests))
-      late.forEach(kill)
-      return late.length > 0
+      return { late: [...waiting].some(pid => !testless.has(pid)), testless: testless.size }
     }
     read = lines.length
     await sleep(50)
@@ -169,7 +176,7 @@ async function childrenOutlast(deadline, report, isStopped) {
 
 function runFile(file, base, limit) {
   return new Promise(done => {
-    const [log, report, mark] = ['log', 'json', 'mark'].map(kind => `${base}.${kind}`)
+    const [log, report] = ['log', 'json'].map(kind => `${base}.${kind}`)
     const counts = new URL(COUNTS)
     counts.searchParams.set('report', report)
     const hooksEnded = new URL(HOOKS_ENDED)
@@ -180,14 +187,16 @@ function runFile(file, base, limit) {
       // It prints nothing there. Not /dev/null: node syncs a destination file at the end, and Linux refuses that one.
       `--test-reporter=${counts.href}`, '--test-reporter-destination=stderr',
     ]
-    const env = { ...process.env, RUN_NODE_TESTS_MARK: mark }
+    const env = { ...process.env, RUN_NODE_TESTS_FILE: 'true' }
     delete env.NODE_TEST_CONTEXT // set inside another node:test run, where it turns the report into something else
     const fd = openSync(log, 'a')
     const child = spawn(process.execPath, [...flags, ...process.execArgv, file], { env, stdio: ['ignore', fd, fd], detached: true })
     closeSync(fd)
-    if (child.pid) running.set(child.pid, file)
+    const waiting = new Set()
+    if (child.pid) running.set(child.pid, { file, waiting })
     const began = Date.now()
     let stopped
+    let note = ''
     const stop = why => {
       stopped ??= why
       killGroup(child.pid)
@@ -200,19 +209,22 @@ function runFile(file, base, limit) {
       clearTimeout(timer)
       clearInterval(meter)
       running.delete(child.pid)
-      const said = tail(log)
+      const said = tail(log) + note
       rmSync(log, { force: true })
       done({ file, said, seconds: Math.round((Date.now() - began) / 1000), counts: { executed: 0, skipped: 0, failed: 0 }, ...verdict })
     }
     child.on('error', cause => end({ problems: [`could not start: ${cause.message}`] }))
     child.on('exit', async (code, signal) => {
       clearTimeout(timer)
-      const verdict = () => judge({ pid: child.pid, code, signal, report, hooksEnded: mark })
+      const verdict = () => judge({ pid: child.pid, code, signal, report })
       // A file that is red already isn't waited on.
-      if (!stopped && verdict().problems.length === 0 && await childrenOutlast(began + limit * 1000, report, () => stopped)) {
-        stopped = `a forked child was still running its tests at the limit of ${limit} s, so it was stopped`
+      if (!stopped && verdict().problems.length === 0) {
+        const { late, testless } = await childrenEnd({ deadline: began + limit * 1000, report, waiting, isStopped: () => stopped })
+        if (late) stopped = `a forked child with tests was still running at the limit of ${limit} s, so it was stopped`
+        if (testless > 0) note = `\n[run-node-tests: ${testless} forked child(ren) left running hadn't used node:test, and weren't waited for]\n`
       }
       killGroup(child.pid) // what it left running
+      waiting.forEach(kill) // one forked `detached` isn't in the group
       if (loud()) stopped ??= tooLoud // it may have ended between two looks
       end(stopped ? { problems: [stopped] } : verdict())
     })
@@ -222,9 +234,10 @@ function runFile(file, base, limit) {
 const { min, maxSkipped, limit, files } = parse(process.argv.slice(2))
 const work = mkdtempSync(join(tmpdir(), 'run-node-tests-'))
 process.on('exit', () => {
-  for (const [pid, file] of running) {
+  for (const [pid, { file, waiting }] of running) {
     console.error(`✗ stopped while ${file} was running`)
     killGroup(pid)
+    waiting.forEach(kill)
   }
   rmSync(work, { recursive: true, force: true })
 })

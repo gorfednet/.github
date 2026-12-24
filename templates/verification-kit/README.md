@@ -226,21 +226,35 @@ fails, and a test that fails in a worker or a `fork()`ed child; fork a child tha
 meant to fail with `execArgv: []`.
 
 A top-level `after` hook added late (below a late top-level `await`, or from a
-timer) is run and waited for, where Node may never run it. A forked child still
-running its tests when the file ends is waited for, up to the file's limit.
+timer) is run and waited for, where Node may never run it. A forked child left
+running when the file ends is waited for, up to the file's limit, once it has used
+`node:test`. A child that does, if only for a hook, and then keeps serving is
+therefore red at the limit, and so is one that can't write the report (forked with
+`--permission`): end it in the test.
 
 What the runner can't see, and what a suite does instead:
 
 - **A child started `detached` outlives the time limit.** It leaves the file's
-  process group, which is all the runner can stop, and Node keeps no list of such
-  children. End it in the test that starts it, in a `finally`, or don't detach it.
-  One that is `fork()`ed and runs tests is waited for like any other, and stopped at
-  the limit.
-- **A child started with `spawn()` or `exec()`** has none of the runner's flags, so
-  its failures don't arrive. Wait for it and assert on its exit code.
-- **A forked child that makes its first test more than 5 seconds after it loads**,
-  once its file has ended, is taken for a program with no tests and stopped. Node
-  can't say that a program will never make one. Wait for its `exit` in the test.
+  process group, which is all the runner can stop, and a pid noted when it started
+  may be another program's by then. End it in the test that starts it, in a
+  `finally`, or don't detach it. One that was `fork()`ed and is being waited for is
+  stopped with the file.
+- **A child started with `spawn()` or `exec()`, or forked with another program as
+  `execPath`**, has none of the runner's flags, or a pid that isn't Node's. Wait for
+  it and assert on its exit code.
+- **A forked child that doesn't use `node:test` in the 5 seconds after it loads**, or before
+  the file's limit, once its file has ended. It is taken for a program with no tests
+  and stopped, and the log says so: Node can't say that a program will never make
+  a test. Wait for its `exit` in the test.
+- **A forked child that ends partway through a test**, killed or by `process.exit`,
+  after its file has ended. A parent may have stopped it on purpose. Assert on its
+  exit code. The same goes for its own top-level hooks: only its tests are read.
+- **A worker the file doesn't wait for** ends with the file, and what it had not yet
+  reported is lost. Wait for its `exit`.
+- **Hooks and tests made after the file has used `run()` from `node:test`.** Node
+  gives them a report of their own. Keep `run()` in a file by itself.
+- **An `after` added from a `beforeExit` listener, or to a test that has ended.** Node
+  never runs it. Add it at the top of the file.
 - **With `--test-force-exit`** Node leaves as soon as the first hooks have ended, so a
   later one is missed. Don't use the flag: the runner stops what a file leaves behind.
 
