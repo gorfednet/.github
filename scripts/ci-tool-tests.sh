@@ -20,7 +20,14 @@
 # Counts are each file's own TAP summary (`# pass`, `# fail`, `# skipped`), added up, never a grep of `ok`
 # lines. Fails closed: no test file, a Node without the reporter flags, a file with no summary or no test, a
 # file that exits non-zero or passes its limit, a file that prints over the print limit, a failure, a cancelled or
-# todo test, a low pass count, a moved skip count.
+# todo test, a low pass count, a moved skip count, a hook that fails outside any test.
+#
+# That last one is in neither the counts nor the exit code (plan row 1.695): an `after` hook that throws, at the top of
+# a file or in a `describe`, leaves `# fail 0` and exit 0. Its `not ok` line is read from the report by structure:
+# never inside an error's detail, a comment or a test's name, and what a test prints is not in the report at all. A
+# top-level `after` that never settles leaves no line either, so scripts/lib/after-hooks-ended.mjs, loaded ahead of
+# each file, marks that they all ended. Known gap: a hook that never settles, added below a top-level `await` once
+# every earlier test and hook has ended. If that hook throws instead, its line is still read.
 #
 # Each file gets a TMPDIR of its own inside the run's folder (plan row 1.668). What it leaves there is named in the
 # log and removed, and the run's folder goes on every way out but SIGKILL. Said, not failed: what was left is gone
@@ -60,6 +67,11 @@ tests=("${dir}"/test/*.test.mjs)
 total="${#tests[@]}"
 if [[ "${total}" -eq 0 ]]; then
   echo "::error::No test files match ${dir}/test/*.test.mjs, so nothing was checked." >&2
+  exit 1
+fi
+hooks_ended="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib/after-hooks-ended.mjs"
+if [[ ! -f "${hooks_ended}" ]]; then
+  echo "::error::${hooks_ended} is missing, so ${dir} was not run." >&2
   exit 1
 fi
 if ! node --test-reporter=tap --test-reporter-destination=/dev/null -e 0 >/dev/null 2>&1; then
@@ -163,7 +175,8 @@ while [[ "${next}" -lt "${total}" || "${#running[@]}" -gt 0 ]]; do
   while [[ "${next}" -lt "${total}" && "${#running[@]}" -lt "${cores}" ]]; do
     mkdir "${work}/${next}" || exit 1
     set -m # this job leads its own process group, so one signal reaches what it started
-    TMPDIR="${work}/${next}" node --test-reporter=tap --test-reporter-destination="${work}/${next}.tap" "${tests[next]}" \
+    TMPDIR="${work}/${next}" AFTER_HOOKS_ENDED="${work}/${next}.ended" \
+      node --import "${hooks_ended}" --test-reporter=tap --test-reporter-destination="${work}/${next}.tap" "${tests[next]}" \
       >"${work}/${next}.log" 2>&1 </dev/null &
     set +m
     pids[next]=$!; began[next]="${SECONDS}"; running+=("${next}")
@@ -207,9 +220,14 @@ problems=(); bad=()
 for i in "${!tests[@]}"; do
   file="${tests[i]}"; before="${#problems[@]}"
   [[ "${took[i]}" -le "${took[slowest]}" ]] || slowest="${i}"
-  read -r t p f s c d < <(awk '/^# (tests|pass|fail|skipped|cancelled|todo) [0-9]+$/ { n[$2] = $3 }
+  # x counts the `not ok` lines. An error's detail sits between `---` and `...` at one indent, and is passed over.
+  read -r t p f s c d x < <(awk '
+    detail != "" { if ($0 == detail) detail = ""; next }
+    /^ *---$/ { detail = $0; sub(/---$/, "...", detail); next }
+    /^ *not ok [0-9]+/ { x++ }
+    /^# (tests|pass|fail|skipped|cancelled|todo) [0-9]+$/ { n[$2] = $3 }
     function of(k) { return (k in n) ? n[k] : "?" }
-    END { print of("tests"), of("pass"), of("fail"), of("skipped"), of("cancelled"), of("todo") }' "${work}/${i}.tap" 2>/dev/null || echo "? ? ? ? ? ?")
+    END { print of("tests"), of("pass"), of("fail"), of("skipped"), of("cancelled"), of("todo"), x + 0 }' "${work}/${i}.tap" 2>/dev/null || echo "? ? ? ? ? ? ?")
   if [[ "${status[i]}" == limit ]]; then
     problems+=("${file} did not finish")
   elif [[ "${status[i]}" == loud ]]; then
@@ -220,6 +238,12 @@ for i in "${!tests[@]}"; do
     passed=$((passed + p)); failed=$((failed + f)); skipped=$((skipped + s)); cancelled=$((cancelled + c)); todo=$((todo + d))
     [[ "${t}" -gt 0 ]] || problems+=("${file} ran no test")
     [[ "${status[i]}" -eq 0 ]] || problems+=("${file}: node exited ${status[i]}")
+    if [[ "${x}" -gt 0 ]]; then
+      # A failed test has its own count and message.
+      [[ $((f + c + d)) -gt 0 ]] || problems+=("${file}: a hook failed outside any test, so no count shows it")
+    elif [[ ! -f "${work}/${i}.ended" ]]; then
+      problems+=("${file}: a top-level after hook never ended")
+    fi
     [[ "${f}" -eq 0 && "${c}" -eq 0 && "${d}" -eq 0 ]] || bad+=("${i}")
   fi
   if [[ "${#problems[@]}" -gt "${before}" && " ${bad[*]-} " != *" ${i} "* ]]; then bad+=("${i}"); fi
