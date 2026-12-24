@@ -25,10 +25,16 @@
 # That last one is in neither the counts nor the exit code (plan row 1.695): an `after` hook that throws, at the top of
 # a file or in a `describe`, leaves `# fail 0` and exit 0, and so does a `describe` whose body throws before its first
 # test. Its `not ok` line is read from the report by structure:
-# never inside an error's detail, a comment or a test's name, and what a test prints is not in the report at all. A
-# top-level `after` that never settles leaves no line either, so scripts/lib/after-hooks-ended.mjs, loaded ahead of
-# each file, marks that they all ended. Known gap: a hook that never settles, added below a top-level `await` once
-# every earlier test and hook has ended. With no test below it Node never runs that hook, so a throw is lost too.
+# never inside an error's detail, a comment or a test's name, and what a test prints is not in the report at all.
+#
+# A top-level `after` that never settles leaves no line either, and Node may never run a top-level hook added late, once
+# the tests so far have ended (plan row 1.705). So each file loads 2 files of the kit's run-node-tests.mjs, which write
+# what the report can't show to a second file. lib/afterHooksEnded.mjs has a late hook run, and says when every hook has
+# ended. lib/nodeTestCounts.mjs says which processes used node:test. A forked child or a worker that does opens the same
+# TAP file and writes over it, so a failure, a skip or a count could be lost: that fails the file, whatever the child's
+# tests did. So does a forked child still running when its file ends, which could fail unseen. A test that needs one
+# starts it with `execArgv: []`, waits for it and checks its exit code. The kit's runner allows both; no suite here has
+# either. The kit's README lists what the 2 files can't see.
 #
 # Each file gets a TMPDIR of its own inside the run's folder (plan row 1.668). What it leaves there is named in the
 # log and removed, and the run's folder goes on every way out but SIGKILL. Said, not failed: what was left is gone
@@ -70,11 +76,13 @@ if [[ "${total}" -eq 0 ]]; then
   echo "::error::No test files match ${dir}/test/*.test.mjs, so nothing was checked." >&2
   exit 1
 fi
-hooks_ended="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib/after-hooks-ended.mjs"
-if [[ ! -f "${hooks_ended}" ]]; then
-  echo "::error::${hooks_ended} is missing, so ${dir} was not run." >&2
-  exit 1
-fi
+kit_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/templates/verification-kit/lib"
+for file in "${kit_lib}/afterHooksEnded.mjs" "${kit_lib}/nodeTestCounts.mjs"; do
+  if [[ ! -f "${file}" ]]; then
+    echo "::error::${file} is missing, so ${dir} was not run." >&2
+    exit 1
+  fi
+done
 if ! node --test-reporter=tap --test-reporter-destination=/dev/null -e 0 >/dev/null 2>&1; then
   echo "::error::Node $(node --version 2>&1 | head -1) does not take --test-reporter-destination, so ${dir} was not run." >&2
   exit 1
@@ -171,13 +179,27 @@ SHIM
   chmod +x "${work}/bin/mktemp" || exit 1
   PATH="${work}/bin:${PATH}"
 fi
+# The 2 kit files as URLs that end in where to write, short of a file's own name. Built by Node: a forked child is told
+# by this URL, so it has to be spelled as Node spells it, whatever the paths hold.
+{ read -r hooks_ended && read -r failures; } < <(node -e '
+  const [, work, ...files] = process.argv
+  for (const file of files) {
+    const url = require("node:url").pathToFileURL(file)
+    url.searchParams.set("report", `${work}/`)
+    console.log(url.href)
+  }' "${work}" "${kit_lib}/afterHooksEnded.mjs" "${kit_lib}/nodeTestCounts.mjs")
+if [[ -z "${hooks_ended:-}" || -z "${failures:-}" ]]; then
+  echo "::error::Node gave no URL for the files in ${kit_lib}, so ${dir} was not run." >&2
+  exit 1
+fi
 next=0; looked=0
 while [[ "${next}" -lt "${total}" || "${#running[@]}" -gt 0 ]]; do
   while [[ "${next}" -lt "${total}" && "${#running[@]}" -lt "${cores}" ]]; do
     mkdir "${work}/${next}" || exit 1
     set -m # this job leads its own process group, so one signal reaches what it started
-    TMPDIR="${work}/${next}" AFTER_HOOKS_ENDED="${work}/${next}.ended" \
-      node --import "${hooks_ended}" --test-reporter=tap --test-reporter-destination="${work}/${next}.tap" "${tests[next]}" \
+    TMPDIR="${work}/${next}" RUN_NODE_TESTS_FILE=true \
+      node --import="${hooks_ended}${next}.said" --test-reporter=tap --test-reporter-destination="${work}/${next}.tap" \
+      --test-reporter="${failures}${next}.said" --test-reporter-destination=stderr "${tests[next]}" \
       >"${work}/${next}.log" 2>&1 </dev/null &
     set +m
     pids[next]=$!; began[next]="${SECONDS}"; running+=("${next}")
@@ -229,6 +251,19 @@ for i in "${!tests[@]}"; do
     /^# (tests|pass|fail|skipped|cancelled|todo) [0-9]+$/ { n[$2] = $3 }
     function of(k) { return (k in n) ? n[k] : "?" }
     END { print of("tests"), of("pass"), of("fail"), of("skipped"), of("cancelled"), of("todo"), x + 0 }' "${work}/${i}.tap" 2>/dev/null || echo "? ? ? ? ? ? ?")
+  # What the kit's 2 files said. The first line is this file's own; any other process is a forked child or a worker.
+  # others counts those that used node:test, left the processes that left a forked child running.
+  read -r ended others left < <(awk '
+    NR == 1 { me = $0; sub(/"loaded".*/, "", me) }
+    { mine = me != "" && index($0, me) == 1 }
+    mine && /"hooksEnded":/ { ended = /"hooksEnded":true/ }
+    !mine && /"tests":true/ { others++ }
+    /"left":\[/ { left++ }
+    END { print ended + 0, others + 0, left + 0 }' "${work}/${i}.said" 2>/dev/null || echo "0 0 0")
+  if [[ "${status[i]}" != limit && "${status[i]}" != loud ]]; then
+    [[ "${others}" -eq 0 ]] || problems+=("${file}: ${others} forked children or workers used node:test and wrote over its report: start each with execArgv: [] and check its exit code")
+    [[ "${left}" -eq 0 ]] || problems+=("${file}: a forked child was still running when the file ended, so its tests could fail unseen: wait for it")
+  fi
   if [[ "${status[i]}" == limit ]]; then
     problems+=("${file} did not finish")
   elif [[ "${status[i]}" == loud ]]; then
@@ -242,8 +277,8 @@ for i in "${!tests[@]}"; do
     if [[ "${x}" -gt 0 ]]; then
       # A failed test has its own count and message.
       [[ $((f + c + d)) -gt 0 ]] || problems+=("${file}: a hook or a describe failed outside any test, so no count shows it")
-    elif [[ ! -f "${work}/${i}.ended" ]]; then
-      problems+=("${file}: a top-level after hook never ended")
+    elif [[ "${ended}" -ne 1 ]]; then
+      problems+=("${file}: a top-level after hook never ended, or a before hook added late")
     fi
     [[ "${f}" -eq 0 && "${c}" -eq 0 && "${d}" -eq 0 ]] || bad+=("${i}")
   fi
