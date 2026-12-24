@@ -63,13 +63,41 @@ describe('AI use tag lag', () => {
     const log = `${commits}\n\nCo-Authored-By: Claude <noreply@anthropic.com>`
     assert.equal(judge('o/r', 'p', run(clean, log)).error, 'a Claude co-author names no model')
   })
-  it('a light run keeps the last read; a full, missing or damaged prior reads again', () => {
-    const read = () => 'fresh'
-    const prior = JSON.stringify({ aiUseTags: 'kept' })
-    assert.deepEqual(pick({ carried: true }, prior, read), { tags: 'kept', carried: true })
-    for (const [status, text] of [[{ carried: false }, prior], [{ carried: true }, null], [{ carried: true }, '{'], [{ carried: true }, '{}']]) {
-      assert.deepEqual(pick(status, text, read), { tags: 'fresh', carried: false })
+  it('a light run keeps the last read, and reads again only what it could not check', () => {
+    const tags = { readAt: 't', read: 1, gaps: [{ slug: 'o/a', count: 1 }], errors: [], byPage: [] }
+    const calls = []
+    const read = (records) => {
+      calls.push(Object.keys(records))
+      return { readAt: 'u', read: 1, gaps: [{ slug: 'o/b', count: 2 }], errors: [], byPage: [] }
     }
+    const records = { 'o/a': 'p', 'o/b': 'p' }
+    assert.deepEqual(pick({ carried: true }, JSON.stringify({ aiUseTags: tags }), read, records), { tags, carried: true })
+    assert.deepEqual(calls, [])
+    const failed = JSON.stringify({ aiUseTags: { ...tags, errors: [{ slug: 'o/b', error: 'x' }] } })
+    const merged = pick({ carried: true }, failed, read, records).tags
+    assert.deepEqual(calls, [['o/b']])
+    assert.deepEqual(merged, { readAt: 't', read: 2, gaps: [{ slug: 'o/a', count: 1 }, { slug: 'o/b', count: 2 }], errors: [], byPage: [] })
+    for (const [status, text] of [[{ carried: false }, JSON.stringify({ aiUseTags: tags })], [{ carried: true }, null], [{ carried: true }, '{'], [{ carried: true }, '{}'], [{ carried: true }, '{"aiUseTags":{"readAt":"t"}}']]) {
+      assert.equal(pick(status, text, read, records).carried, false)
+    }
+  })
+  it('a slow fleet, a hung call and a missing record path are all errors', () => {
+    let at = 0
+    const slow = report({ 'o/a': 'p', 'o/b': 'p' }, run(clean), new Date(), { clock: () => (at += 200_000) })
+    assert.deepEqual(slow.errors, [{ slug: 'o/b', error: 'not read in time' }])
+    const hung = () => { throw Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) }
+    assert.equal(judge('o/r', 'p', hung).error, 'tag record not readable (timed out)')
+    assert.equal(judge('o/r', null, hung).error, 'no tag record named in fleet.json')
+  })
+  it('an AI tool the report does not read is never a clean read', () => {
+    const log = `${commits}\n\nCo-authored-by: Codex <codex@users.noreply.github.com>`
+    assert.equal(judge('o/r', 'p', run(clean, log)).error, 'a co-author is an AI tool this report does not read')
+    assert.deepEqual(trailerTools('Co-authored-by: cursoragent <cursoragent@users.noreply.github.com>'), ['Cursor'])
+  })
+  it('nothing compared is not "no gap", and a local run says nothing', () => {
+    const empty = { readAt: '2026-12-24T18:00:00Z', read: 0, gaps: [], errors: [], byPage: [] }
+    assert.match(aiUseTagLines(empty)[0], /no record compared/)
+    assert.doesNotMatch(render({ ...status(undefined), local: { behindClones: null, installedTools: null, oldWorktrees: null, idleSessions: null, unread: [], behindFetchFailed: [], measuredAt: '2026-12-24T18:00:00Z' } }), /AI use tags/)
   })
   it('a site that cannot be read or judged is an error, never a pass', () => {
     const fail = (on) => (args) => {
@@ -100,11 +128,9 @@ describe('AI use tag lag', () => {
     assert.deepEqual(aiUseTagLines(undefined), ['AI use tags: not measured.'])
     assert.match(digest(status(undefined)), /AI use tags: not measured/)
   })
-  it('every live site in fleet.json names its tag record', () => {
-    const fleet = JSON.parse(readFileSync(new URL('../fleet.json', import.meta.url), 'utf8'))
-    const sites = fleet.projects.filter((p) => ['active-product', 'active-site', 'static-marketing'].includes(p.monitorClass))
-    assert.ok(sites.length >= 14, `only ${sites.length} live sites found in fleet.json`)
-    assert.deepEqual(sites.filter((p) => !p.aiUseRecord).map((p) => p.slug), [])
-    assert.equal(Object.keys(fleetRecords(fleet)).length, sites.length)
+  it('every live site in fleet.json is judged, with a record path or an error', () => {
+    const records = fleetRecords(JSON.parse(readFileSync(new URL('../fleet.json', import.meta.url), 'utf8')))
+    assert.ok(Object.values(records).filter(Boolean).length >= 14, 'record paths went missing from fleet.json')
+    assert.deepEqual(fleetRecords({ projects: [{ slug: 'o/new', monitorClass: 'active-site' }, { slug: 'o/tool', monitorClass: 'tool' }] }), { 'o/new': null })
   })
 })
