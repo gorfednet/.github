@@ -139,6 +139,37 @@ after(${hook})`
     })
   }
 
+  it('a failure in a child that never ends its run is red', () => {
+    const failsThen = rest => `test('in the child', ${THROWS})\n${rest}`
+    const quits = failsThen("test('next', () => { setTimeout(() => process.exit(1), 50); return new Promise(() => {}) })")
+    for (const start of Object.values(starts)) {
+      red(run({ 'child.mjs': quits, 'a.test.mjs': parent(start) }), /1 failed in a worker or a forked child/)
+    }
+    const waits = failsThen(`import { parentPort } from 'node:worker_threads'
+test('next', () => new Promise(done => { setTimeout(() => parentPort.postMessage('failed'), 100); setTimeout(done, 5000) }))`)
+    red(run({
+      'child.mjs': waits,
+      'a.test.mjs': `import { once } from 'node:events'
+import { Worker } from 'node:worker_threads'
+test('one', async () => {
+  const worker = new Worker(new URL('./child.mjs', import.meta.url))
+  await once(worker, 'message')
+  await worker.terminate()
+})`,
+    }), /1 failed in a worker or a forked child/)
+  })
+
+  it('a test that stubs node:fs or process.pid and leaves it so', () => {
+    green(run(`import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { mock } from 'node:test'
+test('one', () => {
+  for (const name of ['writeFileSync', 'appendFileSync', 'writeSync', 'openSync']) mock.method(fs, name, () => {})
+  syncBuiltinESMExports()
+  Object.defineProperty(process, 'pid', { value: 1 })
+})`), '1 passed')
+  })
+
   it('a forked child that holds no test: nothing is added to what it prints', () => {
     green(run({
       'child.mjs': "console.log('only this')",

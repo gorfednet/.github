@@ -15,7 +15,7 @@
  * fails is a failure.
  *
  * A test that fails in a worker or a fork()ed child fails the file that started it. A child meant to fail is forked with
- * `execArgv: []`. One started with spawn() is the test's own to check, by its exit code.
+ * `execArgv: []`. One started with spawn(), or left running when the file ends, is the test's own to check.
  *
  * The run fails when a pattern matches no file, fewer than --min tests passed, or more than --max-skipped (0 unless given)
  * were skipped or todo. Set --min to what the suite runs today. The exit code is the verdict: nothing else reads a report.
@@ -85,10 +85,15 @@ function tail(path) {
 /** What is wrong with a file that ended, and its counts. */
 function judge({ pid, code, signal, report, hooksEnded }) {
   const ended = signal ? `killed by ${signal}` : `exit ${code}`
-  // One line from the file itself, and one from each worker or forked child that ran a test.
-  const lines = existsSync(report) ? readFileSync(report, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
-  const counts = lines.find(line => line.main && line.pid === pid)
-  const inChildren = lines.reduce((n, line) => n + (line === counts ? 0 : line.failed), 0)
+  let lines = []
+  try {
+    lines = readFileSync(report, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
+  } catch {
+    // No report, or one cut in half: no counts, so red below.
+  }
+  const own = line => line.main && line.pid === pid
+  const counts = lines.find(line => own(line) && 'executed' in line)
+  const inChildren = lines.filter(line => line.failure && !own(line)).length
   if (!counts) {
     return { problems: [`left no whole report, so it ran no test or quit partway (${ended})`] }
   }
