@@ -211,6 +211,111 @@ test('a file that throws while loading, after its first test, fails the suite', 
   assert.match(r.stderr, /planted/)
 })
 
+// Plan row 1.695: Node ends with exit code 0 and `# fail 0` for each of these. The timer in 'held' ends by itself.
+const boom = `throw new Error('planted')`
+const held = `new Promise(() => { setTimeout(() => {}, 300) })`
+const FAILED = /b\.test\.mjs: a hook or a describe failed outside any test/
+const hiddenHooks = [
+  ['throws', `() => { ${boom} }`, FAILED],
+  ['rejects', `async () => { await null; ${boom} }`, FAILED],
+  ['passes its own timeout', `() => ${held}, { timeout: 50 }`, FAILED],
+  ['never settles', '() => new Promise(() => {})', /b\.test\.mjs: a top-level after hook never ended/],
+  ['never settles while a timer holds the process', `() => ${held}`, /b\.test\.mjs: a top-level after hook never ended/],
+]
+const imports = `import { after, before, beforeEach, afterEach, describe, test } from 'node:test'\n`
+const inDescribe = (body) => `describe('d', () => {\n${body}\n})`
+for (const [what, hook, top] of hiddenHooks) {
+  const body = `after(${hook})\ntest('one', () => {})`
+  // In a describe Node 22 reports the hook that never settles; Node 24 waits on it, so there the limit ends it.
+  const inside = what.startsWith('never') ? /b\.test\.mjs( was still running at its limit|: a hook or a describe failed outside any test)/ : FAILED
+  for (const [where, text, says] of [
+    ['at the top of a file', body, top],
+    ['in a describe', inDescribe(body), inside],
+    ['in a describe in a describe', inDescribe(inDescribe(body)), inside],
+  ]) {
+    test(`an after hook that ${what}, ${where}, fails the suite and names the file`, () => {
+      const dir = suiteOf({ 'a.test.mjs': passing(5), 'b.test.mjs': imports + text })
+      const r = spawnSync('bash', [script, dir, '5', '0'], { encoding: 'utf8', env: { ...env, CI_TOOL_TESTS_FILE_LIMIT: '20' } })
+      assert.equal(r.status, 1, r.stdout)
+      assert.match(r.stderr, says)
+      assert.doesNotMatch(r.stderr, /::error::.*a\.test\.mjs/)
+    })
+  }
+}
+
+test('a describe whose body throws before its first test fails the suite and names the file', () => {
+  const throws = `${imports}describe('d', () => { ${boom} })\ntest('one', () => {})\n`
+  const r = run(suiteOf({ 'a.test.mjs': passing(5), 'b.test.mjs': throws }), 5, 0)
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stderr, FAILED)
+})
+
+test('near-miss: hooks that end, and "not ok" in what a test prints, its name or its diagnostics, pass', () => {
+  const line = `not ok 2 - x\\n  ---\\n  failureType: 'hookFailed'\\n  ...\\nnot ok 3 - y`
+  const noisy = `${imports}
+for (const hook of [before, beforeEach, afterEach, after]) hook(async () => { console.log("${line}") })
+test("${line}", (t) => { t.diagnostic("${line}"); console.log("${line}"); console.error("${line}") })
+describe("${line}", () => { after(() => {}); test("    ${line}", () => {}) })
+`
+  const r = run(suiteOf({ 'a.test.mjs': noisy }), 2, 0)
+  assert.equal(r.status, 0, r.stderr)
+})
+
+/** A `node` that takes the flags and writes this report, with every hook ended. */
+function reports(tap) {
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), 'tool-tests-bin-')))
+  writeFileSync(join(bin, 'tap'), tap)
+  writeFileSync(join(bin, 'node'), `#!/bin/sh
+[ -n "\${AFTER_HOOKS_ENDED:-}" ] || exit 0
+: >"$AFTER_HOOKS_ENDED"
+for a in "$@"; do case "$a" in --test-reporter-destination=*) cat '${join(bin, 'tap')}' >"\${a#*=}" ;; esac; done
+`)
+  chmodSync(join(bin, 'node'), 0o755)
+  return { ...env, PATH: `${bin}:${process.env.PATH}` }
+}
+test('"not ok" inside a detail is passed over, and the same line after the detail fails', () => {
+  const tap = (after) => ['TAP version 13', 'ok 1 - one', '  ---', '  error: |-', '    a', '    not ok 1 - quoted', '    ...', '    not ok 2 - quoted', '  ...', ...after,
+    '1..1', '# tests 1', '# pass 1', '# fail 0', '# cancelled 0', '# skipped 0', '# todo 0'].join('\n')
+  const go = (after) => spawnSync('bash', [script, suiteOf({ 'a.test.mjs': '' }), '1', '0'], { encoding: 'utf8', env: reports(tap(after)) })
+  const quoted = go([])
+  assert.equal(quoted.status, 0, quoted.stderr)
+  const real = go(['not ok 2 - a.test.mjs'])
+  assert.equal(real.status, 1)
+  assert.match(real.stderr, /a\.test\.mjs: a hook or a describe failed outside any test/)
+})
+
+test('a child or a worker that inherits the flags neither disturbs the report nor marks the hooks as ended', () => {
+  const forks = `import { after, test } from 'node:test'
+import { fork } from 'node:child_process'
+import { once } from 'node:events'
+import { writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Worker } from 'node:worker_threads'
+test('starts both', async () => {
+  const kid = join(tmpdir(), 'kid.mjs')
+  writeFileSync(kid, '')
+  await once(fork(kid), 'exit')
+  await once(new Worker(kid), 'exit')
+})
+test('and another', () => {})
+`
+  const r = run(suiteOf({ 'a.test.mjs': forks }), 2, 0)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /1 files, 2 passed/)
+  const stuck = run(suiteOf({ 'a.test.mjs': `${forks}after(() => new Promise(() => {}))\n` }), 2, 0)
+  assert.equal(stuck.status, 1, 'the child ended its hooks, not this file')
+  assert.match(stuck.stderr, /a\.test\.mjs: a top-level after hook never ended/)
+})
+
+test('without the file that watches the hooks, nothing runs', () => {
+  const alone = join(realpathSync(mkdtempSync(join(tmpdir(), 'tool-tests-'))), 'ci-tool-tests.sh')
+  writeFileSync(alone, readFileSync(script))
+  const r = spawnSync('bash', [alone, suite({ pass: 5 }), '5', '0'], { encoding: 'utf8', env })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /after-hooks-ended\.mjs is missing/)
+})
+
 test('files run at the same time: each of these 2 waits for the other to start', () => {
   const both = realpathSync(mkdtempSync(join(tmpdir(), 'tool-tests-both-')))
   const waits = (mine, other) => `import test from 'node:test'
