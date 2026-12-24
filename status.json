@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-24T14:31:38.839Z",
-  "renderedAt": "2026-12-24T14:31:38.839Z",
+  "generatedAt": "2026-12-24T16:31:39.386Z",
+  "renderedAt": "2026-12-24T16:31:39.386Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 5,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
-      "idlePrCount": 1,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 4,
       "updaterFailed": 0,
@@ -662,16 +662,16 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 17,
+      "openPrCount": 18,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 13,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 2,
       "updaterFailed": 2,
-      "kitVersion": "0.97.1",
+      "kitVersion": "0.98.0",
       "kitPin": {
-        "version": "0.97.1",
+        "version": "0.98.0",
         "vendored": true
       },
       "alertsOverdue": 0
@@ -832,7 +832,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 19
+        "unreleasedDays": 20
       }
     },
     {
@@ -872,7 +872,7 @@
         {
           "number": 13,
           "title": "Row 1.403c: regenerate RESUME.md",
-          "ageDays": 11,
+          "ageDays": 12,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -905,7 +905,7 @@
       "idlePrs": [
         {
           "number": 13,
-          "idleDays": 11
+          "idleDays": 12
         }
       ],
       "duplicatePrs": [],
@@ -1033,7 +1033,7 @@
         "title": null,
         "label": "affiliate-terms",
         "problem": null,
-        "ageDays": 4
+        "ageDays": 5
       },
       {
         "slug": null,
@@ -1081,7 +1081,7 @@
         "title": null,
         "label": "rules-freshness",
         "problem": null,
-        "ageDays": 114
+        "ageDays": 115
       },
       {
         "slug": null,
@@ -1127,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-24T14:31:38.839Z",
+    "measuredAt": "2026-12-24T16:31:39.386Z",
     "counts": {
       "pr": {
-        "total": 39,
-        "orphans": 8
+        "total": 41,
+        "orphans": 9
       },
       "session": null,
       "worktree": null,
@@ -1159,12 +1159,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 6,
+    "hiddenPrivate": 7,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "dotgithub": {
-    "measuredAt": "2026-12-24T14:32:19.235Z",
+    "measuredAt": "2026-12-24T16:32:12.376Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
