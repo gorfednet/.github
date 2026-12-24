@@ -93,6 +93,22 @@ jobs:
           echo "digest=$(node -p "require('./status.json').carried ? 'no' : 'yes'" 2>/dev/null || echo yes)" >> "$GITHUB_OUTPUT"
           test -s status.json
 
+      # Plan row 1.711. Scheduled, never per pull request: the commits that outrun a tag record are
+      # already merged. Read on the full run only (every commit of every site); a light run carries it.
+      # Always exits 0: a gap or an unreadable site is a line in the report.
+      - name: AI use tag records against their commits
+        if: ${{ !cancelled() }}
+        # A stuck read loses this line only, never the report.
+        timeout-minutes: 8
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.FLEET_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          carry=()
+          if [ -s "${RUNNER_TEMP}/prior.json" ]; then carry=(--carry "${RUNNER_TEMP}/prior.json"); fi
+          node scripts/ai-use-tag-lag.mjs --in status.json "${carry[@]}"
+
       - name: Quota of the read token (after)
         if: ${{ !cancelled() }}
         env:
