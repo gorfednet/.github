@@ -3,7 +3,7 @@
  * run through the real CLI. Every fixture ends by itself: the runner that should stop it may be the thing that is broken.
  */
 import { strict as assert } from 'node:assert'
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -18,20 +18,31 @@ const HEAD = "import { after, afterEach, before, beforeEach, describe, test } fr
 const PASSING = "test('one', () => {})\n"
 let made = 0
 
-/** Runs the CLI in a folder holding `files`, on a.test.mjs unless `args` names others. */
-function run(files, { args = ['--min', '1', 'a.test.mjs'], nodeArgs = [], env = {} } = {}) {
+/** A folder holding `files`, and how to run the CLI in it: on a.test.mjs unless `args` names others. */
+function prepare(files, { args = ['--min', '1', 'a.test.mjs'], nodeArgs = [], env = {}, timeout = 60_000 } = {}) {
   const dir = join(root, String((made += 1)))
   const tmp = join(dir, 'tmp')
   mkdirSync(tmp, { recursive: true })
   for (const [name, body] of Object.entries(typeof files === 'string' ? { 'a.test.mjs': files } : files)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true })
-    writeFileSync(join(dir, name), HEAD + body)
+    writeFileSync(join(dir, name), /\.(cjs|sh)$/.test(name) ? body : HEAD + body)
   }
-  const { status, stdout, stderr } = spawnSync(process.execPath, [...nodeArgs, RUNNER, ...args], {
-    cwd: dir, encoding: 'utf8', timeout: 60_000, env: { ...process.env, TMPDIR: tmp, ...env },
-  })
+  const options = { cwd: dir, encoding: 'utf8', timeout, env: { ...process.env, TMPDIR: tmp, ...env } }
+  return { dir, tmp, command: [process.execPath, [...nodeArgs, RUNNER, ...args], options] }
+}
+function run(files, how) {
+  const { dir, tmp, command } = prepare(files, how)
+  const { status, stdout, stderr } = spawnSync(...command)
   return { status, stdout, stderr, dir, tmp }
 }
+/** The same, without holding up the cases beside it: for the ones that wait. */
+function runBeside(files, how) {
+  const { dir, tmp, command } = prepare(files, how)
+  return new Promise(done => {
+    execFile(...command, (error, stdout, stderr) => done({ status: error ? error.code : 0, stdout, stderr, dir, tmp }))
+  })
+}
+const beside = { concurrency: 4 }
 
 // Named assert…: a linter for tests that assert nothing knows a helper by that.
 function assertRed(result, why) {
@@ -64,6 +75,163 @@ describe('what node --test lets through is red, and names the file', () => {
     ['a describe whose body throws', PASSING + suite("throw new Error('boom')"), hidden],
     ['a describe whose async body rejects', `${PASSING}describe('d', async () => { throw new Error('boom') })`, hidden],
   ]) it(name, () => assertRed(run(body, options), why))
+})
+
+// Node runs the top-level after hooks each time the last test so far ends. One added later than that is run behind them,
+// or with the next test, or never.
+const LATE = "import { setTimeout as sleep } from 'node:timers/promises'\nimport { writeFileSync } from 'node:fs'\n" + PASSING
+const lateHooks = {
+  'below a late top-level await': hook => `await sleep(100)\nafter(${hook})`,
+  'below a late top-level await, with a test under it': hook => `await sleep(100)\nafter(${hook})\ntest('two', () => {})`,
+  'from a timer, once the first ones have ended': hook => `setTimeout(() => after(${hook}), 100)`,
+  'from a timer, while a first one runs': hook => `after(() => sleep(300))\nsetTimeout(() => after(${hook}), 100)`,
+  'by top-level code that a late hook lets go on': hook => `await sleep(100)\nawait new Promise(done => after(done))\nawait sleep(100)\nafter(${hook})`,
+}
+describe('a top-level after hook added once the first ones have started', beside, () => {
+  for (const [name, late] of Object.entries(lateHooks)) {
+    it(`${name}: red when it never settles or throws, run and green when it ends`, async () => {
+      assertRed(await runBeside(LATE + late(NEVER)), unended)
+      assertRed(await runBeside(LATE + late(THROWS)), hidden)
+      const ends = await runBeside(LATE + late("async () => { await sleep(50); writeFileSync('ended', '') }"))
+      assertGreen(ends, '0 skipped, 0 failed')
+      assert.ok(existsSync(join(ends.dir, 'ended')), 'the hook was run')
+    })
+  }
+
+  it('a before hook added late: red when it never settles or throws, green when it ends', async () => {
+    for (const first of ['', 'after(() => sleep(300))']) {
+      const late = hook => `${LATE}${first}\nsetTimeout(() => before(${hook}), 100)`
+      assertRed(await runBeside(late(NEVER)), unended)
+      assertRed(await runBeside(late(THROWS)), hidden)
+      assertGreen(await runBeside(late('() => sleep(300)')), '1 passed')
+    }
+    assertRed(await runBeside(`before(${THROWS})\n${PASSING}`), hidden)
+  })
+
+  it('with none added late, beforeExit comes once, as in node', async () => {
+    assertGreen(await runBeside(`${PASSING}after(() => {})
+let times = 0
+process.on('beforeExit', () => { times += 1 })
+process.on('exit', () => { if (times !== 1) process.exitCode = 1 })`), '1 passed')
+  })
+
+  it('node:test was in use before the runner: a preload that adds hooks', async () => {
+    const files = body => ({ 'preload.cjs': "require('node:test').beforeEach(() => {})", 'a.test.mjs': LATE + body })
+    const how = { nodeArgs: ['--require=./preload.cjs'] }
+    // The runner itself gets the flag too, from the same folder.
+    assertGreen(await runBeside(files('after(() => {})'), how), '1 passed')
+    assertRed(await runBeside(files(`await sleep(100)\nafter(${NEVER})`), how), unended)
+  })
+
+  it('a test that stubs what node:fs deletes with, and leaves it so', async () => {
+    const stub = "import fs from 'node:fs'\nimport { syncBuiltinESMExports } from 'node:module'\nfor (const name of ['lstatSync', 'unlinkSync', 'rmSync']) fs[name] = () => { throw new Error('stub') }\nsyncBuiltinESMExports()\n"
+    assertGreen(await runBeside(LATE + stub + 'await sleep(100)\nafter(() => {})', short), '1 passed')
+    assertRed(await runBeside(`${LATE}${stub}await sleep(100)\nafter(${NEVER})`, short), unended)
+  })
+
+  it('node ends the run itself with --test-force-exit: the first hooks still count', async () => {
+    assertGreen(await runBeside(`${PASSING}after(() => {})`, { nodeArgs: ['--test-force-exit'] }), '1 passed')
+  })
+})
+
+describe('a forked child still running when its file ends', beside, () => {
+  const fork = (options = '') => `fork('./child.mjs', { stdio: 'ignore', ${options} })`
+  // Let go of, so the file ends without it. Each child ends by itself.
+  const leaves = (start, first = '') => `import { fork } from 'node:child_process'
+import { once } from 'node:events'
+test('one', async () => {
+  const child = ${start}
+  ${first}
+  child.unref()
+  child.disconnect()
+})`
+  const FAILS = "throw new Error('boom')"
+  const slow = (then, first = '') => `import { setTimeout as sleep } from 'node:timers/promises'
+import { writeFileSync } from 'node:fs'
+${first}
+test('in the child', async () => { await sleep(700); writeFileSync('ended', ''); ${then} })`
+  const inChild = /a\.test\.mjs: 1 failed in a worker or a forked child/
+  const ended = ({ dir }) => existsSync(join(dir, 'ended'))
+
+  for (const [name, parent, first] of [
+    ['before it has loaded', leaves(fork())],
+    // Longer than a loaded child gets to its first test.
+    ['held up for 6 s before it has loaded', leaves(fork("execArgv: ['--import=./held-up.mjs', ...process.execArgv]"))],
+    ['before its first test', leaves(fork()), 'await sleep(500)'],
+    ['in its first test', leaves(fork(), "await once(child, 'message')"), "test('zero', () => { process.send('began') })"],
+    ['detached', leaves(fork('detached: true'))],
+  ]) it(`${name}: waited for, red when a test in it fails, green when it ends well`, async () => {
+    const files = { 'a.test.mjs': parent, 'held-up.mjs': 'await new Promise(done => setTimeout(done, 6000))' }
+    const [fails, ends] = await Promise.all([FAILS, ''].map(then => runBeside({ ...files, 'child.mjs': slow(then, first) })))
+    assertRed(fails, inChild)
+    assertGreen(ends, '1 files, 1 passed, 0 skipped, 0 failed')
+    assert.ok(ended(ends), 'the child was waited for')
+  })
+
+  it('one whose first test blocks it for longer than a child gets to its first test', async () => {
+    const blocks = `import { spawnSync } from 'node:child_process'\ntest('in the child', () => { spawnSync('sleep', ['6.5']); ${FAILS} })`
+    assertRed(await runBeside({ 'child.mjs': blocks, 'a.test.mjs': leaves(fork()) }), inChild)
+  })
+
+  it('a child of that child is waited for too', async () => {
+    const files = { 'grandchild.mjs': slow(FAILS), 'child.mjs': leaves(fork().replace('child', 'grandchild')), 'a.test.mjs': leaves(fork()) }
+    assertRed(await runBeside(files), inChild)
+  })
+
+  it('one that never ends its tests is stopped at the limit, and says so', async () => {
+    const hangs = "import { writeFileSync } from 'node:fs'\ntest('in the child', () => new Promise(done => setTimeout(done, 6000)))\nafter(() => writeFileSync('ended', ''))"
+    const starts = [fork(), fork('detached: true')]
+    const results = await Promise.all(starts.map(start => runBeside({ 'child.mjs': hangs, 'a.test.mjs': leaves(start) }, short)))
+    await new Promise(done => setTimeout(done, 4000))
+    for (const result of results) {
+      assertRed(result, /a\.test\.mjs: a forked child with tests was still running at the limit of 3 s/)
+      assert.ok(!ended(result), 'it lived on')
+    }
+  })
+
+  it('one forked detached that prints over the limit is stopped too', async () => {
+    const loud = `import { writeFileSync, writeSync } from 'node:fs'
+test('in the child', async () => {
+  const mb = 'x'.repeat(2 ** 20)
+  for (let i = 0; i < 65; i += 1) writeSync(1, mb)
+  await new Promise(done => setTimeout(done, 4000))
+  writeFileSync('ended', '')
+})`
+    const result = await runBeside({ 'child.mjs': loud, 'a.test.mjs': leaves("fork('./child.mjs', { detached: true })") })
+    assertRed(result, /a\.test\.mjs: printed over 64 MB/)
+    await new Promise(done => setTimeout(done, 4500))
+    assert.ok(!ended(result), 'it lived on')
+  })
+
+  it('one started through a wrapper is not held to the limit', async () => {
+    const serves = 'setTimeout(() => {}, 15_000)'
+    const wrapper = { 'wrap.sh': `#!/bin/sh\n"${process.execPath}" "$@"\n` }
+    const wrapped = leaves(fork("execPath: './wrap.sh'")).replace('const child', "chmodSync('wrap.sh', 0o755)\n  const child")
+    assertGreen(await runBeside({ ...wrapper, 'child.mjs': serves, 'a.test.mjs': `import { chmodSync } from 'node:fs'\n${wrapped}` }, short), '1 passed')
+  })
+
+  it('one forked detached is stopped with a runner that is itself stopped', async () => {
+    const child = slow('').replace('sleep(700)', 'sleep(6000)')
+    const result = await runBeside({ 'child.mjs': child, 'a.test.mjs': leaves(fork('detached: true')) }, { timeout: 2000 })
+    assert.equal(result.status, 143, result.stderr)
+    await new Promise(done => setTimeout(done, 5500))
+    assert.ok(!ended(result), 'it lived on')
+  })
+
+  it('one with no test in it is stopped, and is no failure, at the limit too', async () => {
+    const files = { 'child.mjs': "import { writeFileSync } from 'node:fs'\nsetTimeout(() => writeFileSync('ended', ''), 15_000)", 'a.test.mjs': leaves(fork()) }
+    for (const result of await Promise.all([runBeside(files), runBeside(files, short)])) {
+      assertGreen(result, '1 passed')
+      assert.ok(!ended(result), 'it was not waited for to its end')
+      assert.match(result.stdout, /1 forked child\(ren\) left running hadn't used node:test/)
+    }
+  })
+
+  it('one meant to fail, forked with execArgv: [], is not waited for', async () => {
+    const result = await runBeside({ 'child.mjs': slow(FAILS), 'a.test.mjs': leaves(fork('execArgv: []')) })
+    assertGreen(result, '1 passed')
+    assert.ok(!ended(result))
+  })
 })
 
 describe('a file that proves nothing is red', () => {

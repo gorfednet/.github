@@ -24,7 +24,7 @@ an ignore rule that did not cover them.
 | File | What it refuses to let happen |
 |---|---|
 | `bin/assert-tests-executed.mjs` | A test job reporting success while executing zero tests. Reads Playwright and Vitest JSON. |
-| `bin/run-node-tests.mjs` | A `node:test` suite that is green over a failure. `node --test` exits 0 when an `after` hook in a `describe` fails or a `describe` body throws (Node 22), when a top-level `after` never settles (Node 22 and 24) and when a file holds no test. Runs each file by itself, fails on all of those by name, and holds the floor (`--min`) and the skips (`--max-skipped`, 0 unless given). Plan row 1.699. |
+| `bin/run-node-tests.mjs` | A `node:test` suite that is green over a failure. `node --test` exits 0 when an `after` hook in a `describe` fails or a `describe` body throws (Node 22), when a top-level `after` never settles (Node 22 and 24) and when a file holds no test. Runs each file by itself, fails on all of those by name, and holds the floor (`--min`) and the skips (`--max-skipped`, 0 unless given). Plan rows 1.699 and 1.700. |
 | `bin/record-test-results.mjs` | A test's history lasting only as long as its CI log. Writes one JSON record per job from Playwright or Vitest reports: every test, its outcome, attempts and duration. Fails, and writes nothing, on a report it cannot read. |
 | `bin/report-test-history.mjs` | "This test never fails" said from memory. Reads a month of those records: failures, passes on a retry, the slowest 20 and the tests that never failed. A failed or partial read exits 2. |
 | `bin/check-ci-headroom.mjs` | A job quietly growing into its `timeout-minutes`. Green until it is not, and then it lands on an unrelated PR. |
@@ -224,6 +224,39 @@ before the script. A file that ends its own process (`process.exit` in a test or
 an `after` hook) is red: its report can't be known to be whole. So is a todo that
 fails, and a test that fails in a worker or a `fork()`ed child; fork a child that is
 meant to fail with `execArgv: []`.
+
+A top-level `after` hook added late (below a late top-level `await`, or from a
+timer) is run and waited for, where Node may never run it. A forked child left
+running when the file ends is waited for, up to the file's limit, once it has used
+`node:test`. A child that does, if only for a hook, and then keeps serving is
+therefore red at the limit, and so is one that can't write the report (forked with
+`--permission`): end it in the test.
+
+What the runner can't see, and what a suite does instead:
+
+- **A child started `detached` outlives the time limit.** It leaves the file's
+  process group, which is all the runner can stop, and a pid noted when it started
+  may be another program's by then. End it in the test that starts it, in a
+  `finally`, or don't detach it. One that was `fork()`ed and is being waited for is
+  stopped with the file.
+- **A child started with `spawn()` or `exec()`, or forked with another program as
+  `execPath`**, has none of the runner's flags, or a pid that isn't Node's. Wait for
+  it and assert on its exit code.
+- **A forked child that doesn't use `node:test` in the 5 seconds after it loads**, or before
+  the file's limit, once its file has ended. It is taken for a program with no tests
+  and stopped, and the log says so: Node can't say that a program will never make
+  a test. Wait for its `exit` in the test.
+- **A forked child that ends partway through a test**, killed or by `process.exit`,
+  after its file has ended. A parent may have stopped it on purpose. Assert on its
+  exit code. The same goes for its own top-level hooks: only its tests are read.
+- **A worker the file doesn't wait for** ends with the file, and what it had not yet
+  reported is lost. Wait for its `exit`.
+- **Hooks and tests made after the file has used `run()` from `node:test`.** Node
+  gives them a report of their own. Keep `run()` in a file by itself.
+- **An `after` added from a `beforeExit` listener, or to a test that has ended.** Node
+  never runs it. Add it at the top of the file.
+- **With `--test-force-exit`** Node leaves as soon as the first hooks have ended, so a
+  later one is missed. Don't use the flag: the runner stops what a file leaves behind.
 
 ## Test history
 
