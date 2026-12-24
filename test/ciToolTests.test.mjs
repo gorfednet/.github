@@ -277,8 +277,8 @@ test('"not ok" inside a detail is passed over, and the same line after the detai
   assert.match(real.stderr, /a\.test\.mjs: a hook failed outside any test/)
 })
 
-test('near-miss: a child or a worker that inherits the flags does not disturb the report', () => {
-  const forks = `import test from 'node:test'
+test('a child or a worker that inherits the flags neither disturbs the report nor marks the hooks as ended', () => {
+  const forks = `import { after, test } from 'node:test'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { writeFileSync } from 'node:fs'
@@ -296,6 +296,9 @@ test('and another', () => {})
   const r = run(suiteOf({ 'a.test.mjs': forks }), 2, 0)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /1 files, 2 passed/)
+  const stuck = run(suiteOf({ 'a.test.mjs': `${forks}after(() => new Promise(() => {}))\n` }), 2, 0)
+  assert.equal(stuck.status, 1, 'the child ended its hooks, not this file')
+  assert.match(stuck.stderr, /a\.test\.mjs: a top-level after hook never ended/)
 })
 
 test('without the file that watches the hooks, nothing runs', () => {
