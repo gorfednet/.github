@@ -147,7 +147,7 @@ row merging and deploying are split (`deployOn`, default `"release"`;
     run is no longer completed on the same attempt, when a job is from a later
     attempt, or when the rollback or smoke job it needs is listed with no
     conclusion. Nothing is recorded, blocked or posted. The 4-hour ntfy covers this
-    wait too, and jobs that can't be read on 2 passes.
+    wait too, and jobs that can't be read on 2 passes in a row.
     `--seed-deployed` refuses such a run.
   - `deployed`: the smoke job passed. Any other ending blocks the
     repository until `ship-bot --unblock <name>`: `rolled-back` (the

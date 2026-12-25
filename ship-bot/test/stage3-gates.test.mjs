@@ -111,6 +111,8 @@ describe('--seed-deployed (gate 1: the first record on a tag-deploy row)', () =>
     const rerun = harness({ jobs: [smoke('success')] })
     rerun.github.workflowRun = { id: 5, status: 'in_progress', run_attempt: 2 }
     await refused(rerun, 're-run')
+    const run = { id: 5, event: 'push', head_branch: 'v0.22.0.1', head_sha: SHA, path: `${WORKFLOW}@refs/tags/v0.22.0.1`, status: 'completed', run_attempt: 1 }
+    await refused(harness({ runs: [run], jobs: [{ ...smoke('success'), run_attempt: 2 }] }), 'a job from a later attempt')
   })
 
   it('takes no companion flag that would write state a second way', () => {

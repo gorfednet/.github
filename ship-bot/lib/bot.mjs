@@ -533,8 +533,8 @@ async function findTagRun(ctx, repo, workflow, d) {
  * A tag the bot pushed is deployed by the repository's own workflow (`release.workflow`, plan row 1.109), which can
  * take hours. So the merge only records the tag, and each later pass reads its run here: the run id once it exists,
  * then how the finished run ended (lib/release.mjs `readTagDeploy`). Until it ends nothing else merges in the
- * repository. The bot runs no rollback for this mode: the workflow's rollback job is the only one. Anything but
- * `deployed` blocks the repository. Returns true while the repository waits.
+ * repository. The bot runs no rollback for this mode: the workflow's rollback job is the only one. `not-settled` waits
+ * for the next pass, and any other ending but `deployed` blocks the repository. Returns true while the repository waits.
  */
 async function watchTagDeploy(ctx, repo, rs) {
   const d = rs.tagDeploy
@@ -574,17 +574,20 @@ async function watchTagDeploy(ctx, repo, rs) {
     }
     // The notice above stayed silent for a run that reads completed. When that run turns out not settled, this is a wait
     // like any other, and one that never ends must still reach the owner (plan row 1.719). A read that fails counts from
-    // its second pass: one failed read after a long sleep is no stuck deploy.
+    // its second pass in a row: one failed read after a long sleep is no stuck deploy, and a spent quota is no failed read.
     const stillOut = async () => longOut && !d.longNotified && (await sayLongOut(` (run ${d.runId})`))
     try {
       status = await readTagDeploy(ctx.github, repo.slug, run, repo.release)
     } catch (cause) {
+      if (cause instanceof RateLimitError) throw cause
       if (d.readFailed) await stillOut()
       d.readFailed = true
       ctx.state.save()
       throw cause
     }
+    delete d.readFailed
     if (status === 'not-settled') {
+      ctx.state.save()
       await stillOut()
       return waiting(`${workflow} run ${d.runId} has not settled (it read completed, but a job has not ended or it was started again)`)
     }

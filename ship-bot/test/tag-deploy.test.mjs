@@ -4,8 +4,8 @@ import { describe, it } from 'node:test'
 import { validateConfig } from '../lib/config.mjs'
 import { isImageOrComposeFile, pauseReason, pausingFiles } from '../lib/deploy.mjs'
 import { planDeploy } from '../lib/deploy-plan.mjs'
-import { createGitHubClient } from '../lib/github.mjs'
-import { planVersionFileTag, tagDeployStatus } from '../lib/release.mjs'
+import { RateLimitError, createGitHubClient } from '../lib/github.mjs'
+import { planVersionFileTag, readTagDeploy, tagDeployStatus } from '../lib/release.mjs'
 import { FakeGitHub, MERGE, SLUG, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
 
 const REL = { tagPrefix: 'v', parts: 4, versionFile: 'site-version.txt', workflow: 'milestone-release.yml', smokeJob: 'post-deploy-smoke', rollbackJob: 'rollback' }
@@ -157,6 +157,17 @@ describe('tagDeployStatus: how the workflow ended', () => {
       for (const smoke of ['success', 'failure', 'cancelled', 'skipped', null]) assert.equal(tagDeployStatus(jobs(smoke).concat({ name: 'rollback', conclusion }), REL), 'not-settled', `${JSON.stringify(conclusion)} ${smoke}`)
       assert.equal(tagDeployStatus([{ name: 'rollback', conclusion }], REL), 'not-settled', 'no smoke listed')
     }
+  })
+
+  it('the real client hands `run_attempt` through, on the run and on its jobs', async () => {
+    const read = (job, after) => {
+      const bodyOf = (url) => (url.includes('/jobs') ? { total_count: 1, jobs: [{ name: 'post-deploy-smoke', conclusion: 'success', run_attempt: job }] } : { id: 91, status: 'completed', run_attempt: after })
+      const github = createGitHubClient({ token: 't', cache: null, fetchImpl: async (url) => ({ ok: true, status: 200, headers: new Map(), text: async () => JSON.stringify(bodyOf(String(url))) }) })
+      return readTagDeploy(github, SLUG, { id: 91, run_attempt: 1 }, REL)
+    }
+    assert.equal(await read(1, 1), 'deployed')
+    assert.equal(await read(2, 1), 'not-settled')
+    assert.equal(await read(1, 2), 'not-settled')
   })
 
   it('a listed smoke with no conclusion is not settled when the smoke is the answer, and a rollback that ended still wins', () => {
@@ -620,6 +631,32 @@ describe('a version-file row in a pass', () => {
     await s.run().catch(() => {})
     assert.equal(s.state().repo(SLUG).tagDeploy.runId, 91)
     s.github.listRunJobs = listRunJobs
+    await s.run()
+    assert.equal(s.state().repo(SLUG).lastDeployedSha, MERGE)
+    assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 0)
+  })
+
+  it('failed reads with a good read between them, or a spent quota, are not two failed reads in a row', async () => {
+    const s = await ended(jobs('success', null))
+    const listRunJobs = s.github.listRunJobs.bind(s.github)
+    const failOnce = async (cause) => {
+      s.github.listRunJobs = async () => {
+        throw cause
+      }
+      await s.run().catch(() => {})
+      s.github.listRunJobs = listRunJobs
+    }
+    await failOnce(new Error('GitHub answered 502'))
+    assert.equal(s.state().repo(SLUG).tagDeploy.readFailed, true)
+    await waits(s, 'a good read that is not settled')
+    assert.equal(s.state().repo(SLUG).tagDeploy.readFailed, undefined)
+    s.clock.advance(300)
+    await failOnce(new RateLimitError({ remaining: 0, resetAt: '2026-10-09T17:10:00Z', resource: 'core', status: 403 }))
+    assert.equal(s.state().repo(SLUG).tagDeploy.readFailed, undefined, 'a spent quota is no failed read')
+    s.clock.advance(30)
+    await failOnce(new Error('GitHub answered 502'))
+    assert.equal(s.state().repo(SLUG).tagDeploy.readFailed, true)
+    s.github.runJobs = jobs('success', 'skipped')
     await s.run()
     assert.equal(s.state().repo(SLUG).lastDeployedSha, MERGE)
     assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 0)

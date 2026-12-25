@@ -159,8 +159,9 @@ export function planVersionFileTag(release, versionText, tagNames, title) {
  * smoke job is the answer. The proof is an empty `steps` list and a null `runner_id`, both: GitHub empties `steps` on a
  * run some months old whose jobs did run. Either one missing or unreadable counts as started.
  *
- * A job that is listed with no conclusion has not ended, so the run is `not-settled` and nobody may act on it yet: a
- * re-run started after the run was read as completed (plan row 1.719). A job that is not listed reads as skipped.
+ * A job that is listed with no conclusion has not ended. When that is the rollback job, or the smoke job where the smoke
+ * is the answer, the run is `not-settled` and nobody may act on it yet: a re-run started after the run was read as
+ * completed (plan row 1.719). A job that is not listed reads as skipped.
  * @param {{name: string, conclusion: string|null, runner_id?: number|null, steps?: object[]}[]} jobs the run's latest attempt
  * @returns {'deployed'|'rolled-back'|'rollback-failed'|'failed-not-rolled-back'|'not-settled'}
  */
