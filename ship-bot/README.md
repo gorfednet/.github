@@ -145,8 +145,9 @@ row merging and deploying are split (`deployOn`, default `"release"`;
   - `deployed`: the smoke job passed. Anything but `deployed` blocks the
     repository until `ship-bot --unblock <name>`: `rolled-back` (the
     workflow's rollback job passed), `rollback-failed`, a run with no passing
-    smoke and no rollback, and no run 15 minutes after the push. The bot runs
-    no rollback of its own for this mode.
+    smoke and no rollback, and no run 15 minutes after the push. A rollback job
+    cancelled before any step ran is no rollback; one cut off part way is
+    `rollback-failed`. The bot runs no rollback of its own for this mode.
   - `ship-bot --unblock <name>` is also the exit for a tag deploy that never
     settles: it gives up the record, names the tag and the run, and frees the
     repository. `--deployed <sha>` records the tagged commit as live.

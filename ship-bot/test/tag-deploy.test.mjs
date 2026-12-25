@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import { validateConfig } from '../lib/config.mjs'
 import { isImageOrComposeFile, pauseReason, pausingFiles } from '../lib/deploy.mjs'
 import { planDeploy } from '../lib/deploy-plan.mjs'
+import { createGitHubClient } from '../lib/github.mjs'
 import { planVersionFileTag, tagDeployStatus } from '../lib/release.mjs'
 import { FakeGitHub, MERGE, SLUG, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
 
@@ -109,6 +110,33 @@ describe('tagDeployStatus: how the workflow ended', () => {
     // Staging went red before anything deployed: no smoke, no rollback.
     assert.equal(tagDeployStatus(jobs('skipped', 'skipped'), REL), 'failed-not-rolled-back')
     assert.equal(tagDeployStatus([], REL), 'failed-not-rolled-back')
+  })
+
+  // Plan row 1.690. GitHub's own shape for a run cancelled before its deploy: the cases of bindercurve.com run
+  // 51130784386 (the rehearsal behind its #859), under the release workflow's job names.
+  const step = (conclusion) => ({ name: 'Set up job', status: 'completed', conclusion })
+  const job = (name, conclusion, steps) => ({ name, status: 'completed', conclusion, steps })
+  const CANCELLED_BEFORE_DEPLOY = [job('build-spa', 'cancelled', [step('success'), step('cancelled')]), job('deploy-canary', 'cancelled', []), job('post-deploy-smoke', 'cancelled', []), job('rollback', 'cancelled', [])]
+  const withRollback = (smoke, rollback) => [job('post-deploy-smoke', smoke, [step('success')]), { name: 'rollback', status: 'completed', ...rollback }]
+
+  it('a rollback cancelled before any step ran never started: the smoke job is the answer', () => {
+    assert.equal(tagDeployStatus(CANCELLED_BEFORE_DEPLOY, REL), 'failed-not-rolled-back')
+    assert.equal(tagDeployStatus(withRollback('failure', { conclusion: 'cancelled', steps: [] }), REL), 'failed-not-rolled-back')
+    assert.equal(tagDeployStatus(withRollback('success', { conclusion: 'cancelled', steps: [] }), REL), 'deployed')
+  })
+
+  it('the real client hands the steps through, so the two cancels stay apart outside the fakes', async () => {
+    const read = (jobs) => createGitHubClient({ token: 't', cache: null, fetchImpl: async () => ({ ok: true, status: 200, headers: new Map(), text: async () => JSON.stringify({ total_count: jobs.length, jobs }) }) }).listRunJobs(SLUG, 91)
+    assert.equal(tagDeployStatus(await read(CANCELLED_BEFORE_DEPLOY), REL), 'failed-not-rolled-back')
+    assert.equal(tagDeployStatus(await read(withRollback('failure', { conclusion: 'cancelled', steps: [step('success'), step('cancelled')] })), REL), 'rollback-failed')
+  })
+
+  it('a rollback that ran a step, or whose steps cannot be read, started: cut off is still a failed rollback', () => {
+    for (const smoke of ['success', 'failure', 'cancelled', 'skipped']) {
+      for (const steps of [[step('success')], [step('success'), step('cancelled')], [step('cancelled')], undefined, null, {}, '', 0]) assert.equal(tagDeployStatus(withRollback(smoke, { conclusion: 'cancelled', steps }), REL), 'rollback-failed', `${smoke} ${JSON.stringify(steps)}`)
+      // Only a cancel reads as "never started": any other end with no steps listed is still a rollback that did not pass.
+      for (const conclusion of ['failure', 'timed_out', 'startup_failure', 'action_required']) assert.equal(tagDeployStatus(withRollback(smoke, { conclusion, steps: [] }), REL), 'rollback-failed', `${smoke} ${conclusion}`)
+    }
   })
 })
 
@@ -245,6 +273,20 @@ describe('a version-file row in a pass', () => {
       assert.deepEqual(merged(s), [7])
     })
   }
+
+  it('a release cancelled before its deploy blocks with "check whether anything was deployed", not a failed rollback (plan row 1.690)', async () => {
+    const s = start()
+    await s.run()
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun({ status: 'completed', conclusion: 'cancelled' })
+    s.github.runJobs = jobs('cancelled', 'cancelled').map((j) => ({ ...j, steps: [] }))
+    await s.run()
+    const rs = s.state().repo(SLUG)
+    assert.match(rs.blocked.reason, /run 91 for v0\.22\.0\.11 ended with no passing smoke and no rollback; check whether anything was deployed/)
+    assert.equal(rs.lastDeployedSha, undefined)
+    assert.ok(!bodies(s).some((b) => /ROLLBACK FAILED/.test(b)), bodies(s).join('\n'))
+    assert.deepEqual(merged(s), [7])
+  })
 
   it('a failure after the tag push began is still watched: the tag may be on GitHub with its workflow running', async () => {
     const runner = makeRunner({ changed: ['src/app.ts'], handle: (cmd) => (cmd.args?.includes('describe') ? { code: 1, stderr: 'fatal: no tag exactly matches' } : undefined) })

@@ -154,15 +154,20 @@ export function planVersionFileTag(release, versionText, tagNames, title) {
 
 /**
  * How a tag-triggered deploy workflow ended (`release.workflow`), read from its finished run's jobs. The
- * workflow's own rollback job is the only rollback: once it ran, its result is the answer.
- * @param {{name: string, conclusion: string|null}[]} jobs the run's latest attempt
+ * workflow's own rollback job is the only rollback: once it ran, its result is the answer. A run cancelled before its
+ * deploy ends with the rollback job `cancelled` and an empty `steps` list, not `skipped` (plan row 1.690): that
+ * rollback never started, so the smoke job is the answer. A `steps` list that is missing or not a list counts as started.
+ * @param {{name: string, conclusion: string|null, steps?: object[]}[]} jobs the run's latest attempt
  * @returns {'deployed'|'rolled-back'|'rollback-failed'|'failed-not-rolled-back'}
  */
 export function tagDeployStatus(jobs, { smokeJob, rollbackJob }) {
-  const conclusion = (name) => jobs.find((j) => j.name === name)?.conclusion ?? 'skipped'
+  const find = (name) => jobs.find((j) => j.name === name)
+  const conclusion = (name) => find(name)?.conclusion ?? 'skipped'
   const rollback = conclusion(rollbackJob)
   if (rollback === 'success') return 'rolled-back'
-  if (rollback !== 'skipped') return 'rollback-failed'
+  const steps = find(rollbackJob)?.steps
+  const neverStarted = rollback === 'cancelled' && Array.isArray(steps) && steps.length === 0
+  if (rollback !== 'skipped' && !neverStarted) return 'rollback-failed'
   return conclusion(smokeJob) === 'success' ? 'deployed' : 'failed-not-rolled-back'
 }
 
