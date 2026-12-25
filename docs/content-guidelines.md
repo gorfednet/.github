@@ -48,6 +48,9 @@ On heuristics.4thcltr.com the method and limits lines say "I", because Michael b
     Both examples come from the gorfmusic.com booking page on 21 November 2026. The owner's words that day were "pay attention to whats internal notes vs client facing messaging".
     - A paragraph on a deposit and a travel hold sat above the booking button. It's a client obligation. Under the 7 December rule it becomes a one-line summary beside the button. The summary links to the terms page.
     - Beside the button, another paragraph explained how Calendly sets cookies and runs a notetaker. It's a privacy note, so it moved to the privacy policy at /privacy/. The one line saying the call is recorded, if the law requires it there, stays beside the button.
+12. **No vendor or model name in an interface (owner, 24 December 2026).** His words were "Don't name Claude unless in privacy policy like our other fleet sites". Buttons, headings, answers, errors, help, page titles, accessible names, share text and store text never name an AI vendor or model. They say "Ask" or "AI". Only privacy text and the AI Use tag may name one.
+
+    Content isn't interface, so this rule doesn't reach it. Content is a paper, analysis, case study or CV that's about the tools. An analysis of someone else's site isn't about the tools. Its method line says "AI".
 
 ## Sound like a person
 
