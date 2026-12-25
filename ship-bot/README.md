@@ -146,7 +146,7 @@ row merging and deploying are split (`deployOn`, default `"release"`;
     repository until `ship-bot --unblock <name>`: `rolled-back` (the
     workflow's rollback job passed), `rollback-failed`, a run with no passing
     smoke and no rollback, and no run 15 minutes after the push. A rollback job
-    cancelled before any step ran is no rollback; one cut off part way is
+    cancelled before a runner took it is no rollback; one cut off part way is
     `rollback-failed`. The bot runs no rollback of its own for this mode.
   - `ship-bot --unblock <name>` is also the exit for a tag deploy that never
     settles: it gives up the record, names the tag and the run, and frees the

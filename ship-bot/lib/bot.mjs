@@ -586,7 +586,7 @@ async function watchTagDeploy(ctx, repo, rs) {
       'no-run': `no ${workflow} run started within 15 minutes of pushing ${d.tag}; the bot can't tell whether ${d.tag} reached GitHub or whether anything was deployed, so check the tag and the site`,
       'rolled-back': `the deploy of ${d.tag} failed and the workflow's rollback passed (run ${d.runId}); the previous build is live`,
       'rollback-failed': `THE DEPLOY OF ${d.tag} FAILED AND THE WORKFLOW'S ROLLBACK FAILED TOO (run ${d.runId}); the live site may be broken`,
-      'failed-not-rolled-back': `${workflow} run ${d.runId} for ${d.tag} ended with no passing smoke and no rollback; check whether anything was deployed`,
+      'failed-not-rolled-back': `${workflow} run ${d.runId} for ${d.tag} ended with no passing smoke and no rollback; check whether anything was deployed: if its deploy started, the new build may be live, whole or in part`,
     }[status]
     rs.blocked = { reason: what, at: ctx.clock.now().toISOString(), pr: d.pr, failedSha: d.mergeSha }
     body = `Merged as ${short(d.mergeSha)}, but ${what}. The tag stays (the bot never deletes a tag), so the next tag goes one higher. The bot ran no rollback of its own.\n\nThe bot will not merge anything else in this repo until someone checks the site and runs \`ship-bot --unblock ${repo.name}\`.`

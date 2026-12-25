@@ -112,30 +112,41 @@ describe('tagDeployStatus: how the workflow ended', () => {
     assert.equal(tagDeployStatus([], REL), 'failed-not-rolled-back')
   })
 
-  // Plan row 1.690. GitHub's own shape for a run cancelled before its deploy: the cases of bindercurve.com run
-  // 51130784386 (the rehearsal behind its #859), under the release workflow's job names.
+  // Plan row 1.690. GitHub's own shapes, names and conclusions only. A job that never started has no steps and a null
+  // `runner_id`. GitHub also empties `steps` on a run some months old, so an empty list alone proves nothing.
+  //   CANCELLED_BEFORE_DEPLOY: the cancel-before-deploy case of bindercurve.com run 51130784386 (the rehearsal behind its
+  //     #859), under the release workflow's job names. Release run 30467901782 ended the same way.
+  //   CANCELLED_IN_SMOKE: release run 33661741387, from before #859: deployed, then no rollback ever ran.
   const step = (conclusion) => ({ name: 'Set up job', status: 'completed', conclusion })
-  const job = (name, conclusion, steps) => ({ name, status: 'completed', conclusion, steps })
-  const CANCELLED_BEFORE_DEPLOY = [job('build-spa', 'cancelled', [step('success'), step('cancelled')]), job('deploy-canary', 'cancelled', []), job('post-deploy-smoke', 'cancelled', []), job('rollback', 'cancelled', [])]
+  const RUNNER = 1000000001
+  const job = (name, conclusion, steps, runner_id = RUNNER) => ({ name, status: 'completed', conclusion, runner_id, steps })
+  const never = (name) => job(name, 'cancelled', [], null)
+  const CANCELLED_BEFORE_DEPLOY = [job('build-spa', 'cancelled', [step('success'), step('cancelled'), step('success')]), never('deploy-canary'), never('post-deploy-smoke'), never('rollback')]
+  const CANCELLED_IN_SMOKE = [job('deploy-canary', 'success', [step('success')]), job('post-deploy-smoke', 'cancelled', [step('success')]), never('rollback')]
   const withRollback = (smoke, rollback) => [job('post-deploy-smoke', smoke, [step('success')]), { name: 'rollback', status: 'completed', ...rollback }]
 
   it('a rollback cancelled before any step ran never started: the smoke job is the answer', () => {
     assert.equal(tagDeployStatus(CANCELLED_BEFORE_DEPLOY, REL), 'failed-not-rolled-back')
-    assert.equal(tagDeployStatus(withRollback('failure', { conclusion: 'cancelled', steps: [] }), REL), 'failed-not-rolled-back')
-    assert.equal(tagDeployStatus(withRollback('success', { conclusion: 'cancelled', steps: [] }), REL), 'deployed')
+    assert.equal(tagDeployStatus(CANCELLED_IN_SMOKE, REL), 'failed-not-rolled-back')
+    assert.equal(tagDeployStatus(withRollback('failure', { conclusion: 'cancelled', runner_id: null, steps: [] }), REL), 'failed-not-rolled-back')
+    assert.equal(tagDeployStatus(withRollback('success', { conclusion: 'cancelled', runner_id: null, steps: [] }), REL), 'deployed')
   })
 
   it('the real client hands the steps through, so the two cancels stay apart outside the fakes', async () => {
     const read = (jobs) => createGitHubClient({ token: 't', cache: null, fetchImpl: async () => ({ ok: true, status: 200, headers: new Map(), text: async () => JSON.stringify({ total_count: jobs.length, jobs }) }) }).listRunJobs(SLUG, 91)
     assert.equal(tagDeployStatus(await read(CANCELLED_BEFORE_DEPLOY), REL), 'failed-not-rolled-back')
-    assert.equal(tagDeployStatus(await read(withRollback('failure', { conclusion: 'cancelled', steps: [step('success'), step('cancelled')] })), REL), 'rollback-failed')
+    assert.equal(tagDeployStatus(await read(withRollback('failure', { conclusion: 'cancelled', runner_id: RUNNER, steps: [step('success'), step('cancelled')] })), REL), 'rollback-failed')
   })
 
   it('a rollback that ran a step, or whose steps cannot be read, started: cut off is still a failed rollback', () => {
     for (const smoke of ['success', 'failure', 'cancelled', 'skipped']) {
-      for (const steps of [[step('success')], [step('success'), step('cancelled')], [step('cancelled')], undefined, null, {}, '', 0]) assert.equal(tagDeployStatus(withRollback(smoke, { conclusion: 'cancelled', steps }), REL), 'rollback-failed', `${smoke} ${JSON.stringify(steps)}`)
+      for (const steps of [[step('success')], [step('success'), step('cancelled')], [step('cancelled')], undefined, null, {}, '', 0]) {
+        for (const runner_id of [null, RUNNER]) assert.equal(tagDeployStatus(withRollback(smoke, { conclusion: 'cancelled', runner_id, steps }), REL), 'rollback-failed', `${smoke} ${runner_id} ${JSON.stringify(steps)}`)
+      }
+      // An old run: the job had a runner and GitHub no longer lists its steps. Or GitHub did not say who ran it.
+      for (const runner_id of [RUNNER, undefined, 0, '']) assert.equal(tagDeployStatus(withRollback(smoke, { conclusion: 'cancelled', runner_id, steps: [] }), REL), 'rollback-failed', `${smoke} runner ${runner_id}, no steps`)
       // Only a cancel reads as "never started": any other end with no steps listed is still a rollback that did not pass.
-      for (const conclusion of ['failure', 'timed_out', 'startup_failure', 'action_required']) assert.equal(tagDeployStatus(withRollback(smoke, { conclusion, steps: [] }), REL), 'rollback-failed', `${smoke} ${conclusion}`)
+      for (const conclusion of ['failure', 'timed_out', 'startup_failure', 'action_required']) assert.equal(tagDeployStatus(withRollback(smoke, { conclusion, runner_id: null, steps: [] }), REL), 'rollback-failed', `${smoke} ${conclusion}`)
     }
   })
 })
@@ -279,10 +290,10 @@ describe('a version-file row in a pass', () => {
     await s.run()
     s.github.workflowRuns = [tagRun()]
     s.github.workflowRun = tagRun({ status: 'completed', conclusion: 'cancelled' })
-    s.github.runJobs = jobs('cancelled', 'cancelled').map((j) => ({ ...j, steps: [] }))
+    s.github.runJobs = jobs('cancelled', 'cancelled').map((j) => ({ ...j, runner_id: null, steps: [] }))
     await s.run()
     const rs = s.state().repo(SLUG)
-    assert.match(rs.blocked.reason, /run 91 for v0\.22\.0\.11 ended with no passing smoke and no rollback; check whether anything was deployed/)
+    assert.match(rs.blocked.reason, /run 91 for v0\.22\.0\.11 ended with no passing smoke and no rollback; check whether anything was deployed: if its deploy started, the new build may be live, whole or in part/)
     assert.equal(rs.lastDeployedSha, undefined)
     assert.ok(!bodies(s).some((b) => /ROLLBACK FAILED/.test(b)), bodies(s).join('\n'))
     assert.deepEqual(merged(s), [7])
