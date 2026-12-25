@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-25T02:32:00.102Z",
-  "renderedAt": "2026-12-25T02:32:00.102Z",
+  "generatedAt": "2026-12-25T04:32:42.643Z",
+  "renderedAt": "2026-12-25T04:32:42.643Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 1,
@@ -143,7 +143,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 26,
       "idlePrCount": 0,
@@ -195,6 +195,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 481,
+          "title": "Guideline: no AI vendor or model name in an interface (row 1.716)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "affea19289c134c7184beb4b8ae87e6bfc0586e5",
+          "ci": "red",
+          "next": "Merge once the gates are clean.",
+          "author": "gorfednet"
+        },
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
@@ -665,7 +677,7 @@
       "openPrCount": 18,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
-      "idlePrCount": 13,
+      "idlePrCount": 15,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "updaterFailed": 2,
@@ -949,10 +961,10 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
-      "idlePrCount": 2,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -969,7 +981,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-25T02:32:00.102Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1127,11 +1139,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-25T02:32:00.102Z",
+    "measuredAt": "2026-12-25T04:32:42.643Z",
     "counts": {
       "pr": {
-        "total": 39,
-        "orphans": 8
+        "total": 44,
+        "orphans": 12
       },
       "session": null,
       "worktree": null,
@@ -1142,6 +1154,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#481",
+        "label": "Guideline: no AI vendor or model name in an interface (row 1.716)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1159,7 +1179,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 6,
+    "hiddenPrivate": 9,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1174,8 +1194,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-25T02:34:00.750Z",
-    "branches": 59,
+    "measuredAt": "2026-12-25T04:33:36.282Z",
+    "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
