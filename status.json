@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-25T18:31:46.667Z",
-  "renderedAt": "2026-12-25T18:31:46.667Z",
+  "generatedAt": "2026-12-25T20:31:41.632Z",
+  "renderedAt": "2026-12-25T20:31:41.632Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 0,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 2,
@@ -154,7 +154,7 @@
       "kitPin": {
         "ref": "main"
       },
-      "alertsOverdue": 1
+      "alertsOverdue": 3
     },
     {
       "slug": "gorfednet/rowanmcarthur.com",
@@ -641,7 +641,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "bd365baa65de3d5933b9a3235609686ad9e5013d",
+      "mainSha": "b8ef0e041394ebc7db1759af0b964711a6f07e9b",
       "incidents7d": 10,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -1127,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-25T18:31:46.667Z",
+    "measuredAt": "2026-12-25T20:31:41.632Z",
     "counts": {
       "pr": {
-        "total": 39,
-        "orphans": 9
+        "total": 36,
+        "orphans": 10
       },
       "session": null,
       "worktree": null,
@@ -1159,7 +1159,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 7,
+    "hiddenPrivate": 8,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1174,7 +1174,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-25T18:32:24.107Z",
+    "measuredAt": "2026-12-25T20:32:20.205Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
