@@ -38,16 +38,24 @@ The state push goes out only on a change of state, so a Mac already holding on l
 
 Both lines go to the box's ntfy and the off-box one, and either delivering counts. When the state changes in the same run, its own "hold: N GB of disk free, under 15 GB" goes out too.
 
-Three limits. The job runs every 15 minutes, longer than those 9, so a fast fall can fill the disk between 2 runs: `builder-ok` reading the disk live is part 2 of the row, in ops. On a disk with no room for `capacity.json` itself the page still goes out, because it is sent before the write, but nothing it remembers can be saved, so the page, and any other line due that run, repeats each run until there is room. If the `unknown` record can't be written either, no old reading is left behind (row 1.732): the dispatcher takes load, memory and disk live, but usage, session counts and limits from this file, so an old `hold` or `steady` would feed it old ones. A missing file is unknown to every reader.
+Two limits. The job runs every 15 minutes, longer than those 9, so a fast fall can fill the disk between 2 runs: `builder-ok` reading the disk live is part 2 of the row, in ops. And a run that fails before it reads the disk (`sysctl` or `vm_stat`) sends no page: it records `unknown`, which stops starts, and pings the dead-man service as failed.
 
-| Old `capacity.json` | Failed run, write works | Failed run, write fails |
-|---------------------|-------------------------|-------------------------|
-| `headroom`, `hold` or `steady` | `unknown`, memos carried | renamed to `capacity.json.kept` (removed if the rename fails) |
-| `unknown` | `unknown`, memos carried | stays |
-| missing | `unknown` | stays missing |
-| unreadable | `unknown` | removed |
+### A record that can't be written (row 1.732)
 
-Only `capacity.mjs` reads `capacity.json.kept`, and only when `capacity.json` doesn't read, so the next run still knows what the owner was told and the last usage reading: nothing is repeated and `disk back` isn't lost. The next record written deletes it. A leftover `capacity.json.tmp` is never read. The memos are lost only with an unreadable old file and no `.kept`, or a failed rename: then the next good run says `headroom for N, ...` or `hold: <reason>` again, the usage line again if a target applies (a target that ended meanwhile isn't told), `disk low` again if still under 8 GB (`disk back` isn't sent) and any pool line again. If the old file can't be renamed or removed, it counts until it is 30 minutes old. And a run that fails before it reads the disk (`sysctl` or `vm_stat`) sends no page: it records `unknown`, which stops starts, and pings the dead-man service as failed.
+On a disk with no room for `capacity.json` the page still goes out, because it is sent before the write, but nothing that run delivered is remembered, so the page, and any other line due that run, repeats each run until there is room. A `disk low` first delivered in such a run has no memo: if the disk is back over 15 GB before a write works, `disk back` isn't sent.
+
+No old reading stays in `capacity.json` either. The dispatcher takes load, memory and disk live, but usage, session counts and limits from this file, so an old `hold` or `steady` would feed it old ones.
+
+| Old `capacity.json` | Failed run, write works | Failed run, write fails | Next good run after the failed write |
+|---------------------|-------------------------|-------------------------|--------------------------------------|
+| `headroom`, `hold` or `steady` | `unknown`, memos carried | renamed to `capacity.json.kept` (removed if the rename fails) | as if the file were there (after a failed rename: as for unreadable) |
+| `unknown` | `unknown`, memos carried | stays, with its old usage and limits | as usual |
+| missing | `unknown` | stays missing | reads `.kept` if there is one, else as a first run |
+| unreadable | `unknown` | removed | reads `.kept` if there is one, else as a first run |
+
+Only `capacity.mjs` reads `capacity.json.kept`, and only when `capacity.json` doesn't read, so what the owner was told before the failing run, and the last usage reading, survive. The next record written deletes it. A leftover `capacity.json.tmp` is never read. A first run has no memos: it says `headroom for N, ...` or `hold: <reason>` again, the usage line again unless it is the plain default (a target whose `limits.json` was removed meanwhile isn't told), `disk low` again if still under 8 GB (`disk back` isn't sent) and any pool line again.
+
+A missing file is unknown to every reader. `context-cap.py` then holds Desk at its 200,000-token cap in place of `limits.deskHoldTokens`, and its message says to reinstall capacity: check free disk first. If the old file can't be renamed or removed, it counts until it is 30 minutes old.
 
 ## Pool liveness (`pool` in capacity.json, owner 20 November 2026)
 

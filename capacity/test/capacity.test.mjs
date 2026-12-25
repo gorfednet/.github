@@ -642,7 +642,7 @@ const seeded = (prev) => {
 const textOf = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null)
 
 for (const [name, prev] of Object.entries(oldRecords)) {
-  test(`failed run, write fails, old file ${name}: no old reading is left`, (t) => {
+  test(`failed run, write fails, old file ${name}: only an unknown record stays`, (t) => {
     const f = seeded(prev)
     fullDisk(t)
     recordFailure(f, new Error('no space left on device'), 0)
@@ -679,6 +679,22 @@ test('an unreadable file over a set-aside record is removed and the set-aside on
   recordFailure(f, new Error('x'), 0)
   assert.equal(textOf(f), null)
   assert.equal(textOf(f + '.kept'), oldRecords.hold)
+})
+
+test('a readable record replaces an older set-aside one', (t) => {
+  const f = seeded(oldRecords.hold)
+  fs.writeFileSync(f + '.kept', oldRecords.headroom)
+  fullDisk(t)
+  recordFailure(f, new Error('x'), 0)
+  assert.equal(textOf(f + '.kept'), oldRecords.hold)
+})
+
+test('a whole .tmp left by a failed rename is never read as the record', (t) => {
+  const f = seeded(oldRecords.steady)
+  t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }) })
+  recordFailure(f, new Error('x'), 0)
+  assert.equal(JSON.parse(textOf(f + '.tmp')).state, 'unknown')
+  assert.equal(readRecord(f), null)
 })
 
 test('a rename that fails still removes the old reading', (t) => {

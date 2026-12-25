@@ -325,7 +325,7 @@ export function writeRecord(file, record) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file + '.tmp', JSON.stringify(record, null, 2) + '\n')
   fs.renameSync(file + '.tmp', file)
-  // The new record carries the memos from here. A leftover that won't go is harmless: it is read only when `file` can't be.
+  // The new record carries the memos from here. A leftover that won't go is read only when `file` can't be, and its memos are then old.
   try { fs.rmSync(keptFile(file), { force: true }) } catch { /* left behind */ }
 }
 
