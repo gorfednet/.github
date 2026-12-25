@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-25T08:31:39.551Z",
-  "renderedAt": "2026-12-25T08:31:39.551Z",
+  "generatedAt": "2026-12-25T10:31:23.836Z",
+  "renderedAt": "2026-12-25T10:31:23.836Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -143,7 +143,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 26,
       "idlePrCount": 0,
@@ -195,18 +195,6 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 481,
-          "title": "Guideline: no AI vendor or model name in an interface (row 1.716)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "not-run",
-          "headSha": "affea19289c134c7184beb4b8ae87e6bfc0586e5",
-          "ci": "red",
-          "next": "Merge once the gates are clean.",
-          "author": "gorfednet"
-        },
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
@@ -653,11 +641,11 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "aadffc080f646defe296ae9df5b4ac103dd578bd",
+      "mainSha": "c43a374f79b0c220ad71407c52ea71a0bcd5ad52",
       "incidents7d": 10,
       "dependabotRed": 0,
       "updaterFailed": 1,
-      "kitVersion": "0.98.0",
+      "kitVersion": "0.99.0",
       "kitPin": {
         "ref": "main"
       },
@@ -732,7 +720,7 @@
       "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
-      "idlePrCount": 0,
+      "idlePrCount": 1,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -1061,7 +1049,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 16
+        "ageDays": 17
       },
       {
         "slug": null,
@@ -1085,7 +1073,7 @@
         "title": null,
         "label": "production-monitor",
         "problem": null,
-        "ageDays": 44
+        "ageDays": 45
       },
       {
         "slug": null,
@@ -1139,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-25T08:31:39.551Z",
+    "measuredAt": "2026-12-25T10:31:23.836Z",
     "counts": {
       "pr": {
-        "total": 44,
-        "orphans": 12
+        "total": 42,
+        "orphans": 8
       },
       "session": null,
       "worktree": null,
@@ -1154,14 +1142,6 @@
       }
     },
     "orphans": [
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#481",
-        "label": "Guideline: no AI vendor or model name in an interface (row 1.716)",
-        "private": false,
-        "lapsed": false
-      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1179,7 +1159,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 9,
+    "hiddenPrivate": 6,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1194,8 +1174,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-25T08:32:20.726Z",
-    "branches": 60,
+    "measuredAt": "2026-12-25T10:32:03.942Z",
+    "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
