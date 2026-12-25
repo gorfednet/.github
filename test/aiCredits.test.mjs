@@ -52,6 +52,16 @@ describe('capability order', () => {
   it('puts listed models in list order, then unversioned names of listed models, then the rest by name', () => {
     assert.deepEqual(capabilityOrder(['Claude Haiku 5.5', 'Cursor', 'Claude Sonnet 5.5', 'Claude Opus', 'Claude Fable 5.2', 'Claude Opus 5.5', 'Claude Fable 5.1'], models), ['Claude Fable 5.2', 'Claude Opus 5.5', 'Claude Fable 5.1', 'Claude Sonnet 5.5', 'Claude Haiku 5.5', 'Claude Opus', 'Cursor'])
   })
+  it('reads a version ending in .0 and the same version without it as one model', () => {
+    for (const [listed, named] of [['Claude Opus 5.0', 'Claude Opus 5'], ['Claude Opus 5', 'Claude Opus 5.0']]) {
+      assert.deepEqual(capabilityOrder(['Cursor', 'Claude Sonnet 5.5', named], ['Claude Fable 5.2', listed, 'Claude Sonnet 5.5']), [named, 'Claude Sonnet 5.5', 'Cursor'])
+    }
+  })
+  it('keeps a version the list does not have unlisted, after every listed model', () => {
+    // No Sonnet 5.0 and no Opus 50 is listed: 5 is not 5.5, and 5.0 is not 50 or 5.0.1.
+    const list = ['Claude Opus 5.0', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']
+    for (const unlisted of ['Claude Sonnet 5', 'Claude Opus 50', 'Claude Opus 5.0.1', 'Claude Opus 5.10']) assert.deepEqual(capabilityOrder([unlisted, 'Claude Haiku 5.5'], list), ['Claude Haiku 5.5', unlisted], unlisted)
+  })
   it('leaves the order alone without a list', () => {
     assert.deepEqual(capabilityOrder(['b', 'a'], null), ['b', 'a'])
   })
