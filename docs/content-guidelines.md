@@ -29,9 +29,9 @@ On heuristics.4thcltr.com the method and limits lines say "I", because Michael b
 
 The owner said "My own voice please", then "Always". Anything published as Michael is in his voice from the first draft: his sites, case studies, posts and bios.
 
-- **LinkedIn and social posts** are built from the sentences he typed, in his order, with spelling fixed. His phrases stay, worn ones included. No explaining line is added. Any line that isn't his is marked in the draft he reads.
-- **His sentence wins in a post** over sentence length, "I" openers and banned phrases. Facts and naming limits still hold.
-- **A case study** takes his manner, never his verbatim lines. He reads it in chat before it ships.
+- **LinkedIn and social posts** are built from the sentences he typed, in his order, with spelling fixed. His phrases stay, worn ones included. No explaining line is added. Any line that isn't his is marked in the draft he reads. The text to post carries no marks.
+- **His sentence wins in a post** over sentence length, "I" openers, banned phrases and other `check-voice` findings. Facts and the rules on naming clients and products still hold.
+- **A case study** takes his manner, never his verbatim lines. The approved 4thcltr.com and gorfed.net copy is the model. He reads the whole text in chat before it ships.
 
 ## Voice
 
@@ -112,6 +112,8 @@ Added 17 November 2026. The copy was short and plain but it still read young. Th
 One "I built" on a page is a claim he can make. The fault is a run of them.
 
 ### Where a habit loses to the guideline
+
+A sentence he typed for a post is exempt (see In his own voice).
 
 - **Numbers from 10 up.** He writes "fifty clients". The guideline wins: "50 clients". His "nine months" stands.
 - **Dates.** He writes "February 7th". The guideline wins: "7 February", with the year after it.
@@ -195,6 +197,7 @@ Lines 1 to 8 as they read on 30 October 2026, rewritten under the 6 November bas
 ## Where the guideline applies
 
 - Site copy, locale files, metadata, structured data, feeds and social cards.
+- LinkedIn and social posts, case studies and bios published as Michael.
 - Every published analysis: the summary, each finding's observation, implication and recommendation, the method line, captions.
 - Drafts written by a model. The rules and the Who speaks row go in the brief; the lint catches what the brief missed; a person reads the result before it ships.
 - Pull request bodies and release notes that become public.
