@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { THRESHOLDS, LIMIT_KEYS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers, opsPush, ntfyErrorText, readDiskFreeGb, recordFailure } from '../capacity.mjs'
+import { THRESHOLDS, LIMIT_KEYS, errorRecord, limits, classify, parseTmutil, parseTopIdle, parseHerdrWorking, addWorking, detectBackup, parseVmStat, countWorking, run, message, afterRun, loadHelpers, opsPush, ntfyErrorText, readDiskFreeGb, recordFailure, readRecord } from '../capacity.mjs'
 
 const base = { cores: 10, freeGb: 8, diskFreeGb: 100, working: 2, load1: 3 }
 
@@ -621,24 +621,91 @@ test('disk page: goes out before the write, so a disk too full for capacity.json
   await assert.rejects(run(h.deps), /no space left/)
   assert.ok(h.pushes.some((l) => l.startsWith('disk low: 0.1 GB free')), h.pushes.join(' | '))
 })
-test('a failed run that cannot write its record removes a headroom file, and only that', () => {
-  // A directory where the temporary file goes makes the write fail, as a full disk does.
-  const mk = (prev, blocked) => {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-fail-'))
-    const f = path.join(d, 'capacity.json')
-    if (prev !== null) fs.writeFileSync(f, prev)
-    if (blocked) fs.mkdirSync(f + '.tmp')
+// Row 1.732: old file x the write works or fails. The failing write leaves half a `.tmp`, as a full disk does.
+const oldRecords = {
+  headroom: JSON.stringify({ state: 'headroom', freeSlots: 6, lastPushedState: 'headroom' }),
+  hold: JSON.stringify({ state: 'hold', lastPushedState: 'hold', diskLowPushed: true }),
+  steady: JSON.stringify({ state: 'steady', lastPushedState: 'steady', diskLowPushed: true }),
+  unknown: JSON.stringify({ state: 'unknown', lastPushedState: 'hold', diskLowPushed: true }),
+  missing: null,
+  unreadable: '{"state":"hold",',
+}
+const fullDisk = (t) => {
+  const write = fs.writeFileSync
+  t.mock.method(fs, 'writeFileSync', (f, data) => { write(f, String(data).slice(0, 20)); throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }) })
+}
+const seeded = (prev) => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cap-fail-')), 'capacity.json')
+  if (prev !== null) fs.writeFileSync(f, prev)
+  return f
+}
+const textOf = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null)
+
+for (const [name, prev] of Object.entries(oldRecords)) {
+  test(`failed run, write fails, old file ${name}: no old reading is left`, (t) => {
+    const f = seeded(prev)
+    fullDisk(t)
     recordFailure(f, new Error('no space left on device'), 0)
-    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null
-  }
-  const room = JSON.stringify({ state: 'headroom', freeSlots: 6 })
-  const held = JSON.stringify({ state: 'hold', diskLowPushed: true })
-  assert.equal(mk(room, true), null)
-  assert.equal(mk(held, true), held) // it stops starts already, and it holds the memo
-  assert.equal(mk(null, true), null)
-  assert.equal(JSON.parse(mk(room, false)).state, 'unknown')
-  assert.equal(JSON.parse(mk(held, false)).diskLowPushed, true)
+    assert.equal(textOf(f), name === 'unknown' ? prev : null)
+    assert.equal(textOf(f + '.kept'), ['headroom', 'hold', 'steady'].includes(name) ? prev : null)
+    assert.deepEqual(readRecord(f), prev === null || name === 'unreadable' ? null : JSON.parse(prev))
+  })
+  test(`failed run, write works, old file ${name}: an unknown record with the memos`, () => {
+    const f = seeded(prev)
+    recordFailure(f, new Error('boom'), 0)
+    const out = JSON.parse(textOf(f))
+    assert.equal(out.state, 'unknown')
+    assert.equal(out.diskLowPushed, ['hold', 'steady', 'unknown'].includes(name) ? true : undefined)
+  })
+}
+
+test('failed runs on a full disk, one after another: the set-aside record keeps its memos until a write works', (t) => {
+  const f = seeded(oldRecords.hold)
+  fullDisk(t)
+  recordFailure(f, new Error('x'), 0)
+  recordFailure(f, new Error('x'), 0)
+  assert.equal(textOf(f), null)
+  assert.equal(textOf(f + '.kept'), oldRecords.hold)
+  t.mock.restoreAll()
+  recordFailure(f, new Error('x'), 0)
+  assert.equal(JSON.parse(textOf(f)).diskLowPushed, true)
+  assert.equal(textOf(f + '.kept'), null)
 })
+
+test('an unreadable file over a set-aside record is removed and the set-aside one stays', (t) => {
+  const f = seeded(oldRecords.unreadable)
+  fs.writeFileSync(f + '.kept', oldRecords.hold)
+  fullDisk(t)
+  recordFailure(f, new Error('x'), 0)
+  assert.equal(textOf(f), null)
+  assert.equal(textOf(f + '.kept'), oldRecords.hold)
+})
+
+test('a rename that fails still removes the old reading', (t) => {
+  const f = seeded(oldRecords.steady)
+  fullDisk(t)
+  t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }) })
+  recordFailure(f, new Error('x'), 0)
+  assert.equal(textOf(f), null)
+  assert.equal(textOf(f + '.kept'), null)
+})
+
+test('production wiring: the run after a set-aside record still sends disk back, once, and drops the leftover', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-kept-'))
+  const f = path.join(home, '.desk', 'capacity.json')
+  fs.mkdirSync(path.dirname(f))
+  fs.writeFileSync(f, oldRecords.hold)
+  fullDisk(t)
+  recordFailure(f, new Error('x'), 0)
+  t.mock.restoreAll()
+  const wired = productionDeps({ home, pushOps: async () => {}, now: 0 })
+  const h = harness(null, base)
+  await run({ ...h.deps, readPrevious: wired.readPrevious, writeJson: wired.writeJson })
+  assert.deepEqual(h.pushes.filter((l) => l.startsWith('disk')), ['disk back: 100.0 GB free'])
+  assert.equal(JSON.parse(textOf(f)).diskLowPushed, false)
+  assert.equal(textOf(f + '.kept'), null)
+})
+
 test('disk: a raised usage target with no reading does not hide the disk reason', async () => {
   const at = Date.parse('2026-11-20T15:00:00Z')
   const target = () => ({ text: JSON.stringify({ holdUsagePct: 97, until: '2026-11-21T00:00:00Z' }), mtimeMs: at - 60_000 })

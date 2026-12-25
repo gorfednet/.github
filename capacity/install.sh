@@ -12,7 +12,7 @@ DOMAIN="gui/$(id -u)"
 [[ "$(uname -s)" == "Darwin" ]] || { echo "install.sh: macOS only." >&2; exit 1; }
 if [[ "${1:-}" == "--uninstall" ]]; then
   launchctl bootout "${DOMAIN}/${LABEL}" 2>/dev/null || true
-  rm -f "${PLIST}" "${HOME_DIR}/capacity.json"
+  rm -f "${PLIST}" "${HOME_DIR}/capacity.json" "${HOME_DIR}/capacity.json.kept"
   echo "Removed ${LABEL} and capacity.json."; exit 0
 fi
 [[ $# -eq 0 ]] || { echo "usage: install.sh [--uninstall]" >&2; exit 2; }

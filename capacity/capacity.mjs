@@ -309,21 +309,43 @@ export function errorRecord(lastPushedState, err, now, prev = null) {
   return { state: 'unknown', freeSlots: 0, limits: { ...limits(), holdUsagePctSource: FAILED_RUN, holdUsagePctUntil: null }, lastPushedState, error: String(err.message).slice(0, 200), ...usage, ...pool, at: new Date(now).toISOString() }
 }
 
+/** Where an old record goes when the new one can't be written: nothing but `readRecord` reads it (row 1.732). */
+const keptFile = (file) => file + '.kept'
+
+/** The last run's record, for its memos: the file, or the one set aside when a write failed. Null when neither reads. */
+export function readRecord(file) {
+  for (const f of [file, keptFile(file)]) {
+    try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { /* try the next */ }
+  }
+  return null
+}
+
+/** Write through a temporary file and a rename: a reader mid-write (context-cap.py, row 1.355) must never see half a file. */
+export function writeRecord(file, record) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file + '.tmp', JSON.stringify(record, null, 2) + '\n')
+  fs.renameSync(file + '.tmp', file)
+  // The new record carries the memos from here. A leftover that won't go is harmless: it is read only when `file` can't be.
+  try { fs.rmSync(keptFile(file), { force: true }) } catch { /* left behind */ }
+}
+
 /**
- * What a failed run leaves at `file`: the `unknown` record. When that can't be written either (a full disk, row 1.660), a file that still says
- * `headroom` is removed, because every reader takes a missing file as unknown and would trust the old one for 30 minutes. Any other old
- * file already stops starts, so it stays, with what it remembers.
+ * What a failed run leaves at `file`: the `unknown` record. When that can't be written either (a full disk, rows 1.660 and 1.732), only an
+ * old `unknown` record stays. Any other one still holds counts a reader would take for 30 minutes, so it is renamed aside (a rename needs
+ * no room for data) and `readRecord` keeps its memos. A file that doesn't read, or won't rename, is removed.
  */
 export function recordFailure(file, err, now) {
-  let prev = null // keep what the owner was last told, so recovery does not repeat it, and the last good usage reading
-  try { prev = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { /* none */ }
+  const prev = readRecord(file) // keep what the owner was last told, so recovery does not repeat it, and the last good usage reading
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    // tmp and rename, as the main path does: a reader mid-write (context-cap.py, row 1.355) must never see half a file.
-    fs.writeFileSync(file + '.tmp', JSON.stringify(errorRecord(prev?.lastPushedState ?? null, err, now, prev), null, 2) + '\n')
-    fs.renameSync(file + '.tmp', file)
+    writeRecord(file, errorRecord(prev?.lastPushedState ?? null, err, now, prev))
   } catch {
-    if (prev?.state === 'headroom') fs.rmSync(file, { force: true })
+    let old
+    try { old = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { /* missing or unreadable: nothing worth keeping */ }
+    if (old?.state === 'unknown') return
+    if (old) {
+      try { fs.renameSync(file, keptFile(file)); return } catch { /* remove it instead */ }
+    }
+    fs.rmSync(file, { force: true })
   }
 }
 
@@ -526,8 +548,8 @@ export function productionDeps({ home, pushOps, helpers = null, now = Date.now()
       if (!cmd) return null
       try { const t = execFileSync('/bin/sh', ['-c', cmd], { timeout: 20000 }).toString().trim(); const n = Number(t); return t !== '' && Number.isFinite(n) ? n : null } catch { return null }
     },
-    readPrevious: () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } },
-    writeJson: (o) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(o, null, 2) + '\n'); fs.renameSync(file + '.tmp', file) },
+    readPrevious: () => readRecord(file),
+    writeJson: (o) => writeRecord(file, o),
     push: (text) => pushOps(text),
     // Pool lines and the low-disk page go on both paths: with the box's ntfy down, "pool down" is exactly the message that must still arrive.
     poolPush: makePush({ helpers, home, pushOps }),
