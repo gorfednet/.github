@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-25T20:31:41.632Z",
-  "renderedAt": "2026-12-25T20:31:41.632Z",
+  "generatedAt": "2026-12-25T22:31:37.315Z",
+  "renderedAt": "2026-12-25T22:31:37.315Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 2,
@@ -41,7 +41,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 1,
@@ -177,7 +177,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 11,
       "idlePrCount": 0,
@@ -198,7 +198,7 @@
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
-          "ageDays": 5,
+          "ageDays": 6,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -210,7 +210,7 @@
         {
           "number": 434,
           "title": ".github: D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
-          "ageDays": 5,
+          "ageDays": 6,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -222,7 +222,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 18,
+          "ageDays": 19,
           "labels": [
             "hold"
           ],
@@ -628,11 +628,11 @@
       "idlePrs": [
         {
           "number": 436,
-          "idleDays": 5
+          "idleDays": 6
         },
         {
           "number": 434,
-          "idleDays": 5
+          "idleDays": 6
         },
         {
           "number": 382,
@@ -641,11 +641,11 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "b8ef0e041394ebc7db1759af0b964711a6f07e9b",
+      "mainSha": "ed67325e3b396200e02a2ab2c2077d44c23ef24a",
       "incidents7d": 10,
       "dependabotRed": 0,
       "updaterFailed": 1,
-      "kitVersion": "0.100.0",
+      "kitVersion": "0.101.0",
       "kitPin": {
         "ref": "main"
       },
@@ -662,7 +662,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 18,
+      "openPrCount": 19,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 15,
@@ -846,7 +846,7 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "6c0bfcae0bcb520d96f0888ec8deb0ba0796adbf",
+      "mainSha": "f9f1c19b154e7acdb73869533edaac41a969241e",
       "incidents7d": 0,
       "dependabotRed": 0,
       "updaterFailed": 0,
@@ -949,7 +949,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
       "idlePrCount": 4,
@@ -958,8 +958,8 @@
       "updaterFailed": 0,
       "kitVersion": null,
       "kitPin": {
-        "ref": "kit-v0.92.1",
-        "version": "0.92.1"
+        "ref": "kit-v0.100.0",
+        "version": "0.100.0"
       },
       "alertsOverdue": 0
     }
@@ -1127,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-25T20:31:41.632Z",
+    "measuredAt": "2026-12-25T22:31:37.315Z",
     "counts": {
       "pr": {
-        "total": 36,
-        "orphans": 10
+        "total": 42,
+        "orphans": 13
       },
       "session": null,
       "worktree": null,
@@ -1159,7 +1159,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 8,
+    "hiddenPrivate": 11,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1174,7 +1174,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-25T20:32:20.205Z",
+    "measuredAt": "2026-12-25T22:32:08.312Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
