@@ -18,6 +18,7 @@ import {
   reduceCompare,
   renderCounts,
   summarise,
+  takenOut,
 } from '../scripts/red-heads.mjs'
 
 const stamp = (lines) => lines.map((l) => `2026-12-24T01:02:03.0000000Z ${l}`).join('\n')
@@ -55,7 +56,7 @@ test('node:test: the failing tests block names the file, with the runner path cu
     ' ✖ host scripts are executable (5.8ms)',
     ' ✖ failing tests:',
     '',
-    'test at file:///opt/actions-runner/_work/ops/ops/test/web.test.mjs:1137:1',
+    'test at file:///opt/actions-runner/_work/r/r/test/web.test.mjs:1137:1',
     '✖ host scripts are executable (5.80475ms)',
   ])
   assert.deepEqual(failingTests(log), ['test/web.test.mjs: host scripts are executable'])
@@ -72,6 +73,31 @@ test('TAP: the failed leaf is named and its suite is not; a passing line and ech
     '\x1b[36;1mnot ok 9 - only the script being echoed\x1b[0m',
   ])
   assert.deepEqual(failingTests(log), ['a lone top-level test', 'what tier 2 is evidenced by'])
+})
+
+test('TAP: what a failure detail quotes is not a test, and hides none', () => {
+  const log = stamp([
+    '    not ok 1 - prints like a report',
+    '      ---',
+    "        not ok 1 - failureType: 'hookFailed'",
+    '      ...',
+    "        not ok 1 - failureType: 'hookFailed'",
+    'not ok 2 - the suite',
+    '  ---',
+    '  ...',
+    'not ok 3 - expected to fail # TODO later',
+  ])
+  assert.deepEqual(failingTests(log), ['prints like a report'])
+})
+
+test('a test file the pull request added and took out is a break, one it only stopped changing is not', () => {
+  const at = (files, added = []) => ({ files, added })
+  const red = at({ 'pkg/test/zz.test.js': '1', 'test/old.test.js': '1' }, ['pkg/test/zz.test.js'])
+  assert.equal(takenOut('pkg/test/zz.test.js: proof', red, at({})), true)
+  assert.equal(takenOut('test/zz.test.js > a', red, at({})), true)
+  assert.equal(takenOut('test/old.test.js: kept', red, at({})), false)
+  assert.equal(takenOut('pkg/test/zz.test.js: proof', red, red), false)
+  assert.equal(takenOut('a test with no file', red, at({})), false)
 })
 
 test('pytest: FAILED with a node id is a test, a bare FAILED line is not', () => {
@@ -107,11 +133,18 @@ test('fix kind: unknown for CI config alone and for a cut file list, not for CI 
   assert.deepEqual(fixKind(diff({}), diff({ '.github/workflows/ci.yml': '1', 'src/a.ts': '1' })), { kind: 'product' })
 })
 
+test('fix kind: documents or runner config alone are unknown, beside product code they are not', () => {
+  for (const p of ['README.md', 'docs/handoff/a.md', 'playwright.config.ts', 'vitest.config.mjs']) {
+    assert.equal(fixKind(diff({}), diff({ [p]: '1' })).kind, 'unknown', p)
+    assert.equal(fixKind(diff({}), diff({ [p]: '1', 'src/a.ts': '1' })).kind, 'product', p)
+  }
+})
+
 test('test paths', () => {
   for (const p of ['e2e/a.ts', 'src/__tests__/a.ts', 'src/a.spec.ts', 'tests/x.py', 'scripts/test-deploy.sh', 'a/conftest.py']) {
     assert.equal(pathKind(p), 'test', p)
   }
-  for (const p of ['src/latest/a.ts', 'scripts/contest.mjs', 'src/spec.ts', 'docs/testing.md']) assert.equal(pathKind(p), 'product', p)
+  for (const p of ['src/latest/a.ts', 'scripts/contest.mjs', 'src/spec.ts', 'src/config.ts']) assert.equal(pathKind(p), 'product', p)
 })
 
 test('a compare keeps changed lines, so a hunk that only moved is the same change', () => {
@@ -220,7 +253,75 @@ test('a gone log, a job naming no test, a reviewer and a run with no pull reques
   })
   const out = collect(api)
   assert.deepEqual([out.rows.length, out.unreadable, out.unnamed, out.reviewJobs, out.noPull], [0, 1, { build: 1 }, 1, 1])
-  assert.match(renderCounts(summarise([out])), /1 unreadable, 1 failed jobs naming no test, 1 reviewer jobs, 1 red runs/)
+  assert.match(renderCounts(summarise([out])), /1 unreadable, 1 failed jobs naming no test, 1 reviewer jobs, 0 cancelled jobs, 1 red runs/)
+})
+
+test('a cancelled run is opened: its failed job is read and its cancelled one counted', () => {
+  const { api } = github({
+    runs: [run(1, { conclusion: 'cancelled' })],
+    jobs: { 1: [job(11, 'failure'), job(12, 'cancelled', { name: 'e2e' })] },
+    logs: { 11: failLog },
+  })
+  const out = collect(api)
+  assert.deepEqual([out.rows.length, out.cancelledJobs], [1, 1])
+})
+
+test('a head where the same test still failed in another job is not its green head', () => {
+  const { api } = github({
+    runs: [run(1, { conclusion: 'failure' }), run(2, { head_sha: 'moved', conclusion: 'failure' }), run(3, { head_sha: 'green' })],
+    jobs: {
+      1: [job(11, 'failure')],
+      2: [job(21, 'success'), job(22, 'failure', { name: 'other shard' })],
+      3: [job(31, 'success')],
+    },
+    logs: { 11: failLog, 22: failLog },
+    diffs: { red: compare('a'), moved: compare('a'), green: compare('b') },
+  })
+  assert.equal(collect(api).rows.find((r) => r.head === 'red').kind, 'product')
+})
+
+test('a later run whose jobs cannot be read makes the line unknown, not green further on', () => {
+  const world = github({
+    runs: [run(1, { conclusion: 'failure' }), run(2, { head_sha: 'next' }), run(3, { head_sha: 'green' })],
+    jobs: { 1: [job(11, 'failure')], 3: [job(31, 'success')] },
+    logs: { 11: failLog },
+  })
+  const api = (path) => (path.includes('runs/2/jobs') ? { status: 500, message: 'down' } : world.api(path))
+  assert.deepEqual(collect(api).rows.map((r) => r.why), ['a later run could not be read'])
+})
+
+test('an outage on a log is asked again, a gone log is not; an empty page short of the total is not kept', () => {
+  const cache = {}
+  const world = github({ runs: [run(1, { conclusion: 'failure' })], jobs: { 1: [job(11, 'failure')] } })
+  const down = (path) => (path.endsWith('/logs') ? { status: 502, message: 'bad gateway' } : world.api(path))
+  assert.equal(collect(down, cache).unreadable, 1)
+  assert.equal(Object.keys(cache).some((k) => k.startsWith('log ')), false)
+  collect(world.api, cache)
+  assert.equal(Object.keys(cache).some((k) => k.startsWith('log ')), true)
+  const short = {}
+  const cut = (path) => (path.includes('/jobs?') ? { value: { total_count: 2, jobs: path.endsWith('page=1') ? [job(11, 'failure')] : [] } } : world.api(path))
+  assert.equal(collect(cut, short).unreadable, 1)
+  assert.deepEqual(short, {})
+})
+
+test('a compare of 300 files is cut, so its line is unknown', () => {
+  const files = Array.from({ length: 300 }, (_, i) => ({ filename: `src/${i}.ts`, status: 'modified' }))
+  assert.equal(reduceCompare({ files }).truncated, true)
+  assert.equal(reduceCompare({ files: files.slice(1) }).truncated, false)
+})
+
+test('main exits 4 when the quota stops it, and writes no report', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'red-heads-'))
+  try {
+    const api = () => {
+      throw new Stop(4, 'low')
+    }
+    const args = ['--repo', 'o/r', '--out', dir, '--cache', join(dir, 'cache.json')]
+    assert.equal(main(args, { api, now, log: () => {}, error: () => {} }), 4)
+    assert.equal(existsSync(join(dir, 'report.md')), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('a branch reused by two pull requests goes to the one open at the time', () => {

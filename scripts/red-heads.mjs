@@ -19,11 +19,12 @@
  *   unknown     anything else, with the reason: never dropped
  *
  * "Test" is a path under test/, tests/, e2e/, __tests__/, __snapshots__/ or fixtures/, or a name such as
- * x.test.ts, x.spec.ts, test_x.py, test-x.sh or x.snap. Lockfiles and generated records are left out, and
- * so are workflow files: a head that changed only those is unknown.
+ * x.test.ts, x.spec.ts, test_x.py, test-x.sh or x.snap. Lockfiles and generated records, workflow files,
+ * documents and test-runner config are neither: a head that changed only those is unknown. So is one where
+ * the failing test's file was added by the pull request and then taken out (a deliberate break).
  *
  * A log GitHub no longer has is counted as unreadable. A failed job whose log names no test (a build, lint
- * or summary job) is counted by job name. Reviewer jobs are not test runs and are only counted.
+ * or summary job) is counted by job name. Reviewer jobs and cancelled jobs are only counted.
  *
  * GitHub reads are cached by run, job and commit pair, so a finished run is read once. Exit 0 report
  * written, 1 a list it depends on could not be read (no report), 2 bad argument, 4 the quota is too low
@@ -43,8 +44,12 @@ const DAY = 86400000
 export const QUOTA_FLOOR = 1500
 export const KINDS = ['product', 'test', 'both', 'rerun only', 'unknown']
 /** Part of a log's cache key: raise it when `failingTests` changes, so the logs are read again. */
-const PARSER = 1
+const PARSER = 2
+/** Likewise for `reduceCompare`. */
+const COMPARE = 2
 const RED = ['failure', 'timed_out']
+/** A run superseded by a push may hold a job that had already failed. */
+const OPENED = [...RED, 'cancelled']
 const REVIEW_JOB = /(^|\/ )review$|claude[- ]?review/i
 /** Repositories with tests that fleet.json does not list. */
 const EXTRA_REPOS = ['gorfednet/ops']
@@ -53,8 +58,7 @@ const EXTRA_REPOS = ['gorfednet/ops']
 
 const clean = (name) =>
   name
-    .replace(/^.*\/_work\/[^/]+\/[^/]+\//, '')
-    .replace(/^.*\/home\/runner\/work\/[^/]+\/[^/]+\//, '')
+    .replace(/^(?:file:\/\/)?\/[^\s:]*?\/(?:_work|home\/runner\/work)\/[^/]+\/[^/]+\//, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 300)
@@ -65,7 +69,7 @@ const DURATION = /\s+\(\d+(\.\d+)?m?s\)$/
 export function logLines(text) {
   return text
     .split('\n')
-    .map((line) => line.replace(/^﻿?\d{4}-\d\d-\d\dT[\d:.]+Z /, ''))
+    .map((line) => line.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /, ''))
     .filter((line) => !line.startsWith('\x1b[36;1m'))
     .map((line) => line.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r$/, ''))
 }
@@ -73,7 +77,7 @@ export function logLines(text) {
 /** Playwright's closing "N failed" lists, or the numbered headers when a job was cut before its summary. */
 function playwright(lines) {
   const title = (line) => {
-    const m = /^\s*(?:\d+\) )?\[[^\]]+\] › (.+?):\d+:\d+ › (.+?)[\s─]*$/.exec(line)
+    const m = /^\s*(?:\d+\) )?(?:\[[^\]]+\] › )?([^\s›]+\.[cm]?[jt]sx?):\d+:\d+ › (.+?)[\s─]*$/.exec(line)
     return m ? `${m[1]} › ${m[2]}` : null
   }
   const listed = []
@@ -86,13 +90,13 @@ function playwright(lines) {
   }
   // With a summary, a numbered header that is not under "failed" is a flaky test that passed on retry.
   if (summaries > 0) return listed
-  return lines.filter((l) => /^\s+\d+\) \[/.test(l)).map(title).filter(Boolean)
+  return lines.filter((l) => /^\s+\d+\) /.test(l)).map(title).filter(Boolean)
 }
 
 function vitest(lines) {
   const found = []
   for (const line of lines) {
-    const m = /^\s*FAIL\s+(?:[\w-]+\s+)?([^\s>]+\.[cm]?[jt]sx?)( > .+?)?(?: \[ .* \])?\s*$/.exec(line)
+    const m = /^\s*FAIL\s+(?:\|[\w-]+\|\s+|[\w-]+\s+)?([^\s>]+\.[cm]?[jt]sx?)( > .+?)?(?: \[ .* \])?(?: \(\d+(?:\.\d+)? ?m?s\))?\s*$/.exec(line)
     if (m) found.push(`${m[1]}${m[2] ?? ''}`)
   }
   return found
@@ -109,19 +113,35 @@ function nodeSpec(lines) {
   return found
 }
 
-/** TAP `not ok` lines, leaves only: a suite's own line follows its children at a shallower indent. */
+/**
+ * TAP `not ok` lines, leaves only: a suite's own line follows its children at a shallower indent. A failure's
+ * `---` detail block is skipped, since it quotes whatever the test printed. Where the report gives failures such
+ * a block, a `not ok` line without one is a printed or repeated line, not a result.
+ */
 function tap(lines) {
+  const results = []
+  let end = null
+  for (let i = 0; i < lines.length; i++) {
+    if (end !== null) {
+      if (lines[i] === end) end = null
+      continue
+    }
+    const m = /^(\s*)(not ok|ok) \d+ - (.+?)( # (?:SKIP|TODO)\b.*)?$/i.exec(lines[i])
+    if (!m) continue
+    const opens = /^(\s*)---$/.exec(lines[i + 1] ?? '')
+    if (opens) end = `${opens[1]}...`
+    results.push({ depth: m[1].length, failed: m[2] === 'not ok' && !m[4], name: m[3], detail: Boolean(opens) })
+  }
+  const detailed = results.some((r) => r.failed && r.detail)
   const found = []
   let childIndents = []
-  for (const line of lines) {
-    const m = /^(\s*)(not ok|ok) \d+ - (.+?)(?: # (?:SKIP|TODO).*)?$/.exec(line)
-    if (!m) continue
-    const depth = m[1].length
-    const hasFailedChild = childIndents.some((d) => d > depth)
-    childIndents = childIndents.filter((d) => d <= depth)
-    if (m[2] !== 'not ok') continue
-    childIndents.push(depth)
-    if (!hasFailedChild) found.push(m[3])
+  for (const r of results) {
+    if (r.failed && detailed && !r.detail) continue
+    const hasFailedChild = childIndents.some((d) => d > r.depth)
+    childIndents = childIndents.filter((d) => d <= r.depth)
+    if (!r.failed) continue
+    childIndents.push(r.depth)
+    if (!hasFailedChild) found.push(r.name)
   }
   return found
 }
@@ -139,13 +159,17 @@ export function failingTests(text) {
 
 const GENERATED = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|ai-use\.json|poetry\.lock|uv\.lock)$/
 const CI_CONFIG = /^\.github\/workflows\//
+const DOCS = /\.mdx?$|^docs\//
+const RUNNER_CONFIG = /(^|\/)(playwright|vitest|jest)\.[^/]*config[^/]*$/
 const TEST_PATH =
   /(^|\/)(test|tests|e2e|__tests__|__snapshots__|fixtures)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]*\.py$|_test\.(py|go|sh)$|(^|\/)test-[^/]*\.sh$|(^|\/)conftest\.py$|\.snap$/
 
 export function pathKind(path) {
   if (GENERATED.test(path)) return 'generated'
   if (CI_CONFIG.test(path)) return 'ci'
-  return TEST_PATH.test(path) ? 'test' : 'product'
+  if (TEST_PATH.test(path)) return 'test'
+  if (DOCS.test(path)) return 'docs'
+  return RUNNER_CONFIG.test(path) ? 'config' : 'product'
 }
 
 /**
@@ -163,7 +187,14 @@ export function fixKind(red, green) {
   if (kinds.has('product') && kinds.has('test')) return { kind: 'both' }
   if (kinds.has('product')) return { kind: 'product' }
   if (kinds.has('test')) return { kind: 'test' }
-  return { kind: 'unknown', why: 'only CI config or generated files changed' }
+  return { kind: 'unknown', why: 'only docs, config or generated files changed' }
+}
+
+/** Whether a failing test's file was added by the pull request at the red head and is gone at the green one. */
+export function takenOut(test, red, green) {
+  const file = /^(\S+?\.\w+)(?=: | › | > |::)/.exec(test)?.[1]
+  if (!file) return false
+  return (red.added ?? []).some((p) => (p === file || p.endsWith(`/${file}`)) && !(p in green.files))
 }
 
 /** A compare answer reduced to what `fixKind` needs: the added and removed lines, so a moved hunk is no change. */
@@ -174,7 +205,8 @@ export function reduceCompare(value) {
     const what = lines ? lines.join('\n') : (f.sha ?? '')
     files[f.filename] = createHash('sha1').update(`${f.status === 'removed' ? 'removed' : 'kept'}\n${what}`).digest('hex')
   }
-  return { mergeBase: value.merge_base_commit?.sha ?? null, files, truncated: (value.files?.length ?? 0) >= 300 }
+  const added = (value.files ?? []).filter((f) => f.status === 'added').map((f) => f.filename)
+  return { mergeBase: value.merge_base_commit?.sha ?? null, files, added, truncated: (value.files?.length ?? 0) >= 300 }
 }
 
 // ---------- reading GitHub ----------
@@ -198,7 +230,8 @@ export function listRuns(api, repo, from, to) {
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z')
   const path = (page) => `repos/${repo}/actions/runs?event=pull_request&per_page=100&created=${iso(from)}..${iso(to)}&page=${page}`
   const first = must(api, path(1))
-  if (first.total_count > 1000) {
+  // GitHub may report the cap itself as the count, so the cap is split too.
+  if (first.total_count >= 1000) {
     if (to - from <= 60000) throw new Stop(1, `more than 1000 runs in one minute in ${repo}`)
     const mid = from + Math.floor((to - from) / 2)
     return [...listRuns(api, repo, from, mid), ...listRuns(api, repo, mid + 1000, to)]
@@ -252,9 +285,9 @@ function cached(cache, key, now, read) {
 
 /** One repository's failing tests and counts. `api(path, { raw })` answers `{ value }` or `{ status, message }`. */
 export function collectRepo({ api, repo, since, now, cache }) {
-  const out = { rows: [], unreadable: 0, unnamed: {}, reviewJobs: 0, noPull: 0 }
+  const out = { rows: [], unreadable: 0, unnamed: {}, reviewJobs: 0, cancelledJobs: 0, noPull: 0 }
   const runs = listRuns(api, repo, since, now).filter((r) => r.status === 'completed')
-  const suspects = runs.filter((r) => RED.includes(r.conclusion) || r.run_attempt > 1)
+  const suspects = runs.filter((r) => OPENED.includes(r.conclusion) || r.run_attempt > 1)
   if (suspects.length === 0) return out
   const pulls = listPulls(api, repo, since)
 
@@ -265,7 +298,8 @@ export function collectRepo({ api, repo, since, now, cache }) {
         const result = api(`repos/${repo}/actions/runs/${run.id}/jobs?filter=all&per_page=100&page=${page}`)
         if (result.value === undefined) return { value: null, keep: false }
         jobs.push(...result.value.jobs.map((j) => ({ id: j.id, name: j.name, attempt: j.run_attempt, conclusion: j.conclusion })))
-        if (result.value.jobs.length === 0 || jobs.length >= result.value.total_count) return { value: jobs, keep: true }
+        if (jobs.length >= result.value.total_count) return { value: jobs, keep: true }
+        if (result.value.jobs.length === 0) return { value: null, keep: false }
       }
     })
 
@@ -282,9 +316,10 @@ export function collectRepo({ api, repo, since, now, cache }) {
   for (const run of suspects) {
     const jobs = jobsOf(run)
     if (jobs === null) {
-      if (RED.includes(run.conclusion)) out.unreadable++
+      out.unreadable++
       continue
     }
+    out.cancelledJobs += jobs.filter((j) => j.conclusion === 'cancelled' && !REVIEW_JOB.test(j.name)).length
     const failed = jobs.filter((j) => RED.includes(j.conclusion))
     if (failed.length === 0) continue
     const pull = pullOf(run, pulls)
@@ -309,7 +344,7 @@ export function collectRepo({ api, repo, since, now, cache }) {
   }
 
   /** The first head at or after the failure where the same job of the same workflow passed. */
-  const greenFor = (pull, { run, job }) => {
+  const greenFor = (pull, sha, { run, job }, test) => {
     const later = runs
       .filter(
         (r) =>
@@ -320,7 +355,12 @@ export function collectRepo({ api, repo, since, now, cache }) {
       .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id)
     for (const candidate of later) {
       if (candidate.conclusion === 'skipped') continue
-      const passed = (jobsOf(candidate) ?? []).some(
+      // Another shard may hold the test now: a head where it still failed is not green for it.
+      const still = candidate.head_sha !== sha && heads.get(`${pull.number} ${candidate.head_sha}`)?.failed.some((f) => f.tests.includes(test))
+      if (still) continue
+      const jobs = jobsOf(candidate)
+      if (jobs === null) return 'unread'
+      const passed = jobs.some(
         (j) => j.name === job.name && j.conclusion === 'success' && (candidate.id !== run.id || j.attempt > job.attempt),
       )
       if (passed) return candidate
@@ -329,14 +369,15 @@ export function collectRepo({ api, repo, since, now, cache }) {
   }
 
   const diffOf = (base, sha) =>
-    cached(cache, `cmp ${repo} ${base}...${sha}`, now, () => {
+    cached(cache, `cmp ${repo} ${base}...${sha} ${COMPARE}`, now, () => {
       const result = api(`repos/${repo}/compare/${base}...${sha}`)
       if (result.value === undefined) return { value: null, keep: result.status === 404 }
       return { value: reduceCompare(result.value), keep: true }
     })
 
-  const classify = ({ pull, sha, failed }, mine) => {
-    const greens = mine.map((f) => greenFor(pull, f))
+  const classify = ({ pull, sha }, mine, test) => {
+    const greens = mine.map((f) => greenFor(pull, sha, f, test))
+    if (greens.includes('unread')) return { kind: 'unknown', why: 'a later run could not be read' }
     if (greens.some((g) => g === null)) {
       return { kind: 'unknown', why: pull.state === 'open' ? 'no green head yet' : 'closed with no green head' }
     }
@@ -346,12 +387,13 @@ export function collectRepo({ api, repo, since, now, cache }) {
     const after = diffOf(pull.base.sha, green.head_sha)
     if (!before || !after) return { kind: 'unknown', why: 'a head could not be compared' }
     if (before.mergeBase === sha || after.mergeBase === green.head_sha) return { kind: 'unknown', why: 'base already holds the head' }
+    if (takenOut(test, before, after)) return { kind: 'unknown', why: 'the failing test file was added and taken out' }
     return fixKind(before, after)
   }
 
   for (const head of heads.values()) {
     for (const test of new Set(head.failed.flatMap((f) => f.tests))) {
-      const { kind, why } = classify(head, head.failed.filter((f) => f.tests.includes(test)))
+      const { kind, why } = classify(head, head.failed.filter((f) => f.tests.includes(test)), test)
       out.rows.push({ repo, pr: head.pull.number, head: head.sha.slice(0, 9), test, kind, ...(why ? { why } : {}) })
     }
   }
@@ -368,14 +410,22 @@ export function summarise(results) {
   const unnamed = {}
   for (const r of results) for (const [name, n] of Object.entries(r.unnamed)) unnamed[name] = (unnamed[name] ?? 0) + n
   const sum = (field) => results.reduce((s, r) => s + r[field], 0)
+  const perHead = new Map()
+  for (const r of rows) {
+    const key = `${r.repo}#${r.pr}@${r.head}`
+    perHead.set(key, (perHead.get(key) ?? new Set()).add(r.kind))
+  }
+  const headKinds = tally([...perHead.values()].map((s) => (s.size === 1 ? [...s][0] : 'mixed')))
   return {
     rows,
+    headKinds: Object.fromEntries([...KINDS, 'mixed'].map((k) => [k, headKinds.get(k) ?? 0])),
     kinds: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k).length])),
     reasons: Object.fromEntries(tally(rows.filter((r) => r.why).map((r) => r.why))),
-    redHeads: new Set(rows.map((r) => `${r.repo}#${r.pr}@${r.head}`)).size,
+    redHeads: perHead.size,
     unreadable: sum('unreadable'),
     unnamed,
     reviewJobs: sum('reviewJobs'),
+    cancelledJobs: sum('cancelledJobs'),
     noPull: sum('noPull'),
   }
 }
@@ -384,7 +434,8 @@ export function renderCounts(s) {
   const unnamed = Object.values(s.unnamed).reduce((a, b) => a + b, 0)
   return [
     `${s.rows.length} failing-test lines on ${s.redHeads} red heads: ${KINDS.map((k) => `${k} ${s.kinds[k]}`).join(', ')}`,
-    `not in the lines: ${s.unreadable} unreadable, ${unnamed} failed jobs naming no test, ${s.reviewJobs} reviewer jobs, ${s.noPull} red runs with no pull request`,
+    `by head: ${Object.entries(s.headKinds).map(([k, n]) => `${k} ${n}`).join(', ')}`,
+    `not in the lines: ${s.unreadable} unreadable, ${unnamed} failed jobs naming no test, ${s.reviewJobs} reviewer jobs, ${s.cancelledJobs} cancelled jobs, ${s.noPull} red runs with no pull request`,
   ].join('\n')
 }
 
@@ -435,7 +486,7 @@ export function ghApi(run = (args) => execFileSync('gh', args, { encoding: 'utf8
     } catch (cause) {
       const text = String(cause.stderr || cause.message).trim()
       if (/rate limit/i.test(text)) throw new Stop(4, text.split('\n')[0])
-      const code = text.match(/\(HTTP (\d{3})\)/)
+      const code = text.match(/\bHTTP (\d{3})\b/)
       return { status: code ? Number(code[1]) : null, message: text.split('\n')[0] }
     }
   }
