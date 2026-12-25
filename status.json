@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-25T12:33:33.747Z",
-  "renderedAt": "2026-12-25T12:33:33.747Z",
+  "generatedAt": "2026-12-25T14:31:47.080Z",
+  "renderedAt": "2026-12-25T14:31:47.080Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 5,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 1,
@@ -641,7 +641,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "573df8c8cdbe3f5456afe2e151643d5582adff8d",
+      "mainSha": "bd365baa65de3d5933b9a3235609686ad9e5013d",
       "incidents7d": 10,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -860,7 +860,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 26
+        "unreleasedDays": 27
       },
       "alertsUnread": "alerts-off"
     },
@@ -949,7 +949,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
       "idlePrCount": 3,
@@ -1057,7 +1057,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 14
+        "ageDays": 15
       },
       {
         "slug": null,
@@ -1097,7 +1097,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 31
+        "ageDays": 32
       },
       {
         "slug": null,
@@ -1105,7 +1105,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 31
+        "ageDays": 32
       },
       {
         "slug": null,
@@ -1113,7 +1113,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 3
+        "ageDays": 4
       },
       {
         "slug": null,
@@ -1121,17 +1121,17 @@
         "title": null,
         "label": "worker-health",
         "problem": null,
-        "ageDays": 46
+        "ageDays": 47
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-25T12:33:33.747Z",
+    "measuredAt": "2026-12-25T14:31:47.080Z",
     "counts": {
       "pr": {
-        "total": 41,
-        "orphans": 9
+        "total": 44,
+        "orphans": 10
       },
       "session": null,
       "worktree": null,
@@ -1159,7 +1159,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 7,
+    "hiddenPrivate": 8,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1174,7 +1174,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-25T12:34:14.156Z",
+    "measuredAt": "2026-12-25T14:32:25.047Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
