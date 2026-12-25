@@ -19,7 +19,7 @@ import { BUMP_REVIEW_ASKS, DEPENDABOT_LOGIN, bumpContentProblem, bumpIneligibleR
 import { CONFLICTED, DOCS_KEY, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, extraBase, ineligibleReason, notDocsReason, sizeBudgetBlock, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
 import { HOTFIX_LABEL, RELEASE_LABEL, planDeploy } from './deploy-plan.mjs'
-import { isTagRunOf, planVersionFileTag, tagDeployStatus } from './release.mjs'
+import { isTagRunOf, planVersionFileTag, readTagDeploy } from './release.mjs'
 import { Redactor, publicNames } from './redact.mjs'
 import { guardCommands, succeeded } from './runner.mjs'
 import { GATES_REPO, advanceGatesWorktree, ownInstallFreshness, toolWorktreeFor } from './gates-worktree.mjs'
@@ -532,7 +532,7 @@ async function findTagRun(ctx, repo, workflow, d) {
 /**
  * A tag the bot pushed is deployed by the repository's own workflow (`release.workflow`, plan row 1.109), which can
  * take hours. So the merge only records the tag, and each later pass reads its run here: the run id once it exists,
- * then how the finished run ended (lib/release.mjs `tagDeployStatus`). Until it ends nothing else merges in the
+ * then how the finished run ended (lib/release.mjs `readTagDeploy`). Until it ends nothing else merges in the
  * repository. The bot runs no rollback for this mode: the workflow's rollback job is the only one. Anything but
  * `deployed` blocks the repository. Returns true while the repository waits.
  */
@@ -548,13 +548,13 @@ async function watchTagDeploy(ctx, repo, rs) {
   // The flag is saved before the send, not after it: with ntfy unset or down the send reports false, and saving only on success would repeat the notice every pass.
   const longOut = !d.longNotified && ctx.clock.now() - new Date(d.pushedAt) >= TAG_RUN_LONG_MS
   const ran = longOut ? await runFinished(ctx, repo, workflow, d) : null
-  if (longOut && ran !== 'finished') {
+  const sayLongOut = async (what) => {
     d.longNotified = true
     ctx.state.save()
-    const what = ran === 'none' ? ' with no run started' : d.runId ? ` (run ${d.runId})` : ''
     ctx.say('warn', `${repo.slug}#${d.pr}: the deploy of ${d.tag} has been out over 4 hours${what}`)
     await notify(ctx, `${repo.name} #${d.pr}: the deploy of ${d.tag} has been out over 4 hours${what}; if it is stuck, ship-bot --unblock ${repo.name}`, true)
   }
+  if (longOut && ran !== 'finished') await sayLongOut(ran === 'none' ? ' with no run started' : d.runId ? ` (run ${d.runId})` : '')
   // The row changed under a running deploy: nothing says which workflow to read, so a person decides.
   if (!workflow) return waiting(`this row no longer names the workflow that deploys ${d.tag}`)
   checkQuota(ctx)
@@ -572,7 +572,19 @@ async function watchTagDeploy(ctx, repo, rs) {
     if (run?.status !== 'completed') {
       return waiting(`${workflow} run ${d.runId} is ${run?.status ?? 'unreadable'}`)
     }
-    status = tagDeployStatus(await ctx.github.listRunJobs(repo.slug, d.runId), repo.release)
+    // The notice above stayed silent for a run that reads completed. When that run turns out not settled, or cannot be
+    // read, this is a wait like any other, and one that never ends must still reach the owner (plan row 1.719).
+    const stillOut = async () => longOut && !d.longNotified && (await sayLongOut(` (run ${d.runId})`))
+    try {
+      status = await readTagDeploy(ctx.github, repo.slug, run, repo.release)
+    } catch (cause) {
+      await stillOut()
+      throw cause
+    }
+    if (status === 'not-settled') {
+      await stillOut()
+      return waiting(`${workflow} run ${d.runId} has not settled (it read completed, but a job has not ended or it was started again)`)
+    }
   }
   delete rs.tagDeploy
   const tag = `${repo.slug}#${d.pr}`

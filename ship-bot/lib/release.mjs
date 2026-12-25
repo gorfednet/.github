@@ -158,18 +158,40 @@ export function planVersionFileTag(release, versionText, tagNames, title) {
  * deploy ends with the rollback job `cancelled`, not `skipped` (plan row 1.690). That rollback never started, so the
  * smoke job is the answer. The proof is an empty `steps` list and a null `runner_id`, both: GitHub empties `steps` on a
  * run some months old whose jobs did run. Either one missing or unreadable counts as started.
+ *
+ * A job that is listed with no conclusion has not ended, so the run is `not-settled` and nobody may act on it yet: a
+ * re-run started after the run was read as completed (plan row 1.719). A job that is not listed reads as skipped.
  * @param {{name: string, conclusion: string|null, runner_id?: number|null, steps?: object[]}[]} jobs the run's latest attempt
- * @returns {'deployed'|'rolled-back'|'rollback-failed'|'failed-not-rolled-back'}
+ * @returns {'deployed'|'rolled-back'|'rollback-failed'|'failed-not-rolled-back'|'not-settled'}
  */
 export function tagDeployStatus(jobs, { smokeJob, rollbackJob }) {
   const find = (name) => jobs.find((j) => j.name === name)
-  const conclusion = (name) => find(name)?.conclusion ?? 'skipped'
+  const conclusion = (name) => {
+    const job = find(name)
+    if (!job) return 'skipped'
+    return typeof job.conclusion === 'string' && job.conclusion !== '' ? job.conclusion : null
+  }
   const rollback = conclusion(rollbackJob)
+  if (rollback === null) return 'not-settled'
   if (rollback === 'success') return 'rolled-back'
   const { steps, runner_id: runnerId } = find(rollbackJob) ?? {}
   const neverStarted = rollback === 'cancelled' && runnerId === null && Array.isArray(steps) && steps.length === 0
   if (rollback !== 'skipped' && !neverStarted) return 'rollback-failed'
-  return conclusion(smokeJob) === 'success' ? 'deployed' : 'failed-not-rolled-back'
+  const smoke = conclusion(smokeJob)
+  if (smoke === null) return 'not-settled'
+  return smoke === 'success' ? 'deployed' : 'failed-not-rolled-back'
+}
+
+/**
+ * `tagDeployStatus` for a run already read as completed. GitHub lists a job only once the jobs it needs have ended, so
+ * early in a re-run the rollback job is missing, not unfinished, and the job list alone cannot show the re-run. So the
+ * run is read again after its jobs: unless it is still completed on the same attempt, the answer is `not-settled`.
+ * @param {{id: number, run_attempt?: number}} run the run as read before its jobs
+ */
+export async function readTagDeploy(github, slug, run, release) {
+  const status = tagDeployStatus(await github.listRunJobs(slug, run.id), release)
+  const after = await github.getWorkflowRun(slug, run.id)
+  return after?.status === 'completed' && after.run_attempt === run.run_attempt ? status : 'not-settled'
 }
 
 /** Is this workflow run a push of the row's `release.workflow`? Its `path` reads `.github/workflows/<file>@<ref>` for a run on a tag or branch. */

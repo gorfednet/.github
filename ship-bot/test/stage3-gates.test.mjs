@@ -99,6 +99,20 @@ describe('--seed-deployed (gate 1: the first record on a tag-deploy row)', () =>
     await refused('a row that is not a tag-deploy row', { row: { release: undefined, pausedIfChanged: undefined, deploy: repoEntry().deploy, setup: repoEntry().setup } }, [SHA], /--record-deployed with --live-id/)
   })
 
+  it('refuses a run that has not settled: a job with no conclusion, or a re-run started while its jobs were read (plan row 1.719)', async () => {
+    const refused = async (h, label) => {
+      assert.equal(await main(['--seed-deployed', 'site', SHA], h.deps), 2, `${label}: ${h.text()}`)
+      assert.match(h.text(), /the milestone-release\.yml run for v0\.22\.0\.1 \(run 5\) has not settled[\s\S]*Nothing was changed/, label)
+      assert.equal(h.read()?.lastDeployedSha, undefined, label)
+    }
+    const smoke = (conclusion) => ({ name: 'post-deploy-smoke', conclusion })
+    await refused(harness({ jobs: [smoke('success'), { name: 'rollback', conclusion: null }] }), 'rollback')
+    await refused(harness({ jobs: [smoke(null), { name: 'rollback', conclusion: 'skipped' }] }), 'smoke')
+    const rerun = harness({ jobs: [smoke('success')] })
+    rerun.github.workflowRun = { id: 5, status: 'in_progress', run_attempt: 2 }
+    await refused(rerun, 're-run')
+  })
+
   it('takes no companion flag that would write state a second way', () => {
     assert.deepEqual(parseArgs(['--seed-deployed', 'site', SHA]).seedDeployed, { name: 'site', sha: SHA })
     for (const extra of [['--unblock', 'site'], ['--dry-run'], ['--deployed', 'x'], ['--plan-tag', 'site', '3']]) assert.throws(() => parseArgs(['--seed-deployed', 'site', SHA, ...extra]), /--seed-deployed writes the state file on its own/, extra.join(' '))

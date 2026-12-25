@@ -142,7 +142,13 @@ row merging and deploying are split (`deployOn`, default `"release"`;
     it ends.
   - A run still out 4 hours after the push sends one ntfy (once per tag
     deploy, even when the run cannot be read), naming `--unblock`.
-  - `deployed`: the smoke job passed. Anything but `deployed` blocks the
+  - A run that reads completed can be started again before the bot reads its
+    jobs. So the bot reads the run once more after them, and waits when the
+    run is no longer completed on the same attempt, or when the rollback or
+    smoke job it needs is listed with no conclusion. Nothing is recorded,
+    blocked or posted, and the 4-hour ntfy covers this wait too.
+    `--seed-deployed` refuses such a run.
+  - `deployed`: the smoke job passed. Any other ending blocks the
     repository until `ship-bot --unblock <name>`: `rolled-back` (the
     workflow's rollback job passed), `rollback-failed`, a run with no passing
     smoke and no rollback, and no run 15 minutes after the push. A rollback job

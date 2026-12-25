@@ -61,7 +61,7 @@ import { rotateLog } from './lib/logs.mjs'
 import { STATE_VERSION, StateStore, acquireLock, lockPath } from './lib/state.mjs'
 import { beginProbationPass, currentVersion, findBotHome, judgeHealth, recoverSwapping, settleProbation, versionRefusesConfig } from './lib/install.mjs'
 import { isMain } from './lib/isMain.mjs'
-import { isTagRunOf, tagDeployStatus, tagRulesetProblems } from './lib/release.mjs'
+import { isTagRunOf, readTagDeploy, tagRulesetProblems } from './lib/release.mjs'
 import { checkPatchedNames, formatPatchCheck, formatValidation, validateExpectedChecks } from './lib/validate.mjs'
 
 const USAGE =
@@ -1122,7 +1122,9 @@ async function tagDeployProof(github, repo, sha) {
   const finished = runs.filter((r) => r.status === 'completed')
   if (finished.length === 0) return { problem: `the ${workflow} run for ${runs[0].head_branch} has not finished` }
   for (const run of finished.sort((a, b) => b.id - a.id)) {
-    if (tagDeployStatus(await github.listRunJobs(repo.slug, run.id), repo.release) === 'deployed') return { tag: run.head_branch, runId: run.id }
+    const status = await readTagDeploy(github, repo.slug, run, repo.release)
+    if (status === 'deployed') return { tag: run.head_branch, runId: run.id }
+    if (status === 'not-settled') return { problem: `the ${workflow} run for ${run.head_branch} (run ${run.id}) has not settled: a job has not ended, or the run was started again; try again when it ends` }
   }
   return { problem: `${workflow} on ${finished[0].head_branch} (run ${finished[0].id}) did not end deployed: its ${repo.release.smokeJob} did not pass, or ${repo.release.rollbackJob} ran` }
 }
