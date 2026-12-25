@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-25T00:43:27.404Z",
-  "renderedAt": "2026-12-25T00:43:27.404Z",
+  "generatedAt": "2026-12-25T02:32:00.102Z",
+  "renderedAt": "2026-12-25T02:32:00.102Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -636,7 +636,7 @@
         },
         {
           "number": 382,
-          "idleDays": 17
+          "idleDays": 18
         }
       ],
       "duplicatePrs": [],
@@ -710,7 +710,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 65
+        "unreleasedDays": 66
       }
     },
     {
@@ -968,8 +968,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-24T02:32:07.865Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-25T02:32:00.102Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1127,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-25T00:43:27.404Z",
+    "measuredAt": "2026-12-25T02:32:00.102Z",
     "counts": {
       "pr": {
-        "total": 41,
-        "orphans": 10
+        "total": 39,
+        "orphans": 8
       },
       "session": null,
       "worktree": null,
@@ -1159,35 +1159,14 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 8,
+    "hiddenPrivate": 6,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "aiUseTags": {
-    "readAt": "2026-12-24T20:32:26.430Z",
+    "readAt": "2026-12-25T02:33:06.033Z",
     "read": 12,
-    "gaps": [
-      {
-        "slug": "gorfednet/bindercurve.com",
-        "count": 3
-      },
-      {
-        "slug": "gorfednet/4thcltr.com",
-        "count": 1
-      },
-      {
-        "slug": "gorfednet/gorfed.net",
-        "count": 4
-      },
-      {
-        "slug": "gorfednet/promptboi.com",
-        "count": 2
-      },
-      {
-        "slug": "gorfednet/MoonMan",
-        "count": 2
-      }
-    ],
+    "gaps": [],
     "errors": [],
     "byPage": [
       "gorfednet/heuristics.4thcltr.com",
@@ -1195,7 +1174,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-25T00:43:56.245Z",
+    "measuredAt": "2026-12-25T02:34:00.750Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
