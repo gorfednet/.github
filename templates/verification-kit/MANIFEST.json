@@ -1,5 +1,5 @@
 {
-  "version": "0.98.0",
+  "version": "0.99.0",
   "files": {
     "README.md": "076ba413363fe7ff1cc466f39b1f822368393bbdf7862770374a7b2e1e4e9a24",
     "assets/ai-use-item/README.md": "d514cf528b8db7804f686ecbf196efcbf471463d6085b1ccf0cde4d35952328c",
@@ -92,6 +92,6 @@
   },
   "companions": {
     "docs/verification-rules.md": "51f6d38205f378b2b3dd68c655cfdd16d569cf10a0ec687e811895702f87062d",
-    "docs/content-guidelines.md": "7fc4e6cbadaa553543ae66a7804690b94da75d586cbfba734ae95dad493cf4c8"
+    "docs/content-guidelines.md": "0e191730c241dd83e499060252676af11719885b59d938d20fbc09d75d96b898"
   }
 }
