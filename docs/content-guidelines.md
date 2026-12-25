@@ -4,7 +4,7 @@ For every site Michael publishes: 4thcltr.com, heuristics.4thcltr.com, papers.4t
 
 The aim, decided 30 October 2026: the sites sound like the person or the product behind them, not like a model. The practice is one person, so his sites say "I". Contractions are used where speech would use them.
 
-The baseline was reset on 6 November 2026 (owner: "more concise, more human, more bullets less long form sentences"). The October version copied Michael's writing from before 2023, with its long clause-piling sentences and trailing asides. That style is retired. Short sentences, few commas and bullets are the house voice now, on LinkedIn and on every site below.
+The baseline was reset on 6 November 2026 (owner: "more concise, more human, more bullets less long form sentences"). The October version copied Michael's writing from before 2023, with its long clause-piling sentences and trailing asides. That style is retired. Short sentences, few commas and bullets are the house voice now, on LinkedIn and on every site below. A post built from his own typed sentences is the one exception (see In his own voice).
 
 The register was tightened on 17 November 2026, after the owner said that plain "I did" openers and too many commas read as young. The 6 November baseline stays. The Register section has the two changes. Fewer sentences open with "I". A comma no longer joins two sentences.
 
@@ -24,6 +24,14 @@ A product team that owns the page we are describing, a founder deciding whether 
 A signed credit on an About page may name the maker in the third person ("MoonMan is made by Michael Duncan McArthur"). It's the one exception to the product row above. MoonMan and BinderCurve both have one, and MoonMan's was kept on 30 October 2026 after a "we" version of the bio made false claims.
 
 On heuristics.4thcltr.com the method and limits lines say "I", because Michael built the method and signs the reviewed tiers. One "I" opener in a paragraph is enough. The analysis, the browser and the page are the subjects of the other sentences (see Register). A finding keeps the page element as its subject ("The Sort control hides three of the seven options at 390 px"), because the finding is about the page, not about the reviewer.
+
+### In his own voice (decided 25 December 2026)
+
+The owner said "My own voice please", then "Always". Anything published as Michael is in his voice from the first draft: his sites, case studies, posts and bios.
+
+- **LinkedIn and social posts** are built from the sentences he typed, in his order, with spelling fixed. His phrases stay, worn ones included. No explaining line is added. Any line that isn't his is marked in the draft he reads.
+- **His sentence wins in a post** over sentence length, "I" openers and banned phrases. Facts and naming limits still hold.
+- **A case study** takes his manner, never his verbatim lines. He reads it in chat before it ships.
 
 ## Voice
 
