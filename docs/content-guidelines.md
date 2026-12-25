@@ -4,7 +4,7 @@ For every site Michael publishes: 4thcltr.com, heuristics.4thcltr.com, papers.4t
 
 The aim, decided 30 October 2026: the sites sound like the person or the product behind them, not like a model. The practice is one person, so his sites say "I". Contractions are used where speech would use them.
 
-The baseline was reset on 6 November 2026 (owner: "more concise, more human, more bullets less long form sentences"). The October version copied Michael's writing from before 2023, with its long clause-piling sentences and trailing asides. That style is retired. Short sentences, few commas and bullets are the house voice now, on LinkedIn and on every site below. A post built from his own typed sentences is the one exception (see In his own voice).
+The baseline was reset on 6 November 2026 (owner: "more concise, more human, more bullets less long form sentences"). The October version copied Michael's writing from before 2023, with its long clause-piling sentences and trailing asides. That style is retired. Short sentences, few commas and bullets are the house voice now, on LinkedIn and on every site below. A sentence he typed for a social post is the one exception (see In his own voice).
 
 The register was tightened on 17 November 2026, after the owner said that plain "I did" openers and too many commas read as young. The 6 November baseline stays. The Register section has the two changes. Fewer sentences open with "I". A comma no longer joins two sentences.
 
@@ -30,8 +30,8 @@ On heuristics.4thcltr.com the method and limits lines say "I", because Michael b
 The owner said "My own voice please", then "Always". Anything published as Michael is in his voice from the first draft: his sites, case studies, posts and bios.
 
 - **LinkedIn and social posts** are built from the sentences he typed, in his order, with spelling fixed. His phrases stay, worn ones included. No explaining line is added. Any line that isn't his is marked in the draft he reads. The text to post has no marks.
-- **His sentence wins in a post** over sentence length, "I" openers, banned phrases and other `check-voice` findings. Facts and the rules on naming clients and products still hold.
-- **A case study** takes his manner, never his verbatim lines. The approved 4thcltr.com and gorfed.net copy is the model. He reads the whole text in chat before it ships.
+- **His sentence wins in a LinkedIn or social post** over every voice rule here, whether `check-voice` or the editor would flag it. Only spelling changes. Facts and the rules on naming clients and products still hold.
+- **A case study** takes his manner, never his verbatim lines. The manner comes from his typed answers and the approved 4thcltr.com and gorfed.net copy. He reads a new or rewritten one in chat before it ships.
 
 ## Voice
 
@@ -113,7 +113,7 @@ One "I built" on a page is a claim he can make. The fault is a run of them.
 
 ### Where a habit loses to the guideline
 
-A sentence he typed for a post is exempt (see In his own voice).
+A sentence he typed for a LinkedIn or social post is exempt (see In his own voice).
 
 - **Numbers from 10 up.** He writes "fifty clients". The guideline wins: "50 clients". His "nine months" stands.
 - **Dates.** He writes "February 7th". The guideline wins: "7 February", with the year after it.
