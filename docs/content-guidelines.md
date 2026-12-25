@@ -29,7 +29,7 @@ On heuristics.4thcltr.com the method and limits lines say "I", because Michael b
 
 The owner said "My own voice please", then "Always". Anything published as Michael is in his voice from the first draft: his sites, case studies, posts and bios.
 
-- **LinkedIn and social posts** are built from the sentences he typed, in his order, with spelling fixed. His phrases stay, worn ones included. No explaining line is added. Any line that isn't his is marked in the draft he reads. The text to post carries no marks.
+- **LinkedIn and social posts** are built from the sentences he typed, in his order, with spelling fixed. His phrases stay, worn ones included. No explaining line is added. Any line that isn't his is marked in the draft he reads. The text to post has no marks.
 - **His sentence wins in a post** over sentence length, "I" openers, banned phrases and other `check-voice` findings. Facts and the rules on naming clients and products still hold.
 - **A case study** takes his manner, never his verbatim lines. The approved 4thcltr.com and gorfed.net copy is the model. He reads the whole text in chat before it ships.
 
