@@ -207,7 +207,7 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     listWorkflowRuns: (slug, sha) => paginate(`/repos/${slug}/actions/runs?head_sha=${sha}`, (d) => d?.workflow_runs),
     listStatuses: (slug, sha) => paginate(`/repos/${slug}/commits/${sha}/status`, (d) => d?.statuses),
     listReviews: (slug, n) => paginate(`/repos/${slug}/pulls/${n}/reviews`),
-    /** One workflow run, and the jobs of its latest attempt: how a tag-triggered deploy ended (lib/release.mjs `tagDeployStatus`). */
+    /** One workflow run, and the jobs of its latest attempt: how a tag-triggered deploy ended (lib/release.mjs `tagDeployStatus`, which reads each job's `steps` and `runner_id` too). */
     getWorkflowRun: (slug, runId) => request('GET', `/repos/${slug}/actions/runs/${runId}`),
     listRunJobs: (slug, runId) => paginate(`/repos/${slug}/actions/runs/${runId}/jobs?filter=latest`, (d) => d?.jobs),
     /** A file's text at a commit, or null when the commit has no such file (a version-file row's version, lib/release.mjs). */

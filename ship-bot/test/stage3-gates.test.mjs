@@ -50,6 +50,12 @@ describe('--seed-deployed (gate 1: the first record on a tag-deploy row)', () =>
     return { deps, github, read, text: () => out.join('\n') }
   }
 
+  it('seeds from a run cancelled after its smoke passed: its rollback never started (plan row 1.690)', async () => {
+    const h = harness({ jobs: [{ name: 'post-deploy-smoke', conclusion: 'success' }, { name: 'rollback', conclusion: 'cancelled', runner_id: null, steps: [] }] })
+    assert.equal(await main(['--seed-deployed', 'site', SHA], h.deps), 0, h.text())
+    assert.equal(h.read().lastDeployedSha, SHA)
+  })
+
   it('seeds an empty record from a finished tag run whose smoke passed, and writes nothing to GitHub', async () => {
     const h = harness()
     assert.equal(await main(['--seed-deployed', 'site', SHA], h.deps), 0, h.text())
@@ -83,6 +89,8 @@ describe('--seed-deployed (gate 1: the first record on a tag-deploy row)', () =>
     await refused('a run still going', { runs: [{ id: 5, event: 'push', head_branch: 'v0.22.0.1', head_sha: SHA, path: `${WORKFLOW}@refs/tags/v0.22.0.1`, status: 'in_progress' }] }, [SHA], /has not finished/)
     await refused('smoke failed', { jobs: [{ name: 'post-deploy-smoke', conclusion: 'failure' }] }, [SHA], /did not end deployed/)
     await refused('rolled back', { jobs: [{ name: 'post-deploy-smoke', conclusion: 'success' }, { name: 'rollback', conclusion: 'success' }] }, [SHA], /did not end deployed/)
+    // Row 1.690: a rollback cut off part way, and one on a run so old that GitHub no longer lists its steps.
+    for (const steps of [[{ name: 'Set up job', conclusion: 'success' }], []]) await refused(`rollback cut off, ${steps.length} steps listed`, { jobs: [{ name: 'post-deploy-smoke', conclusion: 'success' }, { name: 'rollback', conclusion: 'cancelled', runner_id: 1000000001, steps }] }, [SHA], /did not end deployed/)
     await refused('not on main', { compares: { [`main...${SHA}`]: 'diverged' } }, [SHA], /is not on main/)
     await refused('a short sha', {}, ['aaaaaaa'], /not a full 40-character commit sha/)
     await refused('a record already there', { repoState: { lastDeployedSha: 'c'.repeat(40) } }, [SHA], /already on record \(ccccccc\)/)

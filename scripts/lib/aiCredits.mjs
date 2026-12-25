@@ -197,9 +197,10 @@ export const ranked = (counts) => [...Object.entries(counts)].sort(byCountThenNa
 // Capability order for a tag (AI Use Levels 1.3 section 6): models on the ranked list in list order, then an unversioned
 // name of a listed model, then every other tool by name. The same rule as `order-tools.mjs` in gorfednet/ai-use-levels,
 // which this repository can't import. The order says nothing about which tool had the biggest hand.
+// A version "5.0" reads as "5", because commits and the list write the same model both ways (ai-use-levels #53).
 const wordsOf = (tool) => {
   const bare = tool.replace(/\s*\([^()]*\)\s*$/, '')
-  return (bare.trim().length > 0 ? bare : tool).toLowerCase().split(/\s+/).filter(Boolean)
+  return (bare.trim().length > 0 ? bare : tool).toLowerCase().split(/\s+/).filter(Boolean).map((word) => word.replace(/^(\d+)\.0$/, '$1'))
 }
 const endsWith = (long, short) => short.length <= long.length && short.every((w, i) => w === long[long.length - short.length + i])
 const runsInside = (long, short) => long.some((_, at) => short.every((w, i) => w === long[at + i]))
