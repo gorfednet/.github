@@ -60,7 +60,12 @@ The owner said "My own voice please", then "Always". Anything published as Micha
 12. **No vendor or model name in an interface (owner, 24 December 2026).** His words were "Don't name Claude unless in privacy policy like our other fleet sites". Buttons, headings, answers, errors, help, page titles, accessible names, share text and store text never name an AI vendor or model. They say "Ask" or "AI". Only privacy text and the AI Use tag may name one.
 
     Content isn't interface, so this rule doesn't reach it. Content is a paper, analysis, case study or CV that's about the tools. An analysis of someone else's site isn't about the tools. Its method line says "AI".
-13. **State the work plainly (owner, 25 December 2026).** Never vouch for it, invite doubt about it or apologize for it. Never point at outside proof in a sentence that only needs the fact. Credits, source links, legal terms and the stated limits of an analysis or a paper stay.
+13. **Expect to be believed (owner, 25 December 2026).** State the work, the role and the result, then stop. It applies to everything published as him or by his products.
+    - Never vouch for the work or answer a doubt nobody raised.
+    - Offer no proof unasked. Don't point at outside proof in a sentence that only needs the fact.
+    - Don't apologize for the size of the work or the method.
+    - Don't boast to make up for it, and never go past the facts.
+    - Credits, source links, legal terms and real limits stay. Say each limit once.
     - Before: "each one documented by someone other than me."
     - After: "Here are {count} projects that shipped and found an audience."
 
