@@ -90,6 +90,20 @@ test('TAP: what a failure detail quotes is not a test, and hides none', () => {
   assert.deepEqual(failingTests(log), ['prints like a report'])
 })
 
+test('TAP: a detail block cut before its end swallows nothing, and a failure listed without one still counts', () => {
+  const log = stamp([
+    'not ok 9 - only in the repeated list',
+    '    not ok 1 - first',
+    '      ---',
+    '      duration_ms: 1',
+    '    not ok 2 - second',
+    '      ---',
+    '',
+    'not ok 3 - third',
+  ])
+  assert.deepEqual(failingTests(log), ['first', 'only in the repeated list', 'second'])
+})
+
 test('a test file the pull request added and took out is a break, one it only stopped changing is not', () => {
   const at = (files, added = []) => ({ files, added })
   const red = at({ 'pkg/test/zz.test.js': '1', 'test/old.test.js': '1' }, ['pkg/test/zz.test.js'])

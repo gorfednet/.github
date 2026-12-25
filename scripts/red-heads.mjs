@@ -44,7 +44,7 @@ const DAY = 86400000
 export const QUOTA_FLOOR = 1500
 export const KINDS = ['product', 'test', 'both', 'rerun only', 'unknown']
 /** Part of a log's cache key: raise it when `failingTests` changes, so the logs are read again. */
-const PARSER = 2
+const PARSER = 3
 /** Likewise for `reduceCompare`. */
 const COMPARE = 2
 const RED = ['failure', 'timed_out']
@@ -115,33 +115,34 @@ function nodeSpec(lines) {
 
 /**
  * TAP `not ok` lines, leaves only: a suite's own line follows its children at a shallower indent. A failure's
- * `---` detail block is skipped, since it quotes whatever the test printed. Where the report gives failures such
- * a block, a `not ok` line without one is a printed or repeated line, not a result.
+ * `---` detail block is skipped, since it quotes whatever the test printed; a block cut before its `...` ends
+ * where the indentation steps back out. A runner's repeat of the failed lines carries quoted detail keys
+ * without their block, so a "name" that is such a key is not one.
  */
 function tap(lines) {
-  const results = []
-  let end = null
+  const found = []
+  let block = null
+  let childIndents = []
   for (let i = 0; i < lines.length; i++) {
-    if (end !== null) {
-      if (lines[i] === end) end = null
-      continue
+    if (block !== null) {
+      const indent = lines[i].search(/\S/)
+      if (lines[i] === `${block}...`) {
+        block = null
+        continue
+      }
+      if (indent < 0 || indent >= block.length) continue
+      block = null
     }
     const m = /^(\s*)(not ok|ok) \d+ - (.+?)( # (?:SKIP|TODO)\b.*)?$/i.exec(lines[i])
-    if (!m) continue
-    const opens = /^(\s*)---$/.exec(lines[i + 1] ?? '')
-    if (opens) end = `${opens[1]}...`
-    results.push({ depth: m[1].length, failed: m[2] === 'not ok' && !m[4], name: m[3], detail: Boolean(opens) })
-  }
-  const detailed = results.some((r) => r.failed && r.detail)
-  const found = []
-  let childIndents = []
-  for (const r of results) {
-    if (r.failed && detailed && !r.detail) continue
-    const hasFailedChild = childIndents.some((d) => d > r.depth)
-    childIndents = childIndents.filter((d) => d <= r.depth)
-    if (!r.failed) continue
-    childIndents.push(r.depth)
-    if (!hasFailedChild) found.push(r.name)
+    if (!m || m[3].startsWith('failureType: ')) continue
+    block = /^(\s*)---$/.exec(lines[i + 1] ?? '')?.[1] ?? null
+    if (block !== null) i++
+    const depth = m[1].length
+    const hasFailedChild = childIndents.some((d) => d > depth)
+    childIndents = childIndents.filter((d) => d <= depth)
+    if (m[2] !== 'not ok' || m[4]) continue
+    childIndents.push(depth)
+    if (!hasFailedChild) found.push(m[3])
   }
   return found
 }
