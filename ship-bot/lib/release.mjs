@@ -183,15 +183,17 @@ export function tagDeployStatus(jobs, { smokeJob, rollbackJob }) {
 }
 
 /**
- * `tagDeployStatus` for a run already read as completed. GitHub lists a job only once the jobs it needs have ended, so
- * early in a re-run the rollback job is missing, not unfinished, and the job list alone cannot show the re-run. So the
- * run is read again after its jobs: unless it is still completed on the same attempt, the answer is `not-settled`.
+ * `tagDeployStatus` for a run already read as completed. A job seems to be listed only once the jobs it needs have
+ * ended: in past re-runs each job's `created_at` is that moment (read 25 December 2026; GitHub's docs don't say). So
+ * early in a re-run the rollback job is missing, not unfinished. The answer is therefore `not-settled` when a listed job
+ * is from a later attempt than the run, or when the run, read again after its jobs, is not completed on the same attempt.
  * @param {{id: number, run_attempt?: number}} run the run as read before its jobs
  */
 export async function readTagDeploy(github, slug, run, release) {
-  const status = tagDeployStatus(await github.listRunJobs(slug, run.id), release)
+  const jobs = await github.listRunJobs(slug, run.id)
+  if (jobs.some((j) => j.run_attempt > run.run_attempt)) return 'not-settled'
   const after = await github.getWorkflowRun(slug, run.id)
-  return after?.status === 'completed' && after.run_attempt === run.run_attempt ? status : 'not-settled'
+  return after?.status === 'completed' && after.run_attempt === run.run_attempt ? tagDeployStatus(jobs, release) : 'not-settled'
 }
 
 /** Is this workflow run a push of the row's `release.workflow`? Its `path` reads `.github/workflows/<file>@<ref>` for a run on a tag or branch. */

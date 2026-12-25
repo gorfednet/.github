@@ -572,7 +572,12 @@ describe('a version-file row in a pass', () => {
       }
       await waits(s, label)
     }
-    // Near miss: the same jobs with the run unchanged are an answer.
+    // The jobs name a later attempt while both run reads still say the first.
+    await waits(await ended([{ ...smokeOnly[0], run_attempt: 2 }]), 'a job from a later attempt')
+    // Near miss: the run unchanged is an answer, with a job kept from an earlier attempt too.
+    const kept = await ended([{ ...smokeOnly[0], run_attempt: 1 }], { run_attempt: 2 })
+    await kept.run()
+    assert.equal(kept.state().repo(SLUG).lastDeployedSha, MERGE)
     const same = await ended(smokeOnly)
     await same.run()
     assert.equal(same.state().repo(SLUG).lastDeployedSha, MERGE)
@@ -597,10 +602,41 @@ describe('a version-file row in a pass', () => {
       throw new Error('GitHub answered 502')
     }
     unread.clock.advance(241)
+    await unread.run().catch(() => {})
+    assert.equal(long(unread), 0, 'one failed read is not a stuck deploy')
     for (let i = 0; i < 2; i += 1) await unread.run().catch(() => {})
     assert.equal(long(unread), 1)
     assert.equal(unread.state().repo(SLUG).tagDeploy.runId, 91)
     assert.equal(unread.state().repo(SLUG).lastDeployedSha, undefined)
+  })
+
+  it('one failed jobs read after a long sleep sends no 4-hour notice, and the next pass settles the release', async () => {
+    const s = await ended(jobs('success', 'skipped'))
+    const listRunJobs = s.github.listRunJobs.bind(s.github)
+    s.github.listRunJobs = async () => {
+      throw new Error('GitHub answered 502')
+    }
+    s.clock.advance(300)
+    await s.run().catch(() => {})
+    assert.equal(s.state().repo(SLUG).tagDeploy.runId, 91)
+    s.github.listRunJobs = listRunJobs
+    await s.run()
+    assert.equal(s.state().repo(SLUG).lastDeployedSha, MERGE)
+    assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 0)
+  })
+
+  it('a run that reads in progress and then completed but not settled, in one pass past 4 hours, sends one notice', async () => {
+    const s = await ended(jobs('success', null))
+    const getWorkflowRun = s.github.getWorkflowRun.bind(s.github)
+    let reads = 0
+    s.github.getWorkflowRun = async (...args) => {
+      reads += 1
+      return reads === 1 ? tagRun({ run_attempt: 1 }) : getWorkflowRun(...args)
+    }
+    s.clock.advance(241)
+    await waits(s, 'past 4 hours')
+    assert.equal(reads, 3)
+    assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 1)
   })
 
   it('a tag with no run started 4 hours on is a stuck deploy: the notice says no run started', async () => {

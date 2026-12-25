@@ -509,7 +509,7 @@ export const TAG_RUN_LONG_MS = 4 * 60 * 60_000
 
 /**
  * Has the tag deploy's run already ended? A Mac asleep or a bot down for hours makes a deploy look long out when its run ended long ago, and
- * the pass that follows settles it, so the long-out notice stays silent. A run that cannot be read, has no id yet or has no workflow to read
+ * the pass that follows settles it, so the long-out notice stays silent (watchTagDeploy sends it after all when that run turns out not settled). A run that cannot be read, has no id yet or has no workflow to read
  * is not known to be finished, so the notice goes out. Returns 'finished', 'none' (no run was ever found: a tag with no run 4 hours on is a stuck deploy, and the notice says so) or 'open'.
  */
 async function runFinished(ctx, repo, workflow, d) {
@@ -572,13 +572,16 @@ async function watchTagDeploy(ctx, repo, rs) {
     if (run?.status !== 'completed') {
       return waiting(`${workflow} run ${d.runId} is ${run?.status ?? 'unreadable'}`)
     }
-    // The notice above stayed silent for a run that reads completed. When that run turns out not settled, or cannot be
-    // read, this is a wait like any other, and one that never ends must still reach the owner (plan row 1.719).
+    // The notice above stayed silent for a run that reads completed. When that run turns out not settled, this is a wait
+    // like any other, and one that never ends must still reach the owner (plan row 1.719). A read that fails counts from
+    // its second pass: one failed read after a long sleep is no stuck deploy.
     const stillOut = async () => longOut && !d.longNotified && (await sayLongOut(` (run ${d.runId})`))
     try {
       status = await readTagDeploy(ctx.github, repo.slug, run, repo.release)
     } catch (cause) {
-      await stillOut()
+      if (d.readFailed) await stillOut()
+      d.readFailed = true
+      ctx.state.save()
       throw cause
     }
     if (status === 'not-settled') {

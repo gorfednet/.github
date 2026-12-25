@@ -144,9 +144,10 @@ row merging and deploying are split (`deployOn`, default `"release"`;
     deploy, even when the run cannot be read), naming `--unblock`.
   - A run that reads completed can be started again before the bot reads its
     jobs. So the bot reads the run once more after them, and waits when the
-    run is no longer completed on the same attempt, or when the rollback or
-    smoke job it needs is listed with no conclusion. Nothing is recorded,
-    blocked or posted, and the 4-hour ntfy covers this wait too.
+    run is no longer completed on the same attempt, when a job is from a later
+    attempt, or when the rollback or smoke job it needs is listed with no
+    conclusion. Nothing is recorded, blocked or posted. The 4-hour ntfy covers this
+    wait too, and jobs that can't be read on 2 passes.
     `--seed-deployed` refuses such a run.
   - `deployed`: the smoke job passed. Any other ending blocks the
     repository until `ship-bot --unblock <name>`: `rolled-back` (the
