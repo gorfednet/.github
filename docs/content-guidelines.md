@@ -60,6 +60,16 @@ The owner said "My own voice please", then "Always". Anything published as Micha
 12. **No vendor or model name in an interface (owner, 24 December 2026).** His words were "Don't name Claude unless in privacy policy like our other fleet sites". Buttons, headings, answers, errors, help, page titles, accessible names, share text and store text never name an AI vendor or model. They say "Ask" or "AI". Only privacy text and the AI Use tag may name one.
 
     Content isn't interface, so this rule doesn't reach it. Content is a paper, analysis, case study or CV that's about the tools. An analysis of someone else's site isn't about the tools. Its method line says "AI".
+13. **Expect to be believed (owner, 25 December 2026).** State the facts, then stop.
+    - Never vouch for the work, invite doubt about it or apologize for it.
+    - Don't answer a doubt nobody raised.
+    - Don't point at outside proof in a sentence that only needs the fact.
+    - Don't apologize for a small team or for how the work was done.
+    - Don't boast instead. Never go past the facts.
+    - Credits, source links, legal terms and stated limits stay. So do numbers and third-party results such as awards, rankings, press and a sale price. Method and limits lines stay, in an FAQ too. So do the AI use statement and the AI Use tag.
+    - A sentence he typed for a LinkedIn or social post stays as typed (see In his own voice).
+
+    4thcltr.com, 25 December 2026. Before: "Here are {count} projects that shipped and found an audience, each one documented by someone other than me." After: "Here are {count} projects that shipped and found an audience."
 
 ## Sound like a person
 
@@ -229,4 +239,4 @@ Register has five more warnings. They read body text and summaries, never headin
 
 For `commas`, an item of four words or fewer between two commas makes both of them list commas. A comma is a list comma too when one to four words and then "and" or "or" follow it. A series that closes with ", and" or ", or" is a list. It isn't one when a part after a comma starts with a clause word such as "because", "so", "which" or "with" (the lint has 17). Commas inside parentheses and inside numbers aren't counted.
 
-An allowlist entry names the string, the reason and a review date. The allowlist can only shrink between releases. A finding the lint cannot see is still the editor's to catch. That covers most of Sound like a person. It also covers four Register rules: roles, what "I" is for, the one-in-four share on a page and a second "I" with no comma before it.
+An allowlist entry names the string, the reason and a review date. The allowlist can only shrink between releases. A finding the lint cannot see is still the editor's to catch. That covers most of Sound like a person, and rules 12 and 13 of Voice. It also covers four Register rules: roles, what "I" is for, the one-in-four share on a page and a second "I" with no comma before it.
