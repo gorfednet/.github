@@ -175,7 +175,7 @@ Lines 1 to 8 as they read on 30 October 2026, rewritten under the 6 November bas
    - After: "I set the direction and still build. These days I direct agents across the interface, the services and the infrastructure."
 5. Section "who" lede
    - Before: "Michael leads every engagement directly, directs the agents that do much of the building, and brings in trusted partners only when the work calls for them."
-   - After: "On every engagement I lead the work myself. Agents do much of the building under my direction. When the work needs them I bring in trusted partners."
+   - After: "On every engagement I lead the work myself. Agents do much of the building under my direction. When the work needs them, I bring in trusted partners."
 6. Home hero lede
    - Before: "Products that stand apart get chosen, and kept. {studio} finds what sets yours apart and takes it from strategy to shipped software."
    - After: "People choose products that stand apart. I'll find what sets yours apart and take it from strategy to shipped software."
