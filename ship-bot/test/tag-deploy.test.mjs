@@ -4,8 +4,8 @@ import { describe, it } from 'node:test'
 import { validateConfig } from '../lib/config.mjs'
 import { isImageOrComposeFile, pauseReason, pausingFiles } from '../lib/deploy.mjs'
 import { planDeploy } from '../lib/deploy-plan.mjs'
-import { createGitHubClient } from '../lib/github.mjs'
-import { planVersionFileTag, tagDeployStatus } from '../lib/release.mjs'
+import { RateLimitError, createGitHubClient } from '../lib/github.mjs'
+import { planVersionFileTag, readTagDeploy, tagDeployStatus } from '../lib/release.mjs'
 import { FakeGitHub, MERGE, SLUG, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'
 
 const REL = { tagPrefix: 'v', parts: 4, versionFile: 'site-version.txt', workflow: 'milestone-release.yml', smokeJob: 'post-deploy-smoke', rollbackJob: 'rollback' }
@@ -148,6 +148,39 @@ describe('tagDeployStatus: how the workflow ended', () => {
       // Only a cancel reads as "never started": any other end with no steps listed is still a rollback that did not pass.
       for (const conclusion of ['failure', 'timed_out', 'startup_failure', 'action_required']) assert.equal(tagDeployStatus(withRollback(smoke, { conclusion, runner_id: null, steps: [] }), REL), 'rollback-failed', `${smoke} ${conclusion}`)
     }
+  })
+
+  // Plan row 1.719. A listed job with no conclusion has not ended: the jobs are a newer attempt's than the run read before them.
+  const UNENDED = [null, undefined, '', 0, {}]
+  it('a listed rollback with no conclusion is not settled, whatever the smoke says', () => {
+    for (const conclusion of UNENDED) {
+      for (const smoke of ['success', 'failure', 'cancelled', 'skipped', null]) assert.equal(tagDeployStatus(jobs(smoke).concat({ name: 'rollback', conclusion }), REL), 'not-settled', `${JSON.stringify(conclusion)} ${smoke}`)
+      assert.equal(tagDeployStatus([{ name: 'rollback', conclusion }], REL), 'not-settled', 'no smoke listed')
+    }
+  })
+
+  it('the real client hands `run_attempt` through, on the run and on its jobs', async () => {
+    const read = (job, after) => {
+      const bodyOf = (url) => (url.includes('/jobs') ? { total_count: 1, jobs: [{ name: 'post-deploy-smoke', conclusion: 'success', run_attempt: job }] } : { id: 91, status: 'completed', run_attempt: after })
+      const github = createGitHubClient({ token: 't', cache: null, fetchImpl: async (url) => ({ ok: true, status: 200, headers: new Map(), text: async () => JSON.stringify(bodyOf(String(url))) }) })
+      return readTagDeploy(github, SLUG, { id: 91, run_attempt: 1 }, REL)
+    }
+    assert.equal(await read(1, 1), 'deployed')
+    assert.equal(await read(2, 1), 'not-settled')
+    assert.equal(await read(1, 2), 'not-settled')
+  })
+
+  it('a listed smoke with no conclusion is not settled when the smoke is the answer, and a rollback that ended still wins', () => {
+    for (const conclusion of UNENDED) {
+      const smoke = { name: 'post-deploy-smoke', conclusion }
+      assert.equal(tagDeployStatus([smoke], REL), 'not-settled', 'no rollback listed')
+      assert.equal(tagDeployStatus([smoke, { name: 'rollback', conclusion: 'skipped' }], REL), 'not-settled')
+      assert.equal(tagDeployStatus([smoke, never('rollback')], REL), 'not-settled')
+      assert.equal(tagDeployStatus([smoke, { name: 'rollback', conclusion: 'success' }], REL), 'rolled-back')
+      assert.equal(tagDeployStatus([smoke, { name: 'rollback', conclusion: 'failure' }], REL), 'rollback-failed')
+    }
+    // Near miss: another job that has not ended decides nothing.
+    assert.equal(tagDeployStatus([...jobs('success', 'skipped'), { name: 'notify', conclusion: null }], REL), 'deployed')
   })
 })
 
@@ -484,6 +517,163 @@ describe('a version-file row in a pass', () => {
     live.github.workflowRun = tagRun()
     await live.run()
     assert.equal(live.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 1)
+  })
+
+  /** A pass that must wait: the tag deploy stays on record, and nothing is live, blocked or posted. */
+  const waits = async (s, label) => {
+    const before = bodies(s).length
+    await s.run()
+    const rs = s.state().repo(SLUG)
+    assert.equal(rs.lastDeployedSha, undefined, `${label}: recorded as live`)
+    assert.equal(rs.blocked, undefined, `${label}: blocked`)
+    assert.equal(rs.tagDeploy?.runId, 91, `${label}: the tag deploy stays on record`)
+    assert.equal(bodies(s).length, before, `${label}: posted on the pull request`)
+    assert.deepEqual(merged(s), [7], label)
+  }
+  /** Merged and tagged, its run read as completed, its jobs as given. */
+  const ended = async (runJobs, run = {}) => {
+    const s = start()
+    await s.run()
+    s.github.workflowRuns = [tagRun()]
+    s.github.workflowRun = tagRun({ status: 'completed', conclusion: 'success', run_attempt: 1, ...run })
+    s.github.runJobs = runJobs
+    return s
+  }
+
+  it('a re-run between the two reads: a rollback with no conclusion yet is a wait, and the next pass settles it (plan row 1.719)', async () => {
+    const s = await ended(jobs('success', null))
+    const notified = s.runner.ofKind('notify').length
+    await waits(s, 'rollback not ended')
+    assert.equal(s.runner.ofKind('notify').length, notified, 'a wait inside 4 hours tells nobody')
+    assert.ok(s.logs.some((l) => /run 91 .*has not settled.*nothing else merges here/.test(l)), s.logs.join('\n'))
+    s.github.runJobs = jobs('failure', 'success')
+    await s.run()
+    const rs = s.state().repo(SLUG)
+    assert.match(rs.blocked.reason, /the workflow's rollback passed \(run 91\)/)
+    assert.equal(rs.lastDeployedSha, undefined)
+    assert.equal(rs.tagDeploy, undefined)
+  })
+
+  it('the same wait with a smoke that did not pass or has not ended, and it settles as deployed once the jobs end', async () => {
+    for (const [smoke, rollback] of [['failure', null], ['skipped', null], [null, null], [null, 'skipped']]) {
+      const s = await ended(jobs(smoke, rollback))
+      await waits(s, `smoke ${smoke}, rollback ${rollback}`)
+      s.github.runJobs = jobs('success', 'skipped')
+      await s.run()
+      assert.equal(s.state().repo(SLUG).lastDeployedSha, MERGE)
+      assert.deepEqual(merged(s), [7, 8])
+    }
+  })
+
+  it('a rollback that waits on another job is not listed at all: the run read again after its jobs shows the re-run', async () => {
+    const smokeOnly = [{ name: 'post-deploy-smoke', conclusion: 'success' }]
+    for (const [label, list, after] of [
+      ['smoke passed, the re-run still going', smokeOnly, { status: 'in_progress', conclusion: null, run_attempt: 2 }],
+      ['nothing listed yet, the re-run queued', [], { status: 'queued', conclusion: null, run_attempt: 2 }],
+      ['the re-run already ended: these jobs may be either attempt\'s', smokeOnly, { status: 'completed', conclusion: 'failure', run_attempt: 2 }],
+      ['the status alone changed', smokeOnly, { status: 'in_progress', conclusion: null }],
+      ['the second read has no attempt', smokeOnly, { run_attempt: undefined }],
+    ]) {
+      const s = await ended(list)
+      const listRunJobs = s.github.listRunJobs.bind(s.github)
+      s.github.listRunJobs = async (...args) => {
+        const read = await listRunJobs(...args)
+        s.github.workflowRun = { ...s.github.workflowRun, ...after }
+        return read
+      }
+      await waits(s, label)
+    }
+    // The jobs name a later attempt while both run reads still say the first.
+    await waits(await ended([{ ...smokeOnly[0], run_attempt: 2 }]), 'a job from a later attempt')
+    // Near miss: the run unchanged is an answer, with a job kept from an earlier attempt too.
+    const kept = await ended([{ ...smokeOnly[0], run_attempt: 1 }], { run_attempt: 2 })
+    await kept.run()
+    assert.equal(kept.state().repo(SLUG).lastDeployedSha, MERGE)
+    const same = await ended(smokeOnly)
+    await same.run()
+    assert.equal(same.state().repo(SLUG).lastDeployedSha, MERGE)
+  })
+
+  it('a completed run whose rollback never ends raises the 4-hour notice once, and so does one whose jobs cannot be read', async () => {
+    const long = (s) => s.runner.ofKind('notify').filter((n) => /v0\.22\.0\.11 has been out over 4 hours \(run 91\); if it is stuck, ship-bot --unblock site/.test(n.args.join(' '))).length
+    const s = await ended(jobs('success', null))
+    await waits(s, 'first pass')
+    s.clock.advance(239)
+    await waits(s, 'under 4 hours')
+    assert.equal(long(s), 0)
+    s.clock.advance(2)
+    await waits(s, 'past 4 hours')
+    assert.equal(long(s), 1)
+    s.clock.advance(30)
+    await waits(s, 'later')
+    assert.equal(long(s), 1, 'once per tag deploy')
+
+    const unread = await ended([])
+    unread.github.listRunJobs = async () => {
+      throw new Error('GitHub answered 502')
+    }
+    unread.clock.advance(241)
+    await unread.run().catch(() => {})
+    assert.equal(long(unread), 0, 'one failed read is not a stuck deploy')
+    for (let i = 0; i < 2; i += 1) await unread.run().catch(() => {})
+    assert.equal(long(unread), 1)
+    assert.equal(unread.state().repo(SLUG).tagDeploy.runId, 91)
+    assert.equal(unread.state().repo(SLUG).lastDeployedSha, undefined)
+  })
+
+  it('one failed jobs read after a long sleep sends no 4-hour notice, and the next pass settles the release', async () => {
+    const s = await ended(jobs('success', 'skipped'))
+    const listRunJobs = s.github.listRunJobs.bind(s.github)
+    s.github.listRunJobs = async () => {
+      throw new Error('GitHub answered 502')
+    }
+    s.clock.advance(300)
+    await s.run().catch(() => {})
+    assert.equal(s.state().repo(SLUG).tagDeploy.runId, 91)
+    s.github.listRunJobs = listRunJobs
+    await s.run()
+    assert.equal(s.state().repo(SLUG).lastDeployedSha, MERGE)
+    assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 0)
+  })
+
+  it('failed reads with a good read between them, or a spent quota, are not two failed reads in a row', async () => {
+    const s = await ended(jobs('success', null))
+    const listRunJobs = s.github.listRunJobs.bind(s.github)
+    const failOnce = async (cause) => {
+      s.github.listRunJobs = async () => {
+        throw cause
+      }
+      await s.run().catch(() => {})
+      s.github.listRunJobs = listRunJobs
+    }
+    await failOnce(new Error('GitHub answered 502'))
+    assert.equal(s.state().repo(SLUG).tagDeploy.readFailed, true)
+    await waits(s, 'a good read that is not settled')
+    assert.equal(s.state().repo(SLUG).tagDeploy.readFailed, undefined)
+    s.clock.advance(300)
+    await failOnce(new RateLimitError({ remaining: 0, resetAt: '2026-10-09T17:10:00Z', resource: 'core', status: 403 }))
+    assert.equal(s.state().repo(SLUG).tagDeploy.readFailed, undefined, 'a spent quota is no failed read')
+    s.clock.advance(30)
+    await failOnce(new Error('GitHub answered 502'))
+    assert.equal(s.state().repo(SLUG).tagDeploy.readFailed, true)
+    s.github.runJobs = jobs('success', 'skipped')
+    await s.run()
+    assert.equal(s.state().repo(SLUG).lastDeployedSha, MERGE)
+    assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 0)
+  })
+
+  it('a run that reads in progress and then completed but not settled, in one pass past 4 hours, sends one notice', async () => {
+    const s = await ended(jobs('success', null))
+    const getWorkflowRun = s.github.getWorkflowRun.bind(s.github)
+    let reads = 0
+    s.github.getWorkflowRun = async (...args) => {
+      reads += 1
+      return reads === 1 ? tagRun({ run_attempt: 1 }) : getWorkflowRun(...args)
+    }
+    s.clock.advance(241)
+    await waits(s, 'past 4 hours')
+    assert.equal(reads, 3)
+    assert.equal(s.runner.ofKind('notify').filter((n) => /out over 4 hours/.test(n.args.join(' '))).length, 1)
   })
 
   it('a tag with no run started 4 hours on is a stuck deploy: the notice says no run started', async () => {

@@ -200,7 +200,7 @@ export class FakeGitHub {
 
   async getWorkflowRun(slug, runId) {
     this.log('getWorkflowRun', slug, runId)
-    return structuredClone(this.workflowRun ?? null)
+    return structuredClone(this.workflowRun ?? Object.values(this.workflowRunsBySha ?? {}).flat().find((r) => r.id === runId) ?? null)
   }
 
   async listRunJobs(slug, runId) {
