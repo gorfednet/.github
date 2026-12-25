@@ -29,8 +29,9 @@ On heuristics.4thcltr.com the method and limits lines say "I", because Michael b
 
 The owner said "My own voice please", then "Always". Anything published as Michael is in his voice from the first draft: his sites, case studies, posts and bios.
 
-- **LinkedIn and social posts** are built from the sentences he typed, in his order, with spelling fixed. His phrases stay, worn ones included. No explaining line is added. Any line that isn't his is marked in the draft he reads. The text to post has no marks.
-- **His sentence wins in a LinkedIn or social post** over every voice rule here, whether `check-voice` or the editor would flag it. Only spelling changes. Facts and the rules on naming clients and products still hold.
+- **Proper grammar.** The owner said 'Never say "me and" use proper grammar'. A comma follows an introductory clause and goes between two full clauses. Where that passes the comma limit, split the sentence.
+- **LinkedIn and social posts** are built from the sentences he typed, in his order, with spelling and grammar fixed. His phrases stay, worn ones included. No explaining line is added. Any line that isn't his is marked in the draft he reads. The text to post has no marks.
+- **His sentence wins in a LinkedIn or social post** over every voice rule here, whether `check-voice` or the editor would flag it. His phrases and rhythm stay. Only spelling and grammar are fixed. Facts and the rules on naming clients and products still hold.
 - **A case study** takes his manner, never his verbatim lines. The manner comes from his typed answers and the approved 4thcltr.com and gorfed.net copy. He reads a new or rewritten one in chat before it ships.
 
 ## Voice
