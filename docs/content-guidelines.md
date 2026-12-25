@@ -4,7 +4,7 @@ For every site Michael publishes: 4thcltr.com, heuristics.4thcltr.com, papers.4t
 
 The aim, decided 30 October 2026: the sites sound like the person or the product behind them, not like a model. The practice is one person, so his sites say "I". Contractions are used where speech would use them.
 
-The baseline was reset on 6 November 2026 (owner: "more concise, more human, more bullets less long form sentences"). The October version copied Michael's writing from before 2023, with its long clause-piling sentences and trailing asides. That style is retired. Short sentences, few commas and bullets are the house voice now, on LinkedIn and on every site below.
+The baseline was reset on 6 November 2026 (owner: "more concise, more human, more bullets less long form sentences"). The October version copied Michael's writing from before 2023, with its long clause-piling sentences and trailing asides. That style is retired. Short sentences, few commas and bullets are the house voice now, on LinkedIn and on every site below. A sentence he typed for a social post is the one exception (see In his own voice).
 
 The register was tightened on 17 November 2026, after the owner said that plain "I did" openers and too many commas read as young. The 6 November baseline stays. The Register section has the two changes. Fewer sentences open with "I". A comma no longer joins two sentences.
 
@@ -24,6 +24,15 @@ A product team that owns the page we are describing, a founder deciding whether 
 A signed credit on an About page may name the maker in the third person ("MoonMan is made by Michael Duncan McArthur"). It's the one exception to the product row above. MoonMan and BinderCurve both have one, and MoonMan's was kept on 30 October 2026 after a "we" version of the bio made false claims.
 
 On heuristics.4thcltr.com the method and limits lines say "I", because Michael built the method and signs the reviewed tiers. One "I" opener in a paragraph is enough. The analysis, the browser and the page are the subjects of the other sentences (see Register). A finding keeps the page element as its subject ("The Sort control hides three of the seven options at 390 px"), because the finding is about the page, not about the reviewer.
+
+### In his own voice (decided 25 December 2026)
+
+The owner said "My own voice please", then "Always". Anything published as Michael is in his voice from the first draft: his sites, case studies, posts and bios.
+
+- **Proper grammar.** The owner said 'Never say "me and" use proper grammar'. Commas follow Register. An opening clause with its own verb takes one ("When something breaks, I want the cause"). A short opening phrase takes none. Two full clauses become two sentences, never one run together without a comma. A sentence he typed for a LinkedIn or social post stays whole: add the comma it needs.
+- **LinkedIn and social posts** are built from the sentences he typed, in his order, with spelling and grammar fixed. His phrases stay, worn ones included. No explaining line is added. Any line that isn't his is marked in the draft he reads. The text to post has no marks.
+- **His sentence wins in a LinkedIn or social post** over every voice rule here, whether `check-voice` or the editor would flag it. His phrases and rhythm stay. Only spelling and grammar are fixed. Facts and the rules on naming clients and products still hold.
+- **A case study** takes his manner, never his verbatim lines. The manner comes from his typed answers and the approved 4thcltr.com and gorfed.net copy. He reads a new or rewritten one in chat before it ships.
 
 ## Voice
 
@@ -105,6 +114,8 @@ One "I built" on a page is a claim he can make. The fault is a run of them.
 
 ### Where a habit loses to the guideline
 
+A sentence he typed for a LinkedIn or social post is exempt (see In his own voice).
+
 - **Numbers from 10 up.** He writes "fifty clients". The guideline wins: "50 clients". His "nine months" stands.
 - **Dates.** He writes "February 7th". The guideline wins: "7 February", with the year after it.
 - **"In order to" and "as well as".** "To" and "and" do the job.
@@ -164,7 +175,7 @@ Lines 1 to 8 as they read on 30 October 2026, rewritten under the 6 November bas
    - After: "I set the direction and still build. These days I direct agents across the interface, the services and the infrastructure."
 5. Section "who" lede
    - Before: "Michael leads every engagement directly, directs the agents that do much of the building, and brings in trusted partners only when the work calls for them."
-   - After: "On every engagement I lead the work myself. Agents do much of the building under my direction. When the work needs them I bring in trusted partners."
+   - After: "On every engagement I lead the work myself. Agents do much of the building under my direction. When the work needs them, I bring in trusted partners."
 6. Home hero lede
    - Before: "Products that stand apart get chosen, and kept. {studio} finds what sets yours apart and takes it from strategy to shipped software."
    - After: "People choose products that stand apart. I'll find what sets yours apart and take it from strategy to shipped software."
@@ -187,6 +198,7 @@ Lines 1 to 8 as they read on 30 October 2026, rewritten under the 6 November bas
 ## Where the guideline applies
 
 - Site copy, locale files, metadata, structured data, feeds and social cards.
+- LinkedIn and social posts, case studies and bios published as Michael.
 - Every published analysis: the summary, each finding's observation, implication and recommendation, the method line, captions.
 - Drafts written by a model. The rules and the Who speaks row go in the brief; the lint catches what the brief missed; a person reads the result before it ships.
 - Pull request bodies and release notes that become public.
