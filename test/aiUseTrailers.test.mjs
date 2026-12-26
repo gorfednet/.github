@@ -392,6 +392,14 @@ describe('row 1.595: the models the pinned list knows, and the names it refuses'
 
   const listed = JSON.parse(readFileSync(path.join(SPEC_DIR, 'models.json'), 'utf8')).models
   const families = [...new Set(listed.map((model) => model.split(' ')[1]))]
+  it('Claude Opus 5, listed as 5.0, is ranked above Sonnet 5.6 (ai-use-levels #53)', () => {
+    const pair = ['Sonnet 5.6', 'Opus 5']
+    const right = gate(repo([good('Claude Opus 5 + Claude Sonnet 5.6', pair)]))
+    assert.equal(right.code, 0, right.err)
+    const wrong = gate(repo([good('Claude Sonnet 5.6 + Claude Opus 5', pair)]))
+    assert.equal(wrong.code, 1, wrong.out)
+    assert.match(wrong.err, /tools out of order, expected Claude Opus 5 \+ Claude Sonnet 5\.6/)
+  })
   it('the fixture lists the four families', () => {
     assert.deepEqual([...families].sort(), ['Fable', 'Haiku', 'Opus', 'Sonnet'])
   })
@@ -477,7 +485,7 @@ describe('the reusable workflow', () => {
   const readme = readFileSync('test/fixtures/ai-use-levels-1.3.0/README.md', 'utf8')
 
   it('pins the spec checkout to the commit the test fixture was copied from', () => {
-    const pin = /repository: gorfednet\/ai-use-levels\n\s+# main after v1\.3\.0: of the files the gate reads, only models\.json \(2026-12-21\) differs\n\s+ref: ([0-9a-f]{40})/.exec(workflow)?.[1]
+    const pin = /repository: gorfednet\/ai-use-levels\n(?:\s+#.*\n)*\s+ref: ([0-9a-f]{40})/.exec(workflow)?.[1]
     assert.ok(pin, 'the spec checkout has no 40-character ref')
     assert.ok(readme.includes(pin), 'the fixture README names another commit than the workflow pins')
   })

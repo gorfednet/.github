@@ -35,9 +35,14 @@ export function splitTools(list) {
 
 // The name without its reach parenthetical, lower-cased and split into words. A name that is only a
 // parenthetical, such as the placeholder "(tool)", keeps it, so it never reads as an empty name.
+// A version "5.0" reads as "5", because commits and the list write the same model both ways.
 function wordsOf(tool) {
   const bare = tool.replace(/\s*\([^()]*\)\s*$/, '');
-  return (bare.trim().length > 0 ? bare : tool).toLowerCase().split(/\s+/).filter(Boolean);
+  return (bare.trim().length > 0 ? bare : tool)
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.replace(/^(\d+)\.0$/, '$1'));
 }
 
 function endsWith(long, short) {

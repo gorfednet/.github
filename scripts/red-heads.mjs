@@ -44,7 +44,7 @@ const DAY = 86400000
 export const QUOTA_FLOOR = 1500
 export const KINDS = ['product', 'test', 'both', 'rerun only', 'unknown']
 /** Part of a log's cache key: raise it when `failingTests` changes, so the logs are read again. */
-const PARSER = 3
+const PARSER = 4
 /** Likewise for `reduceCompare`. */
 const COMPARE = 2
 const RED = ['failure', 'timed_out']
@@ -58,7 +58,7 @@ const EXTRA_REPOS = ['gorfednet/ops']
 
 const clean = (name) =>
   name
-    .replace(/^(?:file:\/\/)?\/[^\s:]*?\/(?:_work|home\/runner\/work)\/[^/]+\/[^/]+\//, '')
+    .replace(/^(?:file:\/\/)?(?:\/[^\s:]*?)?\/(?:_work|home\/runner\/work)\/[^/]+\/[^/]+\//, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 300)
