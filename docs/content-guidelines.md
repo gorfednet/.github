@@ -67,7 +67,7 @@ The owner said "My own voice please", then "Always". Anything published as Micha
     - Don't apologize for a small team or for how the work was done.
     - Don't boast instead. Never go past the facts.
     - Credits, source links, legal terms and stated limits stay. So do numbers and third-party results such as awards, rankings, press and a sale price. Method and limits lines stay, in an FAQ too. So do the AI use statement and the AI Use tag.
-    - A sentence he typed for a LinkedIn or social post stays as typed (see In his own voice).
+    - A sentence he typed for a LinkedIn or social post keeps his words. Its spelling and grammar mistakes are fixed (see In his own voice).
 
     4thcltr.com, 25 December 2026. Before: "Here are {count} projects that shipped and found an audience, each one documented by someone other than me." After: "Here are {count} projects that shipped and found an audience."
 

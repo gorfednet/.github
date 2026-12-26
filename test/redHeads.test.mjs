@@ -63,6 +63,16 @@ test('node:test: the failing tests block names the file, with the runner path cu
   assert.deepEqual(failingTests(stamp(['✖ 61 problems (0 errors, 61 warnings)'])), [])
 })
 
+test('node:test: a GitHub-hosted runner path is cut, bare and behind file://, so one test keeps one name', () => {
+  for (const at of ['/home/runner/work/.github/.github/', 'file:///home/runner/work/.github/.github/']) {
+    const log = stamp([`test at ${at}test/fleetRegistry.test.mjs:410:14`, '✖ fleet registry (5.8ms)'])
+    assert.deepEqual(failingTests(log), ['test/fleetRegistry.test.mjs: fleet registry'], at)
+  }
+  // Near miss: a directory that only starts like the runner's work folder is part of the name.
+  const other = stamp(['test at /home/runner/workshop/r/r/test/web.test.mjs:1:1', '✖ stays whole (1ms)'])
+  assert.deepEqual(failingTests(other), ['/home/runner/workshop/r/r/test/web.test.mjs: stays whole'])
+})
+
 test('TAP: the failed leaf is named and its suite is not; a passing line and echoed shell are not', () => {
   const log = stamp([
     '    not ok 15 - what tier 2 is evidenced by',
