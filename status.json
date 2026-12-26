@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-26T20:31:21.284Z",
-  "renderedAt": "2026-12-26T20:31:21.284Z",
+  "generatedAt": "2026-12-26T22:31:55.338Z",
+  "renderedAt": "2026-12-26T22:31:55.338Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 6,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 6,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 2,
@@ -198,7 +198,7 @@
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
-          "ageDays": 6,
+          "ageDays": 7,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -210,7 +210,7 @@
         {
           "number": 434,
           "title": ".github: D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
-          "ageDays": 6,
+          "ageDays": 7,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -222,7 +222,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 19,
+          "ageDays": 20,
           "labels": [
             "hold"
           ],
@@ -628,11 +628,11 @@
       "idlePrs": [
         {
           "number": 436,
-          "idleDays": 6
+          "idleDays": 7
         },
         {
           "number": 434,
-          "idleDays": 6
+          "idleDays": 7
         },
         {
           "number": 382,
@@ -665,7 +665,7 @@
       "openPrCount": 18,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
-      "idlePrCount": 16,
+      "idlePrCount": 15,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "updaterFailed": 2,
@@ -1127,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-26T20:31:21.284Z",
+    "measuredAt": "2026-12-26T22:31:55.338Z",
     "counts": {
       "pr": {
-        "total": 48,
-        "orphans": 12
+        "total": 43,
+        "orphans": 10
       },
       "session": null,
       "worktree": null,
@@ -1159,7 +1159,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 10,
+    "hiddenPrivate": 8,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1183,7 +1183,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-26T20:32:13.078Z",
+    "measuredAt": "2026-12-26T22:32:34.080Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
