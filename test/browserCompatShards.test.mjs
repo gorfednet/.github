@@ -2,6 +2,7 @@
 // the matrix and the job names are the three callers' required checks, unchanged; above 1 only
 // webkit splits; and a sharded browser's executed-test floor is held on the SUM of its shards,
 // with a shard that ran nothing or a report that is missing failing the roll-up.
+import '../scripts/lib/tempDir.mjs'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'

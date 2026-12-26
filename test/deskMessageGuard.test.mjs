@@ -1,6 +1,7 @@
 // Plan row 1.62: scripts/claude-hooks/desk-message-guard.py, the PreToolUse hook that refuses a session message to
 // Desk from a turn the owner didn't start. Each case spawns the real hook with the JSON Claude Code sends, a
 // transcript on disk and a copy of the app's session records. Exit 2 is a refusal. Exit 0 lets the call run.
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

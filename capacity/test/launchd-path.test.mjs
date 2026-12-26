@@ -1,6 +1,7 @@
 // The installed plist's PATH must reach gh (21 November 2026): launchd's bare PATH has none, so the first
 // installed pool check wrote state "unknown" and began pushing "pool check failed". install.sh now resolves
 // gh when it installs and refuses to install without it. Nothing here touches the real ~/Library or ~/.desk.
+import '../../scripts/lib/tempDir.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'

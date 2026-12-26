@@ -226,8 +226,8 @@ const imports = `import { after, before, beforeEach, afterEach, describe, test }
 const inDescribe = (body) => `describe('d', () => {\n${body}\n})`
 for (const [what, hook, top] of hiddenHooks) {
   const body = `after(${hook})\ntest('one', () => {})`
-  // In a describe Node 22 reports the hook that never settles; Node 24 waits on it, so there the limit ends it.
-  const inside = what.startsWith('never') ? /b\.test\.mjs( was still running at its limit|: a hook or a describe failed outside any test)/ : FAILED
+  // In a describe the hook that never settles is cancelled, on Node 24 as on Node 22 (row 1.691).
+  const inside = what.startsWith('never') ? /b\.test\.mjs: a hook or a describe failed outside any test/ : FAILED
   for (const [where, text, says] of [
     ['at the top of a file', body, top],
     ['in a describe', inDescribe(body), inside],
@@ -672,13 +672,17 @@ test('the print limit is 64 MB, shortened for a test, never raised or switched o
 test('a direct run of a file that imports the helper leaves nothing, passed, failed or stopped, stuck or not', async () => {
   const helper = new URL('../scripts/lib/tempDir.mjs', import.meta.url).href
   const file = (seen, last) => join(suiteOf({ 'a.test.mjs': `import '${helper}'\n${leaving(seen, last)}` }), 'test', 'a.test.mjs')
-  const direct = { ...env, NODE_TEST_CONTEXT: undefined }
+  // Under ci-tool-tests.sh its own `mktemp` is first on PATH, and would answer for the helper's.
+  const path = process.env.PATH.split(':').filter((d) => d === '/usr/bin' || !existsSync(join(d, 'mktemp'))).join(':')
+  const direct = { ...env, NODE_TEST_CONTEXT: undefined, PATH: path }
   /** The watcher looks once a second. */
   const emptied = async (base) => {
     for (const until = Date.now() + 10_000; readdirSync(base).length > 0 && Date.now() < until; await delay(100)) {}
     return readdirSync(base)
   }
-  for (const [args, last, code] of [[[], '', 0], [['--test'], '', 0], [[], `throw new Error('planted')`, 1]]) {
+  // A bare `mktemp`, which on macOS ignores TMPDIR without the helper's own.
+  const bare = `return import('node:child_process').then(({ execSync }) => execSync('test "$(dirname "$(mktemp)")" = "\${TMPDIR%/}"'))`
+  for (const [args, last, code] of [[[], '', 0], [['--test'], '', 0], [[], bare, 0], [[], `throw new Error('planted')`, 1]]) {
     const base = fresh('b-')
     const r = spawnSync(process.execPath, [...args, file(join(fresh('s-'), 'a'), last)], { env: { ...direct, TMPDIR: base } })
     assert.equal(r.status, code)

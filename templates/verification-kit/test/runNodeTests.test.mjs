@@ -3,7 +3,7 @@
  * run through the real CLI. Every fixture ends by itself: the runner that should stop it may be the thing that is broken.
  */
 import { strict as assert } from 'node:assert'
-import { execFile, spawnSync } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -59,8 +59,6 @@ const THROWS = "() => { throw new Error('boom') }"
 const suite = body => `describe('d', () => { ${body} })\n`
 const hidden = /a\.test\.mjs: 1 failed/
 const unended = /a\.test\.mjs: a top-level after hook never ended/
-// Node 22 fails the describe; Node 24 waits, and the runner's limit ends it.
-const failedOrStopped = /a\.test\.mjs: (1 failed|was still running at its limit of 3 s)/
 const short = { args: ['--min', '1', '--limit', '3', 'a.test.mjs'] }
 
 describe('what node --test lets through is red, and names the file', () => {
@@ -71,7 +69,10 @@ describe('what node --test lets through is red, and names the file', () => {
     ['an after in a describe that throws', suite(`${PASSING}after(${THROWS})`), hidden],
     ['an after in a nested describe that throws', suite(suite(`${PASSING}after(${THROWS})`)), hidden],
     ['an after in a describe that passes its own timeout', suite(`${PASSING}after(() => new Promise(done => setTimeout(done, 1000)), { timeout: 50 })`), hidden],
-    ['an after in a describe that never settles', suite(`${PASSING}after(${NEVER})`), failedOrStopped, short],
+    ['an after in a describe that never settles', suite(`${PASSING}after(${NEVER})`), hidden],
+    // Node 24 waits on these unless the runner has it cancel them.
+    ['a test that never settles', `${PASSING}test('h', ${NEVER})`, hidden],
+    ['a before that never settles', `before(${NEVER})\n${PASSING}`, hidden],
     ['a describe whose body throws', PASSING + suite("throw new Error('boom')"), hidden],
     ['a describe whose async body rejects', `${PASSING}describe('d', async () => { throw new Error('boom') })`, hidden],
   ]) it(name, () => assertRed(run(body, options), why))
@@ -121,6 +122,20 @@ process.on('exit', () => { if (times !== 1) process.exitCode = 1 })`), '1 passed
     // The runner itself gets the flag too, from the same folder.
     assertGreen(await runBeside(files('after(() => {})'), how), '1 passed')
     assertRed(await runBeside(files(`await sleep(100)\nafter(${NEVER})`), how), unended)
+  })
+
+  // Node 22 cancels a pending test by itself, so only this shows on Node 22 that Node 24 is told to (row 1.691).
+  it("node's beforeExit handler is told not to wait for a pending test", async () => {
+    const preload = `require('node:test').beforeEach(() => {})
+const real = process.listeners('beforeExit').find(listener => listener.name === 'exitHandler')
+process.removeListener('beforeExit', real)
+process.on('beforeExit', function exitHandler(noWait) {
+  if (process.argv[1].endsWith('a.test.mjs')) require('node:fs').writeFileSync('told', String(noWait))
+  return real(noWait)
+})`
+    const result = await runBeside({ 'preload.cjs': preload, 'a.test.mjs': PASSING }, { nodeArgs: ['--require=./preload.cjs'] })
+    assertGreen(result, '1 passed')
+    assert.equal(readFileSync(join(result.dir, 'told'), 'utf8'), 'true')
   })
 
   it('a test that stubs what node:fs deletes with, and leaves it so', async () => {
@@ -224,6 +239,61 @@ test('in the child', async () => {
       assertGreen(result, '1 passed')
       assert.ok(!ended(result), 'it was not waited for to its end')
       assert.match(result.stdout, /1 forked child\(ren\) left running hadn't used node:test/)
+    }
+  })
+
+  // The child's pid, which its parent notes. It ends by itself after 15 s, and is stopped here if the runner has not.
+  const gone = async ({ dir }) => {
+    const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'))
+    assert.ok(pid > 1, `no pid: ${pid}`)
+    for (let i = 0; i < 100; i += 1) {
+      // Gone, or killed and still listed until its new parent reaps it.
+      const state = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
+      if (state === '' || state.startsWith('Z')) return
+      await new Promise(done => setTimeout(done, 50))
+    }
+    process.kill(pid, 'SIGKILL')
+    assert.fail('it lived on')
+  }
+  const serves = 'setTimeout(() => {}, 15_000)'
+  const noted = () => `import { writeFileSync } from 'node:fs'\n${leaves(fork('detached: true')).replace('child.unref()', "writeFileSync('pid', String(child.pid))\n  child.unref()")}`
+
+  it('one forked detached with no test in it is stopped too', async () => {
+    for (const result of await Promise.all([runBeside({ 'child.mjs': serves, 'a.test.mjs': noted() }), runBeside({ 'child.mjs': serves, 'a.test.mjs': noted() }, short)])) {
+      assertGreen(result, '1 passed')
+      await gone(result)
+    }
+  })
+
+  it('one forked detached by a file that is red is stopped too', async () => {
+    const result = await runBeside({ 'child.mjs': serves, 'a.test.mjs': `${noted()}\ntest('two', ${THROWS})` })
+    assertRed(result, hidden)
+    await gone(result)
+  })
+
+  it('one that comes to its first test late, while another is still in its own, is waited for again', async () => {
+    const late = `import { setTimeout as sleep } from 'node:timers/promises'
+setTimeout(() => test('in the late child', async () => { await sleep(7000); ${FAILS} }), 6500)`
+    const files = { 'long.mjs': slow('').replace('sleep(700)', 'sleep(12000)'), 'late.mjs': late }
+    const parent = leaves(`[${fork().replace('child', 'long')}, ${fork().replace('child', 'late')}]`).replace(/  child\.unref\(\)\n  child\.disconnect\(\)/, '  for (const one of child) { one.unref(); one.disconnect() }')
+    assertRed(await runBeside({ ...files, 'a.test.mjs': parent }), inChild)
+  })
+
+  // A report names a pid as left running. By the time it is stopped, the number may be another program's.
+  it('a pid the report names that is not a child of this file is not stopped', async () => {
+    const other = spawn('sleep', ['15'], { stdio: 'ignore' })
+    try {
+      const names = `import { appendFileSync } from 'node:fs'
+test('one', () => {
+  const url = process.execArgv.find(flag => flag.includes('afterHooksEnded')).slice('--import='.length)
+  appendFileSync(new URL(url).searchParams.get('report'), JSON.stringify({ pid: process.pid, main: true, left: [${other.pid}] }) + '\\n')
+  throw new Error('boom')
+})`
+      assertRed(await runBeside(names), hidden)
+      await new Promise(done => setTimeout(done, 200))
+      assert.equal(other.signalCode, null, 'it was stopped')
+    } finally {
+      other.kill('SIGKILL')
     }
   })
 

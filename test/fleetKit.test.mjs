@@ -1,4 +1,5 @@
 /** The fleet-wide kit version check (scripts/fleet-kit-versions.mjs, scripts/lib/kit-version.mjs). */
+import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'

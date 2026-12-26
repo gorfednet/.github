@@ -16,15 +16,17 @@
  *
  * A test that fails in a worker or a fork()ed child fails the file that started it. A child meant to fail is forked with
  * `execArgv: []`. One started with spawn() is the test's own to check. A forked child still running when the file ends is
- * waited for, up to the file's limit, when it uses node:test. Anything else left running is stopped, but for a child
- * started `detached` that isn't waited for: that one is out of reach, so the test that starts it ends it.
+ * waited for, up to the file's limit, when it uses node:test. Anything else left running is stopped, a `detached` child
+ * forked with the runner's flags included. Out of reach, so the test that starts it ends it: a `detached` child started
+ * with spawn(), forked with other flags or another program, one that renames itself, or one of a process that was killed or
+ * crashed before it could name it.
  *
  * The run fails when a pattern matches no file, fewer than --min tests passed, or more than --max-skipped (0 unless given)
  * were skipped or todo. Set --min to what the suite runs today. The exit code is the verdict: nothing else reads a report.
  *
  * Node flags go before the script, as for `node --test`: node --disable-warning=ExperimentalWarning .../run-node-tests.mjs
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, existsSync, fstatSync, globSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync } from 'node:fs'
 import { availableParallelism, constants, tmpdir } from 'node:os'
 import { basename, join, normalize } from 'node:path'
@@ -145,27 +147,50 @@ function isRunning(pid) {
 }
 
 /**
+ * Stops a forked child a report named, if its command line still holds `mark`, the flag only that file's processes were
+ * started with. By now the pid may be another program's. A child that renames itself (process.title) is left running.
+ */
+function killChild(pid, mark) {
+  let command
+  try {
+    command = existsSync('/proc/self/cmdline')
+      ? readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+      : spawnSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout ?? ''
+  } catch {
+    return // Already gone.
+  }
+  if (command.includes(mark)) kill(pid)
+}
+
+/** The forked children a file's report names as left running, that still are. */
+const leftRunning = lines => lines.flatMap(line => line.left ?? []).filter(isRunning)
+
+/**
  * Waits for the forked children a file left running that run tests, with their pids in `waiting`. Says whether one still
- * is at the deadline, and how many were let go for want of a test.
+ * is at the deadline, and how many were let go for want of a test. Those stay in `waiting`, to be stopped with the file.
  */
 async function childrenEnd({ deadline, report, waiting, isStopped }) {
   const loadedAt = new Map()
+  const letGo = new Set()
   let read = -1
   for (;;) {
     const lines = linesOf(report)
     waiting.clear()
-    for (const pid of lines.flatMap(line => line.left ?? [])) if (isRunning(pid)) waiting.add(pid)
+    for (const pid of leftRunning(lines)) waiting.add(pid)
     const testless = new Set()
     for (const pid of waiting) {
       const said = lines.filter(line => line.pid === pid)
-      if (said.length === 0 || said.some(line => line.tests)) continue // still starting, or in its tests
+      if (said.length === 0 || said.some(line => line.tests)) {
+        letGo.delete(pid) // still starting, or in its tests: one that came to them late is waited for again
+        continue
+      }
       if (!loadedAt.has(pid)) loadedAt.set(pid, Date.now())
       testless.add(pid)
-      if (Date.now() - loadedAt.get(pid) > FIRST_TEST) waiting.delete(pid)
+      if (Date.now() - loadedAt.get(pid) > FIRST_TEST) letGo.add(pid)
     }
     if (isStopped()) return { late: false, testless: 0 }
     // One more look after the last has gone: it may have left a child of its own.
-    if (waiting.size === 0 && lines.length === read) return { late: false, testless: testless.size }
+    if ([...waiting].every(pid => letGo.has(pid)) && lines.length === read) return { late: false, testless: testless.size }
     if (Date.now() > deadline) {
       return { late: [...waiting].some(pid => !testless.has(pid)), testless: testless.size }
     }
@@ -193,7 +218,8 @@ function runFile(file, base, limit) {
     const child = spawn(process.execPath, [...flags, ...process.execArgv, file], { env, stdio: ['ignore', fd, fd], detached: true })
     closeSync(fd)
     const waiting = new Set()
-    if (child.pid) running.set(child.pid, { file, waiting })
+    const mark = flags[0] // names this file's own report
+    if (child.pid) running.set(child.pid, { file, waiting, mark })
     const began = Date.now()
     let stopped
     let note = ''
@@ -224,7 +250,8 @@ function runFile(file, base, limit) {
         if (testless > 0) note = `\n[run-node-tests: ${testless} forked child(ren) left running hadn't used node:test, and weren't waited for]\n`
       }
       killGroup(child.pid) // what it left running
-      waiting.forEach(kill) // one forked `detached` isn't in the group
+      for (const pid of leftRunning(linesOf(report))) waiting.add(pid) // a file that is red was not waited on
+      waiting.forEach(pid => killChild(pid, mark)) // one forked `detached` isn't in the group
       if (loud()) stopped ??= tooLoud // it may have ended between two looks
       end(stopped ? { problems: [stopped] } : verdict())
     })
@@ -234,10 +261,10 @@ function runFile(file, base, limit) {
 const { min, maxSkipped, limit, files } = parse(process.argv.slice(2))
 const work = mkdtempSync(join(tmpdir(), 'run-node-tests-'))
 process.on('exit', () => {
-  for (const [pid, { file, waiting }] of running) {
+  for (const [pid, { file, waiting, mark }] of running) {
     console.error(`✗ stopped while ${file} was running`)
     killGroup(pid)
-    waiting.forEach(kill)
+    waiting.forEach(child => killChild(child, mark))
   }
   rmSync(work, { recursive: true, force: true })
 })

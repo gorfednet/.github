@@ -641,6 +641,7 @@ describe('write-manifest --check', () => {
    */
   it('runs in a consuming project, where the kit is not under templates/', () => {
     const root = mkdtempSync(join(tmpdir(), 'kit-consumer-'))
+    workspaces.push(root)
     const kit = join(root, 'verification-kit')
     cpSync(fileURLToPath(new URL('..', import.meta.url)), kit, { recursive: true })
     mkdirSync(join(root, 'docs'), { recursive: true })

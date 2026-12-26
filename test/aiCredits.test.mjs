@@ -2,6 +2,7 @@
  * The AI credit ledger (plan row 1.40) on a made-up repository and made-up transcripts: the answers are known in advance,
  * so every count here is checked against a number written by hand. Names are invented (`example-site`, `Test Author`).
  */
+import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'

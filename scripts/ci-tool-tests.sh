@@ -29,12 +29,13 @@
 #
 # A top-level `after` that never settles leaves no line either, and Node may never run a top-level hook added late, once
 # the tests so far have ended (plan row 1.705). So each file loads 2 files of the kit's run-node-tests.mjs, which write
-# what the report can't show to a second file. lib/afterHooksEnded.mjs has a late hook run, and says when every hook has
-# ended. lib/nodeTestCounts.mjs says which processes used node:test. A forked child or a worker that does opens the same
-# TAP file and writes over it, so a failure, a skip or a count could be lost: that fails the file, whatever the child's
-# tests did. So does a forked child still running when its file ends, which could fail unseen. A test that needs one
-# starts it with `execArgv: []`, waits for it and checks its exit code. The kit's runner allows both; no suite here has
-# either. The kit's README lists what the 2 files can't see.
+# what the report can't show to a second file. lib/afterHooksEnded.mjs has a late hook run, says when every hook has
+# ended, and on Node 24 has a test that can't end cancelled, as Node 22 does (row 1.691). lib/nodeTestCounts.mjs says
+# which processes used node:test. A forked child or a worker that does opens the same TAP file and writes over it, so
+# a failure, a skip or a count could be lost: that fails the file, whatever the child's tests did. So does a forked
+# child still running when its file ends, which could fail unseen. A test that needs one starts it with `execArgv:
+# []`, waits for it and checks its exit code. The kit's runner allows both; no suite here has either. The kit's README
+# lists what the 2 files can't see.
 #
 # Each file gets a TMPDIR of its own inside the run's folder (plan row 1.668). What it leaves there is named in the
 # log and removed, and the run's folder goes on every way out but SIGKILL. Said, not failed: what was left is gone

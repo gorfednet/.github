@@ -2,6 +2,7 @@
 // `gh pr view --json url state`: gh took `state` as the PR selector, exited non-zero
 // and the hook said "no open GitHub PR" for branches that had one (desk-log, PR 139).
 // A stub `gh` first on PATH answers only to the exact args `pr view --json url,state`.
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

@@ -1,6 +1,7 @@
 // The review job's last step records each run's token counts (plan row 1.674). It reads a file that
 // holds message content, and public repositories have public logs: only numbers and model names may
 // leave it. A counting fault must not turn a review red, and an unread count is never printed as 0.
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'

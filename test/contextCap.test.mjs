@@ -1,6 +1,7 @@
 // Plan row 1.61: scripts/claude-hooks/context-cap.py, the PreToolUse hook that holds new tool work once a
 // session's context passes 200,000 tokens. Each case spawns the real hook with the JSON Claude Code sends and
 // a transcript on disk. Exit 2 is a refusal. Exit 0 lets the call run, with a warning on stdout at most.
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';

@@ -29,6 +29,13 @@ const pinFile = (dir, version = '1.3') => {
   return file
 }
 
+/** A folder for a pin file, removed with the workspaces. */
+function pinDir() {
+  const dir = mkdtempSync(join(tmpdir(), 'aiuse-pin-'))
+  workspaces.push(dir)
+  return dir
+}
+
 function repo(files) {
   const dir = mkdtempSync(join(tmpdir(), 'aiuse-'))
   workspaces.push(dir)
@@ -180,7 +187,7 @@ describe('check-ai-use-version', () => {
   it('archive rule with patch editions: ed/1.3 beside ed/1.3.1', () => {
     const files = { 'ed/1.3/spec.json': spec('1.3'), 'ed/1.3.1/spec.json': spec('1.3.1') }
     // Pin 1.3.1: 1.3 is an archived older edition, 1.3.1 is current.
-    const archived = run(repo(files), [], pinFile(mkdtempSync(join(tmpdir(), 'aiuse-pin-')), '1.3.1'))
+    const archived = run(repo(files), [], pinFile(pinDir(), '1.3.1'))
     assert.equal(archived.status, 0, archived.stdout + archived.stderr)
     assert.match(archived.stdout, /archive\s+ed\/1\.3\/spec/)
     assert.match(archived.stdout, /current\s+ed\/1\.3\.1/)
@@ -221,7 +228,7 @@ describe('check-ai-use-version', () => {
     assert.match(ahead.stdout, /::warning title=AI Use Levels ahead of the kit pin/)
     assert.doesNotMatch(ahead.stdout, /edited/)
     const dir = repo({ 'docs/spec.json': spec('1.3') })
-    const stale = run(dir, [], pinFile(mkdtempSync(join(tmpdir(), 'aiuse-pin-')), '1.3.1'))
+    const stale = run(dir, [], pinFile(pinDir(), '1.3.1'))
     assert.equal(stale.status, 1)
     assert.match(stale.stdout, /stale/)
   })

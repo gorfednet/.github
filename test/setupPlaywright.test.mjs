@@ -2,6 +2,7 @@
 // root-owned browser path) than on hosted runners, and the two must never swap: a pool job
 // running `install --with-deps` fails on sudo, and a hosted job skipping its install has
 // no browsers. The decision lives in resolve.sh; npx is stubbed to record what it was asked.
+import '../scripts/lib/tempDir.mjs'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
