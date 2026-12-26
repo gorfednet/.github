@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-26T06:37:09.378Z",
-  "renderedAt": "2026-12-26T06:37:09.378Z",
+  "generatedAt": "2026-12-26T08:31:38.837Z",
+  "renderedAt": "2026-12-26T08:31:38.837Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 2,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 5,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 2,
@@ -195,18 +195,6 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 491,
-          "title": "claude-review: take the house rules from the base branch (row 1.727)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "not-run",
-          "headSha": "a51b4452d749c275d4126de072d020950b05e7ba",
-          "ci": "pending",
-          "next": "Wait for green CI and a clean Claude review of this head.",
-          "author": "gorfednet"
-        },
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
@@ -653,7 +641,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "1eaa8fb6f0582506461bd8093de706b80b3faaae",
+      "mainSha": "7528b4a208148baccaadb9d59e3e1cb07296e900",
       "incidents7d": 10,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -961,7 +949,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 6,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
       "idlePrCount": 5,
@@ -1053,7 +1041,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 17
+        "ageDays": 18
       },
       {
         "slug": null,
@@ -1139,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-26T06:37:09.378Z",
+    "measuredAt": "2026-12-26T08:31:38.837Z",
     "counts": {
       "pr": {
-        "total": 36,
-        "orphans": 9
+        "total": 38,
+        "orphans": 8
       },
       "session": null,
       "worktree": null,
@@ -1171,7 +1159,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 7,
+    "hiddenPrivate": 6,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1195,8 +1183,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-26T06:37:49.728Z",
-    "branches": 60,
+    "measuredAt": "2026-12-26T08:32:14.017Z",
+    "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
