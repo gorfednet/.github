@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-25T22:31:37.315Z",
-  "renderedAt": "2026-12-25T22:31:37.315Z",
+  "generatedAt": "2026-12-26T00:42:46.440Z",
+  "renderedAt": "2026-12-26T00:42:46.440Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -41,7 +41,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 15,
       "idlePrCount": 1,
@@ -177,7 +177,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 11,
       "idlePrCount": 0,
@@ -641,11 +641,11 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "ed67325e3b396200e02a2ab2c2077d44c23ef24a",
+      "mainSha": "70b492c15e6129104a0d5992640f891b96a772f2",
       "incidents7d": 10,
       "dependabotRed": 0,
       "updaterFailed": 1,
-      "kitVersion": "0.101.0",
+      "kitVersion": "0.102.0",
       "kitPin": {
         "ref": "main"
       },
@@ -949,10 +949,10 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
-      "idlePrCount": 4,
+      "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -1127,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-25T22:31:37.315Z",
+    "measuredAt": "2026-12-26T00:42:46.440Z",
     "counts": {
       "pr": {
-        "total": 42,
-        "orphans": 13
+        "total": 43,
+        "orphans": 12
       },
       "session": null,
       "worktree": null,
@@ -1159,7 +1159,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 11,
+    "hiddenPrivate": 10,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1174,7 +1174,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-25T22:32:08.312Z",
+    "measuredAt": "2026-12-26T00:43:40.894Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
