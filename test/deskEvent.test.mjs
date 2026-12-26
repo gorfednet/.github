@@ -108,14 +108,14 @@ test('StopFailure is a turn end that says it failed', () => {
 // Row 1.726: a nested claude -p inherits the parent's DESK_SESSION_NAME.
 const PRINT = { DESK_SESSION_NAME: 'parent', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1' };
 
-test('a print-mode run writes no turn-ended line, for a Stop or a StopFailure', () => {
-  for (const ev of ['Stop', 'StopFailure']) {
+for (const ev of ['Stop', 'StopFailure']) {
+  test(`a print-mode run writes no turn-ended line for a ${ev}`, () => {
     const { r, lines } = run({ hook_event_name: ev, session_id: 'n', cwd: '/w' }, PRINT);
     assert.equal(r.status, 0);
     assert.equal(r.stdout, '');
-    assert.equal(lines.length, 0, ev);
-  }
-});
+    assert.equal(lines.length, 0);
+  });
+}
 
 test("the session's own turn end is written, though it too is inside CLAUDECODE and a child session", () => {
   const { lines } = run({ hook_event_name: 'Stop', session_id: 's', cwd: '/w' }, { ...PRINT, CLAUDE_CODE_ENTRYPOINT: 'cli' });
@@ -123,38 +123,39 @@ test("the session's own turn end is written, though it too is inside CLAUDECODE 
   assert.equal(JSON.parse(lines[0]).session, 'parent');
 });
 
-test('a missing, empty or unknown entrypoint writes the line', () => {
-  const { CLAUDE_CODE_ENTRYPOINT, ...missing } = PRINT;
-  const others = ['', 'sdk-ts', 'sdk-py', 'claude-desktop', 'sdk-cli-x', 'SDK-CLI'].map((v) => ({ ...PRINT, CLAUDE_CODE_ENTRYPOINT: v }));
-  for (const env of [missing, ...others]) {
-    const { lines } = run({ hook_event_name: 'Stop', session_id: 's' }, env);
-    assert.equal(lines.length, 1, String(env.CLAUDE_CODE_ENTRYPOINT));
-  }
+const { CLAUDE_CODE_ENTRYPOINT: _entry, ...NO_ENTRY } = PRINT;
+test('a missing entrypoint writes the line', () => {
+  assert.equal(run({ hook_event_name: 'Stop', session_id: 's' }, NO_ENTRY).lines.length, 1);
 });
+for (const v of ['', 'sdk-ts', 'sdk-py', 'claude-desktop', 'sdk-cli-x', 'SDK-CLI']) {
+  test(`the entrypoint ${JSON.stringify(v)} writes the line`, () => {
+    assert.equal(run({ hook_event_name: 'Stop', session_id: 's' }, { ...PRINT, CLAUDE_CODE_ENTRYPOINT: v }).lines.length, 1);
+  });
+}
 
-test('a print-mode run with no session name keeps its turn end, under its own id', () => {
-  const { DESK_SESSION_NAME, ...unnamed } = PRINT;
-  for (const env of [unnamed, { ...unnamed, DESK_SESSION_NAME: '' }]) {
+const { DESK_SESSION_NAME: _name, ...NO_NAME } = PRINT;
+for (const [label, env] of [['no', NO_NAME], ['an empty', { ...NO_NAME, DESK_SESSION_NAME: '' }]]) {
+  test(`a print-mode run with ${label} session name keeps its turn end, under its own id`, () => {
     const { lines } = run({ hook_event_name: 'Stop', session_id: 'own' }, env);
     assert.equal(lines.length, 1);
     assert.equal(JSON.parse(lines[0]).session, 'own');
-  }
-});
+  });
+}
 
-test('a print-mode run writes each prompt line exactly as any other run does', () => {
-  const lineFor = (input, env) => {
-    const { lines } = run(input, env);
-    assert.equal(lines.length, 1);
-    const { at, ts, ...rest } = JSON.parse(lines[0]);
-    return rest;
-  };
-  for (const input of [
-    { hook_event_name: 'PermissionRequest', permission_mode: 'default', session_id: 's', cwd: '/w' },
-    { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'm', session_id: 's', cwd: '/w' },
-  ]) {
-    assert.deepEqual(lineFor(input, PRINT), lineFor(input, { ...PRINT, CLAUDE_CODE_ENTRYPOINT: 'cli' }));
-  }
-});
+for (const input of [
+  { hook_event_name: 'PermissionRequest', permission_mode: 'default', session_id: 's', cwd: '/w' },
+  { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'm', session_id: 's', cwd: '/w' },
+]) {
+  test(`a print-mode run writes a ${input.hook_event_name} line exactly as any other run does`, () => {
+    const lineFor = (env) => {
+      const { lines } = run(input, env);
+      assert.equal(lines.length, 1);
+      const { at, ts, ...rest } = JSON.parse(lines[0]);
+      return rest;
+    };
+    assert.deepEqual(lineFor(PRINT), lineFor({ ...PRINT, CLAUDE_CODE_ENTRYPOINT: 'cli' }));
+  });
+}
 
 test('near misses write nothing: other notifications and other events', () => {
   for (const input of [
