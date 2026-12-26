@@ -876,9 +876,9 @@ describe('production-healthcheck workflow', () => {
       assert.ok(m, `no floor found on the ${dir} suite run`)
       return Number(m[1])
     }
-    // Runner counts: 501 kit tests, 1,781 org guards. A floor below 90% of either passes with a tenth deleted.
-    assert.ok(floorOf('templates/verification-kit') >= 450, 'the kit suite floor is too far under its count')
-    assert.ok(floorOf('.') >= 1600, 'the org guards floor is too far under its count')
+    // Runner counts: 814 kit tests, 2,445 org guards. A floor below 90% of either passes with a tenth deleted.
+    assert.ok(floorOf('templates/verification-kit') >= 732, 'the kit suite floor is too far under its count')
+    assert.ok(floorOf('.') >= 2200, 'the org guards floor is too far under its count')
     assert.ok(!/^\s+run: node --test[^\n]*'test\/\*\.test\.mjs'/m.test(kit), 'the org guards run bare, with no executed count')
   })
 

@@ -18,8 +18,8 @@
  * `execArgv: []`. One started with spawn() is the test's own to check. A forked child still running when the file ends is
  * waited for, up to the file's limit, when it uses node:test. Anything else left running is stopped, a `detached` child
  * forked with the runner's flags included. Out of reach, so the test that starts it ends it: a `detached` child started
- * with spawn(), forked with other flags or another program, one that renames itself, or one left by a file the runner had
- * to stop.
+ * with spawn(), forked with other flags or another program, one that renames itself, or one of a process that was killed or
+ * crashed before it could name it.
  *
  * The run fails when a pattern matches no file, fewer than --min tests passed, or more than --max-skipped (0 unless given)
  * were skipped or todo. Set --min to what the suite runs today. The exit code is the verdict: nothing else reads a report.
@@ -247,7 +247,7 @@ function runFile(file, base, limit) {
       if (!stopped && verdict().problems.length === 0) {
         const { late, testless } = await childrenEnd({ deadline: began + limit * 1000, report, waiting, isStopped: () => stopped })
         if (late) stopped = `a forked child with tests was still running at the limit of ${limit} s, so it was stopped`
-        if (testless > 0) note = `\n[run-node-tests: ${testless} forked child(ren) left running hadn't used node:test, so they were stopped, not waited for]\n`
+        if (testless > 0) note = `\n[run-node-tests: ${testless} forked child(ren) left running hadn't used node:test, and weren't waited for]\n`
       }
       killGroup(child.pid) // what it left running
       for (const pid of leftRunning(linesOf(report))) waiting.add(pid) // a file that is red was not waited on

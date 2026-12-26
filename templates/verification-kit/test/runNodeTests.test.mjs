@@ -124,6 +124,20 @@ process.on('exit', () => { if (times !== 1) process.exitCode = 1 })`), '1 passed
     assertRed(await runBeside(files(`await sleep(100)\nafter(${NEVER})`), how), unended)
   })
 
+  // Node 22 cancels a pending test by itself, so only this shows on Node 22 that Node 24 is told to (row 1.691).
+  it("node's beforeExit handler is told not to wait for a pending test", async () => {
+    const preload = `require('node:test').beforeEach(() => {})
+const real = process.listeners('beforeExit').find(listener => listener.name === 'exitHandler')
+process.removeListener('beforeExit', real)
+process.on('beforeExit', function exitHandler(noWait) {
+  if (process.argv[1].endsWith('a.test.mjs')) require('node:fs').writeFileSync('told', String(noWait))
+  return real(noWait)
+})`
+    const result = await runBeside({ 'preload.cjs': preload, 'a.test.mjs': PASSING }, { nodeArgs: ['--require=./preload.cjs'] })
+    assertGreen(result, '1 passed')
+    assert.equal(readFileSync(join(result.dir, 'told'), 'utf8'), 'true')
+  })
+
   it('a test that stubs what node:fs deletes with, and leaves it so', async () => {
     const stub = "import fs from 'node:fs'\nimport { syncBuiltinESMExports } from 'node:module'\nfor (const name of ['lstatSync', 'unlinkSync', 'rmSync']) fs[name] = () => { throw new Error('stub') }\nsyncBuiltinESMExports()\n"
     assertGreen(await runBeside(LATE + stub + 'await sleep(100)\nafter(() => {})', short), '1 passed')
@@ -233,11 +247,9 @@ test('in the child', async () => {
     const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'))
     assert.ok(pid > 1, `no pid: ${pid}`)
     for (let i = 0; i < 100; i += 1) {
-      try {
-        process.kill(pid, 0)
-      } catch {
-        return
-      }
+      // Gone, or killed and still listed until its new parent reaps it.
+      const state = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
+      if (state === '' || state.startsWith('Z')) return
       await new Promise(done => setTimeout(done, 50))
     }
     process.kill(pid, 'SIGKILL')
@@ -261,8 +273,8 @@ test('in the child', async () => {
 
   it('one that comes to its first test late, while another is still in its own, is waited for again', async () => {
     const late = `import { setTimeout as sleep } from 'node:timers/promises'
-setTimeout(() => test('in the late child', async () => { await sleep(5000); ${FAILS} }), 6500)`
-    const files = { 'long.mjs': slow('').replace('sleep(700)', 'sleep(9000)'), 'late.mjs': late }
+setTimeout(() => test('in the late child', async () => { await sleep(7000); ${FAILS} }), 6500)`
+    const files = { 'long.mjs': slow('').replace('sleep(700)', 'sleep(12000)'), 'late.mjs': late }
     const parent = leaves(`[${fork().replace('child', 'long')}, ${fork().replace('child', 'late')}]`).replace(/  child\.unref\(\)\n  child\.disconnect\(\)/, '  for (const one of child) { one.unref(); one.disconnect() }')
     assertRed(await runBeside({ ...files, 'a.test.mjs': parent }), inChild)
   })

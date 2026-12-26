@@ -97,10 +97,13 @@ if (isTestFile) after(() => {
   }
 })
 
-// The first test or hook of a process makes node:test listen for `beforeExit`: the `after` above, or a preload's. That
-// listener, `exitHandler` in Node, closes the report. This goes in its place as the file loads, not from the hook: a pending test keeps the hook from running.
+// The first test or hook of a process makes node:test listen for `beforeExit`: the `after` above, or
+// a preload's. That listener, `exitHandler` in Node, closes the report. This goes in its place as the file loads, not from the hook: a pending test keeps the hook from running.
 const closeReport = process.listeners('beforeExit').find(listener => listener.name === 'exitHandler')
-if (isTestFile && closeReport) {
+if (isTestFile && !closeReport) {
+  throw new Error(`run-node-tests can't find node:test's beforeExit handler on Node ${process.version}: verification-kit/lib/afterHooksEnded.mjs needs an update`)
+}
+if (isTestFile) {
   process.removeListener('beforeExit', closeReport)
   process.prependListener('beforeExit', function whenIdle() {
     if (runLateHooks()) return

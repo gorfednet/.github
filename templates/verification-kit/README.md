@@ -229,7 +229,8 @@ A test or a `before` hook that never settles is cancelled, and red, once nothing
 left to do, on Node 24 as on Node 22. Node 24 by itself holds the process open and
 waits for it, so the file would sit until its limit. A test that waits only on an
 unref'd timer or handle is therefore cancelled on both. The exception is a test
-in a forked child: Node 24 keeps waiting there, and the file is red at its limit.
+in a forked child or a worker: Node 24 keeps waiting there, and the file is red at
+its limit.
 
 A top-level `after` hook added late (below a late top-level `await`, or from a
 timer) is run and waited for, where Node may never run it. A forked child left
@@ -242,8 +243,8 @@ What the runner can't see, and what a suite does instead:
 
 - **Some `detached` children outlive their file:** one started with `spawn()`,
   one forked with other flags or another program, one that renames itself
-  (`process.title`), and one whose file the runner had to stop. It leaves the
-  file's process group, and the runner signals a pid only when its command line
+  (`process.title`), and one whose parent was killed or crashed before it could
+  name it, the runner's own stop included. It leaves the file's process group, and the runner signals a pid only when its command line
   still carries that file's own flag. End it in the test that starts it, in a
   `finally`, or don't detach it. One that was `fork()`ed and is being waited for is
   stopped with the file.
