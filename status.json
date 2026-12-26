@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-26T02:31:48.147Z",
-  "renderedAt": "2026-12-26T02:31:48.147Z",
+  "generatedAt": "2026-12-26T04:31:42.129Z",
+  "renderedAt": "2026-12-26T04:31:42.129Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 2,
@@ -641,7 +641,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "70b492c15e6129104a0d5992640f891b96a772f2",
+      "mainSha": "f8cc3cc17cfb754340d88e70008651dbd79e8251",
       "incidents7d": 10,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -734,7 +734,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 17,
       "idlePrCount": 0,
@@ -751,7 +751,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 1,
       "noPrCount": 12,
       "idlePrCount": 0,
@@ -949,7 +949,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
       "idlePrCount": 5,
@@ -969,7 +969,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-26T02:31:48.147Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1127,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-26T02:31:48.147Z",
+    "measuredAt": "2026-12-26T04:31:42.129Z",
     "counts": {
       "pr": {
-        "total": 39,
-        "orphans": 10
+        "total": 38,
+        "orphans": 9
       },
       "session": null,
       "worktree": null,
@@ -1159,7 +1159,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 8,
+    "hiddenPrivate": 7,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1183,7 +1183,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-26T02:34:08.364Z",
+    "measuredAt": "2026-12-26T04:32:29.040Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
