@@ -213,6 +213,7 @@ describe('buildReviewInput', { timeout: 60_000 }, () => {
       assert.ok(run.readme.includes(`\n  REVIEW.md: git show ${run.rules}:REVIEW.md\n  CLAUDE.md: none on the base`))
       assert.match(run.readme, /this pull request changes: 1\n {2}"REVIEW\.md"\n/)
       assert.ok(run.readme.includes(`Print the new version with git show ${run.head}:<path>.`))
+      assert.match(run.readme, /So a git diff\nthat does not name two commits shows these files reversed\.\n/)
       assert.equal(run.tree('a.txt'), 'y\n', 'the code stays at the head')
     })
 
@@ -331,11 +332,13 @@ describe('buildReviewInput', { timeout: 60_000 }, () => {
       for (const name of names) repo.write(name, 'base rule\n')
       const base = repo.commit('base')
       repo.git('checkout', '-q', '-b', 'feature')
+      repo.write('src/CLAUDE.md', 'new rule\n')
+      repo.commit('a rule')
       repo.write('.gitattributes', '*.md text working-tree-encoding=UTF-16LE -diff\n')
-      repo.commit('attributes')
-      // An encoded file is committed as its text, so write the bytes the attribute expects.
-      writeFileSync(join(repo.dir, 'src/CLAUDE.md'), Buffer.from('new rule\n', 'utf16le'))
-      const head = repo.commit('head')
+      // Only this file: `git add -A` may read the others again under the new attribute.
+      repo.git('add', '.gitattributes')
+      repo.git('commit', '-q', '-m', 'attributes')
+      const head = repo.git('rev-parse', 'HEAD')
       // A fresh clone, as in the job: the attribute acts when git writes the files.
       const clone = join(repo.dir, 'clone')
       repo.git('clone', '-q', '.', clone)

@@ -29,8 +29,9 @@
  * --rules <sha> (plan row 1.727) also puts that commit's copy of every instruction file into the
  * checkout, so a pull request is never reviewed under rules it wrote itself. claude-code-action does
  * this for the files at the root that Claude Code loads, but not for REVIEW.md, a CLAUDE.md in a
- * subdirectory, or a file one of them imports. The sha is the base branch's tip, which the action
- * restores from too: a pull request's recorded base commit can be days behind it. README.txt lists
+ * subdirectory, or a file one of them imports. The sha is the base branch's tip, because a pull
+ * request's recorded base commit can be days behind it. The action then restores the root files from
+ * that tip too, or on a comment from the default branch's, never from the head. README.txt lists
  * the instruction files the pull request changes. It changes the working tree, so it is off unless
  * asked for.
  *
@@ -200,7 +201,7 @@ function pinRules(repoDir, baseSha, headSha, rulesSha) {
     `git show ${rulesSha}:<path>.`,
     'In the checkout, REVIEW.md at the root, any CLAUDE.md, CLAUDE.local.md, AGENTS.md or .claude/, and what they',
     'import or link to, is not the version of this pull request: it is the base copy, or absent if the base has none.',
-    "(A root CLAUDE.md, AGENTS.md or .claude/ may be the default branch's, when that is not the base.) So a git diff",
+    "(A root CLAUDE.md, CLAUDE.local.md, AGENTS.md or .claude/ may be the default branch's, when that is not the base.) So a git diff",
     'that does not name two commits shows these files reversed.',
     `Instruction files this pull request changes: ${listed.length || 'none.'}`,
     ...quoted(listed),
