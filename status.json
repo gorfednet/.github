@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-26T12:32:06.898Z",
-  "renderedAt": "2026-12-26T12:32:06.898Z",
+  "generatedAt": "2026-12-26T14:31:41.649Z",
+  "renderedAt": "2026-12-26T14:31:41.649Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -193,7 +193,7 @@
     {
       "slug": "gorfednet/.github",
       "defaultBranch": "main",
-      "mainRed": true,
+      "mainRed": false,
       "openPrs": [
         {
           "number": 436,
@@ -641,7 +641,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "b97f80eeb11b6bdb1bdb9dae35100b8d29529e9d",
+      "mainSha": "5f617a677dbbf3a1c867f0521988b8bc9c024f88",
       "incidents7d": 11,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -734,7 +734,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 17,
       "idlePrCount": 0,
@@ -860,7 +860,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 27
+        "unreleasedDays": 28
       },
       "alertsUnread": "alerts-off"
     },
@@ -1057,7 +1057,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 15
+        "ageDays": 16
       },
       {
         "slug": null,
@@ -1097,7 +1097,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 32
+        "ageDays": 33
       },
       {
         "slug": null,
@@ -1105,7 +1105,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 32
+        "ageDays": 33
       },
       {
         "slug": null,
@@ -1113,7 +1113,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 4
+        "ageDays": 5
       },
       {
         "slug": null,
@@ -1121,16 +1121,16 @@
         "title": null,
         "label": "worker-health",
         "problem": null,
-        "ageDays": 47
+        "ageDays": 48
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-26T12:32:06.898Z",
+    "measuredAt": "2026-12-26T14:31:41.649Z",
     "counts": {
       "pr": {
-        "total": 39,
+        "total": 36,
         "orphans": 9
       },
       "session": null,
@@ -1183,7 +1183,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-26T12:32:42.851Z",
+    "measuredAt": "2026-12-26T14:32:14.558Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
