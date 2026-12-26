@@ -3,6 +3,7 @@
  * requests ride one train, and a planted feature, a conflicting piece, a held one, an
  * unreviewed one, a moved head and a closing phrase stay out.
  */
+import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'

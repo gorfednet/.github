@@ -16,8 +16,9 @@
  *
  * A test that fails in a worker or a fork()ed child fails the file that started it. A child meant to fail is forked with
  * `execArgv: []`. One started with spawn() is the test's own to check. A forked child still running when the file ends is
- * waited for, up to the file's limit, when it uses node:test. Anything else left running is stopped, but for a child
- * started `detached` that isn't waited for: that one is out of reach, so the test that starts it ends it.
+ * waited for, up to the file's limit, when it uses node:test. Anything else left running is stopped, a `detached` child
+ * forked with the runner's flags included. Out of reach, so the test that starts it ends it: a `detached` child started
+ * with spawn(), forked with other flags or another program, or left by a file the runner had to stop.
  *
  * The run fails when a pattern matches no file, fewer than --min tests passed, or more than --max-skipped (0 unless given)
  * were skipped or todo. Set --min to what the suite runs today. The exit code is the verdict: nothing else reads a report.
@@ -144,28 +145,32 @@ function isRunning(pid) {
   }
 }
 
+/** The forked children a file's report names as left running, that still are. */
+const leftRunning = lines => lines.flatMap(line => line.left ?? []).filter(isRunning)
+
 /**
  * Waits for the forked children a file left running that run tests, with their pids in `waiting`. Says whether one still
- * is at the deadline, and how many were let go for want of a test.
+ * is at the deadline, and how many were let go for want of a test. Those stay in `waiting`, to be stopped with the file.
  */
 async function childrenEnd({ deadline, report, waiting, isStopped }) {
   const loadedAt = new Map()
+  const letGo = new Set()
   let read = -1
   for (;;) {
     const lines = linesOf(report)
     waiting.clear()
-    for (const pid of lines.flatMap(line => line.left ?? [])) if (isRunning(pid)) waiting.add(pid)
+    for (const pid of leftRunning(lines)) waiting.add(pid)
     const testless = new Set()
     for (const pid of waiting) {
       const said = lines.filter(line => line.pid === pid)
       if (said.length === 0 || said.some(line => line.tests)) continue // still starting, or in its tests
       if (!loadedAt.has(pid)) loadedAt.set(pid, Date.now())
       testless.add(pid)
-      if (Date.now() - loadedAt.get(pid) > FIRST_TEST) waiting.delete(pid)
+      if (Date.now() - loadedAt.get(pid) > FIRST_TEST) letGo.add(pid)
     }
     if (isStopped()) return { late: false, testless: 0 }
     // One more look after the last has gone: it may have left a child of its own.
-    if (waiting.size === 0 && lines.length === read) return { late: false, testless: testless.size }
+    if ([...waiting].every(pid => letGo.has(pid)) && lines.length === read) return { late: false, testless: testless.size }
     if (Date.now() > deadline) {
       return { late: [...waiting].some(pid => !testless.has(pid)), testless: testless.size }
     }
@@ -221,9 +226,10 @@ function runFile(file, base, limit) {
       if (!stopped && verdict().problems.length === 0) {
         const { late, testless } = await childrenEnd({ deadline: began + limit * 1000, report, waiting, isStopped: () => stopped })
         if (late) stopped = `a forked child with tests was still running at the limit of ${limit} s, so it was stopped`
-        if (testless > 0) note = `\n[run-node-tests: ${testless} forked child(ren) left running hadn't used node:test, and weren't waited for]\n`
+        if (testless > 0) note = `\n[run-node-tests: ${testless} forked child(ren) left running hadn't used node:test, so they were stopped, not waited for]\n`
       }
       killGroup(child.pid) // what it left running
+      for (const pid of leftRunning(linesOf(report))) waiting.add(pid) // a file that is red was not waited on
       waiting.forEach(kill) // one forked `detached` isn't in the group
       if (loud()) stopped ??= tooLoud // it may have ended between two looks
       end(stopped ? { problems: [stopped] } : verdict())

@@ -49,11 +49,14 @@ process.on('exit', () => {
   if (left.length > 0) add({ left: left.map(child => child.pid) })
 })
 
+// Set by the hook below, which only runs once the tests so far have ended.
+let runLateHooks = () => false
+
 if (isTestFile) after(() => {
   // None of what is read from the root is in Node's documentation. Red, and not a guess, on a Node that moves it.
   const root = executionAsyncResource()?.parentTest
-  const closeReport = root?.harness?.teardown
-  if (![root?.run, root?.createHook, closeReport].every(it => typeof it === 'function')
+  const teardown = root?.harness?.teardown
+  if (![root?.run, root?.createHook, teardown].every(it => typeof it === 'function')
     || ![root.hooks?.before, root.hooks?.after].every(Array.isArray)) {
     throw new Error(`run-node-tests can't see the top-level hooks of Node ${process.version}: verification-kit/lib/afterHooksEnded.mjs needs an update`)
   }
@@ -77,19 +80,32 @@ if (isTestFile) after(() => {
   }
   addLast()
 
-  // In place of Node's own listener, which closes the report.
-  if (!process.listeners('beforeExit').includes(closeReport)) return
+  // Still listening under its own name: the swap below missed it, so a late hook would not be run.
+  if (process.listeners('beforeExit').includes(teardown)) {
+    throw new Error(`run-node-tests can't stand in for node:test's beforeExit on Node ${process.version}: verification-kit/lib/afterHooksEnded.mjs needs an update`)
+  }
+
+  runLateHooks = () => {
+    if (!ended || count() <= seen) return false
+    ended = false
+    addLast()
+    add({ hooksEnded: false })
+    root.run()
+    soon(() => {}) // so Node comes back here: a hook that hasn't ended by then never will
+    return true
+  }
+})
+
+// The first test or hook of a process makes node:test listen for `beforeExit`: the `after` above, or a preload's. That
+// listener, `exitHandler` in Node, closes the report. This goes in its place as the file loads, not from the hook: a pending test keeps the hook from running.
+const closeReport = process.listeners('beforeExit').find(listener => listener.name === 'exitHandler')
+if (isTestFile && closeReport) {
   process.removeListener('beforeExit', closeReport)
   process.prependListener('beforeExit', function whenIdle() {
-    if (ended && count() > seen) {
-      ended = false
-      addLast()
-      add({ hooksEnded: false })
-      root.run()
-      soon(() => {}) // so Node comes back here: a hook that hasn't ended by then never will
-      return
-    }
+    if (runLateHooks()) return
     process.removeListener('beforeExit', whenIdle)
-    closeReport()
+    // Nothing is left to do, so a test or a `before` still pending can't end. `true` has Node cancel it, as Node 22 does
+    // here: Node 24's handler would hold the process open and wait, until the file's limit. Node 22 takes no argument.
+    closeReport(true)
   })
-})
+}

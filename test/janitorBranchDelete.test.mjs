@@ -2,6 +2,7 @@
  * The owner-authorised branch delete (plan row 1.476) against real local bare remotes, never GitHub:
  * one case per cell of the state table. Repository and branch names are made up.
  */
+import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'

@@ -225,6 +225,11 @@ an `after` hook) is red: its report can't be known to be whole. So is a todo tha
 fails, and a test that fails in a worker or a `fork()`ed child; fork a child that is
 meant to fail with `execArgv: []`.
 
+A test or a `before` hook that never settles is cancelled, and red, once nothing is
+left to do, on Node 24 as on Node 22. Node 24 by itself holds the process open and
+waits for it, so the file would sit until its limit. A test that waits only on an
+unref'd timer or handle is therefore cancelled on both.
+
 A top-level `after` hook added late (below a late top-level `await`, or from a
 timer) is run and waited for, where Node may never run it. A forked child left
 running when the file ends is waited for, up to the file's limit, once it has used
@@ -234,7 +239,8 @@ therefore red at the limit, and so is one that can't write the report (forked wi
 
 What the runner can't see, and what a suite does instead:
 
-- **A child started `detached` outlives the time limit.** It leaves the file's
+- **A `detached` child of a file the runner had to stop, or one started with
+  `spawn()`, outlives its file.** It leaves the file's
   process group, which is all the runner can stop, and a pid noted when it started
   may be another program's by then. End it in the test that starts it, in a
   `finally`, or don't detach it. One that was `fork()`ed and is being waited for is

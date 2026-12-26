@@ -1,5 +1,6 @@
 // desk-reminders.py (UserPromptSubmit, SessionStart): in the Desk session only, prints the owner's open
 // checklist items as additional context. It never blocks and always exits 0.
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

@@ -59,8 +59,6 @@ const THROWS = "() => { throw new Error('boom') }"
 const suite = body => `describe('d', () => { ${body} })\n`
 const hidden = /a\.test\.mjs: 1 failed/
 const unended = /a\.test\.mjs: a top-level after hook never ended/
-// Node 22 fails the describe; Node 24 waits, and the runner's limit ends it.
-const failedOrStopped = /a\.test\.mjs: (1 failed|was still running at its limit of 3 s)/
 const short = { args: ['--min', '1', '--limit', '3', 'a.test.mjs'] }
 
 describe('what node --test lets through is red, and names the file', () => {
@@ -71,7 +69,10 @@ describe('what node --test lets through is red, and names the file', () => {
     ['an after in a describe that throws', suite(`${PASSING}after(${THROWS})`), hidden],
     ['an after in a nested describe that throws', suite(suite(`${PASSING}after(${THROWS})`)), hidden],
     ['an after in a describe that passes its own timeout', suite(`${PASSING}after(() => new Promise(done => setTimeout(done, 1000)), { timeout: 50 })`), hidden],
-    ['an after in a describe that never settles', suite(`${PASSING}after(${NEVER})`), failedOrStopped, short],
+    ['an after in a describe that never settles', suite(`${PASSING}after(${NEVER})`), hidden],
+    // Node 24 waits on these unless the runner has it cancel them.
+    ['a test that never settles', `${PASSING}test('h', ${NEVER})`, hidden],
+    ['a before that never settles', `before(${NEVER})\n${PASSING}`, hidden],
     ['a describe whose body throws', PASSING + suite("throw new Error('boom')"), hidden],
     ['a describe whose async body rejects', `${PASSING}describe('d', async () => { throw new Error('boom') })`, hidden],
   ]) it(name, () => assertRed(run(body, options), why))
@@ -225,6 +226,37 @@ test('in the child', async () => {
       assert.ok(!ended(result), 'it was not waited for to its end')
       assert.match(result.stdout, /1 forked child\(ren\) left running hadn't used node:test/)
     }
+  })
+
+  // The child's pid, which its parent notes. It ends by itself after 15 s, and is stopped here if the runner has not.
+  const gone = async ({ dir }) => {
+    const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'))
+    assert.ok(pid > 1, `no pid: ${pid}`)
+    for (let i = 0; i < 100; i += 1) {
+      try {
+        process.kill(pid, 0)
+      } catch {
+        return
+      }
+      await new Promise(done => setTimeout(done, 50))
+    }
+    process.kill(pid, 'SIGKILL')
+    assert.fail('it lived on')
+  }
+  const serves = 'setTimeout(() => {}, 15_000)'
+  const noted = () => `import { writeFileSync } from 'node:fs'\n${leaves(fork('detached: true')).replace('child.unref()', "writeFileSync('pid', String(child.pid))\n  child.unref()")}`
+
+  it('one forked detached with no test in it is stopped too', async () => {
+    for (const result of await Promise.all([runBeside({ 'child.mjs': serves, 'a.test.mjs': noted() }), runBeside({ 'child.mjs': serves, 'a.test.mjs': noted() }, short)])) {
+      assertGreen(result, '1 passed')
+      await gone(result)
+    }
+  })
+
+  it('one forked detached by a file that is red is stopped too', async () => {
+    const result = await runBeside({ 'child.mjs': serves, 'a.test.mjs': `${noted()}\ntest('two', ${THROWS})` })
+    assertRed(result, hidden)
+    await gone(result)
   })
 
   it('one meant to fail, forked with execArgv: [], is not waited for', async () => {

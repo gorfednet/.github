@@ -11,6 +11,7 @@
  * Derived from the directory rather than from a list, per rule V23: a
  * hand-maintained list of what to check is the thing that goes stale.
  */
+import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'

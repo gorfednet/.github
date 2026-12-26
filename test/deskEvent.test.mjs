@@ -1,5 +1,6 @@
 // desk-event.py (Stop, StopFailure, Notification, PermissionRequest): appends one JSON line per turn end or
 // prompt wait to the events file, and nothing else. It never blocks and never prints.
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

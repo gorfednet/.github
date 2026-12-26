@@ -6,6 +6,7 @@
 //
 // Both halves are asserted here, because an exclusion is only safe if the thing
 // it excludes is the only thing that stopped failing.
+import '../scripts/lib/tempDir.mjs'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'

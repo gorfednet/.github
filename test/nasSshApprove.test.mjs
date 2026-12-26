@@ -1,6 +1,7 @@
 // nas_ssh_approve (scripts/nas-ssh-deploy.sh): a Tailscale approval link is
 // shown the moment ssh asks for one, the deploy waits for it, and nobody
 // approving ends in an error that carries the link instead of a silent hang.
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'

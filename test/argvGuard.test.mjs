@@ -1,5 +1,6 @@
 // Plan row 5.14: scripts/claude-hooks/argv-guard.py, the PreToolUse hook that reads git and gh arguments.
 // Each case spawns the real hook with the JSON Claude Code sends and reads its decision.
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

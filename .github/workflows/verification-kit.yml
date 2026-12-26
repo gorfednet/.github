@@ -104,9 +104,8 @@ jobs:
       - name: Org workflow guards
         if: ${{ !cancelled() }}
         # Executed-test floor, so a deleted file or a skipped suite is red, not green (plan row 1.219).
-        # 7 lower since row 1.640: the project ranking's tests left with the ranking.
-        # 22 higher since row 1.727: the review's rules come from the base.
-        run: bash scripts/ci-tool-tests.sh . 1733 0
+        # Set from a full run's own count: 2445 passed, 0 skipped, on 26 December 2026 (plan row 1.694).
+        run: bash scripts/ci-tool-tests.sh . 2445 0
 
       # The shared deploy helper's own suite, which nothing ran until now. Every
       # static site in the fleet sources this script from a sibling checkout, so

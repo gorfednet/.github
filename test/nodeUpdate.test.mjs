@@ -1,5 +1,6 @@
 // scripts/node-update.sh: the user-owned Node on the Mac that a session can patch without sudo (plan row 3.20k).
 // Runs against a fake dist tree over file:// so no network and no Mac are needed; NODE_PLATFORM stands in for uname.
+import '../scripts/lib/tempDir.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'

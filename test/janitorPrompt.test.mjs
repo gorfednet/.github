@@ -1,3 +1,4 @@
+import '../scripts/lib/tempDir.mjs'
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";

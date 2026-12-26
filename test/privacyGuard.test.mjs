@@ -6,6 +6,7 @@
  * The planted values are assembled at run time, so this file carries none of them and
  * the guard can scan it like any other file.
  */
+import '../scripts/lib/tempDir.mjs'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'

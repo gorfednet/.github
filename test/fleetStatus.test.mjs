@@ -2,6 +2,7 @@
  * The fleet status report: its helpers, the shape of status.json, the rendered
  * STATUS.md, and the workflow that publishes it.
  */
+import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'

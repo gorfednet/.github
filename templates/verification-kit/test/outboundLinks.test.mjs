@@ -65,6 +65,7 @@ describe('report-outbound-links', () => {
   it('writes no findings for pages with no outbound link, and refuses a root with no page', () => {
     const bin = fileURLToPath(new URL('../bin/report-outbound-links.mjs', import.meta.url))
     const root = mkdtempSync(join(tmpdir(), 'outbound-'))
+    workspaces.push(root)
     const findings = join(root, 'findings.json')
     mkdirSync(join(root, 'site'))
     const empty = spawnSync(process.execPath, [bin, '--root', join(root, 'site')], { encoding: 'utf8' })
