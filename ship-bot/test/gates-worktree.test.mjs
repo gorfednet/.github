@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
+import '../../scripts/lib/quietGit.mjs' // the fixture adds a worktree right after a push (row 1.749)
 import { GATES_REPO, TOOL_WORKTREES, advanceGatesWorktree, ownInstallFreshness, toolWorktreeFor } from '../lib/gates-worktree.mjs'
 import { RateLimitError } from '../lib/github.mjs'
 import { FakeGitHub, MERGE, PARENT, makePr, makeRunner, repoEntry, scenario } from './fakes.mjs'

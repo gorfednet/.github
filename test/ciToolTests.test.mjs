@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const script = new URL('../scripts/ci-tool-tests.sh', import.meta.url).pathname
@@ -34,6 +34,21 @@ test('passes at exactly the floor and the skip count', () => {
   const r = run(suite({ pass: 5, skip: 2 }), 5, 2)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /5 passed/)
+})
+
+test("every test file gets git with no background clean-up, after the caller's own rules (row 1.749)", () => {
+  const dir = suite({ pass: 1 })
+  writeFileSync(join(dir, 'test', 'git.test.mjs'), [
+    `import test from 'node:test'`,
+    `import assert from 'node:assert/strict'`,
+    `import { execFileSync } from 'node:child_process'`,
+    `const get = (key) => execFileSync('git', ['config', key], { encoding: 'utf8' }).trim()`,
+    `test('rules', () => assert.deepEqual(['maintenance.auto', 'gc.auto', 'maintenance.worktree-prune.auto', 'x.mine'].map(get), ['false', '0', '0', 'kept']))`,
+  ].join('\n'))
+  // Only the caller's one rule, so what this file's own process holds can't stand in for the script's preload.
+  const bare = Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('GIT_CONFIG_')))
+  const r = spawnSync('bash', [script, dir, '2', '0'], { encoding: 'utf8', env: { ...bare, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'x.mine', GIT_CONFIG_VALUE_0: 'kept' } })
+  assert.equal(r.status, 0, r.stderr)
 })
 
 test('near-miss: a floor one above the passing count fails', () => {
@@ -403,18 +418,20 @@ test('and another', () => {})
   assert.match(stuck.stderr, /a\.test\.mjs: a top-level after hook never ended/)
 })
 
-test('without either of the kit files it loads, nothing runs', () => {
+test('without any of the files it preloads, nothing runs', () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'tool-tests-')))
   const lib = join(root, 'templates', 'verification-kit', 'lib')
   const alone = join(root, 'scripts', 'ci-tool-tests.sh')
   mkdirSync(join(root, 'scripts'))
   mkdirSync(lib, { recursive: true })
+  mkdirSync(join(root, 'scripts', 'lib'))
   writeFileSync(alone, readFileSync(script))
-  for (const file of ['afterHooksEnded.mjs', 'nodeTestCounts.mjs']) {
+  for (const path of [join(lib, 'afterHooksEnded.mjs'), join(lib, 'nodeTestCounts.mjs'), join(root, 'scripts', 'lib', 'quietGit.mjs')]) {
+    const file = basename(path)
     const r = spawnSync('bash', [alone, suite({ pass: 5 }), '5', '0'], { encoding: 'utf8', env })
     assert.equal(r.status, 1)
     assert.match(r.stderr, new RegExp(`${file.replace('.', '\\.')} is missing`))
-    writeFileSync(join(lib, file), '')
+    writeFileSync(path, '')
   }
 })
 
@@ -555,6 +572,7 @@ function gate(tool, body) {
   mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true })
   const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
   writeFileSync(join(dir, 'scripts/lib/resolve-node.sh'), source('scripts/lib/resolve-node.sh'))
+  writeFileSync(join(dir, 'scripts/lib/quietGit.mjs'), source('scripts/lib/quietGit.mjs')) // ship-bot's preloads it
   writeFileSync(join(dir, tool, 'check.sh'), source(`${tool}/check.sh`).replace(/^MIN_TESTS=\d+$/m, 'MIN_TESTS=1'))
   writeFileSync(join(dir, tool, 'test', 'a.test.mjs'), body)
   return join(dir, tool, 'check.sh')

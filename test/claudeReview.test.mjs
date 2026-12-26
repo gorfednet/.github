@@ -20,6 +20,7 @@ import { buildReviewInput } from '../.github/actions/review-input/review-input.m
 import { CONTROL_PLANE_BASENAMES, CONTROL_PLANE_PATHS, touchesControlPlane } from '../ship-bot/lib/drafts.mjs'
 import { claudeReviewVerdict, REVIEW_BOT_LOGIN } from '../scripts/lib/reviewVerdict.mjs'
 import { opensWithLow } from '../ship-bot/lib/gates.mjs'
+import { quietGit } from '../scripts/lib/quietGit.mjs'
 
 const workflow = readFileSync('.github/workflows/claude-review.yml', 'utf8')
 const action = readFileSync('.github/actions/review-input/action.yml', 'utf8')
@@ -80,7 +81,7 @@ describe('buildReviewInput', { timeout: 60_000 }, () => {
   function cleanEnv() {
     const env = {}
     for (const [key, value] of Object.entries(process.env)) if (!key.startsWith('GIT_')) env[key] = value
-    return {
+    return quietGit({
       ...env,
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_SYSTEM: '/dev/null',
@@ -88,7 +89,7 @@ describe('buildReviewInput', { timeout: 60_000 }, () => {
       GIT_AUTHOR_EMAIL: 'test@example.invalid',
       GIT_COMMITTER_NAME: 'Test',
       GIT_COMMITTER_EMAIL: 'test@example.invalid',
-    }
+    })
   }
 
   function makeRepo() {

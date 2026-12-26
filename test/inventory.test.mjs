@@ -8,6 +8,7 @@ import { describe, it } from 'node:test'
 
 import { buildInventory, collectHerdrJobs, collectWorktrees, fetchOpenPrs, janitorVerdicts, planRows, renderInventory, rowRefs, summarizeInventory } from '../scripts/lib/inventory.mjs'
 import { collectInventory, openBacklog } from '../scripts/fleet-status.mjs'
+import '../scripts/lib/quietGit.mjs' // row 1.749
 
 const ROWS = ['1.13', '1.17', '3.6', '4.1']
 const base = (over = {}) => ({ rows: ROWS, prs: [], backlog: [], sessions: [], worktrees: [], jobs: [], fleetRepos: [], today: '2026-11-13', ...over })

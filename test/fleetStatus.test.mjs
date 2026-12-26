@@ -15,6 +15,7 @@ import { aheadCounts, alertsOverdue, carryMap, ciState, collectRepo, mapLimit, d
 import { fourCounts } from '../scripts/lib/fourCounts.mjs'
 import { workflowTriggers } from '../scripts/lib/workflowTriggers.mjs'
 import { digest, etStamp, faceGaps, hygiene, lowerMeridiem, render, renderFace, renderFourCounts, summaryLine, updaterLine } from '../scripts/write-status-md.mjs'
+import '../scripts/lib/quietGit.mjs' // row 1.749
 
 // git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.
 process.env.GIT_NET_PAUSE ??= '0'

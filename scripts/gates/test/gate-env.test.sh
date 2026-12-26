@@ -31,6 +31,10 @@ exit 1
 EOF
 chmod +x "$fakebin/node" "$fakebin/gh"
 
+# Git's background clean-up can delete a worktree that `worktree add` is still making (plan row 1.749).
+export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0 \
+  GIT_CONFIG_KEY_2=maintenance.worktree-prune.auto GIT_CONFIG_VALUE_2=0
+
 failures=0
 pass() { echo "ok   - $1"; }
 fail() { echo "FAIL - $1"; echo "       $2"; failures=$((failures + 1)); }

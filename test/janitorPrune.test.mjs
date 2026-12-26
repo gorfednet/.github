@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 
+import '../scripts/lib/quietGit.mjs' // fixtures add worktrees right after a commit (row 1.749)
 import { clones, judge, parseWorktrees, remoteSweep, run, sessionState } from '../scripts/janitor-prune.mjs'
 
 // git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.
@@ -79,6 +80,18 @@ const quiet = () => {}
 const NONE = { folders: new Map(), named: new Map(), desk: null }
 
 describe('janitor-prune', () => {
+  it('has fixtures whose git leaves a half-made worktree folder alone (row 1.749)', () => {
+    const repo = tempFolder('janitor-halfmade-')
+    git(repo, 'init', '--quiet')
+    // What `worktree add` has on disk before it writes its first file, `locked`.
+    const halfMade = join(repo, '.git', 'worktrees', 'co')
+    mkdirSync(halfMade, { recursive: true })
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'a')
+    git(repo, 'maintenance', 'run', '--auto')
+    assert.ok(existsSync(halfMade), 'git maintenance removed a worktree that was still being added')
+    assert.equal(git(repo, 'config', 'maintenance.auto'), 'false', 'and git starts none of its own after a commit or a fetch')
+  })
+
   it('parses porcelain worktree output', () => {
     const rows = parseWorktrees('worktree /a\nHEAD 1\nbranch refs/heads/main\n\nworktree /b\nHEAD 2\ndetached\n\nworktree /c\nHEAD 3\nbranch refs/heads/x\nprunable gitdir file points to non-existent location\n')
     assert.deepEqual(rows.map((r) => [r.path, r.branch, r.detached, r.prunable]), [
