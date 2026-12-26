@@ -1,8 +1,8 @@
 /**
  * The shared Claude reviewer: its verdict parser, the script that builds what it reads, and the
  * shape of the workflow, action and caller template. Ported from bindercurve.com's
- * reviewVerdict.test.ts, review-input.test.ts and claudeReviewWorkflow.contract.test.ts, which pin
- * the same properties there.
+ * reviewVerdict.test.ts, review-input.test.ts and claudeReviewWorkflow.contract.test.ts. Since plan
+ * row 1.745 bindercurve.com calls this workflow too, so this file is the only one that holds them.
  *
  * The reviewer is a merge gate. On 2026-10-17 a 384-file release train was reviewed through
  * `gh pr diff`, which GitHub refuses past 300 files, so the reviewer saw one or two commits and
@@ -148,6 +148,7 @@ describe('buildReviewInput', { timeout: 60_000 }, () => {
     repo.commit('carried x work')
     repo.git('checkout', '-q', '-b', 'carried-y', base)
     repo.write('shared.txt', 'Y-SIDE-LINE\nbeta\ngamma\n')
+    repo.write('y-only.ts', 'export const carriedY = "carried-y-content"\n')
     repo.commit('carried y work')
     repo.git('checkout', '-q', '-b', 'train', base)
     repo.git('merge', '--no-ff', '-q', '-m', 'Merge carried x', 'carried-x')
@@ -165,8 +166,70 @@ describe('buildReviewInput', { timeout: 60_000 }, () => {
     assert.match(read(out, 'README.txt'), /^MODE: train/m)
     assert.match(read(out, 'merges.diff'), /HAND-RESOLVED-LINE/)
     assert.match(read(out, 'own.diff'), /written-on-the-train/)
-    assert.doesNotMatch(read(out, 'own.diff'), /carried-x-content/)
-    assert.match(read(out, 'carried.txt'), /carried branch/)
+    assert.doesNotMatch(read(out, 'own.diff'), /carried-x-content|carried-y-content|carried x work/)
+    for (const text of ['carried-x-content', 'carried-y-content', 'written-on-the-train']) assert.ok(read(out, 'full.diff').includes(text), text)
+    assert.doesNotMatch(read(out, 'merges.diff'), /carried-x-content|carried-y-content/)
+    // The clean merge is listed, and shows no diff of its own.
+    const clean = read(out, 'merges.diff').split(/^commit /m).find((block) => /^ {4}Merge carried x$/m.test(block))
+    assert.ok(clean, 'the clean merge is in merges.diff')
+    assert.doesNotMatch(clean, /diff --git/)
+    const carried = read(out, 'carried.txt').trimEnd().split('\n')
+    assert.equal(carried.length, 2)
+    for (const branch of ['carried-x', 'carried-y']) {
+      const row = carried.find((line) => line.includes(repo.git('rev-parse', branch)))
+      assert.match(row ?? '', /\tcarried branch$/, branch)
+    }
+  })
+
+  it('treats a merge of the base into a plain branch as ordinary, not as a train', () => {
+    const repo = makeRepo()
+    repo.write('a.txt', 'one\n')
+    repo.commit('base')
+    repo.git('checkout', '-q', '-b', 'feature')
+    repo.write('f.txt', 'feature\n')
+    repo.commit('feature work')
+    repo.git('checkout', '-q', 'main')
+    repo.write('m.txt', 'main moved\n')
+    const base = repo.commit('main moves on')
+    repo.git('checkout', '-q', 'feature')
+    repo.git('merge', '--no-ff', '-q', '-m', 'Merge main into feature', 'main')
+    const out = join(repo.dir, 'out')
+    const result = buildReviewInput({ repoDir: repo.dir, base, head: repo.git('rev-parse', 'HEAD'), outDir: out })
+    assert.equal(result.train, false)
+    assert.match(read(out, 'README.txt'), /^MODE: ordinary/m)
+    assert.match(read(out, 'full.diff'), /\+feature/)
+    assert.match(read(out, 'carried.txt'), /\talready on the base$/m)
+  })
+
+  it('keeps a large file whole instead of dropping or truncating it', () => {
+    const repo = makeRepo()
+    repo.write('a.txt', 'x\n')
+    const base = repo.commit('base')
+    repo.git('checkout', '-q', '-b', 'feature')
+    repo.write('big.txt', 'line of text\n'.repeat(400_000))
+    const head = repo.commit('big')
+    const out = join(repo.dir, 'out')
+    buildReviewInput({ repoDir: repo.dir, base, head, outDir: out })
+    assert.equal(read(out, 'full.diff').split('\n').filter((line) => line === '+line of text').length, 400_000)
+  })
+
+  it('works from the command line, and exits 1 with the usage when an argument is missing', () => {
+    const repo = makeRepo()
+    repo.write('a.txt', 'one\n')
+    const base = repo.commit('base')
+    repo.write('a.txt', 'two\n')
+    const head = repo.commit('head')
+    const out = join(repo.dir, 'out')
+    const run = (...args) =>
+      spawnSync(process.execPath, ['.github/actions/review-input/review-input.mjs', '--repo', repo.dir, ...args], { encoding: 'utf8', env: cleanEnv() })
+    for (const args of [['--head', head, '--out', out], ['--base', base, '--out', out], ['--base', base, '--head', head]]) {
+      const missing = run(...args)
+      assert.equal(missing.status, 1, args.join(' '))
+      assert.match(missing.stderr, /^usage: review-input\.mjs/, args.join(' '))
+    }
+    assert.equal(existsSync(out), false)
+    assert.equal(run('--base', base, '--head', head, '--out', out).status, 0)
+    assert.match(read(out, 'full.diff'), /\+two/)
   })
 
   // Plan row 1.727: a pull request that edited REVIEW.md was reviewed under its own copy.
@@ -922,10 +985,13 @@ describe('the review trigger', () => {
     assert.equal(decide.force, 'false')
   })
 
-  it('does not fire on the phrase inside prose, a longer word, or a code-quoted mention', () => {
+  it('does not fire on the phrase inside prose, a longer word, a quoted line, a hyphen, or a code-quoted mention', () => {
     assert.equal(decide('issue_comment', 'claude reviewed this head already'), 'false')
     assert.equal(decide('issue_comment', 'please claude review this'), 'false')
     assert.equal(decide('issue_comment', "please don't claude review yet"), 'false')
+    assert.equal(decide('issue_comment', 'claude review please'), 'false')
+    assert.equal(decide('issue_comment', '> claude review\nI quoted the instructions.'), 'false')
+    assert.equal(decide('issue_comment', 'claude-review'), 'false')
     assert.equal(decide('issue_comment', 'Ask for it with `claude review` once CI is green.'), 'false')
     assert.equal(decide('issue_comment', ''), 'false')
   })
@@ -942,10 +1008,11 @@ describe('the review trigger', () => {
     return next === -1 ? workflow.slice(start) : workflow.slice(start, start + 1 + next)
   }
 
-  it('keeps the guards in the trigger job condition: a pull request, a trusted author, never a bot', () => {
+  it('keeps the guards in the trigger job condition: a pull request out of draft, a trusted author, never a bot', () => {
     const trigger = job('trigger')
     const condition = trigger.slice(0, trigger.indexOf('\n    runs-on:'))
     assert.match(condition, /if: >-/, 'the slice is the job condition')
+    assert.match(condition.split('||')[0], /github\.event_name == 'pull_request' && !github\.event\.pull_request\.draft &&/)
     assert.match(condition, /github\.event\.issue\.pull_request/)
     assert.match(condition, /"OWNER","MEMBER","COLLABORATOR"/)
     assert.match(condition, /github\.event\.comment\.user\.type != 'Bot'/)
