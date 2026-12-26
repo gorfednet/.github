@@ -2,6 +2,8 @@
 
 These make a page look generated. Use one only when it does a job. Say which in the pull request.
 
+**promptboi.com is the exception.** It looks generated on purpose. The owner's words are that it "is supposed to be obnoxious ai looking on purpose to a maximum extent". The list doesn't apply to its look. Keep its eyebrows, icon cards, gradients and badges, and don't remove one in a density, copy or design pass. The limits on legibility, targets, contrast, 320 px width and 200% text size still apply there.
+
 1. **A small line above a heading** stays only if it states a fact the reader needs and the heading can't hold. That means a kind that sorts a list, a date, a status or a version. If it names the topic, the heading names it instead.
 2. **Spaced capitals** are for a brand that is built on them. Never use them for a sentence, an address, a link or a form label. Keep them at 12 px or more.
 3. **Middle dots:** a comma or a sentence, except between facts in a dense list.
