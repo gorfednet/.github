@@ -9,6 +9,7 @@ import { describe, it } from 'node:test'
 import { collectLocal } from '../scripts/lib/hygiene.mjs'
 import { installedTools } from '../scripts/lib/installed-tools.mjs'
 import { checkInstalledDrift, plan } from '../scripts/lib/installedDrift.mjs'
+import '../scripts/lib/quietGit.mjs' // row 1.749
 
 const sh = (cwd, ...a) => {
   const r = spawnSync('git', ['-c', 'user.email=a@b.c', '-c', 'user.name=t', ...a], { cwd, encoding: 'utf8' })

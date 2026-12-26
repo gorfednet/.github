@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { OPS_BRANCH, OPS_REMOTE, assertTarget, isOpsUrl, parseArgs, pushCounts } from '../scripts/local-status-publish.mjs'
 import { keptCount, reduceStatus } from '../scripts/lib/localCounts.mjs'
 import { PLANTED, fullStatus, keepList } from './fixtures/local-status.mjs'
+import { QUIET_GIT_RULES } from '../scripts/lib/quietGit.mjs'
 
 const script = fileURLToPath(new URL('../scripts/local-status-publish.mjs', import.meta.url))
 const roots = []
@@ -54,6 +55,7 @@ const redirectEnv = (target, base = {}) => {
   for (const key of Object.keys(env)) if (/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(key)) delete env[key]
   const rules = [
     ...OPS_BASES.flatMap((from) => [[`url.${target}.insteadOf`, from], [`url.${target}.pushInsteadOf`, from]]),
+    ...QUIET_GIT_RULES, // the developer's rules went above; these stay (row 1.749)
     ['credential.helper', ''],
   ]
   env.GIT_CONFIG_COUNT = String(rules.length)

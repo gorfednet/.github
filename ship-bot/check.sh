@@ -41,7 +41,8 @@ export TMPDIR="${run_tmp}"
 # scripts/lib/tempDir.mjs stands aside: this run removes what the tests make.
 export TEST_TMP_OWNED=1
 status=0
-report="$("${NODE_BIN}" --test --test-reporter=tap "${tests[@]}" 2>&1)" || status=$?
+# No git in a fixture runs its background clean-up (plan row 1.749).
+report="$("${NODE_BIN}" --import="${HERE}/../scripts/lib/quietGit.mjs" --test --test-reporter=tap "${tests[@]}" 2>&1)" || status=$?
 passed="$(grep -E '^# pass [0-9]+$' <<<"${report}" | awk '{print $3}' | tail -1)"
 failed="$(grep -E '^# fail [0-9]+$' <<<"${report}" | awk '{print $3}' | tail -1)"
 if [[ "${status}" -ne 0 || "${failed:-1}" != "0" || "${passed:-0}" -lt "${MIN_TESTS}" ]]; then

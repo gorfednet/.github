@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { deleteListed } from '../scripts/janitor-branch-delete.mjs'
+import '../scripts/lib/quietGit.mjs' // row 1.749
 
 process.env.GIT_NET_PAUSE ??= '0'
 

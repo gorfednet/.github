@@ -27,6 +27,9 @@
 # test. Its `not ok` line is read from the report by structure:
 # never inside an error's detail, a comment or a test's name, and what a test prints is not in the report at all.
 #
+# Each file also loads scripts/lib/quietGit.mjs, which keeps git's background clean-up away from fixture
+# repositories (plan row 1.749).
+#
 # A top-level `after` that never settles leaves no line either, and Node may never run a top-level hook added late, once
 # the tests so far have ended (plan row 1.705). So each file loads 2 files of the kit's run-node-tests.mjs, which write
 # what the report can't show to a second file. lib/afterHooksEnded.mjs has a late hook run, says when every hook has
@@ -78,7 +81,9 @@ if [[ "${total}" -eq 0 ]]; then
   exit 1
 fi
 kit_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/templates/verification-kit/lib"
-for file in "${kit_lib}/afterHooksEnded.mjs" "${kit_lib}/nodeTestCounts.mjs"; do
+# Preloaded into every test file, so no fixture repository runs git's background clean-up (plan row 1.749).
+quiet_git="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib/quietGit.mjs"
+for file in "${kit_lib}/afterHooksEnded.mjs" "${kit_lib}/nodeTestCounts.mjs" "${quiet_git}"; do
   if [[ ! -f "${file}" ]]; then
     echo "::error::${file} is missing, so ${dir} was not run." >&2
     exit 1
@@ -180,17 +185,19 @@ SHIM
   chmod +x "${work}/bin/mktemp" || exit 1
   PATH="${work}/bin:${PATH}"
 fi
-# The 2 kit files as URLs that end in where to write, short of a file's own name. Built by Node: a forked child is told
+# The git preload as a URL, then the 2 kit files as URLs that end in where to write, short of a file's own name. Built by Node: a forked child is told
 # by this URL, so it has to be spelled as Node spells it, whatever the paths hold.
-{ read -r hooks_ended && read -r failures; } < <(node -e '
-  const [, work, ...files] = process.argv
+{ read -r quiet_url && read -r hooks_ended && read -r failures; } < <(node -e '
+  const [, work, quiet, ...files] = process.argv
+  const { pathToFileURL } = require("node:url")
+  console.log(pathToFileURL(quiet).href)
   for (const file of files) {
-    const url = require("node:url").pathToFileURL(file)
+    const url = pathToFileURL(file)
     url.searchParams.set("report", `${work}/`)
     console.log(url.href)
-  }' "${work}" "${kit_lib}/afterHooksEnded.mjs" "${kit_lib}/nodeTestCounts.mjs")
-if [[ -z "${hooks_ended:-}" || -z "${failures:-}" ]]; then
-  echo "::error::Node gave no URL for the files in ${kit_lib}, so ${dir} was not run." >&2
+  }' "${work}" "${quiet_git}" "${kit_lib}/afterHooksEnded.mjs" "${kit_lib}/nodeTestCounts.mjs")
+if [[ -z "${quiet_url:-}" || -z "${hooks_ended:-}" || -z "${failures:-}" ]]; then
+  echo "::error::Node gave no URL for the files to preload, so ${dir} was not run." >&2
   exit 1
 fi
 next=0; looked=0
@@ -199,7 +206,7 @@ while [[ "${next}" -lt "${total}" || "${#running[@]}" -gt 0 ]]; do
     mkdir "${work}/${next}" || exit 1
     set -m # this job leads its own process group, so one signal reaches what it started
     TMPDIR="${work}/${next}" RUN_NODE_TESTS_FILE=true \
-      node --import="${hooks_ended}${next}.said" --test-reporter=tap --test-reporter-destination="${work}/${next}.tap" \
+      node --import="${quiet_url}" --import="${hooks_ended}${next}.said" --test-reporter=tap --test-reporter-destination="${work}/${next}.tap" \
       --test-reporter="${failures}${next}.said" --test-reporter-destination=stderr "${tests[next]}" \
       >"${work}/${next}.log" 2>&1 </dev/null &
     set +m

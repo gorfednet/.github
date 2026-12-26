@@ -10,6 +10,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import '../scripts/lib/quietGit.mjs'; // row 1.749
 
 const here = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(here, '..', 'scripts', 'claude-hooks', 'always-pr-remind.py');

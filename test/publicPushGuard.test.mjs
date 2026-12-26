@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nameReadings, slugOf } from '../scripts/claude-hooks/public-push-guard.mjs'
 import * as privacyGuard from '../scripts/privacy-guard.mjs'
+import '../scripts/lib/quietGit.mjs' // row 1.749
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // git-net's pause between attempts (row 1.511): the retries are tested in gitNet.test.mjs, not the wait.

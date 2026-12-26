@@ -13,6 +13,7 @@ import { describe, it } from 'node:test'
 
 import { draftClaim } from '../ship-bot/lib/drafts.mjs'
 import { buildTrain, trainBody, classify, isoWeek, select } from '../scripts/janitor-train.mjs'
+import '../scripts/lib/quietGit.mjs' // row 1.749
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const REPO = 'gorfednet/site'
