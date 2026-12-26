@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-26T00:42:46.440Z",
-  "renderedAt": "2026-12-26T00:42:46.440Z",
+  "generatedAt": "2026-12-26T02:31:48.147Z",
+  "renderedAt": "2026-12-26T02:31:48.147Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 0,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 2,
@@ -636,7 +636,7 @@
         },
         {
           "number": 382,
-          "idleDays": 18
+          "idleDays": 19
         }
       ],
       "duplicatePrs": [],
@@ -662,7 +662,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 19,
+      "openPrCount": 18,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 15,
@@ -710,7 +710,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 66
+        "unreleasedDays": 67
       }
     },
     {
@@ -734,7 +734,7 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 17,
       "idlePrCount": 0,
@@ -968,8 +968,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-25T02:32:00.102Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-26T02:31:48.147Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1127,11 +1127,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-26T00:42:46.440Z",
+    "measuredAt": "2026-12-26T02:31:48.147Z",
     "counts": {
       "pr": {
-        "total": 43,
-        "orphans": 12
+        "total": 39,
+        "orphans": 10
       },
       "session": null,
       "worktree": null,
@@ -1159,14 +1159,23 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 10,
+    "hiddenPrivate": 8,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "aiUseTags": {
-    "readAt": "2026-12-25T02:33:06.033Z",
+    "readAt": "2026-12-26T02:33:03.727Z",
     "read": 12,
-    "gaps": [],
+    "gaps": [
+      {
+        "slug": "gorfednet/gorfed.net",
+        "count": 1
+      },
+      {
+        "slug": "gorfednet/ssatcy.com",
+        "count": 1
+      }
+    ],
     "errors": [],
     "byPage": [
       "gorfednet/heuristics.4thcltr.com",
@@ -1174,7 +1183,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-26T00:43:40.894Z",
+    "measuredAt": "2026-12-26T02:34:08.364Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
