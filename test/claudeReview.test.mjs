@@ -505,6 +505,16 @@ describe('the shared workflow reads the whole diff', () => {
     assert.match(body, /echo "base=.*" >> "\$GITHUB_OUTPUT"/)
   })
 
+  it('hands the pull request’s own base and head to the script, and stops when the script fails', () => {
+    const call = step(workflow, 'Build the review input')
+    assert.match(call, /\n {10}base: \$\{\{ steps\.pr\.outputs\.base \}\}\n/)
+    assert.match(call, /\n {10}head: \$\{\{ steps\.pr\.outputs\.head \}\}\n/)
+    const body = step(action, 'Build the review input')
+    assert.match(body, /\n {8}BASE: \$\{\{ inputs\.base \}\}\n {8}HEAD: \$\{\{ inputs\.head \}\}\n/)
+    assert.match(body, /--repo "\$\{GITHUB_WORKSPACE\}" --base "\$\{BASE\}" --head "\$\{HEAD\}" --out /)
+    assert.match(body, /run: \|\n {8}set -euo pipefail\n/)
+  })
+
   it('tells the reviewer to read the README and review a train from merges.diff and own.diff', () => {
     const body = step(workflow, 'Review')
     for (const file of ['review-input/README.txt', 'review-input/full.diff', 'review-input/merges.diff', 'review-input/own.diff']) {
@@ -606,6 +616,7 @@ describe('the review job never runs code from the checkout under review', () => 
     assert.ok(specifiers.length > 0)
     for (const specifier of specifiers) assert.match(specifier, /^node:/)
     assert.doesNotMatch(scriptSource, /\brequire\s*\(/)
+    assert.doesNotMatch(scriptSource, /\bimport\s*\(\s*[^'"\s)]/, 'no import by a computed name')
   })
 })
 
