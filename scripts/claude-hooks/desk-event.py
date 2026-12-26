@@ -4,6 +4,7 @@
 # background_tasks or session_crons when a Stop arrives with tasks or scheduled wakes pending, and
 # permission_mode on a PermissionRequest.
 # It only writes that line. It prints nothing, never blocks, never changes a tool call, and always exits 0.
+# A print-mode run (claude -p, CLAUDE_CODE_ENTRYPOINT=sdk-cli) that has a DESK_SESSION_NAME writes no turn-ended line (row 1.726).
 # Test override: DESK_EVENTS_FILE.
 import json, os, sys, time
 
@@ -40,6 +41,10 @@ def et_now(now=None):
 def line_for(inp, env=os.environ, now=None):
     event, kind = event_for(inp)
     if not event:
+        return None
+    # A claude -p started inside a session inherits DESK_SESSION_NAME, so its turn end reads as that session's.
+    # Without a name the line carries the run's own id, so it is written; so is any other entrypoint. Prompts always are.
+    if event == 'turn-ended' and env.get('DESK_SESSION_NAME') and env.get('CLAUDE_CODE_ENTRYPOINT') == 'sdk-cli':
         return None
     rec = {
         'session': env.get('DESK_SESSION_NAME') or str(inp.get('session_id') or ''),
