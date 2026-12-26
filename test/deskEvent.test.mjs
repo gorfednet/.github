@@ -105,6 +105,40 @@ test('StopFailure is a turn end that says it failed', () => {
   assert.equal(e.kind, 'StopFailure');
 });
 
+// Row 1.726: a nested claude -p inherits the parent's DESK_SESSION_NAME.
+const PRINT = { DESK_SESSION_NAME: 'parent', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1' };
+
+test('a print-mode run writes no turn-ended line, for a Stop or a StopFailure', () => {
+  for (const ev of ['Stop', 'StopFailure']) {
+    const { r, lines } = run({ hook_event_name: ev, session_id: 'n', cwd: '/w' }, PRINT);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, '');
+    assert.equal(lines.length, 0, ev);
+  }
+});
+
+test("the session's own turn end is written, though it too is inside CLAUDECODE and a child session", () => {
+  const { lines } = run({ hook_event_name: 'Stop', session_id: 's', cwd: '/w' }, { ...PRINT, CLAUDE_CODE_ENTRYPOINT: 'cli' });
+  assert.equal(lines.length, 1);
+  assert.equal(JSON.parse(lines[0]).session, 'parent');
+});
+
+test('a missing, empty or unknown entrypoint writes the line', () => {
+  const { CLAUDE_CODE_ENTRYPOINT, ...missing } = PRINT;
+  const others = ['', 'sdk-ts', 'sdk-py', 'claude-desktop', 'sdk-cli-x', 'SDK-CLI'].map((v) => ({ ...PRINT, CLAUDE_CODE_ENTRYPOINT: v }));
+  for (const env of [missing, ...others]) {
+    const { lines } = run({ hook_event_name: 'Stop', session_id: 's' }, env);
+    assert.equal(lines.length, 1, String(env.CLAUDE_CODE_ENTRYPOINT));
+  }
+});
+
+test('a print-mode run still writes its prompts', () => {
+  for (const input of [{ hook_event_name: 'PermissionRequest' }, { hook_event_name: 'Notification', notification_type: 'permission_prompt' }]) {
+    const { lines } = run({ ...input, session_id: 's' }, PRINT);
+    assert.equal(JSON.parse(lines[0]).event, 'waiting-on-prompt');
+  }
+});
+
 test('near misses write nothing: other notifications and other events', () => {
   for (const input of [
     { hook_event_name: 'Notification', notification_type: 'auth_success', session_id: 's' },
