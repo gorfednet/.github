@@ -703,6 +703,7 @@
       "dir": "heuristics.4thcltr.com",
       "mode": "deploy",
       "deployHost": "sitedeploy@dapyllil",
+      "needsHeadroom": true,
       "claudeReview": true,
       "live": false,
       "expectedChecks": [
@@ -795,7 +796,7 @@
           "note": "Switches current back to the previous release. Only after the live check fails, because that is the only step that fails after the release went live; a failure in upload either published nothing or switched itself back, and make rollback there would step the live site back one release for no reason. The default (redeploy the previous commit) cannot work for this engine: the engine refuses a HEAD behind origin/main."
         }
       ],
-      "note": "Observation first (live false). Equivalent to make deploy (verify, check-release, indexnow plan, upload, ping, live check), split so every pre-upload gate is setup and every step that touches the site is a deploy step. A failed live check is rolled back and blocks the repo; DEPLOY.md calls it a stale cache that leaves the release standing, so a first live week may show false alarms. The step to check at flip time is that the bot's launchd context can run Playwright (smoke) and reach sitedeploy@dapyllil."
+      "note": "Observation first (live false). Equivalent to make deploy (verify, check-release, indexnow plan, upload, ping, live check), split so every pre-upload gate is setup and every step that touches the site is a deploy step. A failed live check is rolled back and blocks the repo; DEPLOY.md calls it a stale cache that leaves the release standing, so a first live week may show false alarms. needsHeadroom: make verify runs the full unit and Playwright suites on this Mac, and a test passed its 5-second limit beside another session's suite (heuristics 161, 25 December 2026). The step to check at flip time is that the bot's launchd context can run Playwright (smoke) and reach sitedeploy@dapyllil."
     },
     {
       "slug": "gorfednet/papers.4thcltr.com",

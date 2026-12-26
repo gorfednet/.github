@@ -454,7 +454,7 @@ Both must print `current -> releases/...` and pass the live check. The bot-side 
 - `deploy`: the shared engine's `deploy dist`, `indexnow.mjs ping` (its failure is reported in the log and does not undo the deploy, as the Makefile's leading dash), and for heuristics `check-live-release.mjs`.
 - `rollback`: heuristics has `make rollback` marked `onlyAfterFailureOf` its `live check`, the one step that can fail after the release went live and be wrong about it. Papers has an explicit empty list: nothing after its upload can fail the release. The default rollback, a redeploy of the previous commit, cannot work with this engine (it refuses a HEAD behind `origin/main`), so both rows name a list. A failure in any step no rollback step covers (an upload that refused, an IndexNow ping that hung) is reported as **deploy failed and nothing was rolled back**, loudly, with the repository blocked until a person has checked the site.
 
-No check is skipped. `make verify` runs the job-folder tests (`tests/*.local.test.ts`) that read the assess jobs; the heuristics row gives them `ASSESS_JOBS=~/Developer/gorfednet/assess/jobs` through its `env`, so the bot reads the owner's folder exactly as a hand deploy does, and the tests fail rather than skip when it is missing. If the sequence in a site's Makefile changes, change its row in the same pull request.
+No check is skipped, on the first try or the second. `make verify` runs the job-folder tests (`tests/*.local.test.ts`) that read the assess jobs; the heuristics row gives them `ASSESS_JOBS=~/Developer/gorfednet/assess/jobs` through its `env`, so the bot reads the owner's folder exactly as a hand deploy does, and the tests fail rather than skip when it is missing. If the sequence in a site's Makefile changes, change its row in the same pull request.
 
 **4thcltr.com ships only from a release tag, so its row carries `release`.** `scripts/require-release-tag.sh` refuses any HEAD that is not on an exact tag, and a merge commit never is. By hand, a release is three things in order (DEPLOY.md): `npm run rates` committed, `npm run release -- X.Y.Z "One sentence."` (annotated tag, push, GitHub release), then `make deploy`. What the bot does alone and what it does not:
 
@@ -1040,7 +1040,8 @@ repository isn't live or its row is `off`, and while the host answers but a
 
 Still blocked at once: a deploy step that started and failed (rollback, then
 block), a tag push that failed partway, a bot stopped during a deploy, and any
-other failure while the host and GitHub answer. A plain `--unblock` on a waiting
+other failure while the host and GitHub answer (a `needsHeadroom` row's setup that
+fails beside another full suite gets one second try first, below). A plain `--unblock` on a waiting
 repository changes nothing. After deploying the waiting merge by hand, run
 `--unblock <repo> --deployed <sha>` with its commit: that ends the wait and
 records the deploy. A row with no `deployHost` has no check and no wait.
@@ -1260,15 +1261,37 @@ merged. Each pass logs `gate scripts from the ...` with the source.
 - A deploy row with `"needsHeadroom": true` merges only while this Mac's
   1-minute load average is at or below its core count. Use it for a row whose
   setup or deploy steps are timing-sensitive, such as a local Playwright suite
-  (papers.4thcltr.com). Above that, or when either number can't be read, the
-  bot logs the load and looks again next pass. It posts nothing on the pull
-  request and never blocks the repository for it. The default is false.
+  (heuristics.4thcltr.com, papers.4thcltr.com). Above that, or when either
+  number can't be read, the bot logs the load and looks again next pass. It
+  posts nothing on the pull request and never blocks the repository for it. The
+  default is false.
+- On the same rows, a setup that fails beside another full suite is tried once more,
+  with the one test lock held (plan row 1.738). Beside means that another session
+  held the `gate-run` lock when the setup started or when it failed. With no other
+  suite there, a failure blocks at once. The load doesn't cover this: it is read
+  once, before the merge, and a suite can start or still be running after that.
+  - The bot comments on the pull request, takes a place in the `gate-run` line and
+    the merge waits (`hostWait.retry` in `state.json`). Nothing else merges in that
+    repository, and every other repository goes on as usual. An hc terminal does
+    the waiting (`turn-` and the folder name with dashes, such as
+    `turn-papers-4thcltr-com`; `gate-run --line` shows its folder), and each pass
+    asks hc whether it has the lock. When it does, the whole deploy starts again
+    from a clean workspace, with every check. The lock keeps other full suites
+    out, not every other load.
+  - A second failure blocks the repository and names both. So do 3 hours in line
+    (counted while the bot is there to see them, as for a host), or a place lost 3
+    times (hc or `gate-run` failed, or no pass within 5 minutes of getting the lock).
+  - The lock goes back after the try, when the deploy host is down, or 6 minutes
+    after it was won if the bot hasn't claimed it. If the bot stops for good in the
+    middle of a try, it goes back when the setup and deploy steps' own limits run out.
+  - A failed deploy step is still never retried.
 - When a check name appears more than once on a commit (a re-run), only its
   latest run counts.
 - `~/.ship-bot/logs/ship-bot.log` moves to `ship-bot.log.1` once it passes 5 MB.
 - A deploy that fails is rolled back (the repository's `rollback` steps, or a
   redeploy of the previous commit) and never retried. A deploy whose host was
-  down before its first deploy step waits instead (above). A run interrupted in the
+  down before its first deploy step waits instead (above), and a `needsHeadroom`
+  row whose setup failed beside another suite gets one second try (above). A run interrupted in the
   middle of a deploy blocks that repository on the next run.
 - The GitHub token comes from `gh auth token` each run and is never stored,
   logged, or passed on a command line. A failed read is tried again twice, about two

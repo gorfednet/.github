@@ -593,7 +593,7 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         // With `parts: 4` the tag is the version file's X.Y.Z.W and the tag's workflow deploys (plan row 1.109). Otherwise:
         // null: no tag. An object: a deploy tags the merge commit from the description's `Release: X.Y.Z sentence` (lib/release.mjs). With no line, a `deployOn: "merge"` row tags one patch above the newest tag with the title as the sentence; a `release` row needs the line.
         release: releaseOf(repo.release),
-        // true: a merge waits while this Mac's 1-minute load is above its core count (the row's setup or deploy is timing-sensitive).
+        // true: a merge waits while this Mac's 1-minute load is above its core count (the row's setup or deploy is timing-sensitive), and a setup that fails beside another full suite is tried once more with the test lock held (row 1.738).
         needsHeadroom: repo.needsHeadroom ?? false,
         // The ssh host the deploy steps need. While it does not answer, a merge waits for it instead of blocking the repository (plan row 3.32). null: no check.
         deployHost: repo.deployHost ?? null,
