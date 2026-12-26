@@ -332,7 +332,7 @@ describe('command line', () => {
     it('refuses a repo whose merge is waiting for its deploy host (plan row 3.32)', async () => {
       const h = recordHarness({ repoState: { hostWait: { pr: 7, mergeSha: 'e'.repeat(40) } } })
       assert.equal(await main(['--record-deployed', 'site', NEW, ...LIVE], h.deps), 2, h.text())
-      assert.match(h.text(), /the deploy of eeeeeee is waiting for its host.*--unblock site --deployed eeeeeee.*Nothing was changed/)
+      assert.match(h.text(), /the deploy of eeeeeee is waiting for its deploy host.*--unblock site --deployed eeeeeee.*Nothing was changed/)
     })
 
     it('refuses a repo with a deploy on record as in progress', async () => {

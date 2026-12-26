@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { runAutoPatch } from './auto-patch.mjs'
 import { Board } from './board.mjs'
 import { HOLD_LABEL, READY_LABEL } from './config.mjs'
+import { claimTurn, endTurn, readTurn, takeTurn } from './gate-turn.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
 import { DeployLog, deployHostAnswers, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
 import { BUMP_REVIEW_ASKS, DEPENDABOT_LOGIN, bumpContentProblem, bumpIneligibleReason, controlPlaneFiles, draftClaim, draftIneligibleReason, nextBumpReviewAsk } from './drafts.mjs'
@@ -353,6 +354,11 @@ async function processRepo(ctx, repo) {
     return
   }
   const rs = ctx.state.repo(repo.slug)
+  // A turn on the test lock with no retry left to use it (the bot stopped mid-retry, or a person recorded the deploy): give it back.
+  if (rs.turn && (!rs.hostWait?.retry || rs.hostWait.retry.spent) && !ctx.dry) {
+    await giveTurnBack(ctx, repo, rs)
+    ctx.state.save()
+  }
   if (rs.tagDeploy && (await watchTagDeploy(ctx, repo, rs))) return
   if (rs.blocked) {
     queueDiagnosis(ctx, repo, rs.blocked)
@@ -459,6 +465,53 @@ function lacksHeadroom(ctx, repo) {
   return load > cores ? `the 1-minute load ${load.toFixed(2)} is above ${cores} cores` : null
 }
 
+/** How long a failed setup waits in line for its second try, counted as `waitedSince` does, before the repository is blocked (plan row 1.738). */
+export const SETUP_RETRY_MS = 3 * 60 * 60_000
+
+/** How many places in line one retry may take. A place is lost when hc or gate-run fails, or no pass came in time while the lock was held. */
+export const SETUP_RETRY_TURNS = 3
+
+/** `rs.turn` stays on record until hc confirms the turn is over, so the next pass asks again. The caller saves the state. */
+async function giveTurnBack(ctx, repo, rs) {
+  if (await endTurn(ctx, repo)) {
+    delete rs.turn
+    return true
+  }
+  ctx.say('warn', `${repo.slug}: hc did not confirm that the turn on the test lock is over; asked again next pass`)
+  return false
+}
+
+/**
+ * Where a failed setup's second try stands (`rs.hostWait.retry`, plan row 1.738): null once this repository holds the
+ * test lock, else what it waits for, or why it gave up. The load isn't asked: right after another suite ends the
+ * 1-minute average is still that suite's, and the lock is what keeps the next one out.
+ */
+async function awaitTurn(ctx, repo, rs, waitedMs) {
+  const { retry } = rs.hostWait
+  const turn = await readTurn(ctx, repo)
+  if (turn === 'held') {
+    // On record before the claim, whatever an earlier pass made of hc: only a turn on record is given back.
+    rs.turn = true
+    ctx.state.save()
+    claimTurn(ctx, repo)
+    return null
+  }
+  retry.waitedMs += waitedMs
+  if (retry.waitedMs > SETUP_RETRY_MS) return { gaveUp: `no turn on the test lock came in ${SETUP_RETRY_MS / 3_600_000} hours for a second try` }
+  if (turn === 'waiting') return { wait: 'its setup failed once and its second try is in line for the test lock' }
+  if (turn === 'unknown') return { wait: 'its setup failed once and hc did not say whether its second try has the test lock' }
+  if (turn === 'late') await giveTurnBack(ctx, repo, rs)
+  if (retry.turns >= SETUP_RETRY_TURNS) return { gaveUp: `its place in line for the test lock was lost ${SETUP_RETRY_TURNS} times, so there was no second try` }
+  retry.turns += 1
+  // Saved first: a stop between the two leaves a turn on record to give back, never one nobody knows of.
+  rs.turn = true
+  ctx.state.save()
+  const failed = await takeTurn(ctx, repo)
+  // Only when hc itself says there is no such terminal. One that could not be asked may still have it.
+  if (failed && (await readTurn(ctx, repo)) === 'none') delete rs.turn
+  return { wait: failed ? `its setup failed once and its second try could not join the line for the test lock (${failed})` : 'its setup failed once and its second try joined the line for the test lock' }
+}
+
 /**
  * A merge whose deploy host did not answer (`rs.hostWait`, plan row 3.32). Nothing live has changed, so the repository is
  * not blocked and nothing else merges in it. Each pass asks the host once and moves on, so no other repository waits.
@@ -467,29 +520,43 @@ function lacksHeadroom(ctx, repo) {
  */
 async function resumeHostWait(ctx, repo, rs) {
   const w = rs.hostWait
+  const retrying = Boolean(w.retry && !w.retry.spent)
   const waiting = (what, level = 'info') => ctx.say(level, `${repo.slug}: #${w.pr} is merged as ${short(w.mergeSha)} and not deployed yet: ${what}. Nothing else merges here until it is deployed`)
-  if (ctx.dry) return waiting('its deploy host did not answer (a dry run does not ask it again)')
-  const finish = (outcome, deployLog = openDeployLog(ctx, repo, w.pr, w.mergeSha)) => finishDeploy(ctx, repo, { pr: { number: w.pr }, mergeSha: w.mergeSha, outcome, deployLog, release: w.release, plan: w.plan, waited: w })
-  if (repo.mode !== 'deploy') return finish({ status: 'not-started', tagged: w.tagged, error: 'it was waiting for its deploy host when this row stopped being a deploy row' })
+  if (ctx.dry) return waiting(retrying ? 'its setup failed once and waits for a second try (a dry run does not start it)' : 'its deploy host did not answer (a dry run does not ask it again)')
+  const finish = (outcome, deployLog = openDeployLog(ctx, repo, w.pr, w.mergeSha)) => finishDeploy(ctx, repo, { pr: { number: w.pr }, mergeSha: w.mergeSha, outcome, deployLog, release: w.release, plan: w.plan, waited: w, secondTry: retrying })
+  if (repo.mode !== 'deploy') return finish({ status: 'not-started', tagged: w.tagged, error: `it was waiting for ${retrying ? 'a second try of its setup' : 'its deploy host'} when this row stopped being a deploy row` })
   const host = await deployHostAnswers(ctx, repo)
   if (host.ok) {
     const pf = await deployPreflight(ctx)
     if (!pf.ok) Object.assign(host, { ok: false, why: `the deploy preflight failed: ${pf.reason}` })
   }
   const now = ctx.clock.now()
-  if (!host.ok) w.downMs += waitedSince(w.lookedAt, now)
+  const sinceLook = waitedSince(w.lookedAt, now)
+  if (!host.ok) w.downMs += sinceLook
   w.lookedAt = now.toISOString()
   ctx.state.save()
   if (!host.ok) {
+    // No session waits behind a lock this deploy can't use yet. The place isn't counted as lost: the host's 15 minutes bound this.
+    if (retrying && rs.turn && ['held', 'late'].includes(await readTurn(ctx, repo))) {
+      if (await giveTurnBack(ctx, repo, rs)) w.retry.turns -= 1
+      ctx.state.save()
+    }
     if (w.downMs > HOST_WAIT_MS) return finish({ status: 'host-down', tagged: w.tagged, why: host.why })
     return waiting(`its deploy host has not answered for ${Math.floor(w.downMs / 60_000)} of ${HOST_WAIT_MS / 60_000} minutes (${host.why})`)
   }
-  const busy = lacksHeadroom(ctx, repo)
+  if (retrying) {
+    const turn = await awaitTurn(ctx, repo, rs, sinceLook)
+    if (turn?.gaveUp) return finish({ status: 'not-started', tagged: w.tagged, error: `${w.retry.error}, and ${turn.gaveUp}` })
+    ctx.state.save()
+    if (turn) return waiting(turn.wait)
+  }
+  const busy = retrying ? null : lacksHeadroom(ctx, repo)
   if (busy) return waiting(`its deploy host answers, but this row needs headroom and ${busy}`, 'warn')
   ctx.pass.merges += 1
-  ctx.say('info', `${repo.slug}: the deploy host answers again; deploying ${short(w.mergeSha)} (#${w.pr})`)
+  ctx.say('info', `${repo.slug}: ${retrying ? 'its turn on the test lock has come; trying the setup once more for' : 'the deploy host answers again; deploying'} ${short(w.mergeSha)} (#${w.pr})`)
   // One save: a stop from here on is an interrupted deploy (recoverInterruptedDeploys), never a wait that would run it twice.
-  w.tries += 1
+  if (retrying) w.retry.spent = true
+  else w.tries += 1
   delete rs.hostWait
   rs.deployInProgress = { pr: w.pr, sha: w.sha, mergeSha: w.mergeSha, stage: 'deploy', startedAt: now.toISOString() }
   ctx.state.save()
@@ -2384,33 +2451,55 @@ function openDeployLog(ctx, repo, number, mergeSha) {
 }
 
 /** What a deploy attempt leaves on record: a wait for the host (`waited` is the wait it came from, if any), or the reported outcome. */
-async function finishDeploy(ctx, repo, { pr, mergeSha, outcome, deployLog, release, plan, waited = null }) {
+async function finishDeploy(ctx, repo, { pr, mergeSha, outcome, deployLog, release, plan, waited = null, secondTry = false }) {
   const rs = ctx.state.repo(repo.slug)
   delete rs.deployInProgress
   delete rs.hostWait
+  // A row whose setup is timing-sensitive, and failed beside another full suite, gets one second try (plan row 1.738). A tag push of unknown outcome never gets here: it fails before setup.
+  if (outcome.setupFailed && outcome.beside && !waited?.retry) {
+    const now = ctx.clock.now().toISOString()
+    rs.hostWait = { pr: pr.number, sha: pr.head?.sha ?? waited?.sha ?? null, mergeSha, plan: { kind: plan.kind, exemption: plan.exemption }, release, tagged: outcome.tagged, error: outcome.error, since: waited?.since ?? now, lookedAt: now, downMs: waited?.downMs ?? 0, tries: waited?.tries ?? 0, retry: { error: outcome.error, waitedMs: 0, turns: 0 } }
+    ctx.say('warn', `${repo.slug}#${pr.number}: merged as ${short(mergeSha)}, but ${outcome.error} while ${outcome.beside}. Nothing live changed; it is tried once more when this repository's turn on the test lock comes, and nothing else merges here until then`)
+    ctx.state.save()
+    await postOnce(ctx, repo, pr.number, mergeSha, 'setup-retry', `Merged as ${short(mergeSha)}, not deployed yet: ${outcome.error} while ${outcome.beside}. Nothing live was changed. The bot tries it once more when no other full suite can run beside it. If that fails too, it says so here and stops.\n\n${logTailOf(deployLog)}`)
+    ctx.state.forgetPr(repo.slug, pr.number)
+    ctx.state.save()
+    return
+  }
+  const firstFailure = waited?.retry?.error
+  if (outcome.setupFailed && firstFailure) outcome = { ...outcome, error: `${outcome.error}${secondTry ? ' on the second try, with the test lock held' : ' again, after a second try that the deploy host cut short'} (the first: ${firstFailure})` }
+  if (outcome.status === 'deployed' && firstFailure) outcome = { ...outcome, note: ` The first try stopped before anything was uploaded (${firstFailure}).` }
   const spent = waited && (waited.downMs > HOST_WAIT_MS || waited.tries >= HOST_WAIT_TRIES)
   if (outcome.status === 'host-down' && !spent) {
     const now = ctx.clock.now().toISOString()
-    rs.hostWait = { pr: pr.number, sha: pr.head?.sha ?? waited?.sha ?? null, mergeSha, plan: { kind: plan.kind, exemption: plan.exemption }, release, tagged: outcome.tagged, error: outcome.error ?? waited?.error ?? null, since: waited?.since ?? now, lookedAt: now, downMs: waited?.downMs ?? 0, tries: waited?.tries ?? 0 }
+    rs.hostWait = { pr: pr.number, sha: pr.head?.sha ?? waited?.sha ?? null, mergeSha, plan: { kind: plan.kind, exemption: plan.exemption }, release, tagged: outcome.tagged, error: outcome.error ?? waited?.error ?? null, since: waited?.since ?? now, lookedAt: now, downMs: waited?.downMs ?? 0, tries: waited?.tries ?? 0, ...(waited?.retry ? { retry: waited.retry } : {}) }
     ctx.say('warn', `${repo.slug}#${pr.number}: merged as ${short(mergeSha)}, but the deploy host does not answer (${outcome.why}). Nothing live changed; the bot asks again each pass, for up to ${HOST_WAIT_MS / 60_000} minutes, and merges nothing else here`)
   } else {
     if (outcome.status === 'host-down') {
       ctx.say('warn', `${repo.slug}#${pr.number}: gave up on the deploy host (${outcome.why})`)
       const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(new Date(waited.since))
-      const first = outcome.error ?? waited.error
-      outcome = { status: 'not-started', tagged: outcome.tagged, error: `the bot waited ${Math.floor(waited.downMs / 60_000)} minutes for the deploy host since ${day} ${easternTime(waited.since)}, started again ${waited.tries} of ${HOST_WAIT_TRIES} times, and it does not answer${first ? ` (what failed while it was down: ${first})` : ''}` }
+      const due = secondTry && !waited.retry.spent
+      const first = due ? null : (outcome.error ?? waited.error)
+      outcome = { status: 'not-started', tagged: outcome.tagged, error: `the bot waited ${Math.floor(waited.downMs / 60_000)} minutes for the deploy host since ${day} ${easternTime(waited.since)}, started again ${waited.tries} of ${HOST_WAIT_TRIES} times, and it does not answer${first ? ` (what failed while it was down: ${first})` : ''}${due ? ` (a second try was due: ${firstFailure})` : ''}` }
     }
     if (outcome.status === 'deployed' && plan.kind === 'release') rs.lastReleasedAt = ctx.clock.now().toISOString()
     await report(ctx, repo, pr, mergeSha, outcome, deployLog, release, plan)
   }
   ctx.state.forgetPr(repo.slug, pr.number)
   ctx.state.save()
+  // Last, and after the save: until then the disk still says a deploy is in progress, so a stop here is a block, never a merge nobody hears of.
+  if (rs.turn) {
+    await giveTurnBack(ctx, repo, rs)
+    ctx.state.save()
+  }
 }
+
+const logTailOf = (deployLog) => `<details><summary>Log tail (full log on the owner's Mac: ${deployLog.path})</summary>\n\n\`\`\`\n${deployLog.tail()}\n\`\`\`\n</details>`
 
 async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = null, plan = null) {
   const rs = ctx.state.repo(repo.slug)
   const tag = `${repo.slug}#${pr.number}`
-  const logTail = `<details><summary>Log tail (full log on the owner's Mac: ${deployLog.path})</summary>\n\n\`\`\`\n${deployLog.tail()}\n\`\`\`\n</details>`
+  const logTail = logTailOf(deployLog)
   const block = (reason, extra = {}) => {
     // failedSha lets `--unblock --deployed <sha>` check the commit a person says they deployed by hand.
     rs.blocked = { reason, at: ctx.clock.now().toISOString(), pr: pr.number, failedSha: mergeSha, ...extra }
@@ -2424,7 +2513,7 @@ async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = nul
     rs.lastDeployedSha = mergeSha
     const skipped = outcome.skipped?.length ? ` Skipped (nothing they cover changed): ${outcome.skipped.join(', ')}.` : ''
     const tagged = release ? ` Tagged ${release.tag}.` : ''
-    body = `Merged as ${short(mergeSha)} and deployed${as}: ${outcome.steps.join(', ')}.${tagged}${skipped}\n\n${logTail}`
+    body = `Merged as ${short(mergeSha)} and deployed${as}: ${outcome.steps.join(', ')}.${tagged}${skipped}${outcome.note ?? ''}\n\n${logTail}`
     ctx.say('info', `${tag}: deployed ${short(mergeSha)}${as}`)
     if (release) await createGitHubRelease(ctx, repo, release)
     await notify(ctx, `${repo.name} #${pr.number} merged and deployed${as}`)

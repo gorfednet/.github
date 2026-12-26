@@ -6,9 +6,10 @@
  * previous deploy wrote into it (a rewritten deploy-marker.txt, generated route
  * directories, a dist/) cannot leak into the next one.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseEnvValues, tail } from './redact.mjs'
+import { besideWhat } from './gate-turn.mjs'
 import { succeeded } from './runner.mjs'
 
 /** `server/` matches anything under server; `a/b.txt` matches that file (or a directory of that name). */
@@ -102,6 +103,7 @@ export const realFs = {
     mkdirSync(dirname(p), { recursive: true })
     appendFileSync(p, text)
   },
+  remove: (p) => rmSync(p, { force: true }),
 }
 
 /** A per-deploy log file. Everything written is redacted first. */
@@ -459,7 +461,7 @@ const githubAnswers = async (ctx, repo) => succeeded(await ctx.runner.run({ kind
  * step, or something before that step failed (`error`) while the host or GitHub did not answer.
  *
  * @returns {Promise<{status: 'deployed'|'paused'|'host-down'|'not-started'|'rolled-back'|'rollback-failed'|'failed-not-rolled-back',
- *   steps?: string[], paused?: string[], error?: string, why?: string, rollback?: object}>}
+ *   steps?: string[], paused?: string[], setupFailed?: boolean, beside?: string|null, error?: string, why?: string, rollback?: object}>}
  */
 export async function deployMerged(ctx, repo, { mergeSha, log, release = null, since = null, expectParent = null }) {
   let parent
@@ -523,11 +525,14 @@ export async function deployMerged(ctx, repo, { mergeSha, log, release = null, s
     }
   }
 
+  // Asked before and after: a gate may end while the setup runs, or start during it.
+  const besideBefore = repo.needsHeadroom ? await besideWhat(ctx) : null
   try {
     await runSteps(ctx, log, repo, repo.setup, 'setup')
   } catch (cause) {
-    // Nothing has been deployed yet, so there is nothing to roll back.
-    return notStarted(`setup failed: ${cause.message}`)
+    // Nothing has been deployed yet, so there is nothing to roll back. With `beside`, a needsHeadroom row tries once more.
+    const outcome = await notStarted(`setup failed: ${cause.message}`)
+    return outcome.status === 'not-started' ? { ...outcome, setupFailed: true, beside: besideBefore ?? (repo.needsHeadroom ? await besideWhat(ctx) : null) } : outcome
   }
 
   const selected = selectSteps(repo.deploy, changed)
