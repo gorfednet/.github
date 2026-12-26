@@ -3,7 +3,7 @@
  * run through the real CLI. Every fixture ends by itself: the runner that should stop it may be the thing that is broken.
  */
 import { strict as assert } from 'node:assert'
-import { execFile, spawnSync } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -257,6 +257,32 @@ test('in the child', async () => {
     const result = await runBeside({ 'child.mjs': serves, 'a.test.mjs': `${noted()}\ntest('two', ${THROWS})` })
     assertRed(result, hidden)
     await gone(result)
+  })
+
+  it('one that comes to its first test late, while another is still in its own, is waited for again', async () => {
+    const late = `import { setTimeout as sleep } from 'node:timers/promises'
+setTimeout(() => test('in the late child', async () => { await sleep(5000); ${FAILS} }), 6500)`
+    const files = { 'long.mjs': slow('').replace('sleep(700)', 'sleep(9000)'), 'late.mjs': late }
+    const parent = leaves(`[${fork().replace('child', 'long')}, ${fork().replace('child', 'late')}]`).replace(/  child\.unref\(\)\n  child\.disconnect\(\)/, '  for (const one of child) { one.unref(); one.disconnect() }')
+    assertRed(await runBeside({ ...files, 'a.test.mjs': parent }), inChild)
+  })
+
+  // A report names a pid as left running. By the time it is stopped, the number may be another program's.
+  it('a pid the report names that is not a child of this file is not stopped', async () => {
+    const other = spawn('sleep', ['15'], { stdio: 'ignore' })
+    try {
+      const names = `import { appendFileSync } from 'node:fs'
+test('one', () => {
+  const url = process.execArgv.find(flag => flag.includes('afterHooksEnded')).slice('--import='.length)
+  appendFileSync(new URL(url).searchParams.get('report'), JSON.stringify({ pid: process.pid, main: true, left: [${other.pid}] }) + '\\n')
+  throw new Error('boom')
+})`
+      assertRed(await runBeside(names), hidden)
+      await new Promise(done => setTimeout(done, 200))
+      assert.equal(other.signalCode, null, 'it was stopped')
+    } finally {
+      other.kill('SIGKILL')
+    }
   })
 
   it('one meant to fail, forked with execArgv: [], is not waited for', async () => {

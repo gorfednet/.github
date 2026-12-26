@@ -678,7 +678,9 @@ test('a direct run of a file that imports the helper leaves nothing, passed, fai
     for (const until = Date.now() + 10_000; readdirSync(base).length > 0 && Date.now() < until; await delay(100)) {}
     return readdirSync(base)
   }
-  for (const [args, last, code] of [[[], '', 0], [['--test'], '', 0], [[], `throw new Error('planted')`, 1]]) {
+  // A bare `mktemp`, which on macOS ignores TMPDIR without the helper's own.
+  const bare = `return import('node:child_process').then(({ execSync }) => execSync('test "$(dirname "$(mktemp)")" = "\${TMPDIR%/}"'))`
+  for (const [args, last, code] of [[[], '', 0], [['--test'], '', 0], [[], bare, 0], [[], `throw new Error('planted')`, 1]]) {
     const base = fresh('b-')
     const r = spawnSync(process.execPath, [...args, file(join(fresh('s-'), 'a'), last)], { env: { ...direct, TMPDIR: base } })
     assert.equal(r.status, code)

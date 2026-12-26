@@ -1,6 +1,7 @@
 /**
- * Loaded by bin/run-node-tests.mjs ahead of each test file, for the 2 things a file's own report can't say. Each is a line
- * added to the file ?report= names in this file's URL.
+ * Loaded by bin/run-node-tests.mjs ahead of each test file. In the test file's own process it has Node cancel a test still
+ * pending once nothing is left to do (Node 24 would wait). It also reports the 2 things a file's own report can't say, each
+ * a line added to the file ?report= names in this file's URL.
  *
  * 1. Whether each top-level `before` and `after` hook ended. When an `after` never settles, Node 22 and 24 exit 0 with no
  *    failed test and no line in the report. So a hook of this file's own, behind the others, says that they have ended,
