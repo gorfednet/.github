@@ -485,7 +485,7 @@ describe('the reusable workflow', () => {
   const readme = readFileSync('test/fixtures/ai-use-levels-1.3.0/README.md', 'utf8')
 
   it('pins the spec checkout to the commit the test fixture was copied from', () => {
-    const pin = /repository: gorfednet\/ai-use-levels\n(?:\s+#.*\n)*\s+ref: ([0-9a-f]{40})/.exec(workflow)?.[1]
+    const pin = /repository: gorfednet\/ai-use-levels\n\s+# main after v1\.3\.0: of the files the gate reads, models\.json and order-tools\.mjs differ\n\s+ref: ([0-9a-f]{40})/.exec(workflow)?.[1]
     assert.ok(pin, 'the spec checkout has no 40-character ref')
     assert.ok(readme.includes(pin), 'the fixture README names another commit than the workflow pins')
   })
