@@ -132,10 +132,27 @@ test('a missing, empty or unknown entrypoint writes the line', () => {
   }
 });
 
-test('a print-mode run still writes its prompts', () => {
-  for (const input of [{ hook_event_name: 'PermissionRequest' }, { hook_event_name: 'Notification', notification_type: 'permission_prompt' }]) {
-    const { lines } = run({ ...input, session_id: 's' }, PRINT);
-    assert.equal(JSON.parse(lines[0]).event, 'waiting-on-prompt');
+test('a print-mode run with no session name keeps its turn end, under its own id', () => {
+  const { DESK_SESSION_NAME, ...unnamed } = PRINT;
+  for (const env of [unnamed, { ...unnamed, DESK_SESSION_NAME: '' }]) {
+    const { lines } = run({ hook_event_name: 'Stop', session_id: 'own' }, env);
+    assert.equal(lines.length, 1);
+    assert.equal(JSON.parse(lines[0]).session, 'own');
+  }
+});
+
+test('a print-mode run writes each prompt line exactly as any other run does', () => {
+  const lineFor = (input, env) => {
+    const { lines } = run(input, env);
+    assert.equal(lines.length, 1);
+    const { at, ts, ...rest } = JSON.parse(lines[0]);
+    return rest;
+  };
+  for (const input of [
+    { hook_event_name: 'PermissionRequest', permission_mode: 'default', session_id: 's', cwd: '/w' },
+    { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'm', session_id: 's', cwd: '/w' },
+  ]) {
+    assert.deepEqual(lineFor(input, PRINT), lineFor(input, { ...PRINT, CLAUDE_CODE_ENTRYPOINT: 'cli' }));
   }
 });
 
