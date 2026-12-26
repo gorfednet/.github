@@ -184,11 +184,11 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           set -euo pipefail
-          pull="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}" --jq '.head.sha + " " + .base.ref + " " + .base.sha')"
+          pull="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}" --jq '.head.sha + " " + (.base.ref | @uri | gsub("%2F"; "/")) + " " + .base.sha')"
           # The house rules come from the base branch's tip: .base.sha can be days behind it. A
           # failed read, or an answer that is not a sha, fails the job.
           base_ref="${pull#* }"
-          rules="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${base_ref% *}" --jq '.object.sha')"
+          rules="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${base_ref% *}" --jq '.object.sha')" || rules=""
           [[ "$rules" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Could not read the tip of the base branch, so the house rules are unknown."; exit 1; }
           echo "number=${NUMBER}" >> "$GITHUB_OUTPUT"
           echo "head=${pull%% *}" >> "$GITHUB_OUTPUT"

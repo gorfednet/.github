@@ -12,7 +12,7 @@
  */
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -172,7 +172,7 @@ describe('buildReviewInput', { timeout: 60_000 }, () => {
   // Plan row 1.727: a pull request that edited REVIEW.md was reviewed under its own copy.
   describe('--rules: the rules come from the base, never from the pull request', () => {
     /** Commits `baseFiles`, then `headFiles` on a branch (null deletes), and builds with the base's rules. */
-    function pinned(baseFiles, headFiles, { baseMovesTo } = {}) {
+    function pinned(baseFiles, headFiles, { baseMovesTo, executable } = {}) {
       const repo = makeRepo()
       const put = (files) => {
         for (const [file, text] of Object.entries(files)) {
@@ -189,12 +189,14 @@ describe('buildReviewInput', { timeout: 60_000 }, () => {
       if (baseMovesTo) {
         repo.git('checkout', '-q', 'main')
         put(baseMovesTo)
+        if (executable) chmodSync(join(repo.dir, executable), 0o755)
         rules = repo.commit('base moves on')
         repo.git('checkout', '-q', 'feature')
       }
       const out = join(repo.dir, 'out')
       buildReviewInput({ repoDir: repo.dir, base, head, outDir: out, rules })
       return {
+        dir: repo.dir,
         rules,
         head,
         diff: read(out, 'full.diff'),
@@ -315,9 +317,60 @@ describe('buildReviewInput', { timeout: 60_000 }, () => {
       assert.ok(read(out, 'README.txt').includes(`  CLAUDE.md: git show ${base}:docs/shared/r.md\n`))
     })
 
-    it('writes the bytes of the base: an attribute the pull request sets does not re-encode them', () => {
-      const run = pinned({ 'REVIEW.md': 'base rule\n' }, { 'REVIEW.md': 'new\n', '.gitattributes': 'REVIEW.md text eol=crlf\n' })
-      assert.equal(run.tree('REVIEW.md'), 'base rule\n')
+    it('finds an import inside emphasis, a quote, a table cell, link text or a tag, and none in a code span', () => {
+      const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((name) => `docs/${name}.md`)
+      const files = (text) => Object.fromEntries(names.map((name) => [name, text]))
+      const text = '**@docs/a.md**\n>@docs/b.md\n\n|@docs/c.md|@docs/d.md|\n[@docs/e.md](x) <b>@docs/f.md</b> `@docs/g.md`\n'
+      const run = pinned({ ...files('old\n'), 'CLAUDE.md': text }, files('new\n'))
+      assert.deepEqual(names.filter((name) => run.tree(name) !== 'old\n'), ['docs/g.md'])
+    })
+
+    it('an attribute the pull request sets garbles no rule and hides no change, in a file it edits or one it leaves alone', () => {
+      const repo = makeRepo()
+      const names = ['REVIEW.md', 'CLAUDE.md', 'src/CLAUDE.md', '.claude/rules/a.md']
+      for (const name of names) repo.write(name, 'base rule\n')
+      const base = repo.commit('base')
+      repo.git('checkout', '-q', '-b', 'feature')
+      repo.write('.gitattributes', '*.md text working-tree-encoding=UTF-16LE -diff\n')
+      repo.commit('attributes')
+      // An encoded file is committed as its text, so write the bytes the attribute expects.
+      writeFileSync(join(repo.dir, 'src/CLAUDE.md'), Buffer.from('new rule\n', 'utf16le'))
+      const head = repo.commit('head')
+      // A fresh clone, as in the job: the attribute acts when git writes the files.
+      const clone = join(repo.dir, 'clone')
+      repo.git('clone', '-q', '.', clone)
+      const tree = (name) => readFileSync(join(clone, name), 'utf8')
+      assert.notEqual(tree('REVIEW.md'), 'base rule\n', 'the checkout is garbled before the fix runs')
+      const out = join(clone, 'out')
+      buildReviewInput({ repoDir: clone, base, head, outDir: out, rules: base })
+      for (const name of names) assert.equal(tree(name), 'base rule\n', name)
+      assert.match(read(out, 'full.diff'), /\+new rule/)
+      // What the action does next with the files at the root.
+      rmSync(join(clone, 'CLAUDE.md'))
+      repo.git('-C', clone, 'checkout', base, '--', 'CLAUDE.md')
+      assert.equal(tree('CLAUDE.md'), 'base rule\n')
+    })
+
+    it('lists a file it swapped that the pull request does not change, and restores the executable bit', () => {
+      const run = pinned(
+        { 'CLAUDE.md': '@package.json\n', 'package.json': 'first\n', '.claude/x.sh': 'x\n' },
+        {},
+        { baseMovesTo: { 'package.json': 'second\n' }, executable: '.claude/x.sh' },
+      )
+      assert.equal(run.tree('package.json'), 'second\n')
+      const also = run.readme.split('Also the base copy in the checkout')[1]
+      for (const name of ['package.json', '.claude/x.sh']) assert.ok(also.includes(`\n  "${name}"\n`), name)
+      assert.equal(statSync(join(run.dir, '.claude/x.sh')).mode & 0o111, 0o111)
+    })
+
+    it('names the missing commit when the tip is not in the checkout', () => {
+      const repo = makeRepo()
+      repo.write('REVIEW.md', 'base rule\n')
+      const base = repo.commit('base')
+      assert.throws(
+        () => buildReviewInput({ repoDir: repo.dir, base, head: base, outDir: join(repo.dir, 'out'), rules: 'd'.repeat(40) }),
+        /the house rules' commit d{40} is not in this checkout/,
+      )
     })
 
     it('never writes through a link the pull request put on the way, and says which path of it is gone', () => {
@@ -410,10 +463,10 @@ describe('the shared workflow takes the house rules from the base (plan row 1.72
     const run = (tip) => {
       const dir = mkdtempSync(join(tmpdir(), 'review-head-'))
       dirs.push(dir)
-      const pull = `${'a'.repeat(40)} release/2.x ${'b'.repeat(40)}`
+      const pull = JSON.stringify({ head: { sha: 'a'.repeat(40) }, base: { ref: 'release/2#x', sha: 'b'.repeat(40) } })
       writeFileSync(
         join(dir, 'gh'),
-        `#!/bin/sh\ncase "$2" in\n repos/o/r/pulls/7) echo '${pull}' ;;\n repos/o/r/git/ref/heads/release/2.x) ${tip} ;;\n *) exit 9 ;;\nesac\n`,
+        `#!/bin/sh\ncase "$2" in\n repos/o/r/pulls/7) echo '${pull}' | jq -r "$4" ;;\n repos/o/r/git/ref/heads/release/2%23x) ${tip} ;;\n *) exit 9 ;;\nesac\n`,
         { mode: 0o755 },
       )
       const body = step(workflow, 'Resolve the pull request head')
@@ -432,11 +485,12 @@ describe('the shared workflow takes the house rules from the base (plan row 1.72
     })
 
     it('fails the job when the tip cannot be read, or is not a sha', () => {
-      assert.notEqual(run('exit 1').status, 0)
-      const odd = run('echo null')
-      assert.equal(odd.status, 1)
-      assert.match(odd.text, /::error::Could not read the tip of the base branch/)
-      assert.equal(odd.output, '')
+      for (const tip of ['exit 1', 'echo null']) {
+        const { status, text, output } = run(tip)
+        assert.equal(status, 1, tip)
+        assert.match(text, /::error::Could not read the tip of the base branch/, tip)
+        assert.equal(output, '', tip)
+      }
     })
   })
 
