@@ -2136,7 +2136,7 @@ describe('email: only an approved address goes out, wherever it sits (plan row 1
         sh(dir, 'commit', '-q', '-a', '-m', 'undo')
         assert.equal(readCommits(dir, 'c', 'main').get(merge) === null, sides.length > 1)
         for (const args of Object.values(TARGETS)) {
-          const r = spawnSync('node', [GUARD, '--base', 'main', '--head', 'c', '--dir', dir, ...args], { encoding: 'utf8', env: { ...process.env, PRIVATE_REPOS: 'secret-repo' } })
+          const r = spawnSync('node', [GUARD, '--base', 'main', '--head', 'c', '--dir', dir, ...args], { encoding: 'utf8', env: { ...process.env, PRIVATE_REPOS: 'secret-repo', GITHUB_ACTIONS: '' } })
           assert.equal(r.status, 1, r.stdout + r.stderr)
           assert.match(r.stdout, new RegExp(`^commit ${merge.slice(0, 7)}: c\\.md:1`, 'm'))
         }
