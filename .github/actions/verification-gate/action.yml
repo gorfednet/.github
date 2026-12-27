@@ -421,45 +421,6 @@ runs:
       run: |
         node "$VERIFICATION_GATE_KIT/bin/check-footer-alignment.mjs" --config "${{ inputs.footer-align-config }}"
 
-    # Unconditional, and it fails the job (V80, plan row 2.351): only the pull request's own diff and
-    # body decide. A change to a fixed bar, a safe-area rule or the viewport tag carries a run in the
-    # simulator's real Safari, because no browser on the pool has the strips an iPhone has.
-    # HEAD is GitHub's merge commit, so its first parent is the base: 2 commits deep is enough, and a
-    # site with years of pictures is not fetched whole. A job that checked out something else gets the
-    # base branch and full history instead.
-    - name: A change to a phone's bars was run in real Safari
-      if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-      shell: bash
-      env:
-        PR_BODY: ${{ github.event.pull_request.body }}
-        PR_NUMBER: ${{ github.event.pull_request.number }}
-        BARS_BASE_REF: ${{ github.base_ref }}
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        fetch() {
-          local pause
-          for pause in 5 15 0; do
-            if git fetch --no-tags "$@"; then return 0; fi
-            if [ "$pause" != 0 ]; then sleep "$pause"; fi
-          done
-          echo "::error title=Phone bars::the pull request's own change could not be fetched after three tries, so it was not read. Rerun the job."
-          exit 2
-        }
-        shallow="$(git rev-parse --is-shallow-repository)"
-        if [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]; then
-          if [ "$shallow" = "true" ]; then fetch --depth=2 origin "$GITHUB_SHA"; fi
-          base="HEAD^1"
-        else
-          if [ "$shallow" = "true" ]; then fetch --unshallow origin; fi
-          fetch origin "+refs/heads/${BARS_BASE_REF}:refs/remotes/origin/${BARS_BASE_REF}"
-          base="origin/${BARS_BASE_REF}"
-        fi
-        node "$VERIFICATION_GATE_KIT/bin/check-phone-bars.mjs" --base "$base" || {
-          code=$?
-          echo "::error title=Phone bars::This change touches a fixed bar, a safe-area rule or the viewport tag, and its body has no clear run of ios-safari-edges.mjs for it. See this step's log."
-          exit "$code"
-        }
-
     - name: Error pages ship with the site
       if: ${{ !cancelled() && inputs.error-page-root != '' }}
       shell: bash

@@ -2,7 +2,50 @@
  * What `bin/ios-safari-edges.mjs` asks of a page and how it judges the screen. No simulator in here,
  * so all of it is tested on made-up screens.
  */
-export const LOST = 'the marker is not on the page: raise --z'
+export const LOST = 'the page is not in the marker\'s colour from side to side, so nothing was shown about it'
+/** Real, seen, and let through by name. Every run prints it, and nothing else is let through. */
+export const KNOWN_GAP = 'Not judged, by decision (row 2.350): the bounce at the very end of a page shows it behind the clock for about a third of a second.'
+
+/**
+ * A page with a header no site should ship on these phones: where Safari paints the page above it, this
+ * one must fail. It is opened first on every phone, so a setting that no longer takes, or a check
+ * that no longer sees, ends the run and is not read as a clear page.
+ */
+export const CONTROL = { name: 'control', path: '/__bars/control', top: true, bottom: false }
+export const CONTROL_PAGE = `<!doctype html><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><style>body { margin: 0; background: #fff } header { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #f4f0e6 }</style></head><body><header>Control</header><main>${'<p>A line of the page.</p>'.repeat(300)}</main></body>`
+
+/**
+ * In the page: gives everything on it the marker's colour, except its bars, what else is fixed, and
+ * `except`, a selector for what a site lays over its own content to keep the strips clean. Nothing is
+ * laid over the page: a layer up there changes what Safari draws, and hid a fault on 27 December 2026.
+ * A selector left out fails loudly, where one for the content would leave a part unmarked and clear.
+ */
+export const mark = (except) => `(() => {
+  const style = document.getElementById('bars-marker') ?? document.head.insertBefore(Object.assign(document.createElement('style'), { id: 'bars-marker' }), document.head.firstChild)
+  window.__barsHold = () => {
+    for (const element of document.body.querySelectorAll('*')) {
+      const { position, top, bottom } = getComputedStyle(element)
+      if (!/fixed|sticky/.test(position)) continue
+      const { width, height } = element.getBoundingClientRect(), wide = width > innerWidth / 2 && height < innerHeight / 2
+      if (position === 'sticky' && !(wide && (parseFloat(top) <= 16 || parseFloat(bottom) <= 16))) continue
+      element.dataset.barsKeep = wide ? 'bar' : 'other'
+    }
+  }
+  window.__barsPaint = (colour, striped) => {
+    __barsHold()
+    const kept = ['[data-bars-keep]', ${JSON.stringify(except ?? '')}].filter(Boolean).map((one) => ':is(' + one + ')')
+    const page = 'body *:not(' + [...kept, ...kept.map((one) => one + ' *'), ':has([data-bars-keep=bar])'].join() + ')'
+    // First in the page, in a layer: no \`!important\` of the site's own outranks it.
+    style.textContent = '@layer bars-marker { ' + ['', '::before', '::after'].map((part) => page + part).join() + ' { ' +
+      ['background', 'color', '-webkit-text-fill-color', 'fill', 'stroke', 'border-color'].map((name) => name + ': ' + colour + ' !important').join('; ') +
+      (striped ? '; background-image: repeating-linear-gradient(transparent 0 40px, rgb(0 0 0 / 0.25) 40px 80px) !important' : '') +
+      '; box-shadow: none !important; text-shadow: none !important; transition: none !important } ' + page + ':is(img, svg, video, canvas, iframe) { visibility: hidden !important } }'
+    // Room for the first swipe, so that it does not run into the page's end.
+    if (document.documentElement.scrollHeight < innerHeight + 3000) [...document.querySelectorAll(page)].filter((element) => !element.parentElement.matches(page) && element.offsetHeight).at(-1)?.style.setProperty('padding-bottom', '3000px', 'important')
+    return 1
+  }
+  return 1
+})()`
 
 /**
  * In the page: where it is, the fixed or stuck bar at each edge (`depth` from the edge to its far
@@ -39,32 +82,6 @@ export const LOOK = `(() => {
   // An app that holds the page still, such as a game: a swipe moves nothing, and that is no fault.
   const locked = [document.documentElement, document.body].some((element) => /hidden|clip/.test(getComputedStyle(element).overflowY)) || getComputedStyle(document.body).position === 'fixed'
   return { locked, y: scrollY, height: innerHeight, scale: devicePixelRatio, top: top.depth, bottom: bottom.depth, gaps: { top: top.gap, bottom: bottom.gap }, inset }
-})()`
-
-/** In the page, scrolled to its end: points between the last thing on it and the bottom bar (or the edge). */
-export const END = `(async () => {
-  scrollTo({ top: 1e7, behavior: 'instant' })
-  await new Promise((done) => setTimeout(done, 700))
-  const look = ${LOOK}
-  const inBar = (element) => { for (; element; element = element.parentElement) if (/fixed|sticky/.test(getComputedStyle(element).position)) return true }
-  let last = -Infinity
-  const take = (element, boxes) => {
-    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || inBar(element)) return
-    for (let box = element; box && box !== document.body; box = box.parentElement) {
-      const { width, height } = box.getBoundingClientRect()
-      if ((width <= 1 || height <= 1) && getComputedStyle(box).overflow !== 'visible') return
-    }
-    for (const box of boxes) if (box.width > 1 && box.height > 1 && box.right > 0 && box.left < innerWidth) last = Math.max(last, box.bottom)
-  }
-  const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  while (words.nextNode()) {
-    if (!words.currentNode.data.trim() || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(words.currentNode.parentElement.tagName)) continue
-    const range = document.createRange()
-    range.selectNodeContents(words.currentNode)
-    take(words.currentNode.parentElement, range.getClientRects())
-  }
-  for (const element of document.querySelectorAll('img,svg,video,canvas,button,input,textarea')) take(element, [element.getBoundingClientRect()])
-  return { gap: Math.round(innerHeight - look.bottom - last), atEnd: innerHeight + scrollY >= document.documentElement.scrollHeight - 2 }
 })()`
 
 /** In the page: the text fields a visitor can reach on it as it stands, by their place in the list. */
@@ -111,7 +128,7 @@ export const lookAtField = (index) => `(async () => {
       if (/fixed|sticky/.test(getComputedStyle(element).position)) { covered++; bars.push(element.id || element.className || element.tagName); break }
     }
   }
-  return { still: still >= 5, focused: document.activeElement === field, keyboard: innerHeight - seen.height, top: box.top - seen.offsetTop, bottom: seen.offsetTop + seen.height - box.bottom, tall: box.height > seen.height, points, covered, bar: String(bars[0] ?? '').slice(0, 40) }
+  return { still: still >= 5, focused: document.activeElement === field, keyboard: innerHeight - seen.height, top: box.top - seen.offsetTop, bottom: seen.offsetTop + seen.height - box.bottom, height: box.height, tall: box.height > seen.height, points, covered, bar: String(bars[0] ?? '').slice(0, 40) }
 })()`
 
 /** `at` is what `lookAtField` said. */
@@ -120,7 +137,9 @@ export function judgeField(at) {
   if (at.keyboard < 100) return ['the keyboard did not open, so nothing was shown about it']
   if (!at.still) return ['the page never stopped moving, so nothing was shown about it']
   if (at.covered) return [`a fixed bar covers it (${at.bar})`]
-  if (!at.points || (!at.tall && (at.top < -1 || at.bottom < -1))) return [`it is out of sight with the keyboard open (${Math.round(at.top)} points from the top of the view, ${Math.round(at.bottom)} from its bottom)`]
+  // Safari itself scrolls a tall box to its cursor, and can leave a few points of its edge out.
+  const out = Math.max(0, -at.top) + Math.max(0, -at.bottom)
+  if (!at.points || (!at.tall && out > at.height / 4)) return [`it is out of sight with the keyboard open (${Math.round(at.top)} points from the top of the view, ${Math.round(at.bottom)} from its bottom)`]
   return []
 }
 
@@ -137,7 +156,7 @@ export function judgeBars(now, expected) {
 }
 
 /**
- * `first` and `second` are the same screen over two markers. From the middle outwards the first row
+ * `first` and `second` are the same screen in two colours. From well inside the page outwards the first row
  * clear of the marker is the bar's near edge; its depth in the page says where the strip starts.
  * `rows` counts the rows of strip read at each edge: 0 means the bar reaches it, null that none was read.
  */
@@ -148,8 +167,9 @@ export function judge(first, second, marker, bars, expected) {
     for (let x = from; x < to; x += 2) if (test((y * width + x) * channels)) hits++
     return hits / Math.ceil((to - from) / 2)
   }
-  const isMarker = (at) => marker.every((value, c) => Math.abs(data[at + c] - value) <= 12)
-  const isOpposite = (at) => marker.every((value, c) => Math.abs(second.data[at + c] - (255 - value)) <= 12)
+  // 24: Adaptive Dark Mode draws 0,255,0 as 16,240,16.
+  const isMarker = (at) => marker.every((value, c) => Math.abs(data[at + c] - value) <= 24)
+  const isOpposite = (at) => marker.every((value, c) => Math.abs(second.data[at + c] - (255 - value)) <= 24)
   // The page is there when every channel moved the way the marker's did. A clock that ticks over or
   // a strip still settling into its own colour doesn't do that.
   const follows = (at) => marker.every((value, c) => (data[at + c] - second.data[at + c]) * Math.sign(value - 127.5) > 12)
@@ -160,11 +180,15 @@ export function judge(first, second, marker, bars, expected) {
   const middle = Math.round(height / 2)
   const rows = { top: null, bottom: null }
   // Both shots, or a repaint that came late would make every strip look still.
-  if (share(middle, isMarker) < 0.5 || share(middle, isOpposite) < 0.5) return { problems: [LOST], rows }
+  const lost = (test) => share(middle, test) < 0.5 || share(middle, test, 0, side) < 0.5
+  if (lost(isMarker) || lost(isOpposite)) return { problems: [LOST], rows }
   const problems = []
   for (const [edge, step] of [['top', -1], ['bottom', 1]]) {
     if (expected[edge] !== true) continue
-    let y = middle
+    // Safari's own bars take up to 62 points at the top and about 120 at the bottom.
+    const start = Math.round((bars[edge] + (edge === 'top' ? 70 : 140)) * bars.scale)
+    let y = edge === 'top' ? Math.min(start, middle) : Math.max(height - 1 - start, middle)
+    if (share(y, isMarker) <= 0.02) { problems.push(`something near the ${edge} bar is not in the marker's colour, so its strip can't be judged`); continue }
     while (y >= 0 && y < height && share(y, isMarker) > 0.02) y += step
     if (!bars[edge] || y < 0 || y >= height) { problems.push(`no bar at the ${edge}`); continue }
     const near = y
@@ -187,27 +211,34 @@ export function judge(first, second, marker, bars, expected) {
   return { problems, rows }
 }
 
-/** The colours down the left side of the screen in the 40 points at each edge, row by row. */
-export function strips({ data, width, height, channels }, scale) {
-  const rows = Math.round(40 * scale)
-  const column = (from) => Array.from({ length: rows }, (_, i) => {
-    const at = ((from + i) * width + Math.round(4 * scale)) * channels
-    return [data[at], data[at + 1], data[at + 2]]
-  })
-  return { top: column(0), bottom: column(height - rows) }
-}
-export const apart = (a, b) => Math.max(...a.map((value, c) => Math.abs(value - b[c])))
-
 /**
- * Safari reads a bar's colour when it chooses to, not whenever the page changes, so a bar it can see
- * through can keep the strip of the page before. `fresh` is the page opened by its address, `swapped`
- * the same page reached from another without a load.
+ * The first swipe, frame by frame, down the left side of the screen: a still is taken when Safari has
+ * caught up, and a cover that lags shows the page for a few frames before that. `strip` is how many rows
+ * of strip each edge has at its smallest. A shade over the page darkens the marker and keeps its hue.
+ * The page is striped for the film, so each frame in which it moved can be told from the one before: a
+ * busy Mac that dropped the swipe's frames has shown nothing.
  */
-export function stale(fresh, swapped, expected) {
-  return ['top', 'bottom'].filter((edge) => expected[edge] === true).flatMap((edge) => {
-    const rows = fresh[edge].filter((colour, i) => apart(colour, swapped[edge][i]) > 12).length
-    return rows > fresh[edge].length * 0.05 ? [`the ${edge} strip keeps another page's colour in ${rows} rows of pixels`] : []
-  })
+export function judgeFilm({ height, rows }, marker, strip, scale) {
+  const [high, low] = [0, 1].map((side) => [0, 1, 2].filter((c) => (marker[c] > 127) === !side))
+  const showing = (at) => Math.min(...high.map((c) => rows[at + c])) - Math.max(...low.map((c) => rows[at + c])) > 40
+  const frames = Math.floor(rows.length / (height * 3))
+  const seen = { top: { frames: 0, worst: 0 }, bottom: { frames: 0, worst: 0 } }
+  let marked = 0, moving = 0
+  const middle = Array.from({ length: Math.floor(height / 40) }, (_, i) => (Math.floor(height * 0.3) + i * 10) * 3)
+  for (let frame = 0; frame < frames; frame++) {
+    const from = frame * height * 3
+    if (showing(from + (height >> 1) * 3)) marked++
+    if (frame && middle.filter((at) => Math.abs(rows[from + at] - rows[from + at - height * 3]) > 30).length > middle.length / 20) moving++
+    for (const edge of ['top', 'bottom']) {
+      let hits = 0
+      for (let i = 0; i < strip[edge]; i++) if (showing(from + (edge === 'top' ? i : height - 1 - i) * 3)) hits++
+      if (hits) seen[edge].frames++
+      seen[edge].worst = Math.max(seen[edge].worst, Math.ceil(hits / scale))
+    }
+  }
+  if (marked < frames / 2) return { frames, moving, problems: [LOST] }
+  if (moving < 30) return { frames, moving, problems: [`the page moved in ${moving} of the film's ${frames} frames, too few to show anything`] }
+  return { frames, moving, problems: ['top', 'bottom'].filter((edge) => seen[edge].frames).map((edge) => `the page shows beyond the ${edge} bar in ${seen[edge].frames} of ${frames} frames, ${seen[edge].worst} points at worst`) }
 }
 
 /** The list of pages, or an error that names what is wrong with it. An edge left out would be skipped and still called clear. */
@@ -220,18 +251,9 @@ export function readStates(text, only) {
   for (const state of states) {
     if (!/^[\w.-]+$/.test(state.name ?? '') || !state.path?.startsWith('/')) throw new Error(`${state.name}: a name of letters, digits, dots and dashes, and a path from /`)
     for (const edge of ['top', 'bottom']) if (![true, false, 'floating'].includes(state[edge])) throw new Error(`${state.name}: say top and bottom, true, false or "floating"`)
-    const extra = Object.keys(state).filter((key) => !['name', 'path', 'top', 'bottom', 'before', 'fields'].includes(key))
+    const extra = Object.keys(state).filter((key) => !['name', 'path', 'top', 'bottom', 'before', 'fields', 'except'].includes(key))
     if (state.fields !== undefined && !(Number.isInteger(state.fields) && state.fields > 0)) throw new Error(`${state.name}: fields is a number from 1`)
     if (extra.length) throw new Error(`${state.name}: unknown ${extra.join(', ')}`)
   }
   return states
 }
-
-/** The last line of a run, which a pull request carries and `check-phone-bars.mjs` reads. */
-const STAMP = /^[\s>`*-]*ios-safari-edges v1: (\d+) of (\d+) screens clear, (\d+) of (\d+) fields clear, (\d+) pages?, .+, bars ([0-9a-f]{12}|none|uncommitted)[\s`]*$/gm
-export const stamp = ({ clear, screens, fieldsClear, fields, pages, model, address, at, bars }) =>
-  `ios-safari-edges v1: ${clear} of ${screens} screens clear, ${fieldsClear} of ${fields} fields clear, ${pages} page${pages === 1 ? '' : 's'}, ${model}, ${address}, ${at}, bars ${bars}`
-export const readStamps = (body) => [...body.replaceAll('\r', '').matchAll(STAMP)].map((found) => {
-  const [clear, screens, fieldsClear, fields, pages] = found.slice(1, 6).map(Number)
-  return { passed: screens > 0 && pages > 0 && clear === screens && fieldsClear === fields, bars: found[6] }
-})

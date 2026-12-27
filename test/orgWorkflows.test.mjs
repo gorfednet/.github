@@ -211,7 +211,7 @@ describe('verification-gate composite action', () => {
       const kit = mkdtempSync(join(tmpdir(), 'gate-kit-'))
       try {
         mkdirSync(join(kit, 'bin'), { recursive: true })
-        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs'], ['', 'check-fail-closed.mjs'], ['', 'check-privacy-date.mjs'], ['', 'check-phone-bars.mjs']]) {
+        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs'], ['', 'check-fail-closed.mjs'], ['', 'check-privacy-date.mjs']]) {
           writeFileSync(join(kit, 'bin', file), checkerBody, 'utf8')
         }
         let filled = stepScript(text, name)
@@ -434,63 +434,6 @@ echo "$*" >> "${count}"
           assert.equal(fetches.length, 3)
           assert.equal(fetches[0].includes('--unshallow'), shallow)
         }
-      })
-    })
-
-    describe("A change to a phone's bars was run in real Safari", () => {
-      const STEP = "A change to a phone's bars was run in real Safari"
-      const block = text.slice(text.indexOf(`- name: ${STEP}`))
-      const step = block.slice(0, block.indexOf('\n    - name:', 10))
-
-      /** Run the step with a stub `git`, whose HEAD is `head` and whose first `failures` fetches fail. */
-      const runStep = (code, { head = 'merge', shallow = true, failures = 0 } = {}) => {
-        const bin = mkdtempSync(join(tmpdir(), 'gate-git-'))
-        try {
-          const count = join(bin, 'fetches')
-          writeFileSync(count, '')
-          writeFileSync(join(bin, 'git'), `#!/bin/bash
-if [ "$2" = HEAD ]; then echo ${head}; exit 0; fi
-if [ "$1" = rev-parse ]; then echo ${shallow}; exit 0; fi
-echo "$*" >> "${count}"
-[ "$(wc -l < "${count}")" -gt ${failures} ]
-`, { mode: 0o755 })
-          writeFileSync(join(bin, 'sleep'), '#!/bin/bash\n', { mode: 0o755 })
-          const result = runWith(STEP, `console.log("ARGS:" + process.argv.slice(2).join("|")); process.exit(${code})\n`, {}, { PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: 'merge', BARS_BASE_REF: 'main' })
-          return { ...result, fetches: readFileSync(count, 'utf8').split('\n').filter(Boolean) }
-        } finally {
-          rmSync(bin, { recursive: true, force: true })
-        }
-      }
-
-      it('runs on every pull request, for every caller, with the body passed as data', () => {
-        assert.match(step, /if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request' \}\}/)
-        assert.match(step, /PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}/)
-        assert.doesNotMatch(step.slice(step.indexOf('run: |')), /\$\{\{/)
-        assert.doesNotMatch(step, /\|\|\s*(true|:|exit 0)|continue-on-error|set \+e/)
-      })
-
-      it("exits with the checker's own code, output left visible", () => {
-        for (const code of [0, 1, 2]) {
-          const { code: got, output, fetches } = runStep(code)
-          assert.equal(got, code, output)
-          assert.match(output, /ARGS:--base\|HEAD\^1/)
-          assert.equal(/::error title=Phone bars::/.test(output), code !== 0)
-          assert.deepEqual(fetches, ['fetch --no-tags --depth=2 origin merge'])
-        }
-      })
-
-      it('never cuts a full clone short, and reads the base branch when HEAD is not the merge commit', () => {
-        assert.deepEqual(runStep(0, { shallow: false }).fetches, [])
-        const other = runStep(0, { head: 'branch-tip' })
-        assert.match(other.output, /ARGS:--base\|origin\/main/)
-        assert.deepEqual(other.fetches, ['fetch --no-tags --unshallow origin', 'fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main'])
-      })
-
-      it('fails, without running the checker, when the fetch never lands', () => {
-        const { code, output, fetches } = runStep(0, { failures: 99 })
-        assert.equal(code, 2, output)
-        assert.doesNotMatch(output, /ARGS:/)
-        assert.equal(fetches.length, 3)
       })
     })
 

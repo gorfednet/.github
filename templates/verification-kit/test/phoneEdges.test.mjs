@@ -5,10 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { crc32, deflateSync } from 'node:zlib'
 import { throughProxy } from '../lib/iosSafariDevice.mjs'
-import { judge as judged, judgeBars, judgeField, LOST, readStamps, readStates, stale, stamp, strips } from '../lib/phoneEdges.mjs'
-import { pngPixels } from '../lib/pngPixels.mjs'
+import { judge as judged, judgeBars, judgeField, judgeFilm, LOST, mark, readStates } from '../lib/phoneEdges.mjs'
 import { isLoopback, notPublic, proveResolver } from '../lib/publicUpstream.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/ios-safari-edges.mjs', import.meta.url))
@@ -53,6 +51,12 @@ test('judge: fails a page with no bar where one is expected, and a marker missin
   assert.deepEqual(judge(screen(PINK, DARK), screen(GREEN, DARK), PINK, { ...bars, bottom: 0 }, both), ['no bar at the bottom'])
   assert.deepEqual(judge(screen([9, 9, 9], PINK), screen([9, 9, 9], GREEN), PINK, bars, both), [LOST])
   assert.deepEqual(judge(screen(PINK, PINK), screen(PINK, PINK), PINK, bars, both), [LOST])
+  const narrow = (marker) => {
+    const shot = screen(marker, DARK)
+    for (let y = 40; y < 160; y++) for (let x = 0; x < 6; x++) shot.data.set(DARK, (y * 40 + x) * 3)
+    return shot
+  }
+  assert.deepEqual(judge(narrow(PINK), narrow(GREEN), PINK, bars, both), [LOST])
 })
 test('judge: counts the rows it read, and reads the inset where a bar reaches the edge', () => {
   assert.deepEqual(judged(screen(PINK, DARK), screen(GREEN, DARK), PINK, bars, both).rows, { top: 16, bottom: 16 })
@@ -78,11 +82,12 @@ test('judgeBars: a bar off its edge, past it, or not on the list is a finding', 
   assert.deepEqual(judgeBars({ ...page, top: 0, bottom: 0 }, { top: false, bottom: false }), [])
 })
 
-const field = { still: true, focused: true, keyboard: 300, top: 100, bottom: 80, tall: false, points: 9, covered: 0, bar: '' }
+const field = { still: true, focused: true, keyboard: 300, top: 100, bottom: 80, tall: false, points: 9, covered: 0, height: 50, bar: '' }
 test('judgeField: passes one in sight, and fails one covered, out of sight, or never really opened', () => {
   assert.deepEqual(judgeField(field), [])
   assert.deepEqual(judgeField({ ...field, covered: 3, bar: 'tabs' }), ['a fixed bar covers it (tabs)'])
   assert.deepEqual(judgeField({ ...field, bottom: -20 }), ['it is out of sight with the keyboard open (100 points from the top of the view, -20 from its bottom)'])
+  assert.deepEqual(judgeField({ ...field, top: -4 }), [])
   assert.match(judgeField({ ...field, still: false, covered: 3 })[0], /never stopped moving/)
   assert.deepEqual(judgeField({ ...field, bottom: -200, tall: true }), [])
   assert.match(judgeField({ ...field, points: 0, tall: true })[0], /out of sight/)
@@ -90,11 +95,29 @@ test('judgeField: passes one in sight, and fails one covered, out of sight, or n
   assert.match(judgeField({ ...field, focused: false })[0], /does not focus/)
 })
 
-test("stale: fails a strip that keeps another page's colour, and passes one that follows", () => {
-  const fresh = strips(screen(PINK, [242, 232, 208]), 0.4)
-  assert.deepEqual(stale(fresh, strips(screen(PINK, [240, 232, 210]), 0.4), both), [])
-  assert.equal(stale(fresh, strips(screen(PINK, [10, 0, 26]), 0.4), both).length, 2)
-  assert.deepEqual(stale(fresh, strips(screen(PINK, [10, 0, 26]), 0.4), { top: false, bottom: false }), [])
+/** A film of the screen above, one colour of strip to a frame. */
+function film(strips, page = PINK, still = false) {
+  const striped = page.map((value) => value * 0.75)
+  const frames = strips.map((strip, frame) => Buffer.concat(Array.from({ length: 200 }, (_, y) => Buffer.from(y < 20 || y >= 180 ? strip : y < 40 || y >= 160 ? DARK : (y + (still ? 0 : frame * 10)) % 20 < 10 ? page : striped))))
+  return { height: 200, rows: Buffer.concat(frames) }
+}
+const many = (colour, n) => Array(n).fill(colour)
+const strip = { top: 16, bottom: 16 }
+test('judgeFilm: fails four frames of page in a hundred, plain or under a shade, and passes none', () => {
+  assert.deepEqual(judgeFilm(film(many(DARK, 100)), PINK, strip, 1), { frames: 100, moving: 99, problems: [] })
+  for (const shown of [PINK, [100, 0, 100]]) assert.deepEqual(judgeFilm(film([...many(DARK, 40), ...many(shown, 4), ...many(DARK, 56)]), PINK, strip, 1).problems, [
+    'the page shows beyond the top bar in 4 of 100 frames, 16 points at worst', 'the page shows beyond the bottom bar in 4 of 100 frames, 16 points at worst',
+  ])
+  assert.deepEqual(judgeFilm(film(many([200, 180, 200], 100)), PINK, strip, 1).problems, [])
+  assert.deepEqual(judgeFilm(film(many(PINK, 100)), PINK, { top: 0, bottom: 0 }, 1).problems, [])
+})
+test('judgeFilm: a film whose frames were dropped, or that never shows the page, is a finding', () => {
+  assert.match(judgeFilm(film(many(DARK, 30)), PINK, strip, 1).problems[0], /moved in 29 of the film's 30 frames, too few/)
+  assert.match(judgeFilm(film(many(DARK, 100), PINK, true), PINK, strip, 1).problems[0], /moved in 0 of/)
+  assert.deepEqual(judgeFilm(film(many(DARK, 100), DARK), PINK, strip, 1).problems, [LOST])
+})
+test('mark: is a script a page can run, with and without something to leave out', () => {
+  for (const except of [undefined, '.cover, [data-x="a"]']) assert.doesNotThrow(() => new Function(`return ${mark(except)}`))
 })
 
 const home = { name: 'home', path: '/', top: true, bottom: false }
@@ -109,41 +132,6 @@ test('readStates: refuses a list that would skip something and still be called c
   assert.throws(() => read({ ...home, botom: true }), /unknown botom/)
   assert.throws(() => read({ ...home, fields: 0 }), /a number from 1/)
   assert.throws(() => read({ ...home, path: 'about' }), /a path from \//)
-})
-
-const run = { clear: 6, screens: 6, fieldsClear: 2, fields: 2, pages: 2, model: 'iPhone 17, iOS 27.3', address: 'http://127.0.0.1:4194', at: '2026-12-27T03:22Z', bars: '1997b5f6f8fd' }
-test('stamp: what one prints the other reads, quoted or in a code block, and a partial run is not a pass', () => {
-  assert.deepEqual(readStamps(`Text.\r\n\`\`\`\r\n${stamp(run)}\r\n\`\`\`\r\n`), [{ passed: true, bars: '1997b5f6f8fd' }])
-  assert.deepEqual(readStamps(`- \`${stamp(run)}\``), [{ passed: true, bars: '1997b5f6f8fd' }])
-  for (const short of [{ clear: 5 }, { fieldsClear: 1 }, { screens: 0, clear: 0 }, { pages: 0 }]) assert.equal(readStamps(stamp({ ...run, ...short }))[0].passed, false)
-  assert.deepEqual(readStamps('I ran ios-safari-edges and all was clear'), [])
-})
-
-/** A PNG by hand, one filter to a row. */
-function png(rows, { width, depth = 8, colour = 6 }) {
-  const chunk = (type, body) => {
-    const named = Buffer.concat([Buffer.from(type), body])
-    const [length, check] = [Buffer.alloc(4), Buffer.alloc(4)]
-    length.writeUInt32BE(body.length)
-    check.writeUInt32BE(crc32(named))
-    return Buffer.concat([length, named, check])
-  }
-  const head = Buffer.alloc(13)
-  head.writeUInt32BE(width, 0)
-  head.writeUInt32BE(rows.length, 4)
-  head.set([depth, colour], 8)
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.from(rows.flat()))), chunk('IEND', Buffer.alloc(0))])
-}
-test('pngPixels: undoes all five filters, keeps the high byte of 16 bits, and refuses what it does not know', () => {
-  const same = [10, 20, 30, 255, 10, 20, 30, 255]
-  const rows = [[0, ...same], [1, 10, 20, 30, 255, 0, 0, 0, 0], [2, 0, 0, 0, 0, 0, 0, 0, 0], [3, 5, 10, 15, 128, 0, 0, 0, 0], [4, 0, 0, 0, 0, 0, 0, 0, 0]]
-  const read = pngPixels(png(rows, { width: 2 }))
-  assert.deepEqual([read.width, read.height, read.channels], [2, 5, 4])
-  for (let y = 0; y < 5; y++) assert.deepEqual([...read.data.subarray(y * 8, y * 8 + 8)], same, `row ${y}`)
-  assert.deepEqual([...pngPixels(png([[0, 10, 99, 20, 99, 30, 99]], { width: 1, depth: 16, colour: 2 })).data], [10, 20, 30])
-  assert.throws(() => pngPixels(png([[0, 1]], { width: 1, colour: 3 })), /can't read/)
-  assert.throws(() => pngPixels(png([[0, ...same], [9, ...same]], { width: 2 })), /unknown filter/)
-  assert.throws(() => pngPixels(Buffer.from('<html>')), /not a PNG/)
 })
 
 test('proveResolver: stops on a name that is filtered, missing or never asked', async () => {

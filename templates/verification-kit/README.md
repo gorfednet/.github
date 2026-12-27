@@ -38,8 +38,7 @@ an ignore rule that did not cover them.
 | `bin/check-privacy-date.mjs` | A privacy page's "last changed" date going stale after a policy edit, or moving with no edit behind it. Reads the pull request's own diff and the commit dates, never the network, and fails closed on a missing page, region or date. Rule V78. Fails by default; a config with `"mode": "warn"` and a `planRow` turns findings into warnings, never a page, date or base it could not read. Exit 1 is a finding, 2 is could not tell. |
 | `assets/ai-use-item/` | The AI Use footer item written nine times, each with its own baseline fault. One stylesheet (`ai-use-item.css`), the markup contract (`ai-use-item.html`) and a README with the custom properties and the Popover hook. A static site that can't serve the kit path lists a served copy in `kit-copies.json`; `refresh-kit` writes it and `check-kit-drift` holds it, in a site that wires `check-kit-drift --offline` in its own workflow. Plan row 1.216a, design `docs/design/2026-12-footer-shared-item.md`. |
 | `bin/check-footer-alignment.mjs` | A footer item (the AI Use button, Terms, the copyright) sitting off its neighbours: another baseline, size or line-height, overlapping, or off the right edge, at 1440, 1024, 768, 414, 375 and 320 px. Measures in Chromium from the site's own `verification-kit/footer-align.json` (starter in `templates/footer-align.json`), fails closed on a selector that matches nothing or a run that measured fewer items than configured. A row with `"sameLine": true` also fails an item dropped clear of its neighbours' text height (check `wrapped`), which the default reads as wrapped and skips. A row can name its `"role": "ai-use"` and `"role": "copyright"` items (row 1.251), one of each: the run then fails unless the two share a line at some width (check `neighbour`) and the copyright's text has the sign, the word or a year (check `copyright-text`), so a button beside only a divider glyph, or alone on its line at every width, no longer passes. A config with half the pair, or with a pair never on screen at the same width, is refused. Limits: one width on a shared line is enough, so add `sameLine` for all of them; the `ai-use` item's own text is not read; two copies of an item for different widths cannot both carry the role; a copyright whose sign and year sit in an element that wraps below its first line reads as `copyright-text`, so point the selector at the part that holds them; a misspelling other than case, a plural, a hyphen or an underscore reads as no role; a row with no roles is not held to any of this. `mode: "warn"` with a `planRow` for a site that does not pass yet. Rule V79, plan row 1.215. |
-| `bin/ios-safari-edges.mjs` | A page showing above its header or below its bottom bar on an iPhone, a bar off its edge, a field covered while someone types, or the page's last lines stuck under a bar. Drives the simulator's own Safari with real touches, by hand on a Mac with Xcode: see [Phones](#phones). |
-| `bin/check-phone-bars.mjs` | A change to a fixed or sticky bar, a safe-area rule or the viewport tag merging with no run of `ios-safari-edges.mjs` for it. Reads the pull request's own diff and body. Enforced in the gate for every caller (V80). |
+| `bin/ios-safari-edges.mjs` | A page showing above its header or below its bottom bar on an iPhone, a bar off its edge, or a field covered while someone types. Drives the simulator's own Safari with real touches, by hand on a Mac with Xcode: see [Phones](#phones). Rule V80. |
 | `bin/check-playwright-pinned.mjs` | A workflow that installs `playwright-core`, `playwright` or `@playwright/test` with no exact version (`npm install playwright-core`, `@latest`, `@^1`). A floating install takes the newest release that day, so the footer job goes red under a pull request that touched nothing (rule 5). Reads `.github/workflows` and `.github/actions`, fails closed on none. A bare `npx playwright install` runs what is already installed and is not flagged (a known limit: with no lockfile entry it would fetch the newest). A version that is not a literal `x.y.z` (a variable like `$PW_VERSION`, or a prerelease with a hyphen inside, `1.50.0-alpha-1`) reads as floating and fails closed. Nothing enforces it in a site until the site wires the step. Starter job in `templates/footer-job.yml`. Rule V79 item 6, plan row 1.250. |
 | `bin/check-fail-closed.mjs` | A `runs-on` that goes to a billed hosted runner when its variable or input is unset (`vars.HEAVY_RUNS_ON \|\| '"ubuntu-latest"'`). Evaluates each expression with the settings unset and set, so a plain hosted runner, one a condition picks, and a fallback to a name no runner has all pass. Reads `.github/workflows`, fails closed on none or on an expression it cannot read. Enforced in the gate. |
 | `bin/check-security-headers.mjs` | A live site that serves none of the security headers, or serves them on a page but not on a static asset (nginx drops inherited `add_header` in a `location` with its own). Fetches each `--page` and needs `X-Content-Type-Options: nosniff`, a `Referrer-Policy` that keeps the full URL from other sites (`unsafe-url` and `no-referrer-when-downgrade` fail), `X-Frame-Options: DENY` or `SAMEORIGIN` or a CSP `frame-ancestors` (which overrides it, so an open one fails beside `DENY`), and on https `Strict-Transport-Security` with `max-age` of at least 15552000. A redirect fails. An HTTP error or unreachable site is reported apart, never as a pass. Limit: an error page's own headers are not judged, so a vhost missing `always` isn't caught; `--min-pages` fails closed. Run by `production-healthcheck.yml` when `expect-security-headers` is true (default false until a site serves them). Backlog `assess-1112-d1-security-headers-dropped-or-missing`. |
@@ -203,23 +202,24 @@ node verification-kit/bin/ios-safari-edges.mjs --address http://127.0.0.1:4193 \
 ```
 
 `top` and `bottom` are `true`, `false` or `"floating"`, for a bar meant to stand off its
-edge. A bar that isn't on the list is a finding too. Commit first, run it from the
-site's own clone, and paste the last line into the pull request's body:
+edge. A bar that isn't on the list is a finding too. A site that lays its own colour over
+its content to keep the strips clean names that layer in `except`, or it is marked as page.
+
+Each page runs on three phones: one out of the box, and two with dark appearance, the
+compact tab bar and Adaptive Dark Mode, with Reduce Transparency on and off. A page of the
+check's own, with a known fault, goes first on each, so a setting that no longer takes ends
+the run. The settings go back afterwards. Allow 12 seconds a page for each phone. The last
+line goes in the pull request's body:
 
 ```
-ios-safari-edges v1: 9 of 9 screens clear, 3 of 3 fields clear, 3 pages, iPhone 17, iOS 27.3, http://127.0.0.1:4193, 2026-12-27T03:22Z, bars 1997b5f6f8fd
+ios-safari-edges: 27 of 27 screens clear, 3 of 3 fields clear, 3 pages on plain, status-band, status-shade, iPhone 17, iOS 27.3, http://127.0.0.1:4193, 2026-12-27T03:22Z
 ```
-
-The word after `bars` is a mark of the changed lines, and `check-phone-bars` looks for
-the same one. If the job ran before the line was in the body, run it again. Where the
-job's token can't read pull requests, a rerun gets the old body: close and reopen the
-pull request.
 
 A live address works as well. Its names are asked of public DNS, never of this
 machine's, and the run stops before the first page if a filter is in the way. Only
 GETs are sent, so no form is ever posted. Run one simulator at a time: with three
-booted, touches time out. A page whose theme changes in place also needs `--swap`,
-since Safari can keep the strip of the page before.
+booted, touches time out. A bar that changes
+colour without a load isn't covered: Safari can keep the strip of the page before.
 
 It can't stand in for a phone. A fault someone saw on one is closed on one.
 

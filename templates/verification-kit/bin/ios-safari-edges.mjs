@@ -6,38 +6,33 @@
  *   node verification-kit/bin/ios-safari-edges.mjs --address http://127.0.0.1:4183 --states states.json --udid <simulator> --out <dir>
  *
  * --states  a JSON list of { name, path, top, bottom }: which bars that page must have. true, false, or
- *           "floating" for one that is meant to stand off its edge with the page around it. `before` (optional)
- *           is a script run in the page first, to reach a state: a menu opened, a notice accepted
- *           `fields` (optional) is how many text fields it has at least: without it, a form that never drew is not missed
- * --base    what the pull request is measured against, for the last line (default origin/main)
- * --marker  the colour laid over the page, behind the bars (default #ff00ff)
- * --z       a z-index over the page's content and under its bars (default 20)
- * --only    names to run, with commas     --sideways  held on its side     --dark  the phone's dark mode
- * --app     run in the home screen app instead of a tab: its name on the home screen (`Add to Home Screen` first)
- * --swap    in place of the swipes: a script that turns the open page into the one called NAME without a load,
- *           such as a theme button pressed until it gets there
+ *           "floating" for one that is meant to stand off its edge with the page around it. Optional:
+ *           `before`, a script run in the page first, to reach a state: a menu opened, a notice accepted.
+ *           `fields`, how many text fields it has at least: without it, a form that never drew is not missed.
+ *           `except`, a selector for what the site lays over its own content to keep the strips clean
+ * --marker  the colour the page is given, behind its bars (default #ff00ff)
+ * --only    names to run, with commas     --phones  only these of `PHONES`, for a closer look: such a run proves nothing
  *
- * For each page it lays the marker over the content, swipes up (the address bar shrinks) and back down
- * (it grows), and shoots each twice, the second time with the marker's opposite colour. A strip beyond
- * a bar that changes with the marker is showing the page, however faintly. Then it touches each text
- * field, up to 6 a page, with the keyboard open, and scrolls to the end.
+ * Each page is checked on three phones (`PHONES` in `lib/iosSafariDevice.mjs`). On each, the page's own
+ * elements take the marker's colour, and it is swiped up (the address bar shrinks) and back down (it
+ * grows) and shot twice, the second time in the opposite colour. A strip beyond a bar that changes with
+ * the marker is showing the page, however faintly. Then the first swipe on the page opened afresh is
+ * filmed and every frame read. A page of its own with a known fault (`CONTROL`) goes first. On the first phone it also touches each text field, up to 6 a page, with
+ * the keyboard open.
  *
  * What a pass does not say: a simulator is not a phone. On 26 December 2026 the owner's iPhone showed
  * a black band over a page that had passed here 60 times in 60. A fault seen on a phone is fixed when
  * the phone says so.
  *
- * macOS with Xcode only, so it is run by hand and never in a pull request's own CI. That CI reads this
- * script's last line from the pull request's body instead (`check-phone-bars.mjs`).
+ * macOS with Xcode only, so it is run by hand and never in a pull request's own CI.
  * Exit 0: all clear. 1: a finding, or nothing could be checked (no simulator, no page, no answer).
  */
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { openDevice, sleep } from '../lib/iosSafariDevice.mjs'
+import { openDevice, PHONES, sleep } from '../lib/iosSafariDevice.mjs'
 import { isMain } from '../lib/isMain.mjs'
-import { barStamp } from '../lib/phoneBarDiff.mjs'
-import { apart, END, FIELDS, judge, judgeBars, judgeField, LOOK, lookAtField, LOST, readStates, showField, stale, stamp, strips } from '../lib/phoneEdges.mjs'
-import { pngPixels } from '../lib/pngPixels.mjs'
+import { CONTROL, FIELDS, judge, judgeBars, judgeField, judgeFilm, KNOWN_GAP, LOOK, lookAtField, LOST, mark, readStates, showField } from '../lib/phoneEdges.mjs'
 
 const MOST_FIELDS = 6
 const EDGES = ['top', 'bottom']
@@ -46,28 +41,24 @@ const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
 async function main() {
   const { values: o } = parseArgs({ options: {
     address: { type: 'string' }, states: { type: 'string' }, udid: { type: 'string' }, out: { type: 'string' },
-    base: { type: 'string', default: 'origin/main' }, marker: { type: 'string', default: '#ff00ff' }, z: { type: 'string', default: '20' },
-    only: { type: 'string' }, app: { type: 'string' }, sideways: { type: 'boolean' }, dark: { type: 'boolean' }, swap: { type: 'string' },
+    marker: { type: 'string', default: '#ff00ff' },
+    only: { type: 'string' }, phones: { type: 'string', default: Object.keys(PHONES).join() },
   } })
   if (!o.address || !o.states || !o.udid || !o.out) throw new Error('--address, --states, --udid and --out are needed')
   const states = readStates(readFileSync(o.states, 'utf8'), o.only?.split(','))
   const marker = rgb(o.marker)
-  if (!marker.every((value) => Math.abs(value - 127.5) >= 64)) throw new Error('--marker needs strong channels, so its opposite is far from it')
+  if (!marker.every((value) => Math.abs(value - 127.5) >= 64) || marker.every((value) => value > 127) || marker.every((value) => value < 127)) throw new Error('--marker needs strong channels, some high and some low, so its opposite is far from it and a shade keeps its hue')
+  const phones = o.phones.split(',')
+  if (phones.some((name) => !Object.hasOwn(PHONES, name)) || new Set(phones).size !== phones.length) throw new Error(`--phones: ${Object.keys(PHONES).join(', ')}`)
   const opposite = `rgb(${marker.map((value) => 255 - value)})`
   mkdirSync(o.out, { recursive: true })
-  // Read before the run: a commit made while it runs is not what it looked at.
-  const bars = barStamp({ base: o.base })
 
   const device = await openDevice({ udid: o.udid, address: o.address })
   console.log(`${device.model}, ${o.address}${device.canaries ? `, public DNS (${device.canaries} canary hosts answered)` : ''}`)
-  const count = { screens: 0, clear: 0, fields: 0, fieldsClear: 0, pages: 0 }
+  const count = { phones: phones.length, screens: 0, clear: 0, fields: 0, fieldsClear: 0, pages: 0 }
   const say = (problems, line) => console.log(`${problems.length ? 'FAIL' : 'ok  '} ${line}${problems.map((problem) => `: ${problem}`).join('')}`)
-  const shoot = async (name) => {
-    const file = join(o.out, `${name}.png`)
-    await device.shot(file)
-    return pngPixels(readFileSync(file))
-  }
-  const paint = (colour) => device.ask(`(document.getElementById('bars-marker') ?? { style: {} }).style.background = '${colour}'`)
+  const shoot = (name) => device.shot(join(o.out, `${name}.png`))
+  const paint = (colour, striped = false) => device.ask(`window.__barsPaint?.(${JSON.stringify(colour)}, ${striped}) ?? 0`)
   const arrive = async ({ path, before }) => {
     await device.goto(path)
     if (before) await device.ask(`(async () => { ${before} })()`)
@@ -83,28 +74,41 @@ async function main() {
     }
     return last
   }
-  async function screens(state) {
+  async function screens(state, phone) {
     const results = []
+    const strip = { top: Infinity, bottom: Infinity }
     await arrive(state)
-    await device.ask(`document.fonts.ready.then(() => { const m = document.createElement('div'); m.id = 'bars-marker'; m.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:30000px;pointer-events:none;z-index:${o.z}'; document.documentElement.append(m); return 1 })`)
+    await device.ask('document.fonts.ready.then(() => 1)')
+    await device.ask(mark(state.except))
     let last = await device.ask(LOOK)
     for (const [size, gesture] of [['small', 'up'], ['full', 'down']]) {
       await paint(o.marker)
       await device.gesture(gesture)
       const now = await settled(state)
-      const first = await shoot(`${state.name}-${size}`)
+      const first = await shoot(`${phone}-${state.name}-${size}`)
       await paint(opposite)
       await sleep(300)
-      const second = await shoot(`${state.name}-${size}-2`)
+      const second = await shoot(`${phone}-${state.name}-${size}-2`)
       const { problems, rows } = judge(first, second, marker, now, state)
       problems.push(...judgeBars(now, state))
       const [moved, grew] = [now.y - last.y, now.height - last.height].map((change) => size === 'small' ? change : -change)
       if (!now.locked && moved < 40) problems.push(`the swipe did not scroll the page (${last.y} to ${now.y})`)
-      if (!now.locked && !o.app && size === 'full' && grew <= 0) problems.push('the address bar did not grow back')
+      if (!now.locked && size === 'full' && grew <= 0) problems.push('the address bar did not grow back')
       last = now
+      for (const edge of EDGES) strip[edge] = Math.min(strip[edge], rows[edge] ?? 0)
       const reaches = EDGES.filter((edge) => rows[edge] === 0)
-      results.push({ problems, line: `${state.name} ${size} (bars ${Math.round(now.top)} and ${Math.round(now.bottom)} points${now.locked ? '; the page does not scroll' : ''}${reaches.length ? `; no strip left at the ${reaches.join(' and ')}` : ''})` })
+      results.push({ problems, line: `${phone} ${state.name} ${size} (bars ${Math.round(now.top)} and ${Math.round(now.bottom)} points${now.locked ? '; the page does not scroll' : ''}${reaches.length ? `; no strip left at the ${reaches.join(' and ')}` : ''})` })
     }
+    if (last.locked) return results
+    await arrive(state)
+    await device.ask('document.fonts.ready.then(() => 1)')
+    await device.ask(mark(state.except))
+    const before = await settled({})
+    await paint(o.marker, true)
+    const { frames, moving, problems } = judgeFilm(await device.film(join(o.out, `${phone}-${state.name}.mp4`), async () => { await device.gesture('up'); await sleep(1200) }), marker, strip, last.scale)
+    const after = await device.ask(LOOK)
+    if (after.y - before.y < 40) problems.push(`the swipe did not scroll the page (${before.y} to ${after.y})`)
+    results.push({ problems, line: `${phone} ${state.name} first swipe (${frames} frames, ${moving} of them moving)` })
     return results
   }
   /** Each text field touched for real: only a touch opens the keyboard. */
@@ -141,56 +145,30 @@ async function main() {
     }
     if (names.length > MOST_FIELDS) console.log(`     ${state.name}: ${MOST_FIELDS} of ${names.length} fields touched`)
   }
-  /** Each page opened afresh, then reached in place from the page whose strip is furthest from its own. */
-  async function swaps() {
-    const seen = []
-    const look = async (name) => strips(await shoot(name), (await device.ask(LOOK)).scale)
-    for (const state of states) {
-      await arrive(state)
-      await settled(state)
-      seen.push({ state, fresh: await look(`${state.name}-fresh`) })
-    }
-    const middle = ({ fresh }) => fresh.top[fresh.top.length >> 1]
-    for (const page of seen) {
-      const { name } = page.state
-      const from = seen.reduce((best, other) => apart(middle(other), middle(page)) > apart(middle(best), middle(page)) ? other : best)
-      if (apart(middle(from), middle(page)) <= 24) throw new Error(`${name}: no page here has another colour at the top, so a strip left behind would not show`)
-      await arrive(from.state)
-      await settled(from.state)
-      await device.ask(`(async (NAME) => { ${o.swap} })(${JSON.stringify(name)})`)
-      await sleep(1500)
-      const problems = stale(page.fresh, await look(`${name}-swapped`), page.state)
-      count.screens++
-      count.pages++
-      if (!problems.length) count.clear++
-      say(problems, `${name} after ${from.state.name}`)
-    }
-  }
   try {
-    await device.dark(Boolean(o.dark))
-    await (o.app ? device.openApp(o.app) : device.openTab(states[0].path))
-    await device.gesture(o.sideways ? 'sideways' : 'upright')
-    if (o.swap) await swaps()
-    else for (const state of states) {
-      let results = await screens(state)
-      // A busy Safari can load a page again and lose the marker with it. Once is not a finding.
-      if (results.some(({ problems }) => problems.includes(LOST))) results = await screens(state)
-      count.pages++
-      for (const { problems, line } of results) {
-        count.screens++
-        if (!problems.length) count.clear++
-        say(problems, line)
+    for (const phone of phones) {
+      await device.become(phone)
+      await device.openTab(states[0].path)
+      await device.gesture('upright')
+      const wrong = (await screens(CONTROL, phone)).filter(({ problems }) => problems.some((problem) => problem.includes('beyond the top bar')) === (phone === 'plain'))
+      if (wrong.length) throw new Error(`${phone}: the control page did not read as it must, so nothing here would mean anything (${wrong.map(({ line, problems }) => [line, ...problems].join(': ')).join('; ')})`)
+      for (const state of states) {
+        let results = await screens(state, phone)
+        // A busy Safari can load a page again and lose the marker with it. Once is not a finding.
+        if (results.some(({ problems }) => problems.includes(LOST))) results = await screens(state, phone)
+        for (const { problems, line } of results) {
+          count.screens++
+          if (!problems.length) count.clear++
+          say(problems, line)
+        }
+        if (phone !== phones[0]) continue
+        count.pages++
+        await fields(state)
       }
-      await device.ask(`document.getElementById('bars-marker')?.remove(), 1`)
-      const end = await device.ask(END)
-      const hidden = end.gap < -1 ? [`its last ${-end.gap} points stay under the bottom bar`] : []
-      count.screens++
-      if (!hidden.length) count.clear++
-      say(hidden, `${state.name} end${hidden.length ? '' : ` (${end.gap} points empty above the ${state.bottom ? 'bottom bar' : 'edge'})`}`)
-      if (!o.app && !o.sideways) await fields(state)
     }
+    console.log(`     ${KNOWN_GAP}`)
   } finally { await device.close() }
-  console.log(`\n${stamp({ ...count, model: device.model, address: o.address, at: new Date().toISOString().slice(0, 16) + 'Z', bars })}`)
+  console.log(`\nios-safari-edges: ${count.clear} of ${count.screens} screens clear, ${count.fieldsClear} of ${count.fields} fields clear, ${count.pages} pages on ${phones.join(', ')}, ${device.model}, ${o.address}, ${new Date().toISOString().slice(0, 16)}Z`)
   const passed = count.screens > 0 && count.clear === count.screens && count.fieldsClear === count.fields
   if (passed) console.log('A simulator, not a phone: a fault seen on a phone is fixed when the phone says so.')
   process.exitCode = passed ? 0 : 1

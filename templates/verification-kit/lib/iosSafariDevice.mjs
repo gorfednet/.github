@@ -15,11 +15,30 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { CONTROL, CONTROL_PAGE } from './phoneEdges.mjs'
 import { isLoopback, proveResolver, upstream } from './publicUpstream.mjs'
 
 const run = promisify(execFile)
 const PROJECT = fileURLToPath(new URL('../ios-safari', import.meta.url))
+const SAFARI = 'com.apple.mobilesafari'
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const TRANSPARENCY = ['com.apple.Accessibility', 'EnhancedBackgroundContrastEnabled']
+const OWNERS = [
+  [SAFARI, 'PreferredCapsuleLayoutStyle', '-int', '3'], // the compact tab bar: one row
+  [SAFARI, 'WBSAutoDarkModeEnabled', '-bool', 'true'], // Adaptive Dark Mode
+]
+/**
+ * The phones a page is checked on. A phone out of the box is not enough: on the other two (iOS 27.3)
+ * Safari starts a fixed header 62 points down and paints the page above it, behind the clock.
+ * `status-band` has Reduce Transparency on, and Safari draws a solid band to 49 points. `status-shade` has it
+ * off: a soft shade that fades out.
+ */
+export const PHONES = {
+  plain: { dark: false, settings: [] },
+  'status-band': { dark: true, settings: [...OWNERS, [...TRANSPARENCY, '-bool', 'true']] },
+  'status-shade': { dark: true, settings: [...OWNERS, [...TRANSPARENCY, '-bool', 'false']] },
+}
 
 /**
  * What a page loads from other hosts goes through the proxy too, or the simulator would ask this
@@ -31,7 +50,7 @@ export function throughProxy(html, host) {
     (_, before, to) => before + (to === host ? '' : `/__bars/out/${to}`))
 }
 
-const agent = `<script>(()=>{const d=Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype,'src');Object.defineProperty(HTMLScriptElement.prototype,'src',{...d,set(v){const u=new URL(v,location.href);d.set.call(this,u.origin===location.origin?v:'/__bars/out/'+u.host+u.pathname+u.search)}})})();(async()=>{const me=Math.random();for(;;){try{const r=await fetch('/__bars/ask?page='+me+'&app='+matchMedia('(display-mode: standalone)').matches+'&at='+encodeURIComponent(location.href));const q=await r.json();if(q==='stop')return;if(!q)continue;
+const agent = `<script>(()=>{const d=Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype,'src');Object.defineProperty(HTMLScriptElement.prototype,'src',{...d,set(v){const u=new URL(v,location.href);d.set.call(this,u.origin===location.origin?v:'/__bars/out/'+u.host+u.pathname+u.search)}})})();(async()=>{const me=Math.random();for(;;){try{const r=await fetch('/__bars/ask?page='+me+'&at='+encodeURIComponent(location.href));const q=await r.json();if(q==='stop')return;if(!q)continue;
 let v;try{v=await (0,eval)(q.js)}catch(e){v={__failed:String(e)}}
 await fetch('/__bars/answer?id='+q.id,{method:'POST',body:JSON.stringify(v??null)})}catch{await new Promise(f=>setTimeout(f,300))}}})()</script>`
 
@@ -101,6 +120,7 @@ export async function openDevice({ udid, address }) {
     }
     if (url.pathname === '/__bars/next') return send((await gestures.take(20000)) ?? 'wait')
     if (url.pathname === '/__bars/done') { gestureDone?.(await read(request)); return send('') }
+    if (url.pathname === CONTROL.path) { response.writeHead(200, { 'content-type': 'text/html' }); return send(CONTROL_PAGE.replace('<head>', () => '<head>' + agent)) }
     if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405); return send('') }
     try {
       const out = url.pathname.match(/^\/__bars\/out\/([^/]+)(\/.*)?$/)
@@ -126,9 +146,19 @@ export async function openDevice({ udid, address }) {
     .flatMap(([name, all]) => all.map((one) => [name, one])).find(([, one]) => one.udid === udid) ?? []
   if (!phone) { server.close(); throw new Error(`no simulator has the id ${udid}: xcrun simctl list devices available`) }
   const wasBooted = phone.state === 'Booted'
-  const version = createHash('sha256').update(readFileSync(join(PROJECT, 'Drive.swift'))).update(readFileSync(join(PROJECT, 'Drive.xcodeproj', 'project.pbxproj'))).update(runtime).digest('hex').slice(0, 12)
+  const version = createHash('sha256').update(readFileSync(join(PROJECT, 'Drive.swift'))).update(readFileSync(join(PROJECT, 'Frames.swift'))).update(readFileSync(join(PROJECT, 'Drive.xcodeproj', 'project.pbxproj'))).update(runtime).digest('hex').slice(0, 12)
   const build = join(tmpdir(), `ios-safari-build-${version}`)
+  const spawned = (...of) => run('xcrun', ['simctl', 'spawn', udid, ...of])
+  const undo = []
+  /** The settings of the phone before go back first, so no phone is checked with a part of another. */
+  const restore = async () => {
+    if (!undo.length) return
+    await run('xcrun', ['simctl', 'terminate', udid, SAFARI]).catch(() => {})
+    for (const step of undo.splice(0).reverse()) await step()
+    await spawned('notifyutil', '-p', 'com.apple.accessibility.cache.enhance.background.contrast')
+  }
   const off = async () => {
+    await restore().catch((error) => console.error(`the simulator's settings were not put back: ${error.message}`))
     server.closeAllConnections()
     server.close()
     if (!wasBooted) await run('xcrun', ['simctl', 'shutdown', udid]).catch(() => {})
@@ -138,13 +168,14 @@ export async function openDevice({ udid, address }) {
     await run('xcrun', ['simctl', 'bootstatus', udid, '-b'])
     look = (await run('xcrun', ['simctl', 'ui', udid, 'appearance'])).stdout.trim()
     // Tabs from earlier runs stay asleep in a Safari that has just started.
-    await run('xcrun', ['simctl', 'terminate', udid, 'com.apple.mobilesafari']).catch(() => {})
+    await run('xcrun', ['simctl', 'terminate', udid, SAFARI]).catch(() => {})
     // Built from a copy: Xcode writes into a project it opens, and this one is a kit file. Built once
     // for each version of the driver and of iOS: compiling it takes longer than checking a page.
     if (!existsSync(join(build, 'built'))) {
       mkdirSync(build, { recursive: true })
       cpSync(PROJECT, join(build, 'project'), { recursive: true })
       await run('xcodebuild', ['build-for-testing', '-project', join(build, 'project', 'Drive.xcodeproj'), '-scheme', 'Drive', '-destination', `id=${udid}`, '-derivedDataPath', build, '-quiet'], { maxBuffer: 1e8 })
+      await run('xcrun', ['swiftc', '-O', '-suppress-warnings', join(PROJECT, 'Frames.swift'), '-o', join(build, 'frames')])
       writeFileSync(join(build, 'built'), '')
     }
   } catch (error) { await off(); throw error }
@@ -163,6 +194,11 @@ export async function openDevice({ udid, address }) {
     const gone = handsOff.then((code) => { if (closing) return promise; throw new Error(`xcodebuild ended (${code}) during: ${what}\n${said}`) })
     return Promise.race([promise, late, gone]).finally(() => clearTimeout(timer))
   }
+  /** The kit has no packages, and node reads neither a picture nor a movie: `Frames.swift` does. */
+  const pixels = async (file) => {
+    const { stdout: read } = await run(join(build, 'frames'), [file], { encoding: 'buffer', maxBuffer: 1 << 30 })
+    return { width: read.readUInt32LE(0), height: read.readUInt32LE(4), data: read.subarray(8) }
+  }
   const arrival = (matches) => new Promise((resolve) => { expected = matches; arrived = resolve })
   let count = 0
   /** A path with a name of its own in the query, and the arrival of the page that carries it. */
@@ -172,6 +208,8 @@ export async function openDevice({ udid, address }) {
   }
   const handsOff = new Promise((resolve) => hands.on('exit', resolve))
   let closing = false
+  // Stopped by hand, the simulator would keep the settings of the phone it was.
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { closing = true; hands.kill(); off().finally(() => process.exit(1)) })
 
   const device = {
     origin: `http://127.0.0.1:${port}`,
@@ -210,19 +248,39 @@ export async function openDevice({ udid, address }) {
       await run('xcrun', ['simctl', 'openurl', udid, device.origin + first.path])
       await within(first.there, 60000, path)
     },
-    /** From the home screen, by the name under its icon. */
-    async openApp(name) {
-      const there = arrival((query) => query.get('app') === 'true')
-      await device.gesture('home')
-      await device.gesture(`icon:${name}`)
-      await within(there, 60000, name)
+    /** Safari as one of `PHONES`, and stopped: it reads these settings when it starts. */
+    async become(name) {
+      const { dark, settings } = PHONES[name]
+      await restore()
+      await run('xcrun', ['simctl', 'terminate', udid, SAFARI]).catch(() => {})
+      for (const [domain, key, type, value] of settings) {
+        const before = (await spawned('defaults', 'read', domain, key).catch(() => null))?.stdout.trim()
+        undo.push(() => before === undefined ? spawned('defaults', 'delete', domain, key) : spawned('defaults', 'write', domain, key, type, type === '-bool' ? String(before === '1') : before))
+        await spawned('defaults', 'write', domain, key, type, value)
+      }
+      await spawned('notifyutil', '-p', 'com.apple.accessibility.cache.enhance.background.contrast')
+      await run('xcrun', ['simctl', 'ui', udid, 'appearance', dark ? 'dark' : 'light'])
     },
-    dark: (on) => run('xcrun', ['simctl', 'ui', udid, 'appearance', on ? 'dark' : 'light']),
-    shot: (file) => run('xcrun', ['simctl', 'io', udid, 'screenshot', '--type=png', file]),
+    /** Films what `during` does. Gives the movie's size and its rows of colour, one frame after another. */
+    async film(file, during) {
+      const camera = spawn('xcrun', ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--force', file], { stdio: ['ignore', 'ignore', 'pipe'] })
+      const ended = new Promise((resolve) => camera.on('exit', resolve))
+      try {
+        await within(new Promise((resolve) => camera.stderr.on('data', (words) => { if (/Recording started/.test(words)) resolve() })), 30000, 'film')
+        await during()
+      } finally { camera.kill('SIGINT'); await within(ended, 30000, 'the film to end').catch(() => camera.kill('SIGKILL')) }
+      const { height, data } = await pixels(file)
+      return { height, rows: data }
+    },
+    async shot(file) {
+      await run('xcrun', ['simctl', 'io', udid, 'screenshot', '--type=png', file])
+      const { width, height, data } = await pixels(file)
+      return { width, height, data, channels: 4 }
+    },
     /** Leaves the simulator as it was found: upright, light or dark, and off if it was off. */
     async close() {
       await device.gesture('upright', 10000).catch(() => {})
-      await device.dark(look === 'dark').catch(() => {})
+      await run('xcrun', ['simctl', 'ui', udid, 'appearance', look]).catch(() => {})
       closing = true
       gestures.put('stop')
       await within(handsOff, 20000, 'close').catch(() => hands.kill())
