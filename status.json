@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-27T10:31:39.399Z",
-  "renderedAt": "2026-12-27T10:31:39.399Z",
+  "generatedAt": "2026-12-27T12:33:30.688Z",
+  "renderedAt": "2026-12-27T12:33:30.688Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 4,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": true,
-      "openPrCount": 4,
+      "openPrCount": 6,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 3,
@@ -177,7 +177,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 11,
       "idlePrCount": 0,
@@ -217,18 +217,6 @@
           "headSha": "b7f39066311656819625fb11d7d5882c4fbbed99",
           "ci": "green",
           "next": "Review worktree-lazy-rolling-wolf (the job ended without writing a summary)",
-          "author": "gorfednet"
-        },
-        {
-          "number": 498,
-          "title": "Phone bars are checked in real iPhone Safari, on three phones and on film (row 2.351)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "ac676896d1875916f8763dd54dc2220ade10a474",
-          "ci": "green",
-          "next": "The sweep on 8c8e91e7 ends, its table replaces the note above, counted against `fleet.json`",
           "author": "gorfednet"
         },
         {
@@ -639,11 +627,11 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "07aa9addb43a1567b12f9eb3f772a44c5b81b388",
-      "incidents7d": 11,
+      "mainSha": "7c4553909c1d6fa5928c652b1fbd315fd6f1e39c",
+      "incidents7d": 13,
       "dependabotRed": 0,
       "updaterFailed": 1,
-      "kitVersion": "0.106.0",
+      "kitVersion": "0.107.0",
       "kitPin": {
         "ref": "main"
       },
@@ -947,7 +935,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
       "noPrCount": 49,
       "idlePrCount": 5,
@@ -972,45 +960,45 @@
     "rows": {
       "dirtyClones": {
         "count": 59,
-        "measuredAt": "2026-12-26T12:02:55.443Z"
+        "measuredAt": "2026-12-27T12:02:40.451Z"
       },
       "behindClones": {
         "count": 28,
-        "measuredAt": "2026-12-26T12:02:55.443Z"
+        "measuredAt": "2026-12-27T12:02:40.451Z"
       },
       "oldWorktrees": {
-        "count": 890,
-        "measuredAt": "2026-12-26T12:02:55.443Z"
+        "count": 916,
+        "measuredAt": "2026-12-27T12:02:40.451Z"
       },
       "idleSessions": {
-        "count": 6,
-        "measuredAt": "2026-12-26T12:02:55.443Z"
+        "count": 8,
+        "measuredAt": "2026-12-27T12:02:40.451Z"
       },
       "installedTools": {
-        "count": 3,
-        "measuredAt": "2026-12-26T12:02:55.443Z"
+        "count": 5,
+        "measuredAt": "2026-12-27T12:02:40.451Z"
       },
       "keptBranches": {
         "count": 0,
-        "measuredAt": "2026-12-26T12:01:57.132Z"
+        "measuredAt": "2026-12-27T12:01:38.471Z"
       }
     },
     "inventory": {
       "session": {
-        "total": 9,
-        "orphans": 8,
-        "measuredAt": "2026-12-26T12:01:57.132Z"
+        "total": 10,
+        "orphans": 9,
+        "measuredAt": "2026-12-27T12:01:38.471Z"
       },
       "worktree": {
         "total": 1363,
-        "orphans": 1028,
-        "measuredAt": "2026-12-26T12:01:57.132Z",
-        "janitorOwned": 172
+        "orphans": 1066,
+        "measuredAt": "2026-12-27T12:01:38.471Z",
+        "janitorOwned": 133
       },
       "job": {
         "total": 232,
         "orphans": 180,
-        "measuredAt": "2026-12-26T12:01:57.132Z"
+        "measuredAt": "2026-12-27T12:01:38.471Z"
       }
     }
   },
@@ -1063,7 +1051,7 @@
         "title": null,
         "label": "kit-drift",
         "problem": null,
-        "ageDays": 12
+        "ageDays": 13
       },
       {
         "slug": null,
@@ -1087,7 +1075,7 @@
         "title": null,
         "label": "seed-freshness",
         "problem": null,
-        "ageDays": 26
+        "ageDays": 27
       },
       {
         "slug": null,
@@ -1117,11 +1105,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-27T10:31:39.399Z",
+    "measuredAt": "2026-12-27T12:33:30.688Z",
     "counts": {
       "pr": {
-        "total": 43,
-        "orphans": 11
+        "total": 45,
+        "orphans": 13
       },
       "session": null,
       "worktree": null,
@@ -1157,7 +1145,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 8,
+    "hiddenPrivate": 10,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1181,8 +1169,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-27T10:32:18.524Z",
-    "branches": 60,
+    "measuredAt": "2026-12-27T12:34:06.508Z",
+    "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
