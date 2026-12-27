@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-27T18:31:36.353Z",
-  "renderedAt": "2026-12-27T18:31:36.353Z",
+  "generatedAt": "2026-12-27T20:31:38.622Z",
+  "renderedAt": "2026-12-27T20:31:38.622Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 3,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -648,7 +648,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 20,
+      "openPrCount": 21,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 17,
@@ -935,7 +935,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
       "noPrCount": 49,
       "idlePrCount": 5,
@@ -1105,11 +1105,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-27T18:31:36.353Z",
+    "measuredAt": "2026-12-27T20:31:38.622Z",
     "counts": {
       "pr": {
-        "total": 46,
-        "orphans": 14
+        "total": 45,
+        "orphans": 16
       },
       "session": null,
       "worktree": null,
@@ -1145,7 +1145,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 11,
+    "hiddenPrivate": 13,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1169,7 +1169,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-27T18:32:14.367Z",
+    "measuredAt": "2026-12-27T20:32:16.899Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
