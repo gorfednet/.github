@@ -680,10 +680,10 @@
       "status": "confirmed-bug",
       "assignee": "main-model",
       "userSymptom": "MoonMan server, BinderCurve api and worker and 4thcltr Stripe flow have no automated vulnerability scan",
-      "evidence": "12 Nov 2026 audit. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: main session; runner for pinning. Re-dated 2026-12-18: still open on main 388c249d: workflows here still mix SHA-pinned actions with tag-pinned ones.",
+      "evidence": "12 Nov 2026 audit. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: main session; runner for pinning. 2026-12-26: the SHA-pinning part is done in this repository (the last 10 tag-pinned uses in 4 workflows; test/actionsPinned.test.mjs holds it). Still open: the vulnerability scan on those paths and security-guidance everywhere, which are work in other repositories: plan rows 1.761 to 1.763.",
       "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-26"
     },
     {
       "id": "assess-1112-d3-dependabot-and-branch-protection-open",
