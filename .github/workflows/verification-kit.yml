@@ -84,7 +84,7 @@ jobs:
       # `ok` lines, and the same script runs the other suites in tool-tests.yml.
       # Each file is its own process with a time limit, and no report crosses
       # the pipe Node 22 can hang on (plan row 1.645). Floor: 5 under the 841 tests a real run reports
-      # (33 files). An empty glob, a failure, a cancel or a todo fails it.
+      # (33 files). An empty glob, a failure, a cancel or a todo fails it. fleet.json quotes this command: change both.
       - name: Unit and behavioural tests
         if: ${{ !cancelled() }}
         run: bash scripts/ci-tool-tests.sh templates/verification-kit 836 0
