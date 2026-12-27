@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-27T02:32:23.823Z",
-  "renderedAt": "2026-12-27T02:32:23.823Z",
+  "generatedAt": "2026-12-27T04:32:01.470Z",
+  "renderedAt": "2026-12-27T04:32:01.470Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -24,10 +24,10 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 7,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
-      "idlePrCount": 2,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -196,39 +196,27 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 497,
-          "title": "Push guard: only approved email addresses may be pushed (row 1.754)",
+          "number": 499,
+          "title": ".github: D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
           "ageDays": 0,
           "labels": [],
           "draft": true,
           "review": "not-run",
-          "headSha": "92c87336617c2c83c6d6b4ba02e7676efebbc205",
+          "headSha": "b7f39066311656819625fb11d7d5882c4fbbed99",
           "ci": "green",
-          "next": "Desk: step 2 stopped where the brief says to stop. The repository and path are in this session's last message, not here. Answer there, then the session goes on.",
+          "next": "Review worktree-lazy-rolling-wolf (the job ended without writing a summary)",
           "author": "gorfednet"
         },
         {
-          "number": 436,
-          "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
-          "ageDays": 7,
+          "number": 498,
+          "title": "Phone bars are checked in real iPhone Safari, and a change to one carries the run (row 2.351)",
+          "ageDays": 0,
           "labels": [],
           "draft": true,
           "review": "not-run",
-          "headSha": "ffd256ecf02715975caaec01115e6a7366eadb20",
-          "ci": "green",
-          "next": "Open a PR from the branch, merge-only repository",
-          "author": "gorfednet"
-        },
-        {
-          "number": 434,
-          "title": ".github: D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
-          "ageDays": 7,
-          "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "a04ae8ce8a0da400c482384e2c4062705a114db5",
-          "ci": "green",
-          "next": "Push, open the PR, then label (the main session decides).",
+          "headSha": "f90b2d56108f9a508a70fee09b55b57759690f9c",
+          "ci": "red",
+          "next": "Run the full suites",
           "author": "gorfednet"
         },
         {
@@ -553,12 +541,6 @@
           "reviewBy": "2027-01-31"
         },
         {
-          "id": "assess-1112-d1-security-headers-dropped-or-missing",
-          "title": "D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
-          "status": "confirmed-bug",
-          "reviewBy": "2027-01-31"
-        },
-        {
           "id": "assess-1112-d2-no-vuln-scan-on-money-and-server-repos",
           "title": "D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
           "status": "confirmed-bug",
@@ -639,25 +621,17 @@
       ],
       "idlePrs": [
         {
-          "number": 436,
-          "idleDays": 7
-        },
-        {
-          "number": 434,
-          "idleDays": 7
-        },
-        {
           "number": 382,
           "idleDays": 20
         }
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "694bd5592f2978159760dd75202bb2f72c0dcffd",
+      "mainSha": "07aa9addb43a1567b12f9eb3f772a44c5b81b388",
       "incidents7d": 11,
       "dependabotRed": 0,
       "updaterFailed": 1,
-      "kitVersion": "0.105.0",
+      "kitVersion": "0.106.0",
       "kitPin": {
         "ref": "main"
       },
@@ -961,7 +935,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
       "noPrCount": 49,
       "idlePrCount": 5,
@@ -981,7 +955,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-27T02:32:23.823Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1139,17 +1113,17 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-27T02:32:23.823Z",
+    "measuredAt": "2026-12-27T04:32:01.470Z",
     "counts": {
       "pr": {
-        "total": 39,
-        "orphans": 10
+        "total": 40,
+        "orphans": 13
       },
       "session": null,
       "worktree": null,
       "job": null,
       "backlog": {
-        "total": 31,
+        "total": 30,
         "orphans": 0
       }
     },
@@ -1157,16 +1131,16 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#497",
-        "label": "Push guard: only approved email addresses may be pushed (row 1.754)",
+        "ref": "#499",
+        "label": ".github: D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
         "private": false,
         "lapsed": false
       },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#436",
-        "label": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
+        "ref": "#498",
+        "label": "Phone bars are checked in real iPhone Safari, and a change to one carries the run (row 2.351)",
         "private": false,
         "lapsed": false
       },
@@ -1179,7 +1153,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 7,
+    "hiddenPrivate": 10,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1203,8 +1177,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-27T02:34:45.138Z",
-    "branches": 60,
+    "measuredAt": "2026-12-27T04:32:37.799Z",
+    "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
