@@ -701,13 +701,14 @@
     {
       "id": "assess-1112-d4-settings-local-allowlists-uncommitted-and-stale",
       "title": "D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
-      "status": "confirmed-bug",
+      "status": "declined",
       "assignee": "main-model",
       "userSymptom": "A new session starts with a stale 145-entry allowlist or none",
       "evidence": "11 Nov assessment (git show 6b8a1b3:docs/assessment-2026-11-11.md, .github PR 117) section 1. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: main session. Re-dated 2026-12-18: still open on main 388c249d: per-repository committed settings were not re-read; unverified.",
       "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-27",
+      "note": "Declined 2026-12-27: overtaken. Read on the owner's Mac that day: user settings set defaultMode auto and carry 72 allow rules, so no new session there starts with none. In auto mode reads and working-directory edits need no rule, the classifier decides the rest, and broad allow rules are dropped (code.claude.com/docs/en/permission-modes), so a committed per-repository list would add permissions for little effect. The local files have not been removed: 4thcltr.com (145 entries), MoonMan and ai-use-levels still hold theirs, last written 30 Oct to 4 Nov, with absolute paths in them. Reopen if sessions start prompting again."
     },
     {
       "id": "assess-1112-e1-eleven-nov-phases-b-and-c-open",
