@@ -3,8 +3,8 @@
 import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -15,8 +15,10 @@ const cases = JSON.parse(readFileSync(join(here, 'fixtures', 'argv-guard', 'case
 
 // A hook that never returns must fail the test, not hang the gate: every spawn has a ceiling, and a kill is an error.
 const HOOK_TIMEOUT_MS = 20_000;
-function spawnHook(input) {
-  const r = spawnSync('python3', ['-I', HOOK], { input, encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, killSignal: 'SIGKILL' });
+// The hook reads ~/.claude/settings.json (row 1.768): an empty home keeps this machine's own rules out of every other test.
+const NO_SETTINGS = mkdtempSync(join(tmpdir(), 'argv-guard-home-'));
+function spawnHook(input, home = NO_SETTINGS) {
+  const r = spawnSync('python3', ['-I', HOOK], { input, encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, killSignal: 'SIGKILL', env: { ...process.env, HOME: home } });
   assert.ok(!r.error, `the hook did not finish within ${HOOK_TIMEOUT_MS} ms or could not start: ${r.error?.message}`);
   return r;
 }
@@ -410,4 +412,101 @@ test('fail open: a missing hook file lets the command through, and the registere
   const deny = spawnSync('sh', ['-c', `python3 -I ${HOOK} || true`], { input: '{"tool_name":"Bash","tool_input":{"command":"git push -f o x"}}', encoding: 'utf8', timeout: HOOK_TIMEOUT_MS });
   assert.equal(deny.status, 0);
   assert.equal(JSON.parse(deny.stdout).hookSpecificOutput.permissionDecision, 'deny');
+});
+
+// Plan row 1.768: a Read deny refuses the whole shell line and Claude Code doesn't say which rule. The hook adds the reason and decides nothing.
+const READ_DENIES = ['Read(//**/*.env*)', 'Read(~/kept/secret.json)', 'Read(//**/node_modules/**)', 'Read(//**/dist/**)', 'Read(//**/package-lock.json)', 'Read(//**/*.log)'];
+function homeWith(settings) {
+  const home = mkdtempSync(join(tmpdir(), 'argv-guard-home-'));
+  mkdirSync(join(home, '.claude'));
+  writeFileSync(join(home, '.claude', 'settings.json'), typeof settings === 'string' ? settings : JSON.stringify(settings));
+  return home;
+}
+const denying = (...deny) => homeWith({ permissions: { deny: ['Bash(git clean *)', ...deny] } });
+const HOME = denying(...READ_DENIES);
+const CWD = '/work/repo';
+
+/** The note the hook prints for a command, or null. Anything but a bare note (a decision above all) fails. */
+function note(command, home = HOME) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('python3', ['-I', HOOK], { timeout: HOOK_TIMEOUT_MS, killSignal: 'SIGKILL', env: { ...process.env, HOME: home } }, (error, stdout, stderr) => {
+      try {
+        assert.ifError(error);
+        assert.equal(stderr, '', `hook wrote to stderr for: ${command}`);
+        if (!stdout.trim()) return resolve(null);
+        const out = JSON.parse(stdout);
+        assert.deepEqual(Object.keys(out), ['hookSpecificOutput']);
+        assert.deepEqual(Object.keys(out.hookSpecificOutput).sort(), ['additionalContext', 'hookEventName'], `the note must carry no decision: ${command}`);
+        assert.equal(out.hookSpecificOutput.hookEventName, 'PreToolUse');
+        resolve(out.hookSpecificOutput.additionalContext);
+      } catch (e) {
+        reject(e);
+      }
+    });
+    child.stdin.end(JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: CWD }));
+  });
+}
+/** Runs `check` on every case, 8 at a time, and returns how many ran. */
+async function each(list, check) {
+  let next = 0;
+  let ran = 0;
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (next < list.length) {
+      await check(list[next++]);
+      ran++;
+    }
+  }));
+  return ran;
+}
+
+test('a line a Read deny refuses gets a note that names the rule and the word', async () => {
+  const ran = await each(cases.readRefused, async ([command, rule, word]) => {
+    const text = await note(command);
+    assert.ok(text, `expected a note for: ${command}`);
+    assert.ok(text.includes(`the settings rule ${rule}, which fits the word \`${word}\``), `${command}\n${text}`);
+  });
+  assert.ok(ran >= 60, `ran ${ran}`);
+});
+
+test('a line Claude Code runs gets nothing: writes, text, process.env, programs it does not read for, syntax it skips', async () => {
+  const ran = await each(cases.readRuns, async (command) => assert.equal(await note(command), null, `expected silence for: ${command}`));
+  assert.ok(ran >= 70, `ran ${ran}`);
+});
+
+test('a push that then reads its own .log is told to use .txt or split the line', async () => {
+  const own = await note('git push origin row-1 > x/push.log 2>&1; echo "exit $?"; tail -12 x/push.log');
+  assert.match(own, /Read\(\/\/\*\*\/\*\.log\), which fits the word `x\/push\.log`/);
+  assert.match(own, /Send that output to a `\.txt` file instead, or run the other steps on their own/);
+  assert.match(own, /don't stop to ask the owner/);
+});
+
+test('the .txt advice is for output, never for a secret or a named file', async () => {
+  assert.match(await note('tail x/push.log'), /\.txt/);
+  for (const command of ['cat .env', 'cat ~/kept/secret.json', 'cat package-lock.json']) assert.doesNotMatch(await note(command), /\.txt/, command);
+});
+
+test('the rules come from the settings file, not a copy', async () => {
+  const other = denying('Read(//**/*.foo)');
+  assert.match(await note('cat a.foo', other), /Read\(\/\/\*\*\/\*\.foo\)/);
+  assert.equal(await note('cat x/push.log', other), null);
+});
+
+test('a rule form it does not read is skipped, and the next rule still counts', async () => {
+  assert.match(await note('cat x/push.log', denying('Read(./x/**)', 'Read(!x)', 'Read(//[ab]/**)', 7, 'Read(//**/*.log)')), /\*\.log/);
+  assert.equal(await note('cat x/push.log', denying('Read(./x/**)')), null);
+});
+
+test('settings it cannot read: silent, and the refusals still stand', async () => {
+  for (const home of [NO_SETTINGS, homeWith('{ not json'), homeWith('[]'), homeWith({}), homeWith({ permissions: { deny: null } })]) {
+    assert.equal(await note('cat x/push.log', home), null);
+    const r = spawnHook(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push --force; cat x/push.log' }, cwd: CWD }), home);
+    assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  }
+});
+
+test('a line the guard itself refuses gets the refusal and no note', () => {
+  const r = spawnHook(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push --force > x/push.log; tail x/push.log' }, cwd: CWD }), HOME);
+  const out = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.equal(out.permissionDecision, 'deny');
+  assert.equal(out.additionalContext, undefined);
 });

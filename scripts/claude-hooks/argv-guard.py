@@ -54,11 +54,16 @@ false refusal blocks every session, so the hook never fails closed on those.
 One exception (plan row 1.602): a script handed to `bash -c`, `eval`, `ssh`,
 `hc run --` or `gate-run` that can't be read (`bash -c "echo it's"`) refuses the
 line. The shell runs the rest of such a line, so passing it hid what followed.
+
+It also names the rule when a `Read(...)` deny refuses a shell command (plan row
+1.768). Claude Code says only that permission was denied. That part never
+decides: it prints `additionalContext` and no `permissionDecision`.
 """
 from __future__ import annotations
 
 import functools
 import json
+import os
 import re
 import sys
 
@@ -113,6 +118,9 @@ class Cmd(list):
 
     piped = False
     group = None  # which $(...) or backticks it came out of; None at the top level
+    top = False  # typed on the line itself, not inside a substitution or a heredoc
+    stdin = ()  # files it reads with `<`
+    writes = ()  # files it writes with `>`
 
 
 class Unparsed(Exception):
@@ -345,6 +353,8 @@ def parse(text: str, out: list, depth: int = 0) -> None:
     skip_word = False  # the next word is a redirection target
     pending: list[tuple[str, bool, bool, bool]] = []  # heredocs opened on this line
     pipe_next = False  # the next command reads this one's output
+    redirected: dict[str, list[str]] = {"<": [], ">": []}
+    direction = ""  # of the redirection whose target is the next word; "" for a here-string
 
     def end_word() -> None:
         nonlocal cur, skip_word
@@ -352,20 +362,25 @@ def parse(text: str, out: list, depth: int = 0) -> None:
             return
         if skip_word:
             skip_word = False
+            if direction:
+                redirected[direction].append("".join(cur))
         else:
             words.append("".join(cur))
         cur = None
 
     def end_command() -> None:
-        nonlocal words, skip_word, pipe_next
+        nonlocal words, skip_word, pipe_next, redirected
         end_word()
         skip_word = False
         if words:
             cmd = Cmd(words)
             cmd.piped = pipe_next
+            cmd.top = depth == 0
+            cmd.stdin, cmd.writes = redirected["<"], redirected[">"]
             pipe_next = False
             out.append(cmd)
         words = []
+        redirected = {"<": [], ">": []}
 
     def substitution(inner: str) -> None:
         nonlocal cur
@@ -487,6 +502,7 @@ def parse(text: str, out: list, depth: int = 0) -> None:
             if text.startswith("<<<", i):
                 i += 3
                 skip_word = True
+                direction = ""
             elif text.startswith("<<", i) and _HEREDOC.match(text, i):
                 m = _HEREDOC.match(text, i)
                 first = words[0].rsplit("/", 1)[-1] if words else ""
@@ -497,6 +513,7 @@ def parse(text: str, out: list, depth: int = 0) -> None:
                 end_command()
                 i += 2  # <(cmd) or >(cmd): past the `(`, so `<((cmd))` isn't read as arithmetic
             else:
+                direction = "" if text.startswith("<>", i) else c
                 while i < n and text[i] in "<>|":
                     i += 1
                 if i < n and text[i] == "&":
@@ -1003,6 +1020,278 @@ def verdict(command: str) -> str | None:
         return None
 
 
+# ---- naming the Read rule behind a refusal (plan row 1.768) -------------------
+#
+# Claude Code applies the `Read(...)` denies in settings.json to the files a shell command reads, and refuses the
+# whole line without naming the rule. This part never decides: it adds a note beside whatever Claude Code decides.
+# Which programs and words count was measured on Claude Code 2.1.358 (README). Unsure is silent.
+
+SETTINGS = "~/.claude/settings.json"
+_READS_ALL = {
+    "cat", "head", "tail", "wc", "ls", "stat", "sort", "diff", "nl", "cut", "uniq", "file", "cmp", "strings",
+    "hexdump", "od", "tac", "column", "paste", "base64",
+}
+# the first word that isn't an option is a pattern or a script, not a file; the options that take a value, and how many words
+_READS_AFTER_PATTERN = {
+    **dict.fromkeys(("grep", "egrep", "fgrep"), {"-A": 1, "-B": 1, "-C": 1, "-m": 1, "-e": 1, "-f": 1}),
+    "rg": {"-A": 1, "-B": 1, "-C": 1, "-m": 1, "-e": 1, "-f": 1, "-g": 1, "-t": 1, "-T": 1},
+    "sed": {"-e": 1, "-f": 1},
+    "awk": {"-F": 1, "-v": 1, "-f": 1},
+    "jq": {"--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2, "--indent": 1, "-L": 1, "-f": 1},
+}
+_PATTERN_OPTIONS = {"-e", "-f"}  # given one of these, no word is the pattern
+_READ_WRAPPERS = {"env", "nohup", "nice", "command", "timeout"}
+_READ_KEYWORDS = _KEYWORDS - {"{", "}", "fi", "done"}
+
+
+_BRACES = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
+_ELEMENT = re.compile(r"[A-Za-z_]\w*\[[^\]\s]*\]\+?=")
+_NAME = re.compile(r"[A-Za-z_]\w*")
+
+
+def _variables_used(text: str) -> set[str] | None:
+    """The variables a line uses; None when it holds syntax that makes Claude Code skip the Read rules for the whole line.
+
+    Read only to stay silent there: `echo $?; tail x.log` runs, `echo "$?"; tail x.log` is refused.
+    """
+    names: set[str] = set()
+    i, n = 0, len(text)
+    word = None  # where the current word starts
+    bare = ""  # its unquoted text
+    lead, assigns, target = True, False, False  # before the command name; in an assignment; in a redirection's target
+    while i <= n:
+        c = text[i] if i < n else "\n"
+        if c in " \t\n;&|<>":
+            if word is not None:
+                typed = text[word:i]
+                if _BRACES.search(bare) or (lead and typed in ("{", "case", "select", "function")):
+                    return None
+                if not target and not assigns and typed not in _READ_KEYWORDS and typed != "export":
+                    lead = False
+                word, bare, assigns, target = None, "", False, False
+            if c in "\n;&|":
+                lead = True
+            if c in "<>":
+                heredoc = None if text.startswith("<<<", i) else _HEREDOC.match(text, i)
+                if text.startswith("(", i + 1):
+                    return None
+                if heredoc:
+                    line_end = text.find("\n", heredoc.end())
+                    if (heredoc.group(2) or heredoc.group(3)) is None or text[heredoc.end() : line_end].strip():
+                        return None
+                    i, lead = _skip_heredoc(text, heredoc), True
+                    continue
+                while text[i + 1 : i + 2] and text[i + 1] in "<>|&":
+                    i += 1
+                target = True
+            i += 1
+            continue
+        if word is None:
+            if c == "#":
+                i = text.find("\n", i)
+                if i < 0:
+                    break
+                continue
+            word = i
+            assigns = lead and _ASSIGN.match(text[i : i + 80]) is not None
+            if lead and (_ELEMENT.match(text, i) or text.startswith(("IFS=", "PATH="), i)):
+                return None
+        if c in "()" or text.startswith("\\\n", i):
+            return None
+        if c == "\\":
+            i += 2
+        elif c == "'":
+            i = text.find("'", i + 1) + 1
+            if i == 0:
+                return None
+        elif c == '"':
+            end = _close_dquote(text, i + 1)
+            i += 1
+            while i < end:
+                name = _NAME.match(text, i + 1) if text[i] == "$" else None
+                if name:
+                    names.add(name.group())
+                elif text[i] == "`" or (text[i] == "$" and text[i + 1] in "({0123456789@*#!$-"):
+                    return None
+                i += 2 if text[i] == "\\" else 1
+            i = end + 1
+        elif c == "`":
+            if not assigns:
+                return None
+            i = _close_tick(text, i + 1) + 1
+        elif c == "$":
+            name = _NAME.match(text, i + 1)
+            arithmetic = _arith_end(text, i + 3) if text.startswith("$((", i) else None
+            if name and not target:
+                names.add(name.group())
+                i = name.end()
+            elif arithmetic:
+                i = arithmetic
+            elif assigns and text.startswith("$(", i):
+                i = _close_dollar(text, i)
+            elif assigns and text[i + 1 : i + 2] in ("?", "!"):
+                i += 2
+            else:
+                return None
+        else:
+            bare += c
+            i += 1
+    return names
+
+
+def _path_words(name: str, args: list[str]) -> list[str]:
+    """The arguments Claude Code reads as files, for the programs it knows."""
+    if name in _READS_ALL:
+        return [a for a in args if a[:1] != "-"]
+    if name in ("cp", "mv"):
+        return [a for a in args if a[:1] != "-"][:-1]  # the last one is written
+    if name == "find":
+        start = next((k for k, a in enumerate(args) if a[:1] in ("-", "(", "!")), len(args))
+        return args[:start] + [args[k + 1] for k in range(start, len(args) - 1) if args[k] in ("-path", "-newer")]
+    if name in _READS_AFTER_PATTERN:
+        takes, files, pattern, i = _READS_AFTER_PATTERN[name], [], False, 0
+        while i < len(args):
+            a = args[i]
+            if a in takes:
+                pattern = pattern or a in _PATTERN_OPTIONS
+                i += takes[a]
+            elif a[:1] == "-" or not a:
+                pass
+            elif pattern:
+                files.append(a)
+            else:
+                pattern = True
+            i += 1
+        return files
+    return []
+
+
+def _reads(words: list[str]) -> tuple[list[str], str | None]:
+    """(the words one simple command reads as files, the folder `git -C` moves to)."""
+    i = 0
+    while i < len(words):
+        if words[i] in _READ_KEYWORDS or _ASSIGN.match(words[i]):
+            i += 1
+        elif words[i] in _READ_WRAPPERS:
+            takes, wrapper = _PREFIX_VALUES.get(words[i], ()), words[i]
+            i += 1
+            while i < len(words) and words[i].startswith("-"):
+                i += 2 if words[i] in takes else 1
+            i += wrapper == "timeout"  # the duration
+        else:
+            break
+    name, args = (words[i], words[i + 1 :]) if i < len(words) else ("", [])
+    if name != "git":
+        return _path_words(name, args), None
+    folder = None
+    while args[:1] and args[0].startswith("-"):
+        if args[0] == "-C":
+            folder = args[1] if len(args) > 1 else None
+        args = args[2 if args[0] in _GIT_GLOBAL_VALUES or args[0] == "-c" else 1 :]
+    if args[:1] == ["diff"]:
+        return [a for a in args[1:] if a[:1] not in ("-", ":")], folder
+    if args[:1] == ["grep"]:
+        return [a for a in _path_words("grep", args[1:]) if a[:1] != ":"], folder
+    return [], folder
+
+
+def _rule_regex(pattern: str, home: str) -> re.Pattern | None:
+    """A `//absolute` or `~/home` rule as a regex for a path or any folder above it; None for a form this hook doesn't read."""
+    if pattern.startswith("//"):
+        pattern = pattern[1:]
+    elif pattern.startswith("~/"):
+        pattern = home + pattern[1:]
+    else:
+        return None
+    if re.search(r"[\[\]{}\\!]", pattern):
+        return None
+    out = ""
+    for part in re.split(r"(/\*\*(?=/)|/\*\*$|\*|\?)", pattern):
+        out += {"/**": "(?:/[^/]+)*", "*": "[^/]*", "?": "[^/]"}.get(part, re.escape(part))
+    return re.compile(out + r"(?:/.*)?\Z", re.S | re.I)  # Claude Code ignores case too
+
+
+def _read_denies(home: str) -> list[tuple[str, re.Pattern]]:
+    with open(SETTINGS.replace("~", home, 1), encoding="utf-8") as f:
+        deny = json.load(f)["permissions"]["deny"]
+    rules = []
+    for rule in deny:
+        if isinstance(rule, str) and rule.startswith("Read(") and rule.endswith(")"):
+            regex = _rule_regex(rule[5:-1], home)
+            if regex:
+                rules.append((rule, regex))
+    return rules
+
+
+_VARIABLE = re.compile(r"\$([A-Za-z_]\w*)")
+
+
+def _expand(word: str, variables: dict) -> str | None:
+    """The word with the variables this line set put in; None when some of it is only known to the shell."""
+    try:
+        word = _VARIABLE.sub(lambda m: variables[m.group(1)], word)
+    except KeyError:
+        return None
+    return None if DYN in word or "$" in word else word
+
+
+def _resolve(word: str, cwd: str, home: str) -> str | None:
+    """The absolute path a word names, cut at the folder before its first wildcard."""
+    if word == "~" or word.startswith("~/"):
+        word = home + word[1:]
+    glob = re.search(r"[*?\[]", word)
+    if glob:
+        word = word[: glob.start()].rpartition("/")[0]
+        if not word:
+            return None
+    return os.path.normpath(os.path.join(cwd, word)) if word else None
+
+
+def denied_read(command: str, cwd: str, home: str) -> tuple[str, str, bool] | None:
+    """(rule, word, whether this line also writes that file) for the first file the line reads that a Read deny fits."""
+    commands: list = []
+    parse(command, commands)
+    used = _variables_used(command)
+    if used is None:
+        return None
+    rules = _read_denies(home)
+    variables, written, found, moved = {"PWD": cwd, "HOME": home}, set(), None, False
+    known = {"PWD", "HOME"}  # variables Claude Code can fill in: set once on this line, to plain text, before any `cd`
+    for words in commands:
+        if not words.top:
+            continue
+        settings = words[1:] if words[0] == "export" else words
+        if all(_ASSIGN.match(w) for w in settings):
+            for w in settings:
+                key, _, value = w.partition("=")
+                value = _expand(value, variables)
+                if value is None or moved or key in variables:
+                    known.discard(key)
+                else:
+                    known.add(key)
+                variables[key] = value or ""
+            continue
+        if words[0] in ("cd", "pushd"):
+            moved = True
+            target = _expand(words[1], variables) if len(words) == 2 else None
+            target = target and _resolve(target, cwd, home)
+            if not target or words[1] == "-":
+                return None  # the rest of the line runs in a folder this hook can't name
+            cwd = variables["PWD"] = target
+            continue
+        files, folder = _reads(words)
+        base = cwd if folder is None else _resolve(_expand(folder, variables) or "", cwd, home)
+        for word, where in [(w, base) for w in files] + [(w, cwd) for w in words.stdin if words[0] not in _CLOSERS]:
+            value = _expand(word, variables)
+            path = value and where and _resolve(value, where, home)
+            for rule, regex in rules if path else ():
+                if not found and regex.match(path):
+                    found = rule, word if word == value else f"{word} ({value})", path in written
+        outputs = list(words.writes) + ([a for a in words[1:] if a[:1] != "-"] if words[0] == "tee" else [])
+        written |= {_resolve(v, cwd, home) for v in (_expand(w, variables) for w in outputs) if v}
+    return found if used <= known else None
+
+
 MESSAGE = (
     "argv-guard (plan row 5.14) refused this command: {why}. "
     "settings.json denies this class of command, and the guard reads the parsed "
@@ -1026,6 +1315,27 @@ UNREAD_MESSAGE = (
     "argv-guard (plan row 5.14) refused this command: {why}. "
     "Instead: balance the quotes, or write the script to a file with the Write tool and run the file."
 )
+
+
+READ_NOTE = (
+    "argv-guard (plan row 1.768): if Claude Code refused this command, the reason is the settings rule {rule}, which fits "
+    "the word `{word}`. A Read deny covers files a shell command reads, and one such word refuses the whole line, so "
+    "nothing on it ran. {fix} Leave that file unread, and don't stop to ask the owner about it."
+)
+READ_FIX_OUTPUT = "Send that output to a `.txt` file instead, or run the other steps on their own."
+READ_FIX = "Run the other steps on their own, without that word."
+READ_FIX_LATER = " When a command of yours makes output to read later, send it to a `.txt` file."
+_BY_EXTENSION = re.compile(r"/\*(?:\.\w+)+\)\Z")  # `Read(//**/*.log)`: a kind of output, not `.env` or a named file
+
+
+def read_note(command: str, cwd: str) -> str | None:
+    home = os.path.expanduser("~")
+    found = denied_read(command, cwd or "/", home)
+    if not found:
+        return None
+    rule, word, own = found
+    fix = READ_FIX_OUTPUT if own else READ_FIX + (READ_FIX_LATER if _BY_EXTENSION.search(rule) else "")
+    return READ_NOTE.format(rule=rule, word=word, fix=fix)
 
 
 def main() -> int:
@@ -1052,6 +1362,13 @@ def main() -> int:
                 }
             )
         )
+        return 0
+    try:
+        note = read_note(command, payload.get("cwd"))
+        if note:  # no permissionDecision: Claude Code's own rules decide, as they would without this hook
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}))
+    except Exception:  # no note is the state before this hook had one
+        pass
     return 0
 
 

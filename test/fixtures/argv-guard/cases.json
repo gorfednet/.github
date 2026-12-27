@@ -319,5 +319,387 @@
   "cat <((killall claude))",
   "echo ${a:-${b}$(killall claude)}",
   "echo $(echo \\ #)\nkillall claude"
- ]
+ ],
+ "readRefused": [
+  [
+   "cat x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "tail -12 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "grep hi x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "grep -A 1 hi x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "egrep hi x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "sed -n 1p x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "sed -i '' s/a/b/ x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "awk -F: 1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "jq --arg a b . x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "rg -n hi x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "ls -la x/push.log x/a.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cat < x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "tr a b < x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cp x/push.log x/b.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "mv x/push.log x/b.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "diff x/push.log x/a.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "find x -newer x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cat \"x/push.log\"",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cat x/\"push\".log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "env A=1 cat x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "timeout -k 1 5 tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "nohup nice tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "if true; then cat x/push.log; fi",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "for f in a b; do tail -1 x/push.log; done",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "git diff --no-index x/push.log x/a.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "git --no-pager diff x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cat x/a.txt x/push.log 2>/dev/null || true",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "echo hi && cat x/push.log | head -1",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "true; echo \"exit $?\"; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "rc=$?; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "D=$(date); tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "echo $HOME; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "echo $((1+1)); tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "echo '`date` $(date) ${x} $?'; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "set -o pipefail; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "true & P=$!; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cat <<'E'\nbody $(date) `x` ${a}\nE\ntail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "python3 - <<'E'\nprint(1)\nE\ntail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "# note\ntail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "echo {}; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "find x -name a.txt -exec cat {} \\; ; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cd x; tail -1 ../x/push.log",
+   "Read(//**/*.log)",
+   "../x/push.log"
+  ],
+  [
+   "F=x/push.log; cat $F",
+   "Read(//**/*.log)",
+   "$F (x/push.log)"
+  ],
+  [
+   "S=x; T=$S/push.log; tail -1 $T",
+   "Read(//**/*.log)",
+   "$T (x/push.log)"
+  ],
+  [
+   "cat x/PUSH.LOG",
+   "Read(//**/*.log)",
+   "x/PUSH.LOG"
+  ],
+  [
+   "cd x; tail -1 push.log",
+   "Read(//**/*.log)",
+   "push.log"
+  ],
+  [
+   "S=x; cd $S && tail -1 push.log",
+   "Read(//**/*.log)",
+   "push.log"
+  ],
+  [
+   "ls node_modules",
+   "Read(//**/node_modules/**)",
+   "node_modules"
+  ],
+  [
+   "ls ./node_modules/a",
+   "Read(//**/node_modules/**)",
+   "./node_modules/a"
+  ],
+  [
+   "ls node_modules/*",
+   "Read(//**/node_modules/**)",
+   "node_modules/*"
+  ],
+  [
+   "find node_modules -name b.txt",
+   "Read(//**/node_modules/**)",
+   "node_modules"
+  ],
+  [
+   "find . -path './node_modules/*' -prune",
+   "Read(//**/node_modules/**)",
+   "./node_modules/*"
+  ],
+  [
+   "cp -R node_modules/a x/nm",
+   "Read(//**/node_modules/**)",
+   "node_modules/a"
+  ],
+  [
+   "wc -l dist/*.txt",
+   "Read(//**/dist/**)",
+   "dist/*.txt"
+  ],
+  [
+   "grep -r hi dist",
+   "Read(//**/dist/**)",
+   "dist"
+  ],
+  [
+   "git diff --cached --stat dist",
+   "Read(//**/dist/**)",
+   "dist"
+  ],
+  [
+   "cat .env",
+   "Read(//**/*.env*)",
+   ".env"
+  ],
+  [
+   "cat x/process.env.txt",
+   "Read(//**/*.env*)",
+   "x/process.env.txt"
+  ],
+  [
+   "git diff --stat -- package-lock.json",
+   "Read(//**/package-lock.json)",
+   "package-lock.json"
+  ],
+  [
+   "git grep hi -- package-lock.json",
+   "Read(//**/package-lock.json)",
+   "package-lock.json"
+  ],
+  [
+   "cat ~/kept/secret.json",
+   "Read(~/kept/secret.json)",
+   "~/kept/secret.json"
+  ]
+ ],
+ "readRuns": [
+  "echo hi > x/push.log",
+  "echo hi | tee x/push.log",
+  "tee x/push.log < x/a.txt",
+  "printf hi >> x/push.log",
+  "echo hi > x/push.log 2>&1; tail -1 x/a.txt",
+  "git push nowhere HEAD > x/push.log 2>&1; echo $?",
+  "sed 's/a/b/' x/a.txt > x/push.log",
+  "cp x/a.txt x/new.log",
+  "mv x/a2.txt x/new2.log",
+  "cat <<'E' > x/n.log\nhi x/push.log\nE",
+  "node -e 'console.log(process.env.HOME)'",
+  "grep process.env x/a.txt",
+  "grep -rn 'process.env' x",
+  "jq '.env' x/a.txt",
+  "echo process.env",
+  "git add x/push.log",
+  "git log --oneline -- x/push.log",
+  "git status --short x/push.log",
+  "git show HEAD:package-lock.json",
+  "git diff --stat . ':!package-lock.json'",
+  "git ls-files node_modules",
+  "rm x/gone.log",
+  "touch x/push.log",
+  "python3 p.py x/push.log",
+  "node node_modules/a/r.js",
+  "./node_modules/a/r.sh",
+  "mkdir -p dist/new",
+  "rm -rf dist/old",
+  "du -sh node_modules",
+  "test -f x/push.log && echo yes",
+  "chmod 644 x/push.log",
+  "realpath x/push.log",
+  "/bin/cat x/push.log",
+  "echo x/push.log | xargs cat",
+  "bash -c 'cat x/push.log'",
+  "echo x/push.log",
+  "echo 'see x/push.log'",
+  "tail -1 x/a.txt # not x/push.log",
+  "grep -n 'push.log' x/a.txt",
+  "grep -A 1 x/push.log x/a.txt",
+  "sed -n '/push.log/p' x/a.txt",
+  "grep -r --exclude-dir=node_modules hi x",
+  "find . -name '*.log'",
+  "find . -name '*.txt' -not -path '*/node_modules/*'",
+  "find . -name node_modules -prune -o -name '*.txt' -print",
+  "ls x/*.log",
+  "cat x/push.l*",
+  "echo hi \\; tail -1 x/push.log",
+  "true; echo $?; tail -1 x/push.log",
+  "echo $(date); tail -1 x/push.log",
+  "echo \"$(date)\"; tail -1 x/push.log",
+  "echo \"$(cat x/push.log)\"",
+  "A=$(tail -1 x/push.log); echo $A",
+  "echo ${HOME}; tail -1 x/push.log",
+  "echo $NOPE; tail -1 x/push.log",
+  "echo \"$1\"; tail -1 x/push.log",
+  "D=$(date); echo $D; tail -1 x/push.log",
+  "D=node_modules; ls ${D}/a",
+  "for f in x/push.log; do cat $f; done",
+  "tail -1 x/push.log | while read l; do echo $l; done",
+  "while read l; do echo hi; done < x/push.log",
+  "{ cat x/push.log; }",
+  "f() { true; }; tail -1 x/push.log",
+  "case a in a) true;; esac; tail -1 x/push.log",
+  "echo a{b,c}; tail -1 x/push.log",
+  "diff <(true) x/a.txt; tail -1 x/push.log",
+  "echo $'a\\tb'; tail -1 x/push.log",
+  "cat <<E\nbody\nE\ntail -1 x/push.log",
+  "cat <<'E' | head -1\nbody\nE\ntail -1 x/push.log",
+  "A=(1 2); tail -1 x/push.log",
+  "S=x; true > $S/zz.txt; tail -1 x/push.log",
+  "cd x; S=push.log; tail -1 $S"
+ ],
+ "_read": "Plan row 1.768. Commands run on 27 December 2026 in fresh Claude Code 2.1.358 sessions whose settings held the Read denies. readRefused: Claude Code refused the line; [command, rule, word] is what the note must name. readRuns: Claude Code ran the line, so the hook must print nothing."
 }
