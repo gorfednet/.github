@@ -665,7 +665,7 @@
     },
     {
       "id": "assess-1112-d1-security-headers-dropped-or-missing",
-      "title": "D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
+      "title": "D1: check-security-headers in the kit and the live healthcheck",
       "status": "landed",
       "pr": 434,
       "assignee": "main-model",

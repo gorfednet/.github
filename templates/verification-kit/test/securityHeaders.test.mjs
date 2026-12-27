@@ -90,7 +90,7 @@ describe('check-security-headers', () => {
   })
 
   it('reports an HTTP error apart, never as a pass, whatever headers it carries', async () => {
-    for (const status of [400, 404, 503]) {
+    for (const status of [204, 400, 404, 503]) {
       const r = await check({ '/': { status, headers: GOOD } })
       assert.equal(r.code, 1, String(status))
       assert.match(r.out, /outage or a wrong path/)
@@ -137,7 +137,7 @@ describe('check-security-headers', () => {
   })
 
   it('requires a usable --site-url', async () => {
-    for (const args of [[], ['--site-url', ''], ['--site-url', 'example.test'], ['--site-url', 'https://'], ['--site-url', 'https://a b'], ['--site-url', 'https://a.test/#'], ['--site-url', 'https://a.test?x=1']]) {
+    for (const args of [[], ['--site-url', ''], ['--site-url', 'example.test'], ['--site-url', 'https://'], ['--site-url', 'https://a b'], ['--site-url', 'https://a.test/#'], ['--site-url', 'https://a.test?x=1'], ['--site-url', 'http://a.test']]) {
       const r = await run(args)
       assert.equal(r.code, 1, args.join(' '))
       assert.match(r.out, /--site-url/)
@@ -152,6 +152,7 @@ describe('check-security-headers', () => {
       ['--min-pages'],
       ['--page', ''],
       ['--page', '--min-pages'],
+      ['--page', '/ /a.css'],
       ['--pages', '/a.css'],
       ['--timeout-ms', 'soon'],
     ]) {
@@ -185,7 +186,7 @@ describe('check-security-headers', () => {
     site.close()
     const r = await run(['--site-url', site.url, '--timeout-ms', '2000'])
     assert.equal(r.code, 1)
-    assert.match(r.out, /outage/)
+    assert.match(r.out, /outage.*\n.*ECONNREFUSED/)
   })
 })
 
@@ -234,7 +235,7 @@ describe('judgeHeaders reads a value the way a browser does', () => {
     assert.match(judge({ 'referrer-policy': 'no-referrer, unsafe-url' }), /unsafe-url/)
   })
   it('fails frame-ancestors open to everyone, even beside X-Frame-Options, which it overrides', () => {
-    const open = ['*', 'http:', 'https:', 'http://*', 'https://*', '*:*', '*:443', 'https://*:*', 'https://*:443', 'https://*/']
+    const open = ['*', 'http:', 'https:', 'http://*', 'https://*', '*:*', '*:443', 'https://*:*', 'https://*:443', 'https://*/', '*.com', 'https://*.org:443']
     for (const source of open) {
       assert.match(judge(csp(`default-src 'self'; frame-ancestors 'self' ${source}`)), /any site frame/, source)
     }

@@ -23,8 +23,8 @@ const LEAKY_REFERRER_POLICIES = new Set(['unsafe-url', 'no-referrer-when-downgra
 
 const parts = (value) => (value ?? '').toLowerCase().split(',').map((part) => part.trim())
 
-/** A frame-ancestors source any site matches: a scheme alone, or a bare * host with any scheme, port or path. */
-const isOpen = (source) => /^(https?:|(https?:\/\/)?\*(:(\*|\d+))?(\/.*)?)$/.test(source)
+/** A frame-ancestors source any site can match: a scheme alone, or a * or *.com host with any scheme, port or path. */
+const isOpen = (source) => /^(https?:|(https?:\/\/)?\*(\.[a-z0-9-]+)?(:(\*|\d+))?(\/.*)?)$/.test(source)
 
 /** The source list of each policy's frame-ancestors (the first one counts), for the policies that set it. */
 const frameAncestors = (csp) =>
@@ -44,7 +44,8 @@ function hstsAge(value) {
       .map((directive) => directive.trim())
       .filter((directive) => /^max-age\b/.test(directive)),
   )
-  // A part with no max-age is no second header: it is a comma typed for a semicolon, which breaks the whole value.
+  // A part with no max-age is either a comma typed for a semicolon, which breaks the whole value, or a second, broken
+  // header. Joined, the two look the same, and both need fixing.
   if (headers.some((ages) => ages.length !== 1)) return null
   // Browsers read the first header only.
   const age = /^max-age\s*=\s*(?:(\d+)|"(\d+)")$/.exec(headers[0][0])

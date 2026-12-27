@@ -683,10 +683,11 @@ jobs:
           fi
           args=()
           count=0
-          # -d '' reads past a newline: a list written over several lines keeps every path.
-          IFS=',' read -r -d '' -a listed <<< "$SECURITY_HEADER_PAGES" || true
-          for path in "${listed[@]}"; do
-            path="$(printf '%s' "$path" | xargs)"
+          # A newline separates paths as a comma does, so a list written over several lines keeps them all.
+          IFS=',' read -r -a listed <<< "${SECURITY_HEADER_PAGES//$'\n'/,}" || true
+          for path in "${listed[@]:-}"; do
+            path="${path#"${path%%[![:space:]]*}"}"
+            path="${path%"${path##*[![:space:]]}"}"
             [ -n "$path" ] || continue
             args+=(--page "$path")
             count=$((count + 1))

@@ -16,7 +16,8 @@
  *
  * Pass static asset paths as pages too, to catch the `location` drop.
  * A page that can't be read (no answer, or an HTTP error, a wrong path included)
- * is reported apart from a missing header, and never as a pass.
+ * is reported apart from a missing header, and never as a pass. So the headers of
+ * an error page are not judged: nginx leaves them off without `always`.
  *
  * Usage:
  *   node verification-kit/bin/check-security-headers.mjs
@@ -61,10 +62,16 @@ if (!site) refuse(`--site-url "${siteUrl}" is not an http or https URL.`)
 // Either would swallow every --page after it: https://a.test/# plus /a.css asks for the home page.
 if (/[?#]/.test(siteUrl)) refuse(`--site-url "${siteUrl}" carries a query or a fragment.`)
 
-// By the address requested, so /b, b and /b#x are one page and can't make up a floor between them.
+// Over http there is no Strict-Transport-Security to judge, so a real site named that way would pass without it.
+if (site.protocol === 'http:' && !['127.0.0.1', 'localhost', '[::1]'].includes(site.hostname)) {
+  refuse(`--site-url "${siteUrl}" is http. Name the https address.`)
+}
+
+// By the address requested, so /b, b and /b#x count once towards the floor. A query makes another address.
 const urls = [
   ...new Set(
     pages.map((page) => {
+      if (/\s/.test(page)) refuse(`--page "${page}" has a space in it: two paths run together, or one to encode as %20.`)
       const url = `${siteUrl}${page.startsWith('/') ? page : `/${page}`}`
       if (!URL.canParse(url)) refuse(`--page "${page}" does not make a URL.`)
       const parsed = new URL(url)
@@ -85,9 +92,13 @@ const unreachable = []
 for (const url of urls) {
   let response
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' })
+    response = await fetch(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'manual',
+      headers: { 'user-agent': 'verification-kit/check-security-headers (+https://github.com/gorfednet)' },
+    })
   } catch (error) {
-    unreachable.push(`${url}: ${error.message}`)
+    unreachable.push(`${url}: ${error.message}${error.cause ? ` (${error.cause.code ?? error.cause.message})` : ''}`)
     continue
   }
   await response.arrayBuffer().catch(() => {})
@@ -95,7 +106,7 @@ for (const url of urls) {
     problems.push(`${url}: redirects (HTTP ${response.status}); name the final URL, the headers are judged where they are served`)
     continue
   }
-  if (response.status >= 400) {
+  if (response.status !== 200) {
     unreachable.push(`${url}: HTTP ${response.status}`)
     continue
   }
