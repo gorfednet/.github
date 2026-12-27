@@ -163,6 +163,15 @@ test('withAgent: goes into the head, never a header, and first where there is no
   assert.match(withAgent('<!doctype html><html><head lang="x"><title>'), /<head lang="x"><script>/)
   assert.match(withAgent('<!doctype html><title>a</title><header>b</header>'), /^<!doctype html><script>[^]*<header>b/)
 })
+test('judge: starts past what a site lays under its header', () => {
+  const covered = (marker, from, to) => {
+    const shot = screen(marker, marker)
+    for (let y = from; y < to; y++) for (let x = 0; x < 40; x++) shot.data.set(DARK, (y * 40 + x) * 3)
+    return shot
+  }
+  const top = { top: true, bottom: false }, small = { ...bars, top: 5 }
+  assert.deepEqual(judge(covered(PINK, 20, 85), covered(GREEN, 20, 85), PINK, small, top), ['the page shows in 20 points beyond the top bar'])
+})
 test('judge: a strip of the marker\'s own hue asks for another marker', () => {
   const violet = [124, 58, 237]
   assert.match(judge(screen(PINK, violet), screen(GREEN, violet), PINK, bars, both)[0], /give another --marker/)

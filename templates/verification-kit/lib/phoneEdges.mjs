@@ -197,6 +197,8 @@ export function judge(first, second, marker, bars, expected) {
     // Safari's own bars take up to 62 points at the top and about 120 at the bottom.
     const start = Math.round((bars[edge] + (edge === 'top' ? 70 : 140)) * bars.scale)
     let y = edge === 'top' ? Math.min(start, middle) : Math.max(height - 1 - start, middle)
+    // What a site lays under its header can reach further in. Starting deeper only reads more rows.
+    for (let i = 0; i < 60 * bars.scale && y !== middle && share(y, isMarker) <= 0.02; i++) y -= step
     if (share(y, isMarker) <= 0.02) { problems.push(`something near the ${edge} bar is not in the marker's colour, so its strip can't be judged`); continue }
     while (y >= 0 && y < height && share(y, isMarker) > 0.02) y += step
     if (!bars[edge] || y < 0 || y >= height) { problems.push(`no bar at the ${edge}`); continue }
