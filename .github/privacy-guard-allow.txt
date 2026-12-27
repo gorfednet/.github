@@ -4,7 +4,7 @@
 # One exception: a single new `site` line counts for the push or pull request that adds it.
 # The guard flags a change to this file, its script or its workflow: read every line.
 #
-#   email <domain-or-address>     an address, or a domain and its subdomains
+#   email <domain-or-address>     an address, or a domain and its subdomains, in a file, path, message or author line
 #   path <glob> <rule,rule | *>   the named rules are not applied to matching files
 #   repo <name>                   a private repository whose name public files may use
 #   product <Name>                a public product name the private-repo rule would otherwise

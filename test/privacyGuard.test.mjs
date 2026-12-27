@@ -16,10 +16,7 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import {
-  addressEntry,
   checkCounts,
-  listedAddresses,
-  parseAddressList,
   parseAddedLines,
   fleetSites,
   parseAllowlist,
@@ -27,6 +24,8 @@ import {
   parsePrivateRepos,
   splitNumstatPatch,
   parseNumstat,
+  readCommits,
+  unapprovedEmails,
 } from '../scripts/privacy-guard.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -70,6 +69,7 @@ function guard({
   steps = [],
   head = 'pr',
   args = [],
+  signed = false,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'privacy-guard-'))
   try {
@@ -91,7 +91,9 @@ function guard({
     sh(dir, 'checkout', '-q', '-b', 'pr')
     put(after)
     sh(dir, 'add', '-A')
-    sh(dir, 'commit', '-q', '--allow-empty', '-m', message)
+    const key = join(dir, '.git', 'signing-key')
+    if (signed) assert.equal(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]).status, 0, 'no signing key')
+    sh(dir, ...(signed ? ['-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-S'] : ['commit']), '-q', '--allow-empty', '-m', message)
     // Further commits on the branch: { files, remove, message }. History is published whole.
     for (const step of steps) {
       put(step.files ?? {})
@@ -1979,93 +1981,168 @@ describe('privacy guard: the public sites fleet.json lists count as said, with n
   })
 })
 
-describe('private-address: an address on a list no committed file names (plan row 1.502)', () => {
-  const HIDDEN = 'quiet.person' + '@' + 'example.com' // invented, at a reserved domain the email rule lets through
-  const ENTRY = addressEntry(HIDDEN)
-  const env = { PRIVATE_ADDRESSES: `# a comment\n${ENTRY}\n` }
-  const [LOCAL, DOMAIN] = HIDDEN.split('@')
+describe('email: only an approved address goes out, wherever it sits (plan row 1.754)', () => {
+  const ADDR = 'quiet.person' + '@' + 'unlisted-mail.com' // invented
+  const [LOCAL, DOMAIN] = ADDR.split('@')
+  const SIGNS = 'someone' + '@' + 'gorfed.net'
   const quiet = (r) => {
-    for (const secret of [HIDDEN, ...ENTRY.split(':'), createHash('sha1').update(HIDDEN).digest('hex').slice(0, 8)]) assert.ok(!r.out.toLowerCase().includes(secret), 'the address or a hash was printed')
+    for (const secret of [ADDR, LOCAL, DOMAIN, createHash('sha1').update(ADDR).digest('hex').slice(0, 8)]) assert.ok(!r.out.toLowerCase().includes(secret), 'the address or a hash was printed')
+    assert.doesNotMatch(r.out, /path hash [0-9a-f]/, 'a hash of the path was printed')
+  }
+  /** Commits under this identity for the length of one call. */
+  const as = (email, fn) => {
+    const keys = ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL']
+    keys.forEach((k) => { process.env[k] = email })
+    try { return fn() } finally { keys.forEach((k) => delete process.env[k]) }
+  }
+  const TARGETS = { public: [], private: ['--target', 'private'] }
+
+  for (const [target, args] of Object.entries(TARGETS)) {
+    const env = target === 'private' ? { PRIVATE_REPOS: '' } : {}
+    const run = (world) => guard({ ...world, args, env })
+    const refuses = (world, want) => {
+      const r = run(world)
+      assert.equal(r.status, 1, r.out)
+      assert.match(r.out, want)
+      assert.match(r.out, /^ {4}email <the address>$/m)
+      quiet(r)
+    }
+
+    it(`refuses an unapproved address in a file, a path and an undone commit (${target})`, () => {
+      refuses({ after: { 'docs/note.md': `first\nwrite to ${ADDR}\n` } }, /^(?:commit [0-9a-f]{7}: )?docs\/note\.md:2: .*\[email\]$/m)
+      refuses({ after: { [`mail/${ADDR}.json`]: 'x\n' } }, /^(?:commit [0-9a-f]{7}: )?a path that holds a mail address:1/m)
+      const odd = `leads/${LOCAL}@unlisted-mail.pizza.csv` // an ending the rule passes: the path is masked all the same
+      const r = run({ after: { [odd]: `${ADDR}\n` } })
+      assert.equal(r.status, 1, r.out)
+      quiet(r)
+      refuses({ after: { 'a.md': `${ADDR}\n` }, steps: [{ remove: ['a.md'] }] }, /^commit [0-9a-f]{7}: a\.md:1: .*\[email\]$/m)
+    })
+    it(`refuses an unapproved address in a message (${target})`, () => {
+      refuses({ message: `work\n\nCo-Authored-By: Q <${ADDR}>` }, /^commit [0-9a-f]{7}: message line 3: .*\[email\]$/m)
+    })
+    it(`refuses an unapproved address in an author line (${target})`, () => {
+      as(ADDR, () => refuses({ after: { 'a.md': 'x\n' } }, /^commit [0-9a-f]{7}: author or committer line: .*\[email\]$/m))
+      as('me' + '@' + 'my-laptop.local', () => assert.equal(run({ after: { 'a.md': 'x\n' } }).status, 1, 'a default identity passed'))
+    })
+    it(`passes the near misses: a noreply, a bot, an example domain, a file name, a version, the commit domain (${target})`, () => {
+      const message = `work\n\nSigned-off-by: dependabot[bot] <${'support' + '@'}github.com>\nCo-Authored-By: C <${'noreply' + '@'}anthropic.com>\nCo-Authored-By: M <${SIGNS}>`
+      const text = `name@2x.png react@18.3.1 ${'t' + '@'}example.com ${'1+x' + '@'}users.noreply.github.com notes@v2.1.0 ${['x|build.tmp', 'user|1000.slice', 'logo|2x.tiff', 'homebrew.db|16.plist'].join(' ').replaceAll('|', '@')}\n`
+      const r = as(SIGNS, () => run({ message, after: { 'a.md': text } }))
+      assert.equal(r.status, 0, r.out)
+    })
+    it(`passes an approved address, by address and by domain, and no neighbour of it (${target})`, () => {
+      for (const [line, ok, bad] of [[`email ${ADDR}`, `${ADDR} _${ADDR}_ ${LOCAL}+x@${DOMAIN}`, `x${ADDR}`], [`email ${DOMAIN}`, `x${ADDR} a@mail.${DOMAIN}`, `${LOCAL}@x${DOMAIN}`]]) {
+        const before = { '.github/privacy-guard-allow.txt': `${line}\n` }
+        assert.equal(run({ allow: false, before, after: { 'a.md': `${ok}\n` } }).status, 0, line)
+        assert.equal(run({ allow: false, before, after: { 'a.md': `${bad}\n` } }).status, 1, line)
+      }
+    })
+    it(`passes an edit to a line that already held it, and says what to do when it lands in another file (${target})`, () => {
+      const before = { 'policy.txt': `login ${ADDR} group a\n` }
+      const same = run({ before, after: { 'policy.txt': `login ${ADDR} group b\n` } })
+      assert.equal(same.status, 0, same.out)
+      const other = run({ before, after: { 'copy.txt': `login ${ADDR} group a\n` } })
+      assert.equal(other.status, 1, other.out)
+      assert.match(other.out, /In a line that held it before: edit the line where it is, which passes\./)
+      quiet(other)
+    })
+    it(`passes a clean merge (${target})`, () => assert.equal(run({ mergeMessage: 'merge' }).status, 0))
   }
 
-  it('refuses a file that holds it, passes the same file with the entry gone, and says when the rule did not run', () => {
-    const after = { 'docs/note.md': `first\nwrite to ${HIDDEN}\n` }
-    const r = guard({ after, env })
-    assert.equal(r.status, 1, r.out)
-    assert.match(r.out, /docs\/note\.md:2: .*\[private-address\]/)
-    quiet(r)
-    for (const PRIVATE_ADDRESSES of ['', '# a comment\n', addressEntry('other' + '@' + 'example.com')]) {
-      const x = guard({ after, env: { PRIVATE_ADDRESSES } })
-      assert.equal(x.status, 0, x.out)
-      assert.equal(/note: PRIVATE_ADDRESSES is unset or empty/.test(x.out), !PRIVATE_ADDRESSES.includes(':'), x.out)
-      // In CI too it is a plain log line: the secret is optional, and an annotation on every run is noise (row 1.633).
-      const ci = guard({ after, env: { PRIVATE_ADDRESSES, GITHUB_ACTIONS: 'true' } })
-      assert.equal(ci.status, 0, ci.out)
-      assert.equal(/^privacy-guard: note: PRIVATE_ADDRESSES is unset or empty/m.test(ci.out), !PRIVATE_ADDRESSES.includes(':'), ci.out)
-      assert.doesNotMatch(ci.out, /::(notice|warning|error)[^\n]*PRIVATE_ADDRESSES/)
+  it('an approval line passes in the allowlist, and clears the address nowhere else', () => {
+    const list = '.github/privacy-guard-allow.txt'
+    assert.equal(guard({ allow: false, after: { [list]: `email ${ADDR}\n` } }).status, 0)
+    for (const after of [{ [list]: `email ${ADDR}\n`, 'a.md': ADDR }, { [list]: `# ${ADDR}\n` }, { 'x.txt': `email ${ADDR}\n` }]) assert.equal(guard({ allow: false, after }).status, 1)
+    const before = { [list]: `email ${ADDR.replace('quiet', 'loud')}\n` }
+    assert.equal(guard({ allow: false, before, after: { [list]: `# was ${ADDR.replace('quiet', 'loud')}\n` } }).status, 0, 'an approved address stays approved')
+  })
+
+  it('a private repository has no allowlist of its own: an approval line there is an address like any other', () => {
+    assert.equal(guard({ allow: false, after: { '.github/privacy-guard-allow.txt': `email ${ADDR}\n` }, args: TARGETS.private }).status, 1)
+  })
+
+  it('reads the commits whatever log.showSignature says', () => {
+    // With it on, git prints the signature check ahead of the format, so a signed commit's id line is not its id.
+    for (const args of Object.values(TARGETS)) {
+      const r = guard({ message: `work\n\n${ADDR}`, args, signed: true, env: { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'log.showSignature', GIT_CONFIG_VALUE_0: 'true' } })
+      assert.equal(r.status, 1, r.out)
+      assert.match(r.out, /^commit [0-9a-f]{7}: message line 3: /m)
     }
   })
 
-  const list = parseAddressList(ENTRY)
-  const HELD = {
-    'upper case': HIDDEN.toUpperCase(), mailto: `<a href="mailto:${HIDDEN}?subject=x">`, 'a trailer': `Co-Authored-By: Q <${HIDDEN}>`,
-    JSON: `{"to":"${HIDDEN}"}`, 'a JSON newline': `"hi\\n${HIDDEN}\\nbye"`, 'a JSON escape': `\\u003c${HIDDEN}\\u003e`,
-    'a URL escape': `?to=${LOCAL}%40${DOMAIN}&x`, 'an HTML escape': `${LOCAL}&#64;${DOMAIN}`, 'a plus tag': `${LOCAL}+news@${DOMAIN}`,
-    'markdown emphasis': `_${HIDDEN}_`, 'the end of a sentence': `Ask ${HIDDEN}.`, 'a file name': `mail/${HIDDEN}.json`, 'a run of at signs': `x@y@${HIDDEN}`,
-    'a key file name': `${HIDDEN}.asc`, 'an archive name': `${HIDDEN}.tar.gz`, 'a double URL escape': `%250A${LOCAL}%2540${DOMAIN}`, 'a Markdown escape': `${LOCAL}\\@${DOMAIN}`, 'quoted-printable': `=3D${HIDDEN}`, 'a code point escape': `${LOCAL}\\u{40}${DOMAIN}`,
-  }
-  for (const [name, text] of Object.entries(HELD)) it(`finds it in ${name}`, () => assert.deepEqual(listedAddresses(text, list), [HIDDEN]))
+  it('a private repository with its own fleet.json of another shape is read', () => {
+    const r = guard({ before: { 'fleet.json': '{"ships":[]}\n' }, after: { 'a.md': 'x\n' }, args: TARGETS.private })
+    assert.equal(r.status, 0, r.out)
+  })
 
-  const NEAR = {
-    'another domain': `${LOCAL}@example.org`, 'a longer domain': `${HIDDEN}.au`, 'a subdomain': `${LOCAL}@mail.${DOMAIN}`, 'one character more': `x${HIDDEN}`,
-    'one character fewer': HIDDEN.slice(1), 'one character changed': HIDDEN.replace('q', 'g'), 'a longer local part': `very.${HIDDEN}`, 'the two halves apart': `${LOCAL} at ${DOMAIN}`,
-  }
-  for (const [name, text] of Object.entries(NEAR)) it(`passes ${name}`, () => assert.deepEqual(listedAddresses(text, list), []))
+  it('the domain that signs commits is not approved in a public file', () => {
+    assert.equal(guard({ after: { 'a.md': `${SIGNS}\n` } }).status, 1)
+  })
 
-  it('counts a line of the list as the address, and reads a long unbroken run at once', () => {
-    assert.equal(listedAddresses(`x ${ENTRY.toUpperCase()}`, list).length, 1)
+  it('a private target reads addresses only, and not a lockfile, a vendored folder or a binary file; a public one reads them', () => {
+    const files = { 'package-lock.json': ADDR, 'app/vendor/x.js': ADDR, 'song.mp3': Buffer.from(`\0\0${ADDR}\n`) }
+    for (const [path, body] of Object.entries(files)) {
+      assert.equal(guard({ after: { [path]: body }, args: TARGETS.private }).status, 0, path)
+      assert.equal(guard({ after: { [path]: body } }).status, 1, path)
+    }
+    assert.equal(guard({ after: { 'my-package-lock.json.md': ADDR, 'vendors.md': 'x' }, args: TARGETS.private }).status, 1)
+    assert.equal(guard({ after: { 'docs/desk/a.md': PLANT['private-ip'] }, args: TARGETS.private }).status, 0)
+  })
+
+  const allow = parseAllowlist('')
+  const FOUND = {
+    'upper case': ADDR.toUpperCase(), mailto: `<a href="mailto:${ADDR}?subject=x">`, JSON: `{"to":"${ADDR}"}`, 'a JSON newline': `"hi\\n${ADDR}\\nbye"`,
+    'a JSON escape': `${LOCAL}\\u0040${DOMAIN}`, 'a URL escape': `?to=${LOCAL}%40${DOMAIN}&x`, 'a double URL escape': `${LOCAL}%2540${DOMAIN}`,
+    'an HTML escape': `${LOCAL}&#64;${DOMAIN}`, 'the end of a sentence': `Ask ${ADDR}.`, 'a file name': `mail/${ADDR}.json`, 'an archive name': `${ADDR}.tar.gz`, 'a Markdown escape': `${LOCAL}\\@${DOMAIN}`, 'a URL query with no path': `https://x.dev?to=${ADDR}`,
+  }
+  for (const [name, text] of Object.entries(FOUND)) {
+    it(`finds it in ${name}`, () => {
+      for (const privateTarget of [true, false]) assert.deepEqual(unapprovedEmails(text, { allow, privateTarget }).map((v) => v.toLowerCase()), [ADDR])
+    })
+  }
+  it('on a private target passes a login in a URL, a machine on the local network and a fediverse handle', () => {
+    for (const text of [`postgres://app:pw@db.${DOMAIN}/x`, `ssh me${'@'}box.lan`, `@me@social.${DOMAIN}`, `scp a me@box.${DOMAIN}:/srv/`, `git@git.${DOMAIN}:a/b.git`, `Q${'@'}R.transpose()`]) {
+      assert.deepEqual(unapprovedEmails(text, { allow, privateTarget: true }), [], text)
+      assert.equal(unapprovedEmails(text, { allow }).length, 1, text)
+    }
+    assert.equal(unapprovedEmails(`https://x.dev/ ${ADDR}`, { allow, privateTarget: true }).length, 1, 'a URL earlier on the line hid an address')
+  })
+  it('reads a long unbroken run at once', () => {
     const t = Date.now()
-    assert.deepEqual(listedAddresses(`${'a'.repeat(3_000_000)} ${HIDDEN}`, list), [HIDDEN])
+    assert.equal(unapprovedEmails(`${'a'.repeat(3_000_000)} ${ADDR}`, { allow }).length, 1)
     assert.ok(Date.now() - t < 5000)
   })
 
-  it('finds an address one decoder would damage while another reveals it', () => {
-    const digits = '42.person' + '@' + DOMAIN
-    assert.deepEqual(listedAddresses(`?to=${digits.replace('@', '%40')} C:\\mail\\n${digits.replace('@', '%40')}`, parseAddressList(addressEntry(digits))), [digits])
-    const newer = parseAddressList(addressEntry('nina' + '@' + DOMAIN))
-    assert.equal(listedAddresses(`C:\\mail\\nina%40${DOMAIN}`, newer).length, 1)
-  })
-
-  it('refuses it in a path, a message, an author line and a commit the tip undid, and prints no hash of it', () => {
-    const author = { GIT_AUTHOR_NAME: 'q', GIT_AUTHOR_EMAIL: HIDDEN }
-    const cases = {
-      path: [{ after: { [HIDDEN]: 'x\n' } }, /a path that holds a listed address:1/],
-      message: [{ message: `work\n\nCo-Authored-By: Q <${HIDDEN}>` }, /commit [0-9a-f]{7}: message line 3/],
-      undone: [{ after: { 'a.md': HIDDEN }, steps: [{ remove: ['a.md'] }] }, /commit [0-9a-f]{7}: a\.md:1/],
-    }
-    for (const [name, [world, want]] of Object.entries(cases)) {
-      const r = guard({ ...world, env })
-      assert.equal(r.status, 1, `${name}: ${r.out}`)
-      assert.match(r.out, want, name)
-      quiet(r)
-    }
-    Object.assign(process.env, author)
-    try {
-      const r = guard({ after: { 'a.md': 'x\n' }, env })
-      assert.equal(r.status, 1, r.out)
-      assert.match(r.out, /author or committer line: .*\[private-address\]/)
-      quiet(r)
-    } finally {
-      for (const k of Object.keys(author)) delete process.env[k]
-    }
-  })
-
-  it('a `path <glob> *` line does not clear it, and a line it cannot read is exit 2 without the line', () => {
-    const before = { '.github/privacy-guard-allow.txt': 'path docs/** *\n' }
-    assert.equal(guard({ before, allow: false, after: { 'docs/a.md': HIDDEN }, env }).status, 1)
-    const r = guard({ after: { 'a.md': 'x\n' }, env: { PRIVATE_ADDRESSES: `${ENTRY}\n${HIDDEN}` } })
-    assert.equal(r.status, 2, r.out)
-    assert.match(r.out, /has a line 2 that is not/)
-    quiet(r)
-  })
+  // The next commit undoes what the merge wrote, so only the read of the merge itself can find it.
+  for (const [name, sides] of [['a merge', ['a']], ['an octopus merge, which git gives no remerge diff for', ['a', 'b']]]) {
+    it(`reads what ${name} wrote itself`, () => {
+      const dir = mkdtempSync(join(tmpdir(), 'privacy-guard-'))
+      try {
+        sh(dir, 'init', '-q', '-b', 'main')
+        sh(dir, 'commit', '-q', '--allow-empty', '-m', 'base')
+        for (const b of [...sides, 'c']) {
+          sh(dir, 'checkout', '-q', '-b', b, 'main')
+          writeFileSync(join(dir, `${b}.md`), `${b}\n`)
+          sh(dir, 'add', '-A')
+          sh(dir, 'commit', '-q', '-m', b)
+        }
+        sh(dir, 'merge', '-q', '--no-ff', '--no-commit', ...sides)
+        writeFileSync(join(dir, 'c.md'), `${ADDR}\n`)
+        sh(dir, 'add', '-A')
+        sh(dir, 'commit', '-q', '-m', 'merge')
+        const merge = sh(dir, 'rev-parse', 'HEAD').trim()
+        assert.equal(sh(dir, 'log', '-1', '--format=%P').trim().split(' ').length, sides.length + 1)
+        writeFileSync(join(dir, 'c.md'), 'c\n')
+        sh(dir, 'commit', '-q', '-a', '-m', 'undo')
+        assert.equal(readCommits(dir, 'c', 'main').get(merge) === null, sides.length > 1)
+        for (const args of Object.values(TARGETS)) {
+          const r = spawnSync('node', [GUARD, '--base', 'main', '--head', 'c', '--dir', dir, ...args], { encoding: 'utf8', env: { ...process.env, PRIVATE_REPOS: 'secret-repo', GITHUB_ACTIONS: '' } })
+          assert.equal(r.status, 1, r.stdout + r.stderr)
+          assert.match(r.stdout, new RegExp(`^commit ${merge.slice(0, 7)}: c\\.md:1`, 'm'))
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  }
 })

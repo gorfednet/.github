@@ -8,5 +8,5 @@
 ship-bot/mutation/node_modules/
 .stryker-tmp/
 
-# The pre-push guard's private address list (row 1.502): it lives beside the installed hook, never here.
-private-addresses.txt*
+# The approved addresses for private repositories (row 1.754): they live in the private ops repository and beside the installed hook, never here.
+approved-addresses.*

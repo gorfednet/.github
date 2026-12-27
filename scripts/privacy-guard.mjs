@@ -9,7 +9,7 @@
  * Plan row 1.30 (a).
  *
  * It reads only what the range adds, so a change never goes red on content that is
- * already public (verification-floor rule 5). Twice: the net diff against the merge base
+ * already public (verification-floor rule 5). Twice, for a public target (a private one has no net diff read): the net diff against the merge base
  * (what a merge would land) and each commit's own diff (what a push publishes, so a value
  * one commit adds and the next removes still counts). A merge commit contributes only what
  * it wrote itself: the lines, added paths and new files in its diff against EVERY parent.
@@ -37,20 +37,16 @@
  *                  too): Actions masks each line of a multi-line secret on its own, a
  *                  comma-separated one only whole. Never from a committed file or a plain variable.
  *                  Unset or empty fails closed (verification-floor rule 2).
- *   email          an address that is not a noreply, a bot identity already on main or an
- *                  allowlisted domain (not checked in commit messages)
- *   private-address  a mail address on the private list (plan row 1.502), in any added line, path, commit
- *                  message or author and committer line. The list is salted hashes, never addresses, from the
- *                  PRIVATE_ADDRESSES environment variable: the pre-push hook passes its local file, CI the
- *                  Actions secret (unset by decision, row 1.633). No committed file names or hashes one. Unset
- *                  or empty is one plain log line, never an annotation or a failure; a line that can't be read
- *                  is exit 2. No allowlist line covers it but a `path` line that names the rule. A path that holds one is
- *                  shown as "a path that holds a listed address", with no hash.
+ *   email          a mail address nobody approved (plan row 1.754), in an added line, a path, a commit message
+ *                  or an author or committer line. Approved: a noreply, a reserved example domain, a known bot,
+ *                  an `email` line on the allowlist, and in a message or an author line the domain that signs
+ *                  the commits (COMMIT_DOMAINS). Read with URL, JSON and HTML escapes decoded. A finding prints
+ *                  the line that approves an address with a blank for it, never the address.
  *   owner-quote    an owner marker with a date, a colon or comma, and then an opening quote
  *   new-file       a new file under docs/desk/, docs/handoff/ or briefs/ (not docs/plans/:
  *                  main holds public design notes there)
  *
- * Files git treats as binary are read as text (`--text`), so a `.gitattributes` line in
+ * For a public target, files git treats as binary are read as text (`--text`), so a `.gitattributes` line in
  * the change cannot switch the guard off. No file is skipped by name or type: a text file
  * called logo.png is read like any other, and real image bytes hold nothing the rules match.
  * The parsed added-line count is checked against `git diff --numstat`, and a
@@ -80,6 +76,10 @@
  *   PRIVATE_REPOS=name-one,name-two node scripts/privacy-guard.mjs --base <ref> --head <ref>
  *     [--dir <repo>]      the git repository to read (default: current directory)
  *     [--allow <file>]    read the allowlist from this file instead of the base revision
+ *     [--target private]  a push to a private repository: only the `email` rule runs, and PRIVATE_REPOS isn't needed.
+ *                         Files git calls binary, lockfiles and vendored folders are not read, nor is a login in a
+ *                         URL (`scheme://user@host`) or at a local host name. A head that shares no history with the
+ *                         base (a first push) is read whole.
  * Both revisions are resolved first (`rev-parse --verify --end-of-options`), so a value that
  * starts with "--" is a name that fails, never an option. The commits read are the head's
  * that the base does not hold (`head --not base`); the net diff is against the merge base.
@@ -89,7 +89,7 @@
  * proof that nothing is outgoing may treat 3 as a pass; the guard never does.
  */
 import { execFileSync } from 'node:child_process'
-import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -100,8 +100,7 @@ export const RULES = {
   'tailnet-name': 'tailnet host name',
   'internal-host': 'internal host name',
   'private-repo': 'private repository name (from PRIVATE_REPOS)',
-  email: 'email address that is not a noreply, bot or allowlisted address',
-  'private-address': 'mail address on the private list',
+  email: 'mail address nobody approved',
   'owner-quote': 'owner quote marker (owner, a date, a colon, then a quote)',
   'new-file': 'new file in a directory that belongs in the private ops repository',
 }
@@ -164,12 +163,18 @@ const OWNER_QUOTE = new RegExp(
 const FILE_EXTENSIONS = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'ico', 'css', 'js', 'mjs', 'cjs',
   'json', 'yml', 'yaml', 'html', 'txt', 'map', 'woff', 'woff2', 'ttf', 'otf', 'service',
+  'tmp', 'log', 'lock', 'csv', 'tsv', 'xml', 'pdf', 'toml', 'conf', 'timer', 'socket', 'mp3', 'mp4', 'webm', 'tar', 'gz', 'tgz',
+  'slice', 'mount', 'automount', 'swap', 'scope', 'path', 'target', 'plist', 'heic', 'tif', 'tiff',
 ])
 
 // Bot and tool identities already on main, plus the address every git remote uses. The
 // reserved example domains can never be private, so they live here, not in the allowlist.
-const BASE_EMAILS = ['git@github.com', 'git@gitlab.com', 'ship-bot@gorfed.net', 'janitor@gorfed.net']
+// The last two sign the commits of Dependabot and of the retired Cursor agent, which old branches still carry.
+const BASE_EMAILS = ['git@github.com', 'git@gitlab.com', 'ship-bot@gorfed.net', 'janitor@gorfed.net', 'support' + '@github.com', 'cursoragent' + '@cursor.com']
 const RESERVED_DOMAINS = ['example.com', 'example.org', 'example.net', 'example.test', 'example.invalid']
+// Every commit here is signed at this domain, so it is public in every history. Approved in a commit message and an
+// author, committer or tagger line, never in a file.
+const COMMIT_DOMAINS = ['gorfed.net']
 
 const REGEX_META = /[.*+?^${}()|[\]\\]/g
 const escapeRegex = (s) => s.replace(REGEX_META, '\\$&')
@@ -306,7 +311,7 @@ export function parseAllowlist(text) {
   return { emails, paths, repos, products, sites, commits }
 }
 
-function emailAllowed(address, allow) {
+function emailAllowed(address, allow, commitText) {
   const addr = address.toLowerCase()
   const at = addr.lastIndexOf('@')
   const local = addr.slice(0, at)
@@ -314,8 +319,10 @@ function emailAllowed(address, allow) {
   if (local === 'noreply' || local === 'no-reply') return true
   if (domain === 'noreply.github.com' || domain.endsWith('.noreply.github.com')) return true
   if (BASE_EMAILS.includes(addr)) return true
-  const covers = (e) => (e.includes('@') ? e === addr : domain === e || domain.endsWith(`.${e}`))
-  return RESERVED_DOMAINS.some(covers) || allow.emails.some(covers)
+  // An approved address is still itself in Markdown emphasis (`_a@b.c_`) and with a `+tag`.
+  const bare = `${local.replace(/^[._%+-]+/, '').replace(/\+.*$/, '')}@${domain}`
+  const covers = (e) => (e.includes('@') ? e === addr || e === bare : domain === e || domain.endsWith(`.${e}`))
+  return RESERVED_DOMAINS.some(covers) || (commitText && COMMIT_DOMAINS.some(covers)) || allow.emails.some(covers)
 }
 
 /**
@@ -413,6 +420,9 @@ export const isSiteLine = (text) => {
   return m && siteValue(m[1]) ? m[1].toLowerCase() : null
 }
 
+/** An allowlist line that approves one address, whole: it publishes that address on purpose, and clears it nowhere else. */
+export const isEmailLine = (text) => /^email[ \t]+[^\s@]+@[^\s@]+[ \t]*$/.test(text.replace(/\r$/, ''))
+
 const all = (re, text) => [...text.matchAll(re)].map((m) => m[0])
 
 // Minified SVG: the numbers in path data and point lists are not addresses. Dropped only in
@@ -428,77 +438,64 @@ export const svgContext = (path, text) => /\.svg$/i.test(path) || /<(?:path|poly
 // then a dotted version). A real domain with a numeric first label (163.com) is still an address.
 const versionLikeDomain = (address) => /^\d+\.\d/.test(address.slice(address.lastIndexOf('@') + 1))
 
-// The private address list (plan row 1.502): one `<salt>:<HMAC-SHA256 of the lowercased address, keyed by the salt>` a line.
-const hashWith = (salt, address) => createHmac('sha256', salt).update(address.toLowerCase()).digest('hex')
-export const addressEntry = (address, salt = randomBytes(16).toString('hex')) => `${salt}:${hashWith(salt, address)}`
-
-/** The list as [{ salt, hash }]. A line it can't read is an error that names the line number and never the line. */
-export function parseAddressList(raw) {
-  const list = []
-  String(raw ?? '').split('\n').forEach((line, i) => {
-    const t = line.trim().toLowerCase()
-    if (!t || t.startsWith('#')) return
-    const m = /^([0-9a-f]{32}):([0-9a-f]{64})$/.exec(t)
-    if (!m) throw new Error(`the private address list has a line ${i + 1} that is not <32 hex salt>:<64 hex hash>`)
-    list.push({ salt: m[1], hash: m[2] })
-  })
-  return list
-}
-
-const AT_SIGN = /@|[%=](?:25)*40|\\u0040|\\u\{0*40\}|\\x40|&#0*64;|&#x0*40;|&commat;/i
-const LOCAL_BEFORE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+$/
-const DOMAIN_AFTER = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/
-// What follows a domain in a file name (`.json`, `.tar.gz`). Two letters are a country unless listed: a `.com` address with `.au` after it is another one.
-const FILE_TAIL = /\.(?:[a-z]{3,}|gz|xz|bz|rb|go|md|js|ts|py|sh|db|mp)$/
+// An at sign written as an escape, and the escapes read as what they stand for (URL, JSON and JavaScript, HTML).
+const AT_SIGN = /@|%(?:25)*40|\\u0040|\\u\{0*40\}|\\x40|&#0*64;|&#x0*40;|&commat;/i
 const char = (code) => (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ')
-/** URL, JSON, JavaScript, HTML, Markdown and quoted-printable escapes read as the characters they stand for. */
-const decodeUrl = (text) => text.replace(/%(0[9ad]|[2-7][0-9a-f])/gi, (_, h) => char(parseInt(h, 16)))
-const decodePrintable = (text) => text.replace(/=([2-7][0-9A-F])/g, (_, h) => char(parseInt(h, 16)))
 const decodeEscapes = (text) =>
-  decodeUrl(text)
+  text
+    .replace(/%(0[9ad]|[2-7][0-9a-f])/gi, (_, h) => char(parseInt(h, 16)))
     .replace(/\\(?:u\{?([0-9a-f]{4}|[0-9a-f]+(?=\}))\}?|x([0-9a-f]{2}))/gi, (_, u, x) => char(parseInt(u ?? x, 16)))
     .replace(/\\@/g, '@')
     .replace(/\\[nrtbfv0]/g, ' ')
     .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (_, h, d) => char(h ? parseInt(h, 16) : Number(d)))
     .replace(/&commat;/gi, '@')
 
-/**
- * The listed addresses a text holds, lowercased. Read raw and with escapes decoded (twice). The address is matched
- * whole, so a longer local part or another domain is another address. Leading punctuation (`_a@b.c_`), a `+tag` and a
- * file extension after the domain (`a@b.c.json`) are set aside. A line of the list itself counts as what it hides.
- */
-export function listedAddresses(text, list) {
-  if (!list?.length) return []
-  const found = new Set(list.filter((e) => text.toLowerCase().includes(e.hash)).map(() => 'a line of the list'))
-  if (!AT_SIGN.test(text)) return [...found]
-  const tried = new Set()
-  const once = decodeEscapes(text)
-  // Each on its own too: one decoder can eat a character of an address another one reveals (`=42.a%40b.c`).
-  for (const t of new Set([text, decodeUrl(text), once, decodeEscapes(once), decodePrintable(text), decodeEscapes(decodePrintable(text))])) {
-    // Bounded slices around each at sign, so a long unbroken run costs nothing extra.
-    for (let i = t.indexOf('@'); i !== -1; i = t.indexOf('@', i + 1)) {
-      const local = LOCAL_BEFORE.exec(t.slice(Math.max(0, i - 256), i))?.[0].toLowerCase()
-      let domain = local && DOMAIN_AFTER.exec(t.slice(i + 1, i + 321))?.[0].toLowerCase()
-      const bare = local?.replace(/^[._%+-]+/, '')
-      for (; domain?.includes('.'); domain = FILE_TAIL.test(domain) ? domain.replace(FILE_TAIL, '') : null) {
-        for (const l of [local, bare, local.replace(/\+.*$/, ''), bare.replace(/\+.*$/, '')]) {
-          const address = `${l}@${domain}`
-          if (tried.has(address)) continue
-          tried.add(address)
-          if (list.some((e) => hashWith(e.salt, address) === e.hash)) found.add(address)
-        }
-      }
+// A domain that takes a file extension after it (`t@example.com.json`) is an address again once the extension is off.
+const MAIL_TLDS = new Set(['com', 'net', 'org', 'ca', 'edu', 'gov', 'uk', 'me', 'io', 'fm', 'co', 'de', 'au', 'fr', 'eu', 'us', 'nz', 'jp', 'nl', 'ch', 'se', 'info', 'biz'])
+// Names no public mail server has: a login at one is a machine on a local network, or the name of this one.
+const LOCAL_TLDS = new Set(['lan', 'local', 'internal', 'home', 'arpa', 'localdomain', 'localhost', 'test', 'example', 'invalid'])
+const URL_LOGIN = /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@"'<>]*$/i
+// What follows a copy target (`user@example.com:/path`), a git remote (`git@example.com:owner/name`) or a matrix product in Python.
+const NOT_MAIL_AFTER = /^(?::[/~]|\()/
+
+/** Could this path show an address? Wider than the rule, which passes some endings: a doubtful path is masked, never printed. `icon@2x.min.js` is not one. */
+const showsAddress = (path) =>
+  [...(/[%\\&]/.test(path) ? decodeEscapes(decodeEscapes(path)) : path).matchAll(EMAIL)].some(([v]) => {
+    let domain = v.slice(v.lastIndexOf('@') + 1)
+    while (FILE_EXTENSIONS.has(domain.slice(domain.lastIndexOf('.') + 1).toLowerCase()) && domain.includes('.')) domain = domain.slice(0, domain.lastIndexOf('.'))
+    return domain.includes('.') && !/^v?\d/.test(domain)
+  })
+
+/** The addresses in a text that nobody approved. A private target also passes what can't be a mailbox (LOCAL_TLDS, URL_LOGIN, `v1.2`, a fediverse handle `@user@host`). */
+export function unapprovedEmails(raw, { allow, commitText = false, privateTarget = false }) {
+  if (!AT_SIGN.test(raw)) return []
+  const text = /[%\\&]/.test(raw) ? decodeEscapes(decodeEscapes(raw)) : raw
+  const out = []
+  for (const m of text.matchAll(EMAIL)) {
+    let value = m[0]
+    const tldOf = () => value.slice(value.lastIndexOf('.') + 1).toLowerCase()
+    if (FILE_EXTENSIONS.has(tldOf())) {
+      while (FILE_EXTENSIONS.has(tldOf()) && value.lastIndexOf('.') > value.lastIndexOf('@')) value = value.slice(0, value.lastIndexOf('.'))
+      if (value.lastIndexOf('.') < value.lastIndexOf('@') || !MAIL_TLDS.has(tldOf())) continue
     }
+    if (versionLikeDomain(value) || emailAllowed(value, allow, commitText)) continue
+    if (privateTarget) {
+      if (text[m.index - 1] === '@' || LOCAL_TLDS.has(tldOf()) || /@v\d+\.\d/i.test(value)) continue
+      const after = text.slice(m.index + m[0].length, m.index + m[0].length + 2)
+      if (NOT_MAIL_AFTER.test(after) || (/^git@/i.test(value) && after.startsWith(':'))) continue
+      if (URL_LOGIN.test(text.slice(Math.max(0, m.index - 256), m.index + m[0].indexOf('@')))) continue
+    }
+    out.push(value)
   }
-  return [...found]
+  return out
 }
 
 /**
- * What a piece of text breaks: [{ rule, value }]. `rules` limits which rules run (a path
- * or a commit message is not checked for emails). `bare` is how a bare private repository
+ * What a piece of text breaks: [{ rule, value }]. `rules` limits which rules run (a private
+ * target is read for addresses only). `bare` is how a bare private repository
  * name is read in this text: 'word', 'path', or null for not at all. `svg` drops drawing data.
  */
-export function scanText(raw, { privateRepo, bareNames, saidNames, allow, addresses }, rules = Object.keys(RULES), bare = null, svg = false, fileText = false) {
+export function scanText(raw, { privateRepo, bareNames, saidNames, allow, commitText, privateTarget }, rules = Object.keys(RULES), bare = null, svg = false, fileText = false) {
   const text = raw.replace(/\0/g, '') // a UTF-16 file read as bytes has a NUL between letters
   const on = (r) => rules.includes(r)
   const hits = []
@@ -549,17 +546,8 @@ export function scanText(raw, { privateRepo, bareNames, saidNames, allow, addres
       for (const _ of text.matchAll(new RegExp(`(?:^|/)${name}(?:\\.[A-Za-z0-9]+)?(?=/|$)`, 'gi'))) add('private-repo', [`${site} (as a repository)`])
     }
   }
-  if (on('private-address')) add('private-address', listedAddresses(text, addresses))
   if (on('owner-quote')) add('owner-quote', all(OWNER_QUOTE, text))
-  if (on('email')) {
-    add(
-      'email',
-      all(EMAIL, text).filter((m) => {
-        const tld = m.slice(m.lastIndexOf('.') + 1).toLowerCase()
-        return !FILE_EXTENSIONS.has(tld) && !versionLikeDomain(m) && !emailAllowed(m, allow)
-      }),
-    )
-  }
+  if (on('email')) add('email', unapprovedEmails(text, { allow, commitText, privateTarget }))
   return hits
 }
 
@@ -567,7 +555,7 @@ export function scanText(raw, { privateRepo, bareNames, saidNames, allow, addres
 export const scanLine = (line, ctx) => [...new Set(scanText(line, ctx).map((h) => h.rule))]
 
 export const pathExempt = (path, rule, allow) =>
-  allow.paths.some((p) => p.re.test(path) && (p.rules === '*' ? rule !== 'private-address' : p.rules.has(rule)))
+  allow.paths.some((p) => p.re.test(path) && (p.rules === '*' || p.rules.has(rule)))
 
 const inForbiddenDir = (path) => {
   const lower = path.toLowerCase()
@@ -724,7 +712,7 @@ export function checkCounts(numstat, added, files = []) {
 
 function git(dir, args) {
   try {
-    return execFileSync('git', ['-C', dir, '-c', 'core.quotepath=false', ...args], {
+    return execFileSync('git', ['-C', dir, '-c', 'core.quotepath=false', '-c', 'log.showSignature=false', '-c', 'log.showRoot=true', ...args], {
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -734,47 +722,59 @@ function git(dir, args) {
     // can hold a value: say which subcommand failed and nothing else.
     const e = new Error(`git ${args[0]} failed${error.status ? ` (exit ${error.status})` : ''}`)
     e.status = error.status
+    e.code = error.code
     throw e
   }
 }
 
 function parseArgs(argv) {
-  const out = { dir: '.', base: null, head: null, allow: null, fleet: null }
+  const out = { dir: '.', base: null, head: null, allow: null, fleet: null, target: 'public' }
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]
     const value = argv[i + 1]
-    if (!['--base', '--head', '--dir', '--allow', '--fleet'].includes(key) || value === undefined) {
+    if (!['--base', '--head', '--dir', '--allow', '--fleet', '--target'].includes(key) || value === undefined) {
       throw new Error(`unknown or incomplete argument: ${key}`)
     }
     out[key.slice(2)] = value
   }
   if (!out.base || !out.head) throw new Error('--base and --head are required')
+  if (!['public', 'private'].includes(out.target)) throw new Error('--target is public or private')
   return out
 }
 
 const escapeProperty = (s) =>
   String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A').replace(/:/g, '%3A').replace(/,/g, '%2C')
 
-const PATH_RULES = ['private-ip', 'session-id', 'tailnet-name', 'internal-host', 'private-repo', 'private-address']
+const PATH_RULES = ['private-ip', 'session-id', 'tailnet-name', 'internal-host', 'private-repo', 'email']
 const COMMIT_RULES = [...PATH_RULES, 'owner-quote']
 const ADDED = ['A', 'R', 'C']
+// Which rules read a path, a commit message and an added line, per target.
+const SCOPE = {
+  public: { path: PATH_RULES, commit: COMMIT_RULES, line: Object.keys(RULES) },
+  private: { path: ['email'], commit: ['email'], line: ['email'] },
+}
+// Other people's text, written by a tool: package authors, not addresses anyone here chose to add.
+const TOOL_WRITTEN = /(?:^|\/)(?:node_modules|vendor|vendored|third_party)\/|(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|composer\.lock|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|Podfile\.lock|Package\.resolved|go\.sum)$/
 
 // The well-known empty tree: a root commit that a merge brings in diffs against it.
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
-const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '--no-textconv', '--text', '-M']
+const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '--no-textconv', '-M']
 
 /** One diff between two revisions, read in two git runs and checked against git's own count. */
-function readDiff(dir, from, to) {
+function readDiff(dir, from, to, privateTarget) {
+  // A public repository's files are read as text whatever git calls them; a private one's binary files (audio, images) are not read.
+  const flags = privateTarget ? DIFF_FLAGS : [...DIFF_FLAGS, '--text']
   const pair = [from, to, '--']
   // One git run gives both the count and the lines, so they are aligned the same way
   // (row 1.438: a separate default-context numstat read 65 where --unified=0 read 64).
-  const { numstat, diff } = splitNumstatPatch(git(dir, ['diff', ...DIFF_FLAGS, '--unified=0', '--numstat', '-z', ...pair]))
-  const nameStatus = git(dir, ['diff', ...DIFF_FLAGS, '--name-status', '-z', ...pair])
+  const { numstat, diff } = splitNumstatPatch(git(dir, ['diff', ...flags, '--unified=0', '--numstat', '-z', ...pair]))
+  const nameStatus = git(dir, ['diff', ...flags, '--name-status', '-z', ...pair])
   const added = parseAddedLines(diff)
   const files = parseNameStatus(nameStatus)
   // A file git will not diff line by line is read whole: every line counts as added, and
   // a value the file already held at the merge base is excused later like any other.
   for (const path of checkCounts(parseNumstat(numstat), added, files)) {
+    if (privateTarget) continue
     git(dir, ['show', `${to}:${path}`]).split('\n').forEach((text, i, all) => {
       if (i < all.length - 1 || text !== '') added.push({ path, line: i + 1, text: text.replace(/\r$/, '') })
     })
@@ -787,8 +787,8 @@ function readDiff(dir, from, to) {
  * or renamed paths and new files that came in from the other side are public already, so
  * they are in the diff against one parent and not the other. Each parent diff is counted.
  */
-function readMerge(dir, parents, sha) {
-  const diffs = parents.map((p) => readDiff(dir, p, sha))
+function readMerge(dir, parents, sha, privateTarget) {
+  const diffs = parents.map((p) => readDiff(dir, p, sha, privateTarget))
   const inEvery = (pick, key) => {
     let keep = null
     for (const d of diffs) {
@@ -805,6 +805,52 @@ function readMerge(dir, parents, sha) {
   }
 }
 
+/** What to do about an address, without the address: shown under every `email` finding. */
+export const EMAIL_HELP = (privateTarget) =>
+  'privacy-guard: a mail address goes out only when it is approved. The address is not repeated here: look at the place named above.\n' +
+  '  Not meant to be there: take it out of the commit that adds it (a later commit that removes it isn\'t enough), then push again. Test data and samples use an address at example.com. For an author or committer line, set user.email to the address that signs the other commits and make the commit again.\n' +
+  '  In a line that held it before: edit the line where it is, which passes. It is refused once it lands in another file, so leave it in its old file, or write the new line without it.\n' +
+  (privateTarget
+    ? '  Meant to be there: add this line to control/approved-addresses.txt in gorfednet/ops by a pull request, then run install-git-hooks.sh again:\n'
+    : `  Meant to be there, and public already: add this line to ${ALLOWLIST_PATH} by a pull request that merges first. That file is public for good, so never a private person's address, and none you aren't sure of:\n`) +
+  '    email <the address>'
+
+/**
+ * Every commit's own diff in two git runs, for a private target: [sha, { files, newFiles, added }]. A git run per
+ * commit took 48 s on a push of 107 commits, one run 0.1 s. A merge is read with --remerge-diff: what it holds beyond
+ * git's own merge of its parents. The lines read are checked against git's count, commit by commit.
+ */
+export function readCommits(dir, headSha, baseSha) {
+  const MARK = 'privacy-guard-commit ' // no diff line starts with it: content lines start with +, - or a space
+  const read = (...what) =>
+    git(dir, ['log', ...DIFF_FLAGS, '--remerge-diff', ...what, `--format=${MARK}%H`, headSha, '--not', baseSha, '--'])
+      .split(new RegExp(`(?:^|\\n)${MARK}`)).filter(Boolean) // no `m` flag: `^` would match after a bare carriage return too
+      .map((entry) => [entry.split('\n', 1)[0], entry.slice(entry.split('\n', 1)[0].length + 1)]) // an empty commit's entry is its id alone
+  const out = new Map(read('--name-status').map(([sha, body]) => {
+    const files = body.split('\n').filter(Boolean).map((row) => {
+      const [status, a, b] = row.split('\t')
+      if (/^diff: warning: Skipping remerge-diff for octopus merges/.test(row)) return null
+      if (!/^[A-Z]\d*$/.test(status) || a === undefined) throw new Error('cannot read the name-status output')
+      return b === undefined ? { status: status[0], path: unquote(a) } : { status: status[0], from: unquote(a), path: unquote(b) }
+    })
+    // A merge of 3 or more parents has no remerge diff: null, and the caller reads it against each parent.
+    return [sha, files.includes(null) ? null : { files, newFiles: [], added: [] }]
+  }))
+  const unseen = new Set([...out].filter(([, diff]) => diff !== null).map(([sha]) => sha))
+  for (const [sha, body] of read('--numstat', '-p', '--unified=0')) {
+    if (out.get(sha) === null) continue
+    unseen.delete(sha)
+    const at = body.search(/^diff --git /m)
+    const counts = (at === -1 ? body : body.slice(0, at)).split('\n').map((l) => /^(\d+)\t/.exec(l)).filter(Boolean)
+    const added = at === -1 ? [] : parseAddedLines(body.slice(at))
+    const want = counts.reduce((n, m) => n + Number(m[1]), 0)
+    if (added.length !== want) throw new Error(`read ${added.length} added line(s) of commit ${sha.slice(0, 7)} but git counts ${want}`)
+    out.get(sha).added = added
+  }
+  if (unseen.size > 0) throw new Error(`the patch log is missing ${unseen.size} commit(s) the file list has`)
+  return out
+}
+
 function shortHash(text) {
   return createHash('sha1').update(text).digest('hex').slice(0, 8)
 }
@@ -815,7 +861,7 @@ function shortHash(text) {
  * null for the net diff and the commit's short id for a single commit's own diff.
  */
 function scanDiff({ files, newFiles, added }, sha, ctx, base, origin) {
-  const { allow } = ctx
+  const { allow, scope, privateTarget } = ctx
   const findings = []
   const flag = (path, line, rule, value) => findings.push({ path, line, rule, value, sha })
   // A rename in this very diff is known before its lines are read: a value the file held
@@ -823,12 +869,12 @@ function scanDiff({ files, newFiles, added }, sha, ctx, base, origin) {
   for (const f of files) if (f.from) origin.set(f.path, origin.get(f.from) ?? f.from)
   for (const f of newFiles) {
     // A file the merge base already holds is restored, not new (delete, then put back).
-    if (inForbiddenDir(f.path) && !pathExempt(f.path, 'new-file', allow) && !base.exists(f.path)) flag(f.path, 1, 'new-file', '')
+    if (!privateTarget && inForbiddenDir(f.path) && !pathExempt(f.path, 'new-file', allow) && !base.exists(f.path)) flag(f.path, 1, 'new-file', '')
   }
   for (const f of files) {
-    if (!ADDED.includes(f.status)) continue
+    if (!ADDED.includes(f.status) || (privateTarget && TOOL_WRITTEN.test(f.path))) continue
     const held = base.pathValues(origin.get(f.path) ?? f.path)
-    for (const hit of scanText(f.path, ctx, PATH_RULES, 'path')) {
+    for (const hit of scanText(f.path, ctx, scope.path, 'path')) {
       if (pathExempt(f.path, hit.rule, allow)) continue
       if (held.has(`${hit.rule}\0${hit.value.toLowerCase()}`)) continue
       flag(f.path, 1, hit.rule, hit.value)
@@ -839,10 +885,12 @@ function scanDiff({ files, newFiles, added }, sha, ctx, base, origin) {
   for (const { path, line, text } of added) {
     linesRead += 1
     filesRead.add(path)
-    for (const hit of scanText(text, ctx, undefined, bareScope(path), svgContext(path, text), true)) {
+    if (privateTarget && TOOL_WRITTEN.test(path)) continue
+    for (const hit of scanText(text, ctx, scope.line, bareScope(path), svgContext(path, text), true)) {
       if (pathExempt(path, hit.rule, allow)) continue
       // The line that adds a site to the allowlist names it: it can't clear itself on main otherwise.
       if (path === ALLOWLIST_PATH && hit.rule === 'private-repo' && hit.value.toLowerCase() === isSiteLine(text)) continue
+      if (!privateTarget && path === ALLOWLIST_PATH && hit.rule === 'email' && isEmailLine(text)) continue
       if (base.heldValue(origin.get(path) ?? path, path, hit.rule, hit.value)) continue
       flag(path, line, hit.rule, hit.value)
     }
@@ -880,16 +928,19 @@ export function run(argv, env = process.env, out = console) {
     return 2
   }
 
+  const privateTarget = args.target === 'private'
+  const scope = SCOPE[args.target]
+
   // Fail closed first: without the list the private-repo rule cannot run, and a guard
   // that quietly skips a rule reads as a pass.
   let names
   try {
-    names = parsePrivateRepos(env.PRIVATE_REPOS)
+    names = privateTarget ? [] : parsePrivateRepos(env.PRIVATE_REPOS)
   } catch (error) {
     out.error(`privacy-guard: ${error.message}`)
     return 2
   }
-  if (names.length === 0) {
+  if (names.length === 0 && !privateTarget) {
     // The store this run reads leads. A Dependabot run reads Dependabot secrets and never
     // Actions secrets; an ordinary run reads Actions secrets. Both messages name both stores,
     // because a Dependabot pull request on this repository reads the Dependabot one.
@@ -907,23 +958,12 @@ export function run(argv, env = process.env, out = console) {
     return 2
   }
 
-  let addresses
-  try {
-    addresses = parseAddressList(env.PRIVATE_ADDRESSES)
-  } catch (error) {
-    out.error(`privacy-guard: ${error.message}, so nothing was checked.`)
-    return 2
-  }
-  if (addresses.length === 0) {
-    // A plain line, never an annotation: the secret is optional and unset by decision (row 1.633).
-    out.log(`privacy-guard: note: PRIVATE_ADDRESSES is unset or empty, so the private-address rule did not run here.`)
-  }
-
   const dir = resolve(args.dir)
   const range = `${args.base}...${args.head}`
   let baseSha
   let headSha
   let mergeBase
+  let bases // every published base: 2 of them after a merge of main into a pushed branch
   let net
   let commits
   let messages
@@ -933,7 +973,15 @@ export function run(argv, env = process.env, out = console) {
   try {
     baseSha = resolveRev(dir, args.base)
     headSha = resolveRev(dir, args.head)
-    mergeBase = git(dir, ['merge-base', baseSha, headSha]).trim()
+    try {
+      mergeBase = git(dir, ['merge-base', baseSha, headSha]).trim()
+      bases = git(dir, ['merge-base', '--all', baseSha, headSha]).split('\n').filter(Boolean)
+    } catch (error) {
+      // Exit 1 is "no shared history": a first push to a private repository, read whole against the empty base it is given.
+      if (!privateTarget || error.status !== 1) throw error
+      mergeBase = baseSha
+      bases = [baseSha]
+    }
     // Every commit the head publishes that the base does not hold, oldest first, with its
     // parents. History is disclosed whole, so a value one commit adds and a later one
     // removes counts. "Not in the base" rather than "after the merge base": with two
@@ -943,9 +991,12 @@ export function run(argv, env = process.env, out = console) {
       return { sha, short: sha.slice(0, 7), parents }
     })
     messages = git(dir, ['log', '-z', '--format=%H%n%B', headSha, '--not', baseSha, '--'])
-    // Who wrote and committed each one, published with it. Read for the private address list only.
-    identities = addresses.length > 0 ? git(dir, ['log', '-z', '--format=%H%n%an <%ae>%n%cn <%ce>', headSha, '--not', baseSha, '--']) : ''
-    if (commits.length > 0) net = readDiff(dir, mergeBase, headSha)
+    // Who wrote and committed each one, published with it. Read for addresses only.
+    identities = git(dir, ['log', '-z', '--format=%H%n%an <%ae>%n%cn <%ce>', headSha, '--not', baseSha, '--'])
+    // Not for a private target: with 2 published bases the net diff against one holds what the other already published.
+    // Each commit's own diff, a merge's included, is all a push adds.
+    if (privateTarget) net = { files: [], newFiles: [], added: [] }
+    else if (commits.length > 0) net = readDiff(dir, mergeBase, headSha)
     // The allowlist comes from the base revision, not the merge base: an exemption merged to
     // main after this branch forked counts on the next run, and the branch never supplies it.
     if (args.allow) allowText = readFileSync(resolve(args.allow), 'utf8')
@@ -959,7 +1010,8 @@ export function run(argv, env = process.env, out = console) {
     // The fleet's plan of record names the public sites. From the base like the allowlist (a branch
     // never supplies it), or the file the caller names (the hook's installed copy). No fleet.json
     // at the base (any repository but this one in CI) is no fleet sites; an unreadable --fleet file stops the run.
-    if (args.fleet) fleetText = readFileSync(resolve(args.fleet), 'utf8')
+    if (privateTarget) fleetText = '' // no name is read, so no site needs clearing
+    else if (args.fleet) fleetText = readFileSync(resolve(args.fleet), 'utf8')
     else {
       try {
         fleetText = git(dir, ['show', `${baseSha}:${FLEET_PATH}`])
@@ -1002,7 +1054,7 @@ export function run(argv, env = process.env, out = console) {
   // since dropped, counts toward the cap and clears nothing.
   const written = new Set((net?.added ?? []).filter((a) => a.path === ALLOWLIST_PATH).map((a) => isSiteLine(a.text)).filter(Boolean))
   const added = new Set()
-  if (commits.length > 0) {
+  if (!privateTarget) {
     let headList = ''
     try {
       headList = git(dir, ['show', `${headSha}:${ALLOWLIST_PATH}`])
@@ -1035,7 +1087,8 @@ export function run(argv, env = process.env, out = console) {
     bareNames: bareNamePatterns(unsaid),
     saidNames: bareNamePatterns(said).word,
     allow,
-    addresses,
+    privateTarget,
+    scope,
   }
 
   // What the merge base holds: whether a path exists there, the values the same rule finds
@@ -1044,22 +1097,23 @@ export function run(argv, env = process.env, out = console) {
   const existsCache = new Map()
   const pathCache = new Map()
   const textCache = new Map()
+  const blobAt = (rev, path) => {
+    try {
+      return git(dir, ['cat-file', '-t', `${rev}:${path}`]).trim() === 'blob'
+    } catch {
+      return false
+    }
+  }
   const base = {
     exists(path) {
       if (!existsCache.has(path)) {
-        let there = false
-        try {
-          there = git(dir, ['cat-file', '-t', `${mergeBase}:${path}`]).trim() === 'blob'
-        } catch {
-          // not at the merge base
-        }
-        existsCache.set(path, there)
+        existsCache.set(path, bases.some((rev) => blobAt(rev, path)))
       }
       return existsCache.get(path)
     },
     pathValues(path) {
       if (!pathCache.has(path)) {
-        const held = this.exists(path) ? scanText(path, ctx, PATH_RULES, 'path') : []
+        const held = this.exists(path) ? scanText(path, ctx, scope.path, 'path') : []
         pathCache.set(path, new Set(held.map((h) => `${h.rule}\0${h.value.toLowerCase()}`)))
       }
       return pathCache.get(path)
@@ -1068,14 +1122,17 @@ export function run(argv, env = process.env, out = console) {
       const mode = bareScope(path)
       const cacheKey = `${key}\0${mode}`
       if (!textCache.has(cacheKey)) {
-        let held = new Set()
-        try {
-          let text = git(dir, ['show', `${mergeBase}:${key}`])
-          // A `site` line the allowlist's own diff cleared holds nothing: it may not excuse a later line.
-          if (key === ALLOWLIST_PATH) text = text.split('\n').filter((l) => !isSiteLine(l)).join('\n')
-          held = new Set(scanText(text, ctx, undefined, mode).map((h) => `${h.rule}\0${h.value.toLowerCase()}`))
-        } catch {
-          // a new file held nothing
+        const held = new Set()
+        for (const rev of bases) {
+          let text
+          try {
+            text = git(dir, ['show', `${rev}:${key}`])
+          } catch {
+            continue // a file this base doesn't have held nothing there
+          }
+          // A `site` line the allowlist's own diff cleared holds nothing: it may not excuse a later line. Nor does an approved address.
+          if (key === ALLOWLIST_PATH) text = text.split('\n').filter((l) => !isSiteLine(l) && !isEmailLine(l)).join('\n')
+          for (const h of scanText(text, ctx, scope.line, mode)) held.add(`${h.rule}\0${h.value.toLowerCase()}`)
         }
         textCache.set(cacheKey, held)
       }
@@ -1096,6 +1153,7 @@ export function run(argv, env = process.env, out = console) {
 
   let linesRead = 0
   let filesRead = new Set()
+  let pathsRead = net.files.length
   const exempted = new Set() // allowlisted commits whose own diff or message had a finding
   const stuck = new Set() // commits with a finding in their own diff or message, which the tip cannot clear
   try {
@@ -1110,16 +1168,26 @@ export function run(argv, env = process.env, out = console) {
     // An allowlisted commit is still read (its renames carry to later commits), and what
     // its own diff finds is dropped. The net diff above is never exempt.
     const origin = new Map()
+    let bulk = null
+    try {
+      if (privateTarget) bulk = readCommits(dir, headSha, baseSha)
+    } catch (error) {
+      if (error.code !== 'ENOBUFS') throw error // more than one string holds (a first push of a long history): one commit at a time
+    }
     for (const c of commits) {
       let diff
-      if (c.parents.length > 1) diff = readMerge(dir, c.parents, c.sha)
-      else diff = readDiff(dir, c.parents[0] ?? EMPTY_TREE, c.sha)
-      const { findings: own } = scanDiff(diff, c.short, ctx, base, origin)
+      if (bulk && !bulk.has(c.sha)) throw new Error(`commit ${c.short} is missing from the log`)
+      if (bulk?.get(c.sha)) diff = bulk.get(c.sha)
+      else if (c.parents.length > 1) diff = readMerge(dir, c.parents, c.sha, privateTarget)
+      else diff = readDiff(dir, c.parents[0] ?? EMPTY_TREE, c.sha, privateTarget)
+      const { findings: own, linesRead: lines, filesRead: paths } = scanDiff(diff, c.short, ctx, base, origin)
+      if (privateTarget) {
+        linesRead += lines
+        pathsRead += diff.files.length
+        paths.forEach((p) => filesRead.add(p))
+      }
       if (allow.commits.includes(c.sha)) {
-        const kept = own.filter((f) => f.rule === 'private-address') // matched by hash, so never a false positive to clear
-        if (own.length > kept.length) exempted.add(c.sha)
-        if (kept.length > 0) stuck.add(c.sha)
-        take(kept)
+        if (own.length > 0) exempted.add(c.sha)
       } else {
         if (own.length > 0) stuck.add(c.sha) // counted before the dedup: the net diff may hold the same value
         take(own)
@@ -1134,6 +1202,7 @@ export function run(argv, env = process.env, out = console) {
   // allowlisted `commit <sha>` exempts that commit's message and its own diff.
   // -z separates commits with NUL, which a commit message cannot hold; a control character
   // a message can hold (\x01, \x02) would otherwise split an entry and hide text.
+  const commitCtx = { ...ctx, commitText: true }
   let messageCount = 0
   for (const entry of messages.split('\0').filter((e) => e.trim() !== '')) {
     const nl = entry.indexOf('\n')
@@ -1143,8 +1212,8 @@ export function run(argv, env = process.env, out = console) {
     messageCount += 1
     const exempt = allow.commits.includes(full.toLowerCase())
     body.split('\n').forEach((text, i) => {
-      for (const hit of scanText(text, ctx, COMMIT_RULES, 'word')) {
-        if (exempt && hit.rule !== 'private-address') exempted.add(full.toLowerCase())
+      for (const hit of scanText(text, commitCtx, scope.commit, 'word')) {
+        if (exempt) exempted.add(full.toLowerCase())
         else {
           stuck.add(full.toLowerCase())
           findings.push({ path: `commit ${sha}`, line: i + 1, rule: hit.rule, value: hit.value, sha, message: true })
@@ -1155,16 +1224,21 @@ export function run(argv, env = process.env, out = console) {
 
   for (const entry of identities.split('\0').filter(Boolean)) {
     const [full, ...lines] = entry.split('\n')
-    if (scanText(lines.join('\n'), ctx, ['private-address']).length === 0) continue
+    // A machine's own name (`user@<host>.local`, git's default identity) is no address to commit under, on a private target too.
+    if (scanText(lines.join('\n'), { ...commitCtx, privateTarget: false }, ['email']).length === 0) continue
+    if (allow.commits.includes(full.toLowerCase())) {
+      exempted.add(full.toLowerCase())
+      continue
+    }
     stuck.add(full)
-    findings.push({ path: `commit ${full.slice(0, 7)}`, rule: 'private-address', value: '', message: true, identity: true })
+    findings.push({ path: `commit ${full.slice(0, 7)}`, rule: 'email', value: '', message: true, identity: true })
   }
 
   // A file whose own path holds a value is shown by a short hash of the path, never the
   // path: the path is the value. No file annotation for it either.
   const masked = new Map()
   const hidden = (path) => {
-    if (!masked.has(path)) masked.set(path, scanText(path, ctx, PATH_RULES, 'path').length > 0)
+    if (!masked.has(path)) masked.set(path, showsAddress(path) || scanText(path, ctx, scope.path, 'path').length > 0)
     return masked.get(path)
   }
   const actions = env.GITHUB_ACTIONS === 'true'
@@ -1177,8 +1251,8 @@ export function run(argv, env = process.env, out = console) {
     }
     const secret = hidden(f.path)
     // The hash of a path that is little more than an address confirms a guess at it, so that path gets none.
-    const listed = secret && scanText(f.path, ctx, ['private-address']).length > 0
-    const place = listed ? 'a path that holds a listed address' : secret ? `path hash ${shortHash(f.path)}` : f.path
+    const mail = secret && showsAddress(f.path)
+    const place = mail ? 'a path that holds a mail address' : secret ? `path hash ${shortHash(f.path)}` : f.path
     if (f.sha) {
       // Found in one commit's own diff: the line may be gone from the final tree, so no file annotation.
       if (actions) out.log(`::error title=privacy-guard::commit ${f.sha}: ${escapeProperty(place)}:${f.line}: ${what}`)
@@ -1205,6 +1279,8 @@ export function run(argv, env = process.env, out = console) {
   }
 
   if (findings.length > 0) {
+    if (findings.some((f) => f.rule === 'email')) out.log(EMAIL_HELP(privateTarget))
+    if (privateTarget) return 1
     out.log(
       `privacy-guard: ${findings.length} finding(s) on what ${range} adds. This repository is public; ` +
         'remove the value, or describe it without naming it. Runbooks, handoffs and briefs belong in the private ops repository. ' +
@@ -1222,7 +1298,7 @@ export function run(argv, env = process.env, out = console) {
     return 1
   }
   out.log(
-    `privacy-guard: OK, read ${linesRead} added line(s) in ${filesRead.size} file(s), ${net.files.length} path(s) and ${messageCount} commit message(s) in ${range}, and each of ${commits.length} commit diff(s) on its own`,
+    `privacy-guard: OK, read ${linesRead} added line(s) in ${filesRead.size} file(s), ${pathsRead} path(s) and ${messageCount} commit message(s) in ${range}, and each of ${commits.length} commit diff(s) on its own`,
   )
   return 0
 }
