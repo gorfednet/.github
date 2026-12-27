@@ -69,6 +69,10 @@ export const NOT_APPLICABLE = {
     'Fetches a card from a running origin. There is no origin for an org repository.',
   'check-sitemap-pages.mjs':
     'Reads the pages a sitemap lists in a publish root. This repository publishes no site and no sitemap.',
+  'check-phone-bars.mjs':
+    'Reads a site\'s pull request for a change to its fixed bars. This repository serves no page to a phone.',
+  'ios-safari-edges.mjs':
+    'Opens a site in the iPhone simulator, by hand on a Mac. This repository publishes no site, and no runner has iOS.',
   'check-privacy-date.mjs':
     'Reads a site\'s privacy page and its shown date across a pull request. This repository publishes no privacy page.',
   'check-og-image.mjs':

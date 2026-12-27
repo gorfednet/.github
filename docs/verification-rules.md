@@ -1219,6 +1219,37 @@ the copyright's first line, so one whose sign and year are in an element that wr
 below it fails until the selector names that element. Font weight, a page that scrolls
 sideways and an item the config doesn't name are not measured.
 
+**V80. A phone's bars are proven in the phone's own browser, not in one that imitates it.**
+
+A page showed above its header and below its bottom bar on the owner's iPhone four
+times. Its test handed Chromium a made-up inset and asserted what Safari was believed
+to do. Safari changed, the test stayed green, and three fixes shipped on it. The
+test's own comment said that Chromium has no such strips (plan rows 2.350, 2.351).
+
+1. In a browser tab Safari paints the page over the whole screen and keeps a fixed box
+   inside a smaller area: on an iPhone 17, about 62 points at the top and 58 at the
+   bottom belong to no element. `env(safe-area-inset-top)` and `-bottom` are 0 there
+   when it is held upright. Safari fills each strip with the colour of the bar at that
+   edge, if that bar is the top layer. A full-screen fixed layer over it, a see-through
+   bar, or a gap at the edge lets the page show.
+2. A change to a fixed or sticky box, to the paint of a page's header, to a safe-area
+   rule or to the viewport tag carries a run of `ios-safari-edges.mjs` in its pull
+   request's body: the run's last line, all clear, for that very change. The line holds
+   a mark made from the changed lines, so a run on older code doesn't count.
+3. `check-phone-bars.mjs` holds item 2 in the gate, for every caller. It reads the pull
+   request's own diff and body, so rule 5 allows it to fail the job. It has no switch.
+4. A test that imitates a phone says what it can't show, and its name claims no more
+   than it asserts. An assertion that real Safari contradicts is corrected, not deleted.
+5. The simulator isn't a phone. On 26 December 2026 a page passed there 60 times in 60
+   and the owner's iPhone still showed a band. A fault seen on a phone is closed on a
+   phone; until then it is written down as unproven.
+
+Limits: the detector reads lines, not the page. It misses a bar whose position is set
+from a variable, a header by another name inside a fixed box, and a new layer that
+covers a bar without being fixed itself. The mark can be typed by hand; the reviewer
+reads the body. The simulator run covers the pages in its list and no others, and its
+fields are touched in an upright tab only.
+
 ## Provenance
 
 Every rule above was first written in
@@ -1322,6 +1353,7 @@ defect.
 | Sitemap lists only pages worth indexing (V77) | Did not exist in the gate; added 2026-11 as an opt-in step | Fails the job, only for a caller that sets a sitemap input (decided). One of four steps in this table that are not softened, with the privacy date, AI Use Levels and hosted-fallback rows below: the sitemap is build output the pull request changes, so rule 5 allows it. A site that sets `sitemap-origin` without `publish-root` fails too | The step's own log; `production-healthcheck.yml`'s live sitemap step for what the server answers, which a pull request cannot see |
 | Privacy date moves with the policy text (V78) | Did not exist in the gate; added 2026-11 as an opt-in warning, enforced 2026-12 (plan row 2.17) | Fails the job, only for a caller that sets `privacy-date-config`. A config with `"mode": "warn"` and a `planRow` gets a `::warning` for a finding; a page, date or base it cannot read fails in either mode. Not softened: like V77 it reads what the pull request changes (its own diff), so rule 5 allows it. The one thing it takes from outside is the base branch, tried three times | The step's own log; the config names the page, region and date pattern |
 | AI Use Levels copy is the published version (plan row 2.18) | Did not exist in the gate; added 2026-12 as a warning, enforced once the stale copies had rolled to 1.3 | Fails the job (`AI_USE_VERSION_ENFORCE=1` is set on the step): a vendored spec older than the kit's pin, or the pinned version with other content. Not softened: the copy is a file the pull request changes, so rule 5 allows it. The pin is a file in the kit, never the network. A caller that sets `require-ai-use-spec` also fails when no copy is found | The step's own log; `ai-use-levels` publishes the spec and its own checks. Roll order is in the pin's `$comment`: a new minor goes consumers first and pin last, a corrected release goes pin first with both hashes listed, and a patch release (1.3.1) goes pin first with both hashes listed or consumers first like a minor, because a listed hash reads current whatever its version says and an unlisted newer copy only warns |
+| A change to a phone's bars was run in real Safari (V80, plan row 2.351) | Did not exist in the gate; added 2026-12 | Fails the job for every caller at `@main`: a changed line about a fixed or sticky box, a page header's paint, a safe-area rule or the viewport tag, and no clear run of `ios-safari-edges.mjs` for it in the body. Not softened: the diff and the body are the pull request's own, so rule 5 allows it. The live body is asked for first and the one GitHub sent with the event is used when it can't be read | The step's own log, which names the lines; the run's pictures |
 | No runner falls back to a hosted one (plan row 1.488) | Did not exist in the gate; added 2026-12 | Fails the job for every caller at `@main`, public ones included: a `runs-on` that picks a hosted runner because a variable or input is unset. Not softened: the workflow file is what the pull request changes, so rule 5 allows it, and every caller passed when it was added | The step's own log; the shared workflows' own expression, which `test/orgWorkflows.test.mjs` evaluates |
 | Paths are derived, not named | Failed on a tracked absolute machine path; failed everywhere on 2026-10-15 if the consumer's vendored kit lacked the checker | `::warning`, job passes. The grace date and its test seam are deleted | The warning; this repository applies the same checker to itself (`selfAppliedCheckers`), enforced. The date logic is gone because a date is not something a pull request can change |
 | No generated files tracked in git | Failed on tracked build output | `::warning`, job passes | The warning; this repository applies the same checker to itself, enforced |

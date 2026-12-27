@@ -1,0 +1,20 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A1 /* Project */ = {isa = PBXProject; buildConfigurationList = A2; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en); mainGroup = A3; projectDirPath = ""; projectRoot = ""; targets = (A4); };
+		A2 = {isa = XCConfigurationList; buildConfigurations = (A5); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		A3 = {isa = PBXGroup; children = (A6, A7); sourceTree = "<group>"; };
+		A4 /* Drive */ = {isa = PBXNativeTarget; buildConfigurationList = A8; buildPhases = (A9); buildRules = (); dependencies = (); name = Drive; productName = Drive; productReference = A7; productType = "com.apple.product-type.bundle.ui-testing"; };
+		A5 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 18.0; }; name = Debug; };
+		A6 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drive.swift; sourceTree = "<group>"; };
+		A7 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = Drive.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A8 = {isa = XCConfigurationList; buildConfigurations = (AA); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		A9 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB); runOnlyForDeploymentPostprocessing = 0; };
+		AA = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = net.gorfed.bars; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+		AB = {isa = PBXBuildFile; fileRef = A6; };
+	};
+	rootObject = A1;
+}
