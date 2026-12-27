@@ -11,7 +11,7 @@ import { execFile, spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -28,6 +28,8 @@ const OWNERS = [
   [SAFARI, 'PreferredCapsuleLayoutStyle', '-int', '3'], // the compact tab bar: one row
   [SAFARI, 'WBSAutoDarkModeEnabled', '-bool', 'true'], // Adaptive Dark Mode
 ]
+/** What a run that was killed leaves set: the values above that a phone out of the box doesn't have. */
+const LEFT_OVER = OWNERS.concat([[...TRANSPARENCY, '-bool', 'true']]).map(([domain, key, , value]) => [domain, key, value === 'true' ? '1' : value])
 /**
  * The phones a page is checked on. A phone out of the box is not enough: on the other two (iOS 27.3)
  * Safari starts a fixed header 62 points down and paints the page above it, behind the clock.
@@ -50,7 +52,7 @@ export function throughProxy(html, host) {
     (_, before, to) => before + (to === host ? '' : `/__bars/out/${to}`))
 }
 
-const agent = `<script>(()=>{const d=Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype,'src');Object.defineProperty(HTMLScriptElement.prototype,'src',{...d,set(v){const u=new URL(v,location.href);d.set.call(this,u.origin===location.origin?v:'/__bars/out/'+u.host+u.pathname+u.search)}})})();(async()=>{const me=Math.random();for(;;){try{const r=await fetch('/__bars/ask?page='+me+'&at='+encodeURIComponent(location.href));const q=await r.json();if(q==='stop')return;if(!q)continue;
+const agent = `<script>addEventListener('securitypolicyviolation',(e)=>{(window.__barsRefused??=new Set()).add((e.blockedURI.match(/^\\w+:\\/\\/([^\\/]+)/)??[,e.blockedURI])[1])});(()=>{const d=Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype,'src');Object.defineProperty(HTMLScriptElement.prototype,'src',{...d,set(v){const u=new URL(v,location.href);d.set.call(this,u.origin===location.origin?v:'/__bars/out/'+u.host+u.pathname+u.search)}})})();(async()=>{const me=Math.random();for(;;){try{const r=await fetch('/__bars/ask?page='+me+'&at='+encodeURIComponent(location.href));const q=await r.json();if(q==='stop')return;if(!q)continue;
 let v;try{v=await (0,eval)(q.js)}catch(e){v={__failed:String(e)}}
 await fetch('/__bars/answer?id='+q.id,{method:'POST',body:JSON.stringify(v??null)})}catch{await new Promise(f=>setTimeout(f,300))}}})()</script>`
 
@@ -82,9 +84,10 @@ const read = async (request) => {
 }
 
 export async function openDevice({ udid, address }) {
-  const get = upstream()
+  const get = upstream(address)
   const canaries = isLoopback(address) ? 0 : await proveResolver()
-  const answer = await get(address).catch((error) => ({ error }))
+  const answer = await get(address, { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1' }).catch((error) => ({ error }))
+  if (answer.headers?.location) throw new Error(`${address} sends a visitor to ${answer.headers.location}: give that address`)
   if (answer.status !== 200) throw new Error(`${address} does not answer (${answer.error?.message ?? answer.status})`)
   const { host } = new URL(address)
   const questions = mailbox()
@@ -96,11 +99,17 @@ export async function openDevice({ udid, address }) {
   let expected = () => false
   let arrived = () => {}
   let id = 0
+  /** How each page opened by name was answered: a missing page has the site's header too, and is not the page. */
+  const statuses = new Map()
+  const carried = (search) => search.match(/bars-\d+-\d+/)?.[0]
 
   /** A request cut off half way is Safari being stopped, not an error to end the run on. */
   const server = createServer((request, response) => { serve(request, response).catch((error) => { if (!response.headersSent) response.writeHead(502); response.end(String(error)) }) })
   const serve = async (request, response) => {
-    const url = new URL(request.url, 'http://x')
+    // Another page open on this Mac could ask this port too, under a name of its own.
+    if (request.headers.host !== `127.0.0.1:${port}`) { response.writeHead(403); return response.end() }
+    // Read as a path of the site, whatever it looks like: `//host.example/` is no other host here.
+    const url = new URL(request.url.replace(/^\/+/, '/'), 'http://x')
     const send = (body) => response.end(body)
     if (url.pathname === '/__bars/ask') {
       const from = url.searchParams.get('page')
@@ -125,14 +134,15 @@ export async function openDevice({ udid, address }) {
     }
     if (url.pathname === '/__bars/next') return send((await gestures.take(20000)) ?? 'wait')
     if (url.pathname === '/__bars/done') { gestureDone?.(await read(request)); return send('') }
-    if (url.pathname === CONTROL.path) { response.writeHead(200, { 'content-type': 'text/html' }); return send(withAgent(CONTROL_PAGE)) }
+    if (url.pathname === CONTROL.path) { statuses.set(carried(url.search), 200); response.writeHead(200, { 'content-type': 'text/html' }); return send(withAgent(CONTROL_PAGE)) }
     if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405); return send('') }
     const out = url.pathname.match(/^\/__bars\/out\/([^/]+)(\/.*)?$/)
-    const from = out ? `https://${out[1]}${out[2] ?? '/'}${url.search}` : new URL(request.url, address).href
+    const from = out ? `https://${out[1]}${out[2] ?? '/'}${url.search}` : new URL(url.pathname + url.search, address).href
     const { status, headers, body } = await get(from, { accept: request.headers.accept ?? '*/*', 'user-agent': request.headers['user-agent'] ?? '' })
+    if (!out && carried(url.search)) statuses.set(carried(url.search), status)
     const type = headers['content-type'] ?? 'application/octet-stream'
     // What still asks another host by itself is refused: it would go through this machine's DNS, and could be a POST.
-    const reply = { 'content-type': type, 'cache-control': 'no-store', 'content-security-policy': "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:" }
+    const reply = { 'content-type': type, 'cache-control': 'no-store', 'content-security-policy': "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; form-action 'self'" }
     if (headers.location) {
       const to = new URL(headers.location, from)
       reply.location = to.host === host ? to.pathname + to.search : `/__bars/out/${to.host}${to.pathname}${to.search}`
@@ -150,8 +160,9 @@ export async function openDevice({ udid, address }) {
     .flatMap(([name, all]) => all.map((one) => [name, one])).find(([, one]) => one.udid === udid) ?? []
   if (!phone) { server.close(); throw new Error(`no simulator has the id ${udid}: xcrun simctl list devices available`) }
   const wasBooted = phone.state === 'Booted'
-  const version = createHash('sha256').update(readFileSync(join(PROJECT, 'Drive.swift'))).update(readFileSync(join(PROJECT, 'Frames.swift'))).update(readFileSync(join(PROJECT, 'Drive.xcodeproj', 'project.pbxproj'))).update(runtime).digest('hex').slice(0, 12)
-  const build = join(tmpdir(), `ios-safari-build-${version}`)
+  const { stdout: xcode } = await run('xcodebuild', ['-version'])
+  const version = createHash('sha256').update(xcode).update(readFileSync(join(PROJECT, 'Drive.swift'))).update(readFileSync(join(PROJECT, 'Frames.swift'))).update(readFileSync(join(PROJECT, 'Drive.xcodeproj', 'project.pbxproj'))).update(runtime).digest('hex').slice(0, 12)
+  const build = join(homedir(), 'Library', 'Caches', 'ios-safari-edges', version)
   const spawned = (...of) => run('xcrun', ['simctl', 'spawn', udid, ...of])
   const undo = []
   let closing = false
@@ -180,7 +191,7 @@ export async function openDevice({ udid, address }) {
     // Built from a copy: Xcode writes into a project it opens, and this one is a kit file. Built once
     // for each version of the driver and of iOS: compiling it takes longer than checking a page.
     if (!existsSync(join(build, 'built'))) {
-      mkdirSync(build, { recursive: true })
+      mkdirSync(build, { recursive: true, mode: 0o700 })
       cpSync(PROJECT, join(build, 'project'), { recursive: true })
       await run('xcodebuild', ['build-for-testing', '-project', join(build, 'project', 'Drive.xcodeproj'), '-scheme', 'Drive', '-destination', `id=${udid}`, '-derivedDataPath', build, '-quiet'], { maxBuffer: 1e8 })
       await run('xcrun', ['swiftc', '-O', '-suppress-warnings', join(PROJECT, 'Frames.swift'), '-o', join(build, 'frames')])
@@ -212,12 +223,21 @@ export async function openDevice({ udid, address }) {
   /** A path with a name of its own in the query, and the arrival of the page that carries it. */
   const named = (path) => {
     const name = `bars-${process.pid}-${++count}`
-    return { path: `${path}${path.includes('?') ? '&' : '?'}${name}`, there: arrival((query) => query.get('at')?.includes(name)) }
+    const [before, hash] = path.split(/(?=#)/)
+    return { name, path: `${before}${before.includes('?') ? '&' : '?'}${name}${hash ?? ''}`, there: arrival((query) => query.get('at')?.includes(name)) }
   }
-  const handsOff = new Promise((resolve) => hands.on('exit', resolve))
+  const reach = async ({ name, there }, path) => {
+    await within(there, 60000, `${path} to open (a redirect that drops the query looks like this too)`)
+    if (statuses.get(name) !== 200) throw new Error(`${path} was answered ${statuses.get(name)}, so it is not the page on the list`)
+  }
+  const handsOff = new Promise((resolve) => { hands.on('exit', resolve); hands.on('error', (error) => resolve(error.message)) })
   let camera, screenHeight
   // Stopped by hand, the simulator would keep the settings of the phone it was.
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { closing = true; camera?.kill('SIGINT'); hands.kill(); setTimeout(() => off().finally(() => process.exit(1)), 1000) })
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {
+    if (closing) return
+    console.error('stopping: the simulator\'s settings are being put back')
+    closing = true; camera?.kill('SIGINT'); hands.kill(); setTimeout(() => off().finally(() => process.exit(1)), 1000)
+  })
 
   const device = {
     model: `${phone.deviceTypeIdentifier.split('.').pop().replaceAll('-', ' ')}, iOS ${runtime.split('iOS-').pop().replaceAll('-', '.')}`,
@@ -240,7 +260,7 @@ export async function openDevice({ udid, address }) {
     async goto(path) {
       const next = named(path)
       await device.ask(`setTimeout(() => location.assign(${JSON.stringify(next.path)}), 30), 1`)
-      await within(next.there, 60000, path)
+      await reach(next, path)
       // The page asks from its head, before it has a body and before its own scripts have drawn it.
       await device.ask("new Promise((done) => { const ready = () => setTimeout(() => done(1), 500); document.readyState === 'complete' ? ready() : addEventListener('load', ready, { once: true }); setTimeout(ready, 20000) })")
     },
@@ -255,13 +275,17 @@ export async function openDevice({ udid, address }) {
     async openTab(path) {
       const first = named(path)
       await run('xcrun', ['simctl', 'openurl', udid, `http://127.0.0.1:${port}${first.path}`])
-      await within(first.there, 60000, path)
+      await reach(first, path)
     },
     /** Safari as one of `PHONES`, and stopped: it reads these settings when it starts. */
     async become(name) {
       const { dark, settings } = PHONES[name]
       await restore()
       await run('xcrun', ['simctl', 'terminate', udid, SAFARI]).catch(() => {})
+      // A run that was killed leaves its settings behind, and every phone after it would be the wrong one.
+      const left = []
+      for (const [domain, key, value] of LEFT_OVER) if ((await spawned('defaults', 'read', domain, key).catch(() => null))?.stdout.trim() === value) left.push(`xcrun simctl spawn ${udid} defaults delete ${domain} ${key}`)
+      if (left.length) throw new Error(`the simulator is not a phone out of the box: a run that was cut off left settings behind. Take them out first:\n${left.join('\n')}`)
       for (const [domain, key, type, value] of settings) {
         if (closing) throw new Error('stopped')
         const before = (await spawned('defaults', 'read', domain, key).catch(() => null))?.stdout.trim()
@@ -273,8 +297,8 @@ export async function openDevice({ udid, address }) {
     },
     /** Films what `during` does. Gives the movie's size and its rows of colour, one frame after another. */
     async film(file, during) {
-      camera = spawn('xcrun', ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--force', file], { stdio: ['ignore', 'ignore', 'pipe'] })
-      const ended = new Promise((resolve) => camera.on('exit', resolve))
+      camera = spawn('xcrun', ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--mask=ignored', '--force', file], { stdio: ['ignore', 'ignore', 'pipe'] })
+      const ended = new Promise((resolve) => { camera.on('exit', resolve); camera.on('error', resolve) })
       try {
         await within(new Promise((resolve) => camera.stderr.on('data', (words) => { if (/Recording started/.test(words)) resolve() })), 30000, 'film')
         await during()
@@ -284,7 +308,7 @@ export async function openDevice({ udid, address }) {
       return { height, rows: data }
     },
     async shot(file) {
-      await run('xcrun', ['simctl', 'io', udid, 'screenshot', '--type=png', file])
+      await run('xcrun', ['simctl', 'io', udid, 'screenshot', '--type=png', '--mask=ignored', file])
       const { width, height, data } = await pixels(file)
       screenHeight = height
       return { width, height, data, channels: 4 }

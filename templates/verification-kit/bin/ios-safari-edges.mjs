@@ -3,7 +3,7 @@
  * A page's fixed bars, in the simulator's own Safari: nothing of the page shows above the header or
  * below the bottom bar, no bar sits off its edge, and no bar or keyboard covers the field in hand.
  *
- *   node verification-kit/bin/ios-safari-edges.mjs --address http://127.0.0.1:4183 --states states.json --udid <simulator> --out <dir>
+ *   node verification-kit/bin/ios-safari-edges.mjs --address http://127.0.0.1:4193 --states states.json --udid <simulator> --out <dir>
  *
  * --states  a JSON list of { name, path, top, bottom }: which bars that page must have. true, false, or
  *           "floating" for one that is meant to stand off its edge with the page around it, or "scrolled"
@@ -48,6 +48,7 @@ async function main() {
   } })
   if (!o.address || !o.states || !o.udid || !o.out) throw new Error('--address, --states, --udid and --out are needed')
   const states = readStates(readFileSync(o.states, 'utf8'), o.only?.split(','))
+  if (!/^#[0-9a-f]{6}$/i.test(o.marker)) throw new Error('--marker is a colour such as #00ff00')
   const marker = rgb(o.marker)
   if (!marker.every((value) => Math.abs(value - 127.5) >= 64) || marker.every((value) => value > 127) || marker.every((value) => value < 127)) throw new Error('--marker needs strong channels, some high and some low, so its opposite is far from it and a shade keeps its hue')
   const phones = o.phones.split(',')
@@ -79,6 +80,7 @@ async function main() {
   async function screens(state, phone) {
     const results = []
     const strip = { top: Infinity, bottom: Infinity }
+    const stuck = new Set()
     await arrive(state)
     await device.ask('document.fonts.ready.then(() => 1)')
     await device.ask(mark(state.except))
@@ -94,6 +96,7 @@ async function main() {
       await sleep(300)
       const second = await shoot(`${phone}-${state.name}-${size}-2`)
       const here = expectedNow(state, now)
+      for (const edge of EDGES) if (here[edge] === true) stuck.add(edge)
       const { problems, rows } = judge(first, second, marker, now, here)
       problems.push(...judgeBars(now, here))
       const [moved, grew] = [now.y - last.y, now.height - last.height].map((change) => size === 'small' ? change : -change)
@@ -108,6 +111,7 @@ async function main() {
       const reaches = EDGES.filter((edge) => rows[edge] === 0)
       results.push({ problems, line: `${phone} ${state.name} ${size} (bars ${Math.round(now.top)} and ${Math.round(now.bottom)} points${locked ? '; the page does not scroll' : ''}${reaches.length ? `; no strip left at the ${reaches.join(' and ')}` : ''})` })
     }
+    for (const edge of EDGES) if (state[edge] === 'scrolled' && !stuck.has(edge)) results.at(-1).problems.push(`the list says a bar sticks further down at the ${edge}, and none did, so nothing was read there`)
     if (last.locked) results.at(-1).line += '; not filmed'
     if (last.locked || !EDGES.some((edge) => state[edge] === true)) return results
     await arrive(state)
@@ -170,6 +174,11 @@ async function main() {
     count.untouched += Math.max(0, names.length - MOST_FIELDS)
     if (names.length > MOST_FIELDS) console.log(`     ${state.name}: ${MOST_FIELDS} of ${names.length} fields touched`)
   }
+  /** What the page asked of other hosts and didn't get. A bar drawn by one of them isn't there to be checked. */
+  async function refused(state) {
+    const hosts = await device.ask('[...(window.__barsRefused ?? [])]')
+    if (hosts.length) console.log(`     ${state.name}: not loaded from other hosts, so a bar they draw isn't checked: ${hosts.join(', ')}`)
+  }
   try {
     for (const phone of phones) {
       await device.become(phone)
@@ -186,6 +195,7 @@ async function main() {
           count.pages++
           if (!await device.ask(HAS_COVER)) { count.fields++; say(['no dialog or panel is open over it, and the list says there is'], state.name) }
           else console.log(`     ${state.name}: under a dialog or a panel, so its fields only`)
+          await refused(state)
           await fields(state)
           continue
         }
@@ -202,15 +212,17 @@ async function main() {
         }
         if (phone !== phones[0]) continue
         count.pages++
+        await refused(state)
         await fields(state)
       }
     }
     console.log(`     ${KNOWN_GAP}`)
   } finally { await device.close() }
   console.log(`\nios-safari-edges${o.only || phones.length < Object.keys(PHONES).length ? ', part of the list only' : ''}: ${count.clear} of ${count.screens} screens clear, ${count.fieldsClear} of ${count.fields} fields clear${count.untouched ? ` (${count.untouched} more not touched)` : ''}, ${count.pages} pages on ${phones.join(', ')}, ${device.model}, ${o.address}, ${new Date().toISOString().slice(0, 16)}Z`)
-  const passed = count.screens > 0 && count.clear === count.screens && count.fieldsClear === count.fields
+  const passed = count.screens + count.fields > 0 && count.clear === count.screens && count.fieldsClear === count.fields
   if (passed) console.log('A simulator, not a phone: a fault seen on a phone is fixed when the phone says so.')
-  process.exitCode = passed ? 0 : 1
+  // Settings that weren't put back have already made it 1.
+  if (!passed) process.exitCode = 1
 }
 
 if (isMain(import.meta.url)) await main()

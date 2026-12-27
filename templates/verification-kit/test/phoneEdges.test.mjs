@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { throughProxy, withAgent } from '../lib/iosSafariDevice.mjs'
 import { expectedNow, FIELDS, HAS_COVER, judge as judged, judgeBars, judgeField, judgeFilm, lookAtField, LOST, mark, readStates } from '../lib/phoneEdges.mjs'
-import { isLoopback, notPublic, proveResolver } from '../lib/publicUpstream.mjs'
+import { isLoopback, mayAsk, notPublic, proveResolver, upstream } from '../lib/publicUpstream.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/ios-safari-edges.mjs', import.meta.url))
 
@@ -58,6 +58,14 @@ test('judge: fails a page with no bar where one is expected, and a marker missin
     return shot
   }
   assert.deepEqual(judge(narrow(PINK), narrow(GREEN), PINK, bars, both), [LOST])
+})
+test('judge: a gap between two parts of the page is not a lost marker', () => {
+  const gap = (marker) => {
+    const shot = screen(marker, DARK)
+    for (let y = 98; y < 104; y++) for (let x = 0; x < 40; x++) shot.data.set(DARK, (y * 40 + x) * 3)
+    return shot
+  }
+  assert.deepEqual(judge(gap(PINK), gap(GREEN), PINK, bars, { top: true, bottom: false }), [])
 })
 test('judge: counts the rows it read, and reads the inset where a bar reaches the edge', () => {
   assert.deepEqual(judged(screen(PINK, DARK), screen(GREEN, DARK), PINK, bars, both).rows, { top: 16, bottom: 16 })
@@ -131,6 +139,9 @@ test('judgeFilm: fails four frames of page in a hundred, plain or under a shade,
   assert.deepEqual(judgeFilm(film(many([200, 180, 200], 100)), PINK, strip, 1).problems, [])
   assert.deepEqual(judgeFilm(film(many(PINK, 100)), PINK, { top: 0, bottom: 0 }, 1).problems, [])
 })
+test('judgeFilm: sees a page move under a marker with no red in it', () => {
+  assert.deepEqual(judgeFilm(film(many(DARK, 100), GREEN), GREEN, strip, 1), { frames: 100, moving: 99, problems: [] })
+})
 test('judgeFilm: a film whose frames were dropped, or that never shows the page, is a finding', () => {
   assert.match(judgeFilm(film(many(DARK, 30)), PINK, strip, 1).problems[0], /moved in 29 of the film's 30 frames, too few/)
   assert.match(judgeFilm(film(many(DARK, 100), PINK, true), PINK, strip, 1).problems[0], /moved in 0 of/)
@@ -182,6 +193,14 @@ test('notPublic: private, shared and unspecified addresses, and nothing that onl
   for (const address of ['::', '::1', 'nope', '']) assert.equal(notPublic(address), true, address)
   assert.equal(isLoopback('http://127.0.0.1:4193'), true)
   assert.equal(isLoopback('https://127.0.0.1.example.com'), false)
+})
+test('mayAsk: the site itself and public hosts, never another door on this machine or its network', async () => {
+  // Built from numbers: no address here is meant to be anyone's.
+  const inside = `https://${[10, 0, 0, 1].join('.')}/admin`, site = 'http://127.0.0.1:4193'
+  assert.deepEqual([`${site}/a`, 'https://cdn.example/a.js'].map((url) => mayAsk(url, site)), [true, true])
+  for (const url of [inside, 'http://127.0.0.1:3000/', 'https://localhost/', 'https://a.localhost/', 'http://[::1]/', 'http://2130706433/']) assert.equal(mayAsk(url, site), false, url)
+  assert.equal(mayAsk(`${site}/a`, 'https://site.example'), false)
+  await assert.rejects(upstream(site)(inside), /not a public host/)
 })
 test('throughProxy: sends other hosts through the proxy, the site itself to its own path, and leaves links to read alone', () => {
   assert.equal(throughProxy('<script async src="https://cdn.example/a.js?x=1"></script>', 'site.example'), '<script async src="/__bars/out/cdn.example/a.js?x=1"></script>')

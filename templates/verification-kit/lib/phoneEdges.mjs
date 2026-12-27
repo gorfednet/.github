@@ -2,7 +2,7 @@
  * What `bin/ios-safari-edges.mjs` asks of a page and how it judges the screen. No simulator in here,
  * so all of it is tested on made-up screens.
  */
-export const LOST = 'the page is not in the marker\'s colour from side to side, so nothing was shown about it'
+export const LOST = 'the page is not in the marker\'s colour from side to side, so nothing was shown about it (a page whose body has padding at its sides reads like this too)'
 /** Real, seen, and let through by name. Every run prints it, and nothing else is let through. */
 export const KNOWN_GAP = 'Not judged, by decision (row 2.350): the bounce at the very end of a page shows it behind the clock for about a third of a second. For the film a short page is given more room, so the swipe never gets there.'
 
@@ -202,12 +202,13 @@ export function judge(first, second, marker, bars, expected) {
   const side = Math.round(width * 0.02)
   const atASide = (y) => share(y, follows, 0, side) > 0.5 || share(y, follows, width - side) > 0.5
   const hue = (at) => Math.min(...marker.flatMap((value, c) => value > 127 ? [second.data[at + c]] : [])) - Math.max(...marker.flatMap((value, c) => value > 127 ? [] : [second.data[at + c]])) > 40
-  const middle = Math.round(height / 2)
   const rows = { top: null, bottom: null }
   if (![expected.top, expected.bottom].includes(true)) return { problems: [], rows }
   // Both shots, or a repaint that came late would make every strip look still.
-  const lost = (test) => share(middle, test) < 0.5 || share(middle, test, 0, side) < 0.5
-  if (lost(isMarker) || lost(isOpposite)) return { problems: [LOST], rows }
+  // Three rows are tried: a gap between two parts of a page shows the body, which takes no colour.
+  const lost = (y, test) => share(y, test) < 0.5 || share(y, test, 0, side) < 0.5
+  const middle = [0.5, 0.4, 0.6].map((part) => Math.round(height * part)).find((y) => !lost(y, isMarker) && !lost(y, isOpposite))
+  if (middle === undefined) return { problems: [LOST], rows }
   const problems = []
   for (const [edge, step] of [['top', -1], ['bottom', 1]]) {
     if (expected[edge] !== true) continue
@@ -259,7 +260,7 @@ export function judgeFilm({ height, rows }, marker, strip, scale) {
   for (let frame = 0; frame < frames; frame++) {
     const from = frame * height * 3
     if (showing(from + (height >> 1) * 3)) marked++
-    if (frame && middle.filter((at) => Math.abs(rows[from + at] - rows[from + at - height * 3]) > 30).length > middle.length / 20) moving++
+    if (frame && middle.filter((at) => Math.abs(rows[from + at + high[0]] - rows[from + at + high[0] - height * 3]) > 30).length > middle.length / 20) moving++
     for (const edge of ['top', 'bottom']) {
       let hits = 0
       for (let i = 0; i < strip[edge]; i++) if (showing(from + (edge === 'top' ? i : height - 1 - i) * 3)) hits++

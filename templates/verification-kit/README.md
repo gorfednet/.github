@@ -205,13 +205,15 @@ node verification-kit/bin/ios-safari-edges.mjs --address http://127.0.0.1:4193 \
 edge, or `"scrolled"`, for one that sticks only further down the page. A page that opens under
 a dialog or a panel says `"dialog": true`: its fields are touched, and its bars aren't judged. A bar that isn't on the list is a finding too. A site that lays its own colour over
 its content to keep the strips clean names that layer in `except`, or it is marked as page. `before` returns `false` when it didn't get there, and the run stops.
-A header that hides on the way down can't be listed, and one that turns fixed only after a
-scroll fails the film.
+A header that hides on the way down can't be listed, and one listed `true` that turns fixed only
+after a scroll fails the film. A `"scrolled"` bar is judged in stills and never filmed, and is a
+finding if it never sticks. A bar in shadow DOM, or one that takes no touches, isn't seen.
 
 Each page runs on three phones: one out of the box, and two with dark appearance, the
 compact tab bar and Adaptive Dark Mode, with Reduce Transparency on and off. A page of the
 check's own, with a known fault at the top, goes first on each, so a setting that no longer
-takes ends the run. It has no bottom bar. The settings go back afterwards. If the header is
+takes ends the run. It has no bottom bar, and is meant to be clear on the first phone. Fields are
+touched on the first phone only, with the Mac's keyboard not connected to the simulator. The settings go back afterwards. If the header is
 pink or violet, give another `--marker`. Allow 12 seconds a page for each phone. The last
 line goes in the pull request's body:
 
@@ -222,7 +224,11 @@ ios-safari-edges: 27 of 27 screens clear, 3 of 3 fields clear, 3 pages on plain,
 A live address works as well. Its names are asked of public DNS, never of this
 machine's, and the run stops before the first page if a filter is in the way. Only
 GETs are sent, so no form is ever posted, and what a page asks of other hosts by itself (a
-fetch, a beacon, a font named in another host's stylesheet) is refused. Run one simulator at a time: with three
+fetch, a beacon, a font named in another host's stylesheet) is refused and its host printed: a
+bar such a host draws isn't there to be checked. A page that isn't answered with 200 stops the
+run, and so do settings left by a run that was killed. A page whose body has padding at its
+sides can't be read, and a gap between two parts of the page just inside a bar can be taken for
+the bar's edge: look at the picture behind a finding. Run one simulator at a time: with three
 booted, touches time out. A bar that changes
 colour without a load isn't covered: Safari can keep the strip of the page before.
 

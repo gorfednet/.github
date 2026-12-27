@@ -13,7 +13,7 @@ import https from 'node:https'
 import { isIP } from 'node:net'
 
 const SERVERS = ['1.1.1.1', '8.8.8.8']
-/** Hosts of six different operators that DNS filters block, so one edited list can't blind the proof. */
+/** Hosts of four different operators that DNS filters block, so one edited list can't blind the proof. */
 export const CANARY_HOSTS = [
   'collector-pxu6b0qd2s.px-cloud.net', 'googleads.g.doubleclick.net', 'www.google-analytics.com',
   'js.appboycdn.com', 'static.hotjar.com', 'sdk.iad-01.braze.com',
@@ -45,8 +45,19 @@ export async function proveResolver(resolve = publicResolver(), hosts = CANARY_H
   return hosts.length
 }
 
+/**
+ * May this address be asked? An IP in the address never goes through `lookup`, so it is judged here.
+ * Loopback is for the one site under test, and never for what its pages ask for.
+ */
+export function mayAsk(url, site) {
+  const { origin, hostname } = new URL(url)
+  if (origin === new URL(site).origin) return true
+  const bare = hostname.replace(/^\[|\]$/g, '')
+  return !/(^|\.)localhost\.?$/i.test(bare) && !(isIP(bare) && notPublic(bare))
+}
+
 /** A GET. Redirects are handed back, not followed: where they lead is the page's business. */
-export function upstream(resolve = publicResolver()) {
+export function upstream(site, resolve = publicResolver()) {
   const lookup = (host, options, done) => {
     resolve(host).then((found) => {
       if (!found.length || found.some(notPublic)) throw new Error(`${host} answers ${found.join(' ') || 'nothing'}`)
@@ -55,6 +66,7 @@ export function upstream(resolve = publicResolver()) {
     }).catch((error) => done(error))
   }
   return (url, headers = {}) => new Promise((give, reject) => {
+    if (!mayAsk(url, site)) throw new Error(`${new URL(url).host} is not a public host, so it was not asked`)
     const { protocol } = new URL(url)
     const request = (protocol === 'https:' ? https : http).get(url, {
       headers: { ...headers, 'accept-encoding': 'identity' }, ...(isLoopback(url) ? {} : { lookup }),
