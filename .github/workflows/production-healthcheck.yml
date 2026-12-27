@@ -109,8 +109,9 @@ on:
         default: false
       security-header-pages:
         description: >-
-          Comma-separated paths to check. Include a static asset, because nginx
-          drops inherited add_header in any location that sets its own.
+          Comma-separated paths to check, each answering 200 itself (a redirect
+          fails). Include a static asset, because nginx drops inherited add_header
+          in any location that sets its own.
         required: false
         type: string
         default: "/"
@@ -662,6 +663,9 @@ jobs:
             "${args[@]}" \
             --min-pages "$count" \
             --max-bytes "${{ inputs.og-max-bytes }}"
+
+      # A header set in a vhost or a `_headers` file can still not reach a visitor: nginx drops every
+      # inherited add_header in a location that sets its own. Only a live request shows it.
       - name: Live pages serve the security headers
         if: ${{ !cancelled() && inputs.expect-security-headers }}
         env:
@@ -677,7 +681,8 @@ jobs:
           fi
           args=()
           count=0
-          IFS=',' read -ra listed <<< "$SECURITY_HEADER_PAGES" || true
+          # -d '' reads past a newline: a list written over several lines keeps every path.
+          IFS=',' read -r -d '' -a listed <<< "$SECURITY_HEADER_PAGES" || true
           for path in "${listed[@]}"; do
             path="$(printf '%s' "$path" | xargs)"
             [ -n "$path" ] || continue
@@ -692,6 +697,7 @@ jobs:
             --site-url "${{ inputs.site-url }}" \
             "${args[@]}" \
             --min-pages "$count"
+
       # `!cancelled()` on these two, matching the steps that need them. Without
       # it a failure in the HTTP checks skipped the install while the smoke below
       # still ran — it carries `!cancelled()` — so the run's second error was

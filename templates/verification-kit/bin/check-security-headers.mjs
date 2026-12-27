@@ -10,8 +10,8 @@
  *
  * Each `--page` is fetched and must answer with:
  *   X-Content-Type-Options: nosniff
- *   Referrer-Policy: <any value>
- *   X-Frame-Options (DENY or SAMEORIGIN) or a CSP with frame-ancestors
+ *   Referrer-Policy: any policy but unsafe-url
+ *   X-Frame-Options (DENY or SAMEORIGIN) or a CSP frame-ancestors that isn't *
  *   Strict-Transport-Security with max-age >= 15552000 (https sites only)
  *
  * Pass static asset paths as pages too, to catch the `location` drop.
@@ -26,18 +26,28 @@
  */
 import { judgeHeaders } from '../lib/securityHeaders.mjs'
 
+function refuse(message) {
+  console.error(`\n✗ check-security-headers: ${message}\n`)
+  process.exit(1)
+}
+
+// Every option is read strictly: a typo or an empty value that fell back to a
+// default would check less than the caller asked for and still print a tick.
 function parseArgs(argv) {
   const args = { siteUrl: '', pages: [], minPages: 1, timeoutMs: 30_000 }
-  for (let i = 0; i < argv.length; i += 1) {
-    const next = () => {
-      const value = argv[i + 1] ?? ''
-      i += 1
-      return value
-    }
-    if (argv[i] === '--site-url') args.siteUrl = next().replace(/\/+$/, '')
-    else if (argv[i] === '--page') args.pages.push(next())
-    else if (argv[i] === '--min-pages') args.minPages = Number.parseInt(next(), 10)
-    else if (argv[i] === '--timeout-ms') args.timeoutMs = Number.parseInt(next(), 10)
+  const count = (option, value) => {
+    if (!/^[1-9]\d*$/.test(value)) refuse(`${option} needs a whole number above 0, not "${value}".`)
+    return Number(value)
+  }
+  for (let i = 0; i < argv.length; i += 2) {
+    const option = argv[i]
+    const value = argv[i + 1] ?? ''
+    if (!['--site-url', '--page', '--min-pages', '--timeout-ms'].includes(option)) refuse(`unknown option "${option}".`)
+    if (value === '' || value.startsWith('--')) refuse(`${option} needs a value.`)
+    if (option === '--site-url') args.siteUrl = value.replace(/\/+$/, '')
+    else if (option === '--page') args.pages.push(value)
+    else if (option === '--min-pages') args.minPages = count(option, value)
+    else args.timeoutMs = count(option, value)
   }
   if (args.pages.length === 0) args.pages.push('/')
   return args
@@ -45,15 +55,12 @@ function parseArgs(argv) {
 
 const { siteUrl, pages, minPages, timeoutMs } = parseArgs(process.argv.slice(2))
 
-if (!siteUrl) {
-  console.error('\n✗ check-security-headers: --site-url is required.\n')
-  process.exit(1)
-}
-if (pages.length < minPages) {
-  console.error(
-    `\n✗ check-security-headers: ${pages.length} page(s) given, at least ${minPages} required. A check over fewer pages than asked for cannot fail.\n`,
+if (!siteUrl) refuse('--site-url is required.')
+if (!/^https?:\/\/[^/]/i.test(siteUrl) || !URL.canParse(siteUrl)) refuse(`--site-url "${siteUrl}" is not an http or https URL.`)
+if (new Set(pages).size < minPages) {
+  refuse(
+    `${new Set(pages).size} different page(s) given, at least ${minPages} required. A check over fewer pages than asked for cannot fail.`,
   )
-  process.exit(1)
 }
 
 const problems = []

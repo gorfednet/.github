@@ -1,3 +1,4 @@
+import '../../scripts/lib/tempDir.mjs'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -32,6 +33,20 @@ describe('config validation', () => {
     assert.deepEqual(config.repos.filter((r) => r.todo.length > 0).map((r) => r.slug), [], 'every decision is recorded as a note, none left open')
     assert.deepEqual(config.preflight.map((s) => s.command.at(-2)), ['gorfednas', 'dapyllil', 'sitedeploy@dapyllil'])
     assert.equal(config.repos.find((r) => r.name === 'gorfed.net').siblings[0].path, join(HOME, '.ship-bot', 'work', 'gorfednet.github'))
+  })
+
+  it('autoPatch is off unless the config names a folder in a repository with a built-in tool worktree', () => {
+    assert.equal(example().autoPatch, undefined, 'it ships off')
+    assert.equal(normalizeConfig(example(), { home: HOME }).autoPatch, null)
+    const folders = { 'gorfednet/.github': 'ship-bot/patches' }
+    assert.deepEqual(normalizeConfig({ ...example(), autoPatch: { folders } }, { home: HOME }).autoPatch, { folders })
+    const problems = (autoPatch, raw = example()) => problemsFor({ ...raw, autoPatch })
+    for (const bad of [null, true, [], {}, { folders: {} }, { folders: ['x'] }]) assert.match(problems(bad), /autoPatch: must be an object/)
+    assert.match(problems({ folders, every: true }), /autoPatch: unknown key "every"/)
+    assert.match(problems({ folders: { 'gorfednet/site': 'patches' } }), /only a repository with a built-in tool worktree/)
+    assert.match(problems({ folders }, base([deployRepo()])), /no such row in repos/)
+    assert.match(problems({ folders: { 'gorfednet/.github': 'docs' } }), /not a control-plane path/)
+    for (const folder of ['../x', '/x', '', 'a/', 3]) assert.match(problems({ folders: { 'gorfednet/.github': folder } }), /must be a relative folder/)
   })
 
   it('every deploy row syncs the shared helper checkout once, listed or not; the helper repo itself does not', () => {
@@ -361,6 +376,15 @@ describe('config validation', () => {
     assert.deepEqual(validateConfig({ ...base([deployRepo()]), preflight: [{ name: 'nas', command: ['ssh', 'nas', 'true'] }] }), [])
     assert.match(problemsFor({ ...base([deployRepo()]), preflight: [{ name: 'nas', command: 'ssh nas true' }] }), /preflight\[0\]\.command/)
     assert.match(problemsFor({ ...base([deployRepo()]), preflight: [{ name: 'nas', command: ['x'], onlyIfChanged: ['a/'] }] }), /only deploy steps can be conditional/)
+  })
+
+  it('deployHost is a plain host for a deploy row, null when left out, and never an ssh option (plan row 3.32)', () => {
+    for (const h of ['deploy@web-host', 'nas', 'host.example']) assert.deepEqual(validateConfig(base([deployRepo({ deployHost: h })])), [], h)
+    for (const h of ['', '-oProxyCommand=x', 'a@-oProxyCommand=x', 'host true', 'host;id', 'a@b@c', ['nas'], null]) assert.match(problemsFor(base([deployRepo({ deployHost: h })])), /deployHost: must be a plain host/, String(h))
+    assert.match(problemsFor(base([{ slug: 'a/b', dir: 'b', mode: 'merge-only', reason: 'x', claudeReview: true, expectedChecks: ['c'], deployHost: 'nas' }])), /unknown key "deployHost"/)
+    assert.match(problemsFor(base([deployRepo({ deployHost: 'nas', release: { parts: 4 } })])), /deployHost: a version-file row/)
+    assert.equal(normalizeConfig(base([deployRepo()])).repos[0].deployHost, null)
+    assert.equal(normalizeConfig(base([deployRepo({ deployHost: 'nas' })])).repos[0].deployHost, 'nas')
   })
 
   it('rejects a deploy where every step is conditional', () => {

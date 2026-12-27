@@ -621,10 +621,10 @@ describe('merging', () => {
   })
 
   it('in merge-only mode: merges, comments the reason, runs no workspace or deploy command', async () => {
-    const s = scenario({ repos: [{ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'tagged release via /ship', live: true, claudeReview: false, expectedChecks: ['check / check'] }] })
+    const s = scenario({ repos: [{ slug: SLUG, dir: 'site', mode: 'merge-only', reason: 'tagged release via /bc-ship', live: true, claudeReview: false, expectedChecks: ['check / check'] }] })
     await s.run()
     assert.equal(merges(s.github).length, 1)
-    assert.match(bodies(s.github)[0], /^Merged as bbbbbbb; deploying is a session's job for this repo \(tagged release via \/ship\)\./)
+    assert.match(bodies(s.github)[0], /^Merged as bbbbbbb; deploying is a session's job for this repo \(tagged release via \/bc-ship\)\./)
     assert.deepEqual(s.runner.calls.map((c) => c.kind).filter((k) => k !== 'gate'), [])
   })
 
@@ -1177,7 +1177,7 @@ describe('Mac banner failure log', () => {
   it('names the exit code and timeout when stderr and error are empty (26 Nov 03:41 ET)', async () => {
     const s = failing({ code: null, timedOut: true })
     await s.run()
-    assert.ok(s.logs.some((l) => /notification failed: exit none, timed out$/.test(l)), s.logs.join('\n'))
+    assert.ok(s.logs.some((l) => /notification failed: exit none, timed out after 15s$/.test(l)), s.logs.join('\n'))
   })
   it('keeps stderr beside the exit code', async () => {
     const s = failing({ code: 1, stderr: 'execution error\n' })
@@ -1265,6 +1265,16 @@ describe('ntfy', () => {
     rmSync(join(missingFile.s.home, 'ntfy.token'))
     await missingFile.run()
     assert.ok(missingFile.s.logs.some((l) => /ntfy notification failed: ENOENT/.test(l)), missingFile.s.logs.join('\n'))
+  })
+
+  it('a network failure names its cause code, and one with no code adds nothing', async () => {
+    const failing = async (cause) => {
+      const { s, run } = withNtfy(async () => { throw new TypeError('fetch failed', { cause }) })
+      await run()
+      return s.logs.filter((l) => /ntfy notification failed/.test(l)).join('\n')
+    }
+    assert.match(await failing(Object.assign(new Error('connect'), { code: 'ECONNREFUSED' })), /ntfy notification failed: fetch failed \(cause ECONNREFUSED\)$/)
+    assert.match(await failing(new Error('no code here')), /ntfy notification failed: fetch failed$/)
   })
 
   it('without an ntfy key nothing is fetched, and a dry run never notifies at all', async () => {

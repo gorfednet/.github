@@ -1,5 +1,6 @@
 // lib/install.mjs: versions, the one link, the marker and its kill points, in a temporary bot home.
 // Nothing here reads or writes the real ~/.ship-bot.
+import '../../scripts/lib/tempDir.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import * as nodeFs from 'node:fs'

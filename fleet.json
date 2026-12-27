@@ -11,6 +11,7 @@
   "projects": [
     {
       "slug": "gorfednet/bindercurve.com",
+      "aiUseRecord": "src/content/ai-use.json",
       "archetype": "react-spa-plus-api",
       "tier": 3,
       "monitorClass": "active-product",
@@ -25,6 +26,7 @@
     },
     {
       "slug": "gorfednet/4thcltr.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "vite-spa",
       "tier": 3,
@@ -35,6 +37,7 @@
     },
     {
       "slug": "gorfednet/gorfed.net",
+      "aiUseRecord": "docs/ai-use/ai-use.json",
       "buildStamp": true,
       "archetype": "static-make-python-esbuild",
       "tier": 1,
@@ -45,6 +48,7 @@
     },
     {
       "slug": "gorfednet/subrythm.com",
+      "aiUseRecord": "content/ai-use.json",
       "archetype": "static-no-npm",
       "tier": 1,
       "monitorClass": "static-marketing",
@@ -54,6 +58,7 @@
     },
     {
       "slug": "gorfednet/anal0g.org",
+      "aiUseRecord": "docs/ai-use/record.json",
       "archetype": "static-no-npm",
       "tier": 1,
       "monitorClass": "static-marketing",
@@ -63,6 +68,7 @@
     },
     {
       "slug": "gorfednet/blackpixelrecords.com",
+      "aiUseRecord": "docs/ai-use/ai-use.json",
       "archetype": "static-no-npm",
       "tier": 1,
       "monitorClass": "static-marketing",
@@ -72,6 +78,7 @@
     },
     {
       "slug": "gorfednet/denseware.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "vite-spa",
       "tier": 1,
@@ -82,6 +89,7 @@
     },
     {
       "slug": "gorfednet/gorfmusic.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "vite-spa",
       "tier": 1,
@@ -92,6 +100,7 @@
     },
     {
       "slug": "gorfednet/promptboi.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "fullstack",
       "tier": 2,
@@ -102,6 +111,7 @@
     },
     {
       "slug": "gorfednet/rowanmcarthur.com",
+      "aiUseRecord": "docs/ai-use/ai-use.json",
       "archetype": "static-no-npm",
       "tier": 1,
       "monitorClass": "static-marketing",
@@ -111,6 +121,7 @@
     },
     {
       "slug": "gorfednet/ssatcy.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "vite-spa",
       "tier": 1,
@@ -156,12 +167,13 @@
       },
       "tierTwoFloor": {
         "workflow": ".github/workflows/verification-kit.yml",
-        "pattern": "ci-tool-tests.sh templates/verification-kit 608",
-        "reason": "This repository is the kit rather than a consumer of it, so it has no shared-workflow caller to pass test-report through. Its executed-count floor is the argument to ci-tool-tests.sh on its own kit suite, read from node:test's TAP summary, and the pattern above is verified in the named workflow rather than taken on trust. Raised from 50 to 250 at kit v0.37.0, then to 476 (5% under the 501 tests a real run reports) at plan row 1.219, to 507 (5% under 534) at plan row 1.215, and to 566 (5 under 571, tightened on the Fable read so the 26 tests row 1.216a added cannot vanish) at plan row 1.216a, and to 600 (5 under the 605 a real run reports) at plan row 1.250, and to 603 (5 under the 608 a real run reports) at plan row 1.377, and to 608 (5 under 613) at plan row 1.447. The count of `ok` lines gave way to the TAP summary at plan row 1.219. This waiver caught the edit that raised it, which is the behaviour it exists for."
+        "pattern": "ci-tool-tests.sh templates/verification-kit 809",
+        "reason": "This repository is the kit rather than a consumer of it, so it has no shared-workflow caller to pass test-report through. Its executed-count floor is the argument to ci-tool-tests.sh on its own kit suite, read from node:test's TAP summary, and the pattern above is verified in the named workflow rather than taken on trust. Raised from 50 to 250 at kit v0.37.0, then to 476 (5% under the 501 tests a real run reports) at plan row 1.219, to 507 (5% under 534) at plan row 1.215, and to 566 (5 under 571, tightened on the Fable read so the 26 tests row 1.216a added cannot vanish) at plan row 1.216a, and to 600 (5 under the 605 a real run reports) at plan row 1.250, and to 603 (5 under the 608 a real run reports) at plan row 1.377, and to 608 (5 under 613) at plan row 1.447, and to 640 (5 under the 645 CI reports) at plan row 1.501, and to 670 (5 under 675) at plan row 1.488, and to 690 (5 under 695) at plan row 1.214, and to 717 (5 under 722) at plan row 2.17, and to 731 (5 under 736) at plan row 1.251, and to 738 (5 under 743) at plan row 1.632, and to 779 (5 under 784) at plan row 1.699, and to 802 (5 under 807) at plan row 1.700, and to 809 (5 under 814) at plan row 1.694. The count of `ok` lines gave way to the TAP summary at plan row 1.219. This waiver caught the edit that raised it, which is the behaviour it exists for."
       }
     },
     {
       "slug": "gorfednet/MoonMan",
+      "aiUseRecord": "docs/ai-use/ai-use.json",
       "archetype": "vite-spa",
       "tier": 0,
       "monitorClass": "active-site",
@@ -189,6 +201,7 @@
     },
     {
       "slug": "gorfednet/heuristics.4thcltr.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "static-node-build",
       "tier": 2,
@@ -199,6 +212,7 @@
     },
     {
       "slug": "gorfednet/papers.4thcltr.com",
+      "aiUseRecord": "content/ai-use.json",
       "buildStamp": true,
       "archetype": "static-node-build",
       "tier": 2,

@@ -29,20 +29,10 @@ import { join } from 'node:path'
 import { FLOOR_ABOVE, tierTwoWiring } from './tier-two-wiring.mjs'
 import { MONITOR_CLASSES, assertMonitorWorkflow } from './monitor-class.mjs'
 import { dateWarnings } from './lib/fleetDates.mjs'
+import { ARCHETYPES as FLEET_ARCHETYPES } from './lib/fleetFacts.mjs'
 import { missingDates } from '../templates/verification-kit/lib/backlogSchema.mjs'
 
-const ARCHETYPES = new Set([
-  'react-spa-plus-api',
-  'vite-spa',
-  'fullstack',
-  'python-flask',
-  'static-no-npm',
-  'static-make-python-esbuild',
-  // A static site built by a node script into dist/ (no SPA, no framework bundle): heuristics.4thcltr.com.
-  'static-node-build',
-  'org-shared-ci',
-  'tool',
-])
+const ARCHETYPES = new Set(FLEET_ARCHETYPES)
 
 /** What a repository must actually contain to be allowed to claim each tier. */
 const TIER_EVIDENCE = {

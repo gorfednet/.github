@@ -577,13 +577,13 @@
     {
       "id": "assess-1112-b3-no-design-review-in-gate",
       "title": "B3: design-reviewer agent plus check-design-tells lint, watched failing once",
-      "status": "confirmed-bug",
+      "status": "declined",
       "assignee": "main-model",
       "userSymptom": "Visual mediocrity passes every gate because reviewers read code and pixel diffs only catch change",
       "evidence": "Reviewer reads code only; frontend-design calibration list names the tells. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: main session writes checklist; runner wires. Re-dated 2026-12-18: still open on main 388c249d: the kit bin has no check-design-tells and no design-reviewer agent is defined in this repository.",
-      "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-21",
+      "note": "Declined 2026-12-21 (plan row 1.488), both halves. check-design-tells: no incident file or backlog names a defect it would have caught. The one design complaint on record (4thcltr.com flagship-design-backlogged, a stock near-black default) it misses, while it flags about 180 places on six live, approved sites, nearly all of them tracked uppercase labels. design-reviewer: every visible layout or UI change already gets an Opus read of before and after screenshots at three widths before its label (owner rule, 2026-12-04), so a second agent would repeat it. The old build is on branch worktree-valiant-nibbling-pike."
     },
     {
       "id": "assess-1112-b4-heroes-are-text-on-flat-background",
@@ -621,14 +621,14 @@
     },
     {
       "id": "assess-1112-c2-wall-clock-in-tests",
-      "title": "C2: check-test-clock and check-fail-closed lints in the kit",
-      "status": "confirmed-bug",
+      "title": "C2: check-test-clock lint in the kit (its other half, check-fail-closed, landed)",
+      "status": "declined",
       "assignee": "main-model",
       "userSymptom": "Tests that read the clock fail on a date, not a defect (MoonMan heal-drift, BinderCurve PR 652)",
-      "evidence": "Incident pattern 5, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: runner; main session writes near-miss case. Re-dated 2026-12-18: still open on main 388c249d: the kit bin has no check-test-clock or check-fail-closed lint.",
-      "reviewBy": "2027-01-31",
+      "evidence": "Incident pattern 5, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: runner; main session writes near-miss case.",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-21",
+      "note": "check-test-clock declined 2026-12-21 (plan row 1.488). Run on the test files as they were before five real clock failures (BinderCurve 66ace505, 06b32927, 1a4c3c44 and f04adce5, MoonMan PR 321), it catches none. In four the source read the clock and the test file never did. It flags the fifth, 06b32927, only for four new Date() stubs that had no part in the failure, which was a fixed event date passing. A narrower rule, a still-future date in a test that pins no clock, would have caught the 20 November red main, but it flags 45 test files in nine of 12 repositories today, and most of them pass the date in as input or use one years away. check-fail-closed, the other half, landed in kit 0.92.1 under the same row. The old build is on branch worktree-stateless-exploring-gem."
     },
     {
       "id": "assess-1112-c3-five-projects-no-executed-floor-and-no-device-proof",
@@ -658,22 +658,23 @@
       "status": "confirmed-bug",
       "assignee": "main-model",
       "userSymptom": "Two sources of the same fact drift apart and reach visitors",
-      "evidence": "Incident pattern 6, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: scout inventories; runner converts; reviewer reads guards. Re-dated 2026-12-18: still open on main 388c249d: no declared-facts inventory exists in this repository.",
+      "evidence": "Incident pattern 6, about 6 entries. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: scout inventories; runner converts; reviewer reads guards. Re-dated 2026-12-19: PR 424 gives the fleet archetypes and the monitor classes one source each (scripts/lib/fleetFacts.mjs, monitor-class.mjs); a PR does not close this entry. Still typed in more than one place: the dormant class in 3 files, static-no-npm, the pages-row rules in check-fleet.mjs and site-deploy.sh, the registry floor in two places, and a list in scripts/lib/prCost.mjs. Other repositories are not swept. Next: convert or decline each, and add a sync check only where drift reached users.",
       "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-19"
     },
     {
       "id": "assess-1112-d1-security-headers-dropped-or-missing",
       "title": "D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
-      "status": "confirmed-bug",
+      "status": "landed",
+      "pr": 434,
       "assignee": "main-model",
       "userSymptom": "ssatcy drops every header it declares and anal0g serves none",
-      "evidence": "ssatcy PR 38, anal0g PR 32. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: main session specifies; Sonnet builder; reviewer reads. Re-dated 2026-12-18: still open on main 388c249d: the kit bin has no check-security-headers; only a proposed nginx snippet (infra/nginx/proposed/snippets/security-headers.inc) exists.",
-      "note": "2026-12-19: first half landed on this branch. Kit v0.92.0 adds bin/check-security-headers.mjs (live fetch; nosniff, Referrer-Policy, frame guard, HSTS on https; asset paths catch the nginx location drop; test/securityHeaders.test.mjs fails with the nosniff check removed) and production-healthcheck.yml gains expect-security-headers (default false) and security-header-pages. Still open: each site's caller turning expect-security-headers on once it serves the headers, and the deploy engine carrying them (ssatcy, anal0g). Move to landed when those are done.",
+      "evidence": "ssatcy PR 38, anal0g PR 32. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Kit 0.106.0 adds bin/check-security-headers.mjs, and production-healthcheck.yml runs it when a caller sets expect-security-headers. Live read 2026-12-26 with the same judge: ssatcy.com and anal0g.org serve the full set on the home page and a 404, from the nginx vhosts, not the deploy script.",
+      "note": "Left as plan rows: 1.764 turns the check on site by site (some static assets still lack HSTS, anal0g.org's included), 1.765 makes the Cloudflare Pages backend refuse an upload without the headers.",
       "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-19"
+      "updated": "2026-12-26"
     },
     {
       "id": "assess-1112-d2-no-vuln-scan-on-money-and-server-repos",
@@ -800,6 +801,54 @@
       "note": "Landed: the test file set a default env for every child and in-process push that sent OPS_REMOTE to a missing local path (GIT_CONFIG_* insteadOf), with GIT_TERMINAL_PROMPT=0 and credential.helper empty, so no test could reach github.com. A test asserts the redirect is in force before any push. Watched once: the dry default was broken again, the tests went red with ops fleet-local unchanged (one ls-remote), then restored. fleet-local needs no rewrite: the publisher fetches the tip and commits on top, a fast-forward. The first live janitor push replaces the fixture tip. The janitor has not pushed because ~/.fleet-janitor/mode does not exist, so every run is dry and step 1b runs without --apply (runs.log: 5 runs, all 'dry v4'; 16 Nov publish.out says 'dry run ... pass --apply to push').",
       "created": "2026-11-18",
       "updated": "2026-12-18"
+    },
+    {
+      "id": "reviewer-5-6-drops-admitted-gaps",
+      "title": "The 5.6 reviewer drops a real gap when the pull request description admits it",
+      "status": "confirmed-bug",
+      "assignee": "main-model",
+      "userSymptom": "The reviewer stays on the 5.5 models, because a 5.6 review would have passed PR 416 with a flag the shared gate could not pass on.",
+      "evidence": "Row 1.591, PR 446: Opus 5.6 and Sonnet 5.6 each replayed PR 416 at 583777e6, named the missing gate input in their final message, and left it out because the description said no caller needed it yet. Opus 5.5 and Sonnet 5.5 reported it as a Medium, and c803d920 fixed it. On PR 410 at 5960b177, Opus 5.6 rated 5.5's Medium as a Low.",
+      "note": "Add to the prompt in claude-review.yml that a gap the description admits is still a finding. Move the action to a version whose CLI knows the 5.6 ids (2.1.336 logs unrecognized_model), then replay 410 and 416 on both models, with Opus 5.5 as a control. Sonnet 5.6 defaults to medium effort where 5.5 defaults to high, so try it at high too. Sonnet 5.6 also wrote the severity in bold on 2 heads, which ship-bot reads correctly.",
+      "reviewBy": "2027-01-31",
+      "created": "2026-12-21",
+      "updated": "2026-12-21"
+    },
+    {
+      "id": "register-repo-private-claude-md",
+      "title": "register-repo tells a private repository it is listed in the public registry files",
+      "status": "confirmed-bug",
+      "assignee": "main-model",
+      "userSymptom": "A session in a newly registered private repository reads in its CLAUDE.md that the repository is in fleet.json and ship-bot's config.example.json, and finds no row in either.",
+      "evidence": "templates/register/CLAUDE.md line 7 is filled the same way for either visibility, while a private registration skips both files (scripts/register-repo.mjs, PR 441). Read on main 47b6314d, 2026-12-21. Found by the 5.6 replays in PR 446.",
+      "note": "Vary the sentence by visibility and assert the text in the private-registration test.",
+      "reviewBy": "2027-01-31",
+      "created": "2026-12-21",
+      "updated": "2026-12-21"
+    },
+    {
+      "id": "register-repo-mode-off-go-live",
+      "title": "register-repo --mode off prints a go-live command that always fails",
+      "status": "confirmed-bug",
+      "assignee": "main-model",
+      "userSymptom": "Desk is told to run --set-repo-live on a repository registered with --mode off, and the command stops with an error.",
+      "evidence": "deskLines in scripts/register-repo.mjs (line 150) adds the --set-repo-live step for every mode. An off row gets no live key (line 105), and ship-bot/ship-bot.mjs line 658 throws for mode \"off\". Read on main 47b6314d, 2026-12-21. Found by the 5.6 replays in PR 446.",
+      "note": "Leave the go-live clause out when the mode is off, with a test.",
+      "reviewBy": "2027-01-31",
+      "created": "2026-12-21",
+      "updated": "2026-12-21"
+    },
+    {
+      "id": "runner-fallbacks-outside-the-gate",
+      "title": "BinderCurve and MoonMan still fall back to a hosted runner when HEAVY_RUNS_ON is unset",
+      "status": "confirmed-bug",
+      "assignee": "main-model",
+      "userSymptom": "With the variable unset their CI runs on billed hosted runners and nothing goes red, as MoonMan's was found doing on 6 October 2026.",
+      "evidence": "check-fail-closed on both main branches, 2026-12-21: 53 lines in BinderCurve's workflows and one in MoonMan (visual-baselines.yml:54). Neither calls the shared gate, so the check does not reach them.",
+      "note": "Drop the fallback in each, then run the kit's check-fail-closed in that repository's own CI. BinderCurve chose the fallback on 12 October 2026; the owner's rule of 20 November (no hosted fallback) is later.",
+      "reviewBy": "2027-01-31",
+      "created": "2026-12-21",
+      "updated": "2026-12-21"
     }
   ]
 }

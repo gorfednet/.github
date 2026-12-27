@@ -191,7 +191,8 @@ on:
         description: >-
           Path to the site's privacy-date config (JSON). Opts the site in to
           check-privacy-date (V78): the privacy page's shown date moves with its
-          policy text and only then. Empty skips it.
+          policy text and only then. Fails the job; the config's mode "warn"
+          (with a planRow) makes a finding a warning. Empty skips it.
         required: false
         type: string
         default: ""

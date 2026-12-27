@@ -446,4 +446,10 @@ describe('compareFiles (plan row 1.113)', () => {
     assert.equal(await client(files(300)).compareFiles(SLUG, 'a', 'b'), null)
     assert.equal(await client(undefined).compareFiles(SLUG, 'a', 'b'), null)
   })
+
+  it('returns null when an entry has no file name: a list that drops a path proves nothing (row 1.471 part 6)', async () => {
+    for (const bad of [{}, { filename: '' }, { filename: 7 }, null, { previous_filename: 'control/desk/brief.md' }]) {
+      assert.equal(await client([{ filename: 'control/reviews/a.md' }, bad]).compareFiles(SLUG, 'a', 'b'), null, JSON.stringify(bad))
+    }
+  })
 })

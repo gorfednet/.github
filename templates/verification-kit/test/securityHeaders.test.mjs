@@ -110,9 +110,42 @@ describe('check-security-headers', () => {
     assert.match(r.out, /redirects/)
   })
 
-  it('requires --site-url', async () => {
-    const r = await run([])
+  it('requires a usable --site-url', async () => {
+    for (const args of [[], ['--site-url', ''], ['--site-url', 'example.test'], ['--site-url', 'https://']]) {
+      const r = await run(args)
+      assert.equal(r.code, 1, args.join(' '))
+      assert.match(r.out, /--site-url/)
+    }
+  })
+
+  it('refuses an option it cannot read, never falling back to a default', async () => {
+    const good = { '/': { headers: GOOD } }
+    for (const args of [
+      ['--min-pages', 'two'],
+      ['--min-pages', '0'],
+      ['--min-pages'],
+      ['--page', ''],
+      ['--pages', '/a.css'],
+      ['--timeout-ms', 'soon'],
+    ]) {
+      const r = await check(good, args)
+      assert.equal(r.code, 1, args.join(' '))
+      assert.match(r.out, new RegExp(args[0]))
+    }
+  })
+
+  it('counts a page listed twice once', async () => {
+    const r = await check({ '/': { headers: GOOD } }, ['--page', '/', '--page', '/', '--min-pages', '2'])
     assert.equal(r.code, 1)
+    assert.match(r.out, /at least 2/)
+  })
+
+  it('reports an origin that does not answer as an outage', async () => {
+    const site = await origin({})
+    site.close()
+    const r = await run(['--site-url', site.url, '--timeout-ms', '2000'])
+    assert.equal(r.code, 1)
+    assert.match(r.out, /outage/)
   })
 })
 
@@ -135,5 +168,48 @@ describe('judgeHeaders over https (HSTS)', () => {
   })
   it('does not ask http for HSTS', () => {
     assert.deepEqual(judgeHeaders('http://example.test/', reader({})), [])
+  })
+})
+
+describe('judgeHeaders reads a value the way a browser does', () => {
+  const judge = (extra) => judgeHeaders('http://example.test/', (name) => ({ ...GOOD, ...extra })[name] ?? null).join()
+  const csp = (value) => ({ 'content-security-policy': value })
+
+  it('passes a harmless repeat', () => {
+    assert.equal(judge({ 'x-content-type-options': 'nosniff, nosniff', 'x-frame-options': 'DENY, deny' }), '')
+    assert.equal(judge({ 'referrer-policy': 'no-referrer, strict-origin-when-cross-origin' }), '')
+  })
+  it('fails contradictory or unknown X-Frame-Options', () => {
+    for (const v of ['DENY, SAMEORIGIN', 'ALLOWALL', 'ALLOW-FROM https://a.test']) {
+      assert.match(judge({ 'x-frame-options': v }), /X-Frame-Options/, v)
+    }
+  })
+  it('fails a Referrer-Policy that protects nothing', () => {
+    assert.match(judge({ 'referrer-policy': 'unsafe-url' }), /unsafe-url/)
+    assert.match(judge({ 'referrer-policy': 'strict' }), /no policy a browser knows/)
+    // The last known keyword wins, so the safe one before it does not help.
+    assert.match(judge({ 'referrer-policy': 'no-referrer, unsafe-url' }), /unsafe-url/)
+  })
+  it('fails frame-ancestors open to everyone, even beside X-Frame-Options, which it overrides', () => {
+    for (const v of ['frame-ancestors *', "default-src 'self'; frame-ancestors https:", 'frame-ancestors http://* https://*']) {
+      assert.match(judge(csp(v)), /any site frame/, v)
+    }
+  })
+  it('passes closed frame-ancestors, an empty list, and one closed policy of two', () => {
+    for (const v of ["frame-ancestors 'self'", 'frame-ancestors', "default-src 'none', frame-ancestors 'none'", "frame-ancestors *, frame-ancestors 'self'"]) {
+      assert.equal(judge({ 'x-frame-options': undefined, ...csp(v) }), '', v)
+    }
+  })
+  it('does not take a CSP without frame-ancestors, or a lookalike, for a frame guard', () => {
+    for (const v of ["default-src 'self'", "x-frame-ancestors 'none'"]) {
+      assert.match(judge({ 'x-frame-options': undefined, ...csp(v) }), /neither/, v)
+    }
+  })
+  it('reads the first HSTS header, and max-age only as its own directive', () => {
+    const hsts = (v) =>
+      judgeHeaders('HTTPS://example.test/', (name) => ({ ...GOOD, 'strict-transport-security': v })[name] ?? null).join()
+    assert.equal(hsts('includeSubDomains; max-age=31536000'), '')
+    assert.match(hsts('max-age=0, max-age=31536000'), /below/)
+    assert.match(hsts('x-max-age=31536000'), /no max-age/)
   })
 })

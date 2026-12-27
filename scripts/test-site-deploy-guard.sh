@@ -19,6 +19,9 @@ tmp_dir="$(cd "${tmp_dir}" && pwd -P)"
 trap 'chmod -R u+rwx "${tmp_dir}" 2>/dev/null; rm -rf "${tmp_dir}"' EXIT
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+# Git's background clean-up can delete a worktree that `worktree add` is still making (plan row 1.749).
+export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0 \
+  GIT_CONFIG_KEY_2=maintenance.worktree-prune.auto GIT_CONFIG_VALUE_2=0
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
 unset DEPLOY_ALLOW_UNMERGED DEPLOY_REASON UPLOAD || true
 # No pause between remote_git attempts here: the retries are tested, not the wait.

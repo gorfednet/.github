@@ -30,6 +30,8 @@ const PASS = 2
 /** A desk-log pull request whose getPull answers come from `answers` in turn; the last one repeats. Records each read's options. */
 function deskGitHub(answers, pr = deskPr(UNKNOWN)) {
   const gh = new FakeGitHub({ pulls: [pr], runs: reviewRun(), files: ['control/desk/log.md'] })
+  // The docs-only test (row 1.471 part 6) reads GitHub's compare at the review gate: not docs, so the clean rule stands.
+  gh.compareFileLists[`desk-log...${pr.head.sha}`] = ['control/desk/log.md']
   gh.onGetPull = (p, n) => Object.assign(p, answers[Math.min(n, answers.length) - 1])
   gh.readOptions = []
   const getPull = gh.getPull.bind(gh)

@@ -23,7 +23,7 @@ flowchart TD
 
 Desk is the 1 session I talk to.
 
-- Runs on Opus as 1 long-lived control session and owns no code work
+- Runs on Opus as one long-lived control session and owns no code work
 - Runs in Herdr with Remote Control on, so I can talk to it from my phone
 - Reads a generated status file, ship-bot's state and the session list
 - Starts 1 session per brief, archives finished sessions and handles exceptions
@@ -83,14 +83,14 @@ Each task goes to the cheapest tier that does it properly. A cheaper tier is wro
 
 | Tier | Work |
 |------|------|
-| Fable 5.2 | 1 whole-diff read on a diff that merges unattended, changes what CI enforces or touches ship-bot. Also security assertions, design decisions and the editor for my own-voice pages. |
-| Opus 5.5 | Desk, root-cause investigations, infrastructure changes, backlog triage. No reviewer checks this work. |
-| Sonnet 5.5 | Builders for features, first-draft tests, refactors and handoffs. The Claude reviewer reads the diff, so a mistake gets caught. |
+| Fable 5.2 | One whole-diff read on a diff that merges unattended, changes what CI enforces or touches ship-bot. Also security assertions, design decisions and the editor for my own-voice pages. |
+| Opus 5.6 | Desk, planning, root-cause investigations, infrastructure changes and backlog triage. No reviewer checks that work. Also control-plane builders, whose diffs get the Fable read. |
+| Sonnet 5.6 | Builders for features, first-draft tests, refactors and handoffs. The Claude reviewer reads the diff, so a mistake gets caught. |
 | Haiku 5.5 | Gate runs, reruns, git, label sweeps and mechanical edits a compiler or test checks. Read-only scouts do inventories and broad searches. |
 
 - Each plan item names its agent and model
 - Push, tag and anything irreversible run only in the main session
-- A PR whose 3rd reviewed head still has a finding it can't merge past stops. Its session writes `Stopped: 3-head` and ends. Desk runs 1 design read and starts a fresh session from a new brief.
+- A PR whose 3rd reviewed head still has a finding it can't merge past stops. Its session writes `Stopped: 3-head` and ends. Desk runs 1 design read and starts a fresh session from a new brief. A reviewed head that adds only conflict-free merges of the PR's base branch doesn't count toward the 3.
 - A Low never causes a push, except a Low on code on a Low-strict PR, and any Low on a PR ship-bot readied or labelled itself in a deploying repository (`shipping.md`; plan row 1.352)
 
 ## Pull requests and the reviewer
@@ -148,7 +148,7 @@ By default CI jobs run on a self-hosted pool of machines I own. That covers test
 - A supervisor writes a heartbeat every 5 minutes
 - Hosted runners take the reviewer, roll-up jobs and the pool-liveness check. That check has to run off the pool to notice the pool is down.
 - A billing budget sets a monthly cap on hosted minutes
-- Important work goes hosted when the heartbeat is stale or the oldest queued job has waited over 15 minutes. It returns to the pool when the queue clears.
+- Only public repositories may overflow to hosted runners. The trigger is a stale heartbeat or a wait over 15 minutes by the oldest queued job. Work returns to the pool when the queue clears.
 
 Only the supervisor decides that a job was lost to its runner.
 
@@ -190,7 +190,7 @@ Every commit an agent writes ends with 2 trailer lines after `Co-Authored-By`. T
 ```text
 AI-Use: <level> <hand> <door> [unread] (<tool>)
 AI-Use-Standing: <url> <date>
-AI-Use: L3 made undo unread (Claude Sonnet 5.5)
+AI-Use: L3 made undo unread (Claude Sonnet 5.6)
 ```
 
 - `level` is how much I approved beforehand
@@ -202,6 +202,6 @@ The second line points at my public delegation note, because I delegated the tag
 
 Pages on heuristics.4thcltr.com and papers.4thcltr.com have a tag too. CI fails a page with changed content and an untouched tag.
 
-AI Use: L3 · made · undo · unread · Claude Fable 5.2 + Claude Sonnet 5.5
+AI Use: L3 · made · undo · unread · Claude Fable 5.2 + Claude Opus 5.6 + Claude Sonnet 5.6 + Claude Sonnet 5.5
 
 [Read more about AI Use Levels](https://github.com/gorfednet/ai-use-levels)

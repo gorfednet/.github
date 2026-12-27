@@ -11,6 +11,7 @@
  * Derived from the directory rather than from a list, per rule V23: a
  * hand-maintained list of what to check is the thing that goes stale.
  */
+import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -210,7 +211,7 @@ describe('verification-gate composite action', () => {
       const kit = mkdtempSync(join(tmpdir(), 'gate-kit-'))
       try {
         mkdirSync(join(kit, 'bin'), { recursive: true })
-        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs']]) {
+        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs'], ['', 'check-fail-closed.mjs'], ['', 'check-privacy-date.mjs']]) {
           writeFileSync(join(kit, 'bin', file), checkerBody, 'utf8')
         }
         let filled = stepScript(text, name)
@@ -248,7 +249,8 @@ describe('verification-gate composite action', () => {
           "${{ inputs.require-ai-use-spec == 'true' && '--require' || '' }}",
           extra['inputs.require-ai-use-spec'] === 'true' ? '--require' : '',
         )
-        const run = spawnSync('bash', ['-c', filled], {
+        // The flags GitHub gives `shell: bash`.
+        const run = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', filled], {
           encoding: 'utf8',
           env: { ...process.env, VERIFICATION_GATE_KIT: kit, ...env },
         })
@@ -317,6 +319,25 @@ describe('verification-gate composite action', () => {
       })
     })
 
+    // Plan row 1.488. Enforced: the workflow file is what the pull request changes.
+    describe('No runner falls back to a hosted one (enforced)', () => {
+      const STEP = 'No runner falls back to a hosted one'
+
+      it('a finding, or a run that could not read, is an ::error and exit 1', () => {
+        for (const status of [1, 2]) {
+          const { code, output } = runWith(STEP, `console.log("CHECKER SAID THIS"); process.exit(${status})\n`)
+          assert.equal(code, 1, output)
+          assert.match(output, /CHECKER SAID THIS[\s\S]*::error title=No runner falls back to a hosted one::/)
+        }
+      })
+
+      it('a clean run exits 0, and every caller gets the step with no input to set', () => {
+        const { code, output } = runWith(STEP, 'console.log("fine")\n')
+        assert.equal(code, 0, output)
+        assert.match(text, /- name: No runner falls back to a hosted one\n      if: \$\{\{ !cancelled\(\) \}\}\n/)
+      })
+    })
+
     // Plan row 1.215. The footer alignment step carries no softening of its own: the config's
     // mode decides, so the step has to exit with the checker's code. A deleted step, an `|| true`
     // or a continue-on-error turns every enforcing site's check into decoration.
@@ -346,6 +367,73 @@ describe('verification-gate composite action', () => {
         const { code, output } = runWith(STEP, 'console.log("ARGS:" + process.argv.slice(2).join("|"))\n', { 'inputs.footer-align-config': 'verification-kit/footer-align.json' })
         assert.equal(code, 0, output)
         assert.match(output, /ARGS:--config\|verification-kit\/footer-align\.json/)
+      })
+    })
+
+    // Plan row 2.17. Like the footer step it has no softening of its own: the config's mode
+    // decides. It fetches first, and a fetch that never lands is a failure, not a pass.
+    describe('Privacy date moves with the policy text', () => {
+      const STEP = 'Privacy date moves with the policy text'
+      const block = text.slice(text.indexOf(`- name: ${STEP}`))
+      const step = block.slice(0, block.indexOf('\n    #', 10))
+      const CONFIG_INPUT = { 'inputs.privacy-date-config': 'docs/privacy-date.config.json' }
+
+      /** Run the step with a stub `git` whose first `failures` fetches fail, and no real sleep. */
+      const runStep = (checkerBody, { failures = 0, shallow = false } = {}) => {
+        const bin = mkdtempSync(join(tmpdir(), 'gate-git-'))
+        try {
+          const count = join(bin, 'fetches')
+          writeFileSync(join(bin, 'git'), `#!/bin/bash
+if [ "$1" = rev-parse ]; then echo ${shallow}; exit 0; fi
+echo "$*" >> "${count}"
+[ "$(wc -l < "${count}")" -gt ${failures} ]
+`, { mode: 0o755 })
+          writeFileSync(join(bin, 'sleep'), '#!/bin/bash\n', { mode: 0o755 })
+          const result = runWith(STEP, checkerBody, CONFIG_INPUT, { PATH: `${bin}:${process.env.PATH}`, PRIVACY_BASE_REF: 'main' })
+          return { ...result, fetches: readFileSync(count, 'utf8').trim().split('\n') }
+        } finally {
+          rmSync(bin, { recursive: true, force: true })
+        }
+      }
+
+      it('is gated on the config input, keeps !cancelled() and reads no switch from the environment', () => {
+        assert.match(step, /if: \$\{\{ !cancelled\(\) && inputs\.privacy-date-config != '' \}\}/)
+        assert.doesNotMatch(text, /PRIVACY_DATE_ENFORCE/)
+        assert.doesNotMatch(step, /\|\|\s*(true|:|exit 0)|continue-on-error|set \+e|::warning/)
+      })
+
+      it("exits with the checker's own code, output left visible", () => {
+        for (const code of [0, 1, 2]) {
+          const { code: got, output, fetches } = runStep(`console.log("ARGS:" + process.argv.slice(2).join("|")); process.exit(${code})\n`)
+          assert.equal(got, code, output)
+          assert.match(output, /ARGS:--config\|docs\/privacy-date\.config\.json\|--base\|origin\/main/)
+          assert.equal(fetches.length, 1)
+        }
+      })
+
+      it('tries a failed fetch again, and goes on when it lands', () => {
+        const { code, output, fetches } = runStep('console.log("CHECKER RAN")\n', { failures: 2 })
+        assert.equal(code, 0, output)
+        assert.match(output, /CHECKER RAN/)
+        assert.equal(fetches.length, 3)
+      })
+
+      it('deepens a shallow clone, then fetches the base', () => {
+        const { code, output, fetches } = runStep('console.log("CHECKER RAN")\n', { shallow: true })
+        assert.equal(code, 0, output)
+        assert.match(output, /CHECKER RAN/)
+        assert.deepEqual(fetches, ['fetch --no-tags --unshallow origin', 'fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main'])
+      })
+
+      it('fails, without running the checker, when the fetch never lands', () => {
+        for (const shallow of [false, true]) {
+          const { code, output, fetches } = runStep('console.log("CHECKER RAN")\n', { failures: 99, shallow })
+          assert.equal(code, 2, output)
+          assert.match(output, /::error title=Privacy date::the (base branch main|clone) could not be .* after three tries/)
+          assert.doesNotMatch(output, /CHECKER RAN/)
+          assert.equal(fetches.length, 3)
+          assert.equal(fetches[0].includes('--unshallow'), shallow)
+        }
       })
     })
 
@@ -757,6 +845,18 @@ describe('production-healthcheck workflow', () => {
     assert.match(text, /executed no specs|assert-tests-executed\.mjs/)
   })
 
+  // Row 1.632. A Node that refuses the flag exits before any test runs, and a
+  // canary reads that exit as "caught".
+  it('runs on a Node that takes the flag the whole-file canaries of this suite use', () => {
+    const flag = '--experimental-test-isolation=none'
+    const { canaries } = JSON.parse(readFileSync('canaries.json', 'utf8'))
+    const whole = canaries.filter((c) => /^node --test .*test\/orgWorkflows\.test\.mjs/.test(c.command) && !c.command.includes('--test-name-pattern'))
+    assert.ok(whole.length > 0, 'no whole-file canary found; this assertion has stopped reading what it names')
+    for (const c of whole) assert.ok(c.command.includes(flag), `${c.id} sends this suite's report through a pipe Node 22 can hang on`)
+    const run = spawnSync(process.execPath, [flag, '-e', '0'], { encoding: 'utf8' })
+    assert.equal(run.status, 0, run.stderr)
+  })
+
   /**
    * The floor on this repository's own suite was unguarded, which is why it
    * stayed at 50 while the suite grew to 292 — nothing compared the two, so the
@@ -776,9 +876,9 @@ describe('production-healthcheck workflow', () => {
       assert.ok(m, `no floor found on the ${dir} suite run`)
       return Number(m[1])
     }
-    // Runner counts: 501 kit tests, 1,781 org guards. A floor below 90% of either passes with a tenth deleted.
-    assert.ok(floorOf('templates/verification-kit') >= 450, 'the kit suite floor is too far under its count')
-    assert.ok(floorOf('.') >= 1600, 'the org guards floor is too far under its count')
+    // Runner counts: 814 kit tests, 2,445 org guards. A floor below 90% of either passes with a tenth deleted.
+    assert.ok(floorOf('templates/verification-kit') >= 732, 'the kit suite floor is too far under its count')
+    assert.ok(floorOf('.') >= 2200, 'the org guards floor is too far under its count')
     assert.ok(!/^\s+run: node --test[^\n]*'test\/\*\.test\.mjs'/m.test(kit), 'the org guards run bare, with no executed count')
   })
 
@@ -851,24 +951,53 @@ describe('production-healthcheck workflow', () => {
   })
 
   describe('live security headers check', () => {
-    const start = text.indexOf('- name: Live pages serve the security headers')
-    const end = text.indexOf('# `!cancelled()` on these two', start)
-    const step = text.slice(start, end)
+    const NAME = 'Live pages serve the security headers'
 
-    it('is wired in, invokes the checker, and fails closed', () => {
-      assert.notEqual(start, -1, 'the step is gone, so nothing fetches live headers')
-      assert.match(step, /^\s*checker=verification-kit\/bin\/check-security-headers\.mjs\s*$/m)
-      assert.ok(
-        step.split('\n').some((l) => /^\s*node\s/.test(l) && l.includes('"$checker"')),
-        'no line starting with node runs "$checker"',
-      )
-      const before = step.slice(0, step.indexOf('node "$checker"'))
-      assert.match(before, /is not vendored/)
-      assert.doesNotMatch(before, /exit 0/)
-      assert.match(step, /--min-pages "\$count"/)
-      assert.match(step, /parsed to nothing/)
-      assert.notEqual(end, -1, 'end marker moved; the slice would run to the end of the file')
-      assert.match(step, /if: \$\{\{ !cancelled\(\) && inputs\.expect-security-headers \}\}/)
+    it('runs after an earlier failure, and only for a caller that asks', () => {
+      const step = text.slice(text.indexOf(`- name: ${NAME}`))
+      assert.match(step, /^.*\n\s+if: \$\{\{ !cancelled\(\) && inputs\.expect-security-headers \}\}\n/)
+      assert.match(text, /\n      expect-security-headers:\n(?: {8}.*\n)*? {8}default: false\n/)
+    })
+
+    /** The step's own script, over a stand-in checker that prints the arguments it was given. */
+    const runWith = (pages, { vendored = true, code = 0 } = {}) => {
+      const dir = mkdtempSync(join(tmpdir(), 'sec-headers-'))
+      try {
+        if (vendored) {
+          mkdirSync(join(dir, 'verification-kit/bin'), { recursive: true })
+          writeFileSync(
+            join(dir, 'verification-kit/bin/check-security-headers.mjs'),
+            `console.log(JSON.stringify(process.argv.slice(2))); process.exit(${code})`,
+          )
+        }
+        const filled = stepScript(text, NAME).replaceAll('${{ inputs.site-url }}', 'https://example.test')
+        assert.doesNotMatch(filled, /\$\{\{/, 'an expression the test does not fill')
+        const env = { ...process.env, SECURITY_HEADER_PAGES: pages }
+        return spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', filled], { cwd: dir, encoding: 'utf8', env })
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+    const asked = ['--site-url', 'https://example.test', '--page', '/', '--page', '/a.css', '--min-pages', '2']
+
+    it('passes every listed path to the checker, on one line or several', () => {
+      for (const pages of ['/,/a.css', ' / , /a.css ,', '/,\n/a.css\n']) {
+        const run = runWith(pages)
+        assert.equal(run.status, 0, run.stderr)
+        assert.deepEqual(JSON.parse(run.stdout), asked, JSON.stringify(pages))
+      }
+    })
+
+    it('is red when the checker is, when the kit is absent, and when the list is empty', () => {
+      assert.equal(runWith('/', { code: 1 }).status, 1)
+      const absent = runWith('/', { vendored: false })
+      assert.equal(absent.status, 1)
+      assert.match(absent.stdout, /is not vendored/)
+      for (const pages of ['', ' , ']) {
+        const empty = runWith(pages)
+        assert.equal(empty.status, 1)
+        assert.match(empty.stdout, /parsed to nothing/)
+      }
     })
   })
 

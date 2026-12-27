@@ -20,7 +20,7 @@ pull request, asks:
 3. Did the **Claude reviewer review the latest commit**, and either find
    nothing or have **every one of its comments answered**, with a reply
    written after the comment or by resolving it? (Exception: a pull request that changes control-plane paths and has a Medium or High thread merges only on a clean review of a new head; a reply or a resolve never lifts it, even for a Medium or High fixed on an earlier commit, and every Low on code is fixed with a push: only a clean review of a new head does. A Low on a Markdown file is the one thing a reply lifts there: when every finding the head's review raised is such a Low, answered in its thread after the reviewer's latest comment, it merges; rule 1.350 (e), plan row 1.352.) It reads this with
-   `review-status.mjs`. **The 3-head stop** (rule 1.350, plan row 1.373, `threeHeadStop` in `lib/gates.mjs`): when the third distinct head the reviewer read still has a finding it can't merge past (any review of it with blocking above 0 or unknown, a forced clean re-review included; on a Low-strict pull request any finding except Lows on Markdown files, which a reply answers at the third head), the pull request is held with a `three-head-stop` refusal, and so is every later head of that count, clean or not. No label lifts it. It lifts once Desk posts a comment that is exactly `3-head stop: fresh session` and a head first reviewed after that comment lands; the comment counts only once the count it closes is stopped. Every session posts as the owner's login, so the bot can't tell Desk's comment from a session's: the rule gives it to Desk alone. Before the third head a replied Medium still merges where it did. A latest commit the reviewer has not reviewed
+   `review-status.mjs`. **The 3-head stop** (rule 1.350, plan row 1.373, `threeHeadStop` in `lib/gates.mjs`): when the third counted head the reviewer read still has a finding it can't merge past (any review of it with blocking above 0 or unknown, a forced clean re-review included; on a Low-strict pull request any finding except Lows on Markdown files, which a reply answers at the third head), the pull request is held with a `three-head-stop` refusal, and so is every later head of that count, clean or not. No label lifts it. **A reviewed head that only merges the base in doesn't count** (plan row 1.662): `review-status.mjs --clone` names each head that adds nothing but conflict-free merges of the pull request's own base to the head reviewed before it, on a `base-merges:` line it prints from 3 reviewed heads on. A finding on such a head still holds it through its own gate. A blocking one also goes to the counted head under it, so on a merge of the third head it is a stop. A merge with a conflict resolution or any edit counts, and so does a merge of another branch. With no line it can read, every head counts, and a pull request the merges could have stopped waits, with the reason in the log and no comment, when its clone should have been there to judge them. The first head after a fresh-session comment always counts, whatever it is. A stop lifts once Desk posts a comment that is exactly `3-head stop: fresh session` and a head first reviewed after that comment lands; the comment counts only once the count it closes is stopped. Every session posts as the owner's login, so the bot can't tell Desk's comment from a session's: the rule gives it to Desk alone. Before the third head a replied Medium still merges where it did. A latest commit the reviewer has not reviewed
    waits, however many earlier commits it reviewed, unless it only adds clean
    merges of `main` (redone with `git merge-tree`, no conflict, same tree) to a
    head whose newest review is clean: `review-status.mjs --clone` reads that as clean. The bot never asks for a
@@ -57,7 +57,27 @@ widen it): a pull request into `gorfednet/ops` `desk-log`, Desk's working
 branch. That one passes the same gates with three changes. No check is
 expected, since the reviewer caller is the only workflow on that branch, and
 any check that does appear must pass. The review must read **clean** on the
-head: answered findings don't count. And when it changes
+head: answered findings don't count, except on a docs-only pull request (row
+1.471 part 6, `docsTriage`). When every path the head changes, a rename's old
+name included, is a `.md` file under `control/reviews/`, `control/plans/`,
+`control/handoff/` or `control/briefs/` and no control-plane path (a `CLAUDE.md`,
+`AGENTS.md`, `SKILL.md` or `REVIEW.md` there is one), it merges on a triaged
+review instead. Either the head's newest review is clean, or the head has exactly
+one verdict, it reads `blocking=0`, and every finding is a Low with a reply in
+its own thread after the reviewer's latest comment. Either way, each thread raised
+on the reviewed commit is such an answered Low. A Medium or High never merges, a
+finding with no thread can't be answered, and resolving a thread raised on that
+commit isn't an answer (one from an earlier commit may be resolved or answered).
+The file list is GitHub's compare of the base with the head's sha, read only once
+the head reaches the review gate, so it answers for that head, and a push is a new
+head that is read again. A list that may be partial (300 files or more), or that
+names no file, keeps the clean rule, and so does any other file in the diff,
+`control/desk/brief.md` and `control/plan/` included; the refusal names the first
+such path. A compare that fails is a wait for the next pass, never a refusal. A
+docs-only pull request is never Low-strict for the 3-head stop, so one stopped at
+its third head for a Low while it changed something else is released by a later
+head that changes only docs: what merges is then docs only, under this rule (a
+blocking third head still stops it). And when it changes
 `control/desk/brief.md`, the brief at GitHub's test merge must fit
 `deskBriefBytes` in `control/claude-home/size-budget.json` on `main`, the
 check the ops `pre-merge-commit` hook makes on a local merge, which a GitHub
@@ -122,11 +142,19 @@ row merging and deploying are split (`deployOn`, default `"release"`;
     it ends.
   - A run still out 4 hours after the push sends one ntfy (once per tag
     deploy, even when the run cannot be read), naming `--unblock`.
-  - `deployed`: the smoke job passed. Anything but `deployed` blocks the
+  - A run that reads completed can be started again before the bot reads its
+    jobs. So the bot reads the run once more after them, and waits when the
+    run is no longer completed on the same attempt, when a job is from a later
+    attempt, or when the rollback or smoke job it needs is listed with no
+    conclusion. Nothing is recorded, blocked or posted. The 4-hour ntfy covers this
+    wait too, and jobs that can't be read on 2 passes in a row.
+    `--seed-deployed` refuses such a run.
+  - `deployed`: the smoke job passed. Any other ending blocks the
     repository until `ship-bot --unblock <name>`: `rolled-back` (the
     workflow's rollback job passed), `rollback-failed`, a run with no passing
-    smoke and no rollback, and no run 15 minutes after the push. The bot runs
-    no rollback of its own for this mode.
+    smoke and no rollback, and no run 15 minutes after the push. A rollback job
+    cancelled before a runner took it is no rollback; one cut off part way is
+    `rollback-failed`. The bot runs no rollback of its own for this mode.
   - `ship-bot --unblock <name>` is also the exit for a tag deploy that never
     settles: it gives up the record, names the tag and the run, and frees the
     repository. `--deployed <sha>` records the tagged commit as live.
@@ -161,7 +189,7 @@ row merging and deploying are split (`deployOn`, default `"release"`;
       and confirm `bypass_actors` by eye.
       Owner steps (gate 2), when Desk says it is his turn:
       1. Read the ship-bot App's id: `APP_ID=$(gh api /orgs/gorfednet/installations -q '.installations[] | select(.app_slug=="gorfednet-ship-bot") | .app_id'); echo "$APP_ID"`. Expect one number. If it prints nothing, stop: the App's slug isn't what's assumed.
-      2. Create the ruleset (<owner>/<repo> is the tag-deploy repository; the Admin role may bypass, so his own `/ship` tag pushes still work):
+      2. Create the ruleset (<owner>/<repo> is the tag-deploy repository; the Admin role may bypass, so his own `/bc-ship` tag pushes still work):
          ```
          gh api -X POST repos/<owner>/<repo>/rulesets --input - <<JSON
          {"name":"release-tags","target":"tag","enforcement":"active",
@@ -309,6 +337,64 @@ slug is refused and nothing is written. A remove patch for a repository whose na
 public-push guard refuses lives in ops `control/ship-bot-patches/` too. The archived scratch
 repository's row comes out through `2026-11-21-drop-archived-scratch-repo.json` there.
 
+### Patches the bot applies itself (plan row 1.624)
+
+With `autoPatch` in the config, the last step of a full live pass applies merged patches that only add. Every
+other patch stays a person's to apply with the command above. It is off until the key is set, with one ordinary patch:
+
+```json
+{
+  "label": "<date>-auto-patch-on",
+  "note": "<why, and the plan row>",
+  "set": {
+    "autoPatch": {
+      "folders": {
+        "gorfednet/.github": "ship-bot/patches",
+        "<owner>/<repository>": "<folder of its patches>"
+      }
+    }
+  }
+}
+```
+
+A folder's repository must have a row and a built-in tool worktree (`TOOL_WORKTREES`), and the folder must be a
+control-plane path, since a clean review of its pull request is the only gate a patch passes. Set the key only once the
+installed version knows it and its probation has ended: an older version refuses the whole config, so the bot can't roll
+back to one, and `--check-rollback` says no to every version from before this one. A patch that sets the key to `null` turns it off.
+
+What the bot applies, compared with the live row (`judgePatch` in `lib/auto-patch.mjs`):
+
+| Patch | Result |
+|---|---|
+| `expectedChecks` or `pausedIfChanged` with every live name and at least one more | applied |
+| `reason` on a row that has one, a different non-empty string | applied |
+| A live name missing, nothing added, a repeated name, or `null` | refused |
+| `add`, `remove`, `set`, `allowUnseen` or any other key, even beside an allowed one | refused, the whole patch |
+| Note starts `SUPERSEDED`, `config.json.bak-<label>` exists, or the label was applied or held before | skipped without a word, so a reused label never runs |
+
+- **Where it starts.** The first pass records each folder's commit and applies nothing. A file or content that was there
+  then never runs, whatever is edited later. Turning the key off forgets the start.
+- **What it reads.** The commit at GitHub's main in the tool worktree, never a working file. It applies nothing while the
+  installed bot is behind main, so a patch merged here waits for the bot to install that merge first. A folder it can't
+  read is said once, when that starts.
+- **A refusal** is one log line and is remembered until the file changes. A check name the newest merged pull request
+  did not run is looked at once more in the next pass, then refused. When GitHub can't be read, nothing is written and
+  the next pass tries again.
+- **After it writes** a patch that adds to `expectedChecks`, it compares `--validate` for those repositories before and
+  after. An added name that `--validate` now lists as missing, and did not list at all before, puts the backup back. In
+  practice that is a check the row had quieted with `coveredChecks` or `ignoredChecks` because it runs on some pull
+  requests only. A check that has only just started running was already listed, so it stays.
+- **To undo** one it applied, move `config.json.bak-<label>` back over `config.json`. The bot remembers the label and
+  doesn't apply it again.
+- **A put-back** restores the file byte for byte, removes `config.json.bak-<label>`, holds the label for good and sends
+  one phone message. Apply it by hand, or merge a new patch with a new label.
+- **A pass killed on the way** is finished by the next one, from the hashes saved before the write. A config someone
+  edited since is never overwritten: the label is held and the message says to run `--validate`.
+
+The memory is `autoPatch` in `state.json`: `starts`, `said`, `seen` (files it is done with), `applied`, `held` and
+`pending`. A public patch that adds a name needs that name in `config.example.json` in the same pull request
+(`test/auto-patch.test.mjs`).
+
 ## Rollout schedule
 
 Owner-compressed schedule (9 November 2026), extended 11 November 2026 ("deploy automation for all"):
@@ -368,7 +454,7 @@ Both must print `current -> releases/...` and pass the live check. The bot-side 
 - `deploy`: the shared engine's `deploy dist`, `indexnow.mjs ping` (its failure is reported in the log and does not undo the deploy, as the Makefile's leading dash), and for heuristics `check-live-release.mjs`.
 - `rollback`: heuristics has `make rollback` marked `onlyAfterFailureOf` its `live check`, the one step that can fail after the release went live and be wrong about it. Papers has an explicit empty list: nothing after its upload can fail the release. The default rollback, a redeploy of the previous commit, cannot work with this engine (it refuses a HEAD behind `origin/main`), so both rows name a list. A failure in any step no rollback step covers (an upload that refused, an IndexNow ping that hung) is reported as **deploy failed and nothing was rolled back**, loudly, with the repository blocked until a person has checked the site.
 
-No check is skipped. `make verify` runs the job-folder tests (`tests/*.local.test.ts`) that read the assess jobs; the heuristics row gives them `ASSESS_JOBS=~/Developer/gorfednet/assess/jobs` through its `env`, so the bot reads the owner's folder exactly as a hand deploy does, and the tests fail rather than skip when it is missing. If the sequence in a site's Makefile changes, change its row in the same pull request.
+No check is skipped, on the first try or the second. `make verify` runs the job-folder tests (`tests/*.local.test.ts`) that read the assess jobs; the heuristics row gives them `ASSESS_JOBS=~/Developer/gorfednet/assess/jobs` through its `env`, so the bot reads the owner's folder exactly as a hand deploy does, and the tests fail rather than skip when it is missing. If the sequence in a site's Makefile changes, change its row in the same pull request.
 
 **4thcltr.com ships only from a release tag, so its row carries `release`.** `scripts/require-release-tag.sh` refuses any HEAD that is not on an exact tag, and a merge commit never is. By hand, a release is three things in order (DEPLOY.md): `npm run rates` committed, `npm run release -- X.Y.Z "One sentence."` (annotated tag, push, GitHub release), then `make deploy`. What the bot does alone and what it does not:
 
@@ -419,7 +505,8 @@ bot now takes a draft itself when **all** of these hold:
   `gorfednet/.github` all of `scripts/`, `templates/`, `fleet.json` and the old
   `docs/claude-home/`, and in `gorfednet/ops` `control/claude-home/` (the
   reviewed copy of `~/.claude`, which Desk copies into it after merge), `control/ship-bot-patches/` (rows the owner
-  applies to the live ship-bot config) and everything an install puts on a host: `hosts/`,
+  applies to the live ship-bot config), `control/phases.json` (each repository's review route, row
+  1.471 part 6), `control/branch-deletes.json` (the branches the janitor may delete, row 1.476) and everything an install puts on a host: `hosts/`,
   `infra/`, `scripts/`, `inventory-patches/`, `credentials.json`, `rotations.json`, `crawler-policy.json` and `cta-sites.json`
   (plan row 3.20f).
   Matching ignores case, and a rename counts by its old name too. Such a draft
@@ -692,7 +779,7 @@ To stop it: add the **`hold`** label to a pull request, or run
   (above).
 - Label a Dependabot bump that changes anything but manifests and lockfiles,
   carries a commit that isn't Dependabot's, or has any review finding.
-- Retry a deploy that failed. It puts the previous version back and waits for
+- Retry a deploy step that failed. It puts the previous version back and waits for
   a person.
 
 ## How to stop it
@@ -751,17 +838,25 @@ A cancelled check is never a pass. Two things can clear one:
   A rerun counts the same way: a cancelled check from attempt 1 is ignored
   once a later attempt of its own run finished green, and waits while that
   attempt is running.
-- **The bot reruns it, once.** When a labelled head has nothing red, nothing
-  running and nothing replacing the cancelled run, the bot asks GitHub to
-  rerun that run's cancelled jobs (what `gh run rerun <id> --failed` does)
-  and logs `reran the cancelled jobs of workflow run <id>`.
+- **The bot reruns it, once.** When a labelled head has nothing red (but for a
+  summary check, below), nothing running and nothing replacing the cancelled
+  run, the bot asks GitHub to rerun that run's cancelled jobs (what
+  `gh run rerun <id> --failed` does) and logs `reran the cancelled jobs of workflow run <id>`.
 
 The rerun is narrow on purpose:
 
 - every other check and status on the head is green, and no required check
-  is missing or skipped;
+  is missing or skipped. A red summary check is allowed (`root-suite`,
+  `e2e-success`, `e2e-gate` and `mutation-canary-success`, the list
+  `SUMMARY_CHECKS` in `lib/gates.mjs`) when its own run is being rerun, since
+  a cancelled shard turns it red (plan row 1.637). Any cancelled job of that
+  run counts, not only its shards. It still blocks the merge until the rerun
+  turns it green. While that rerun is going, and for 5 minutes after the bot's
+  ask or the rerun's last check, the old red summary reads as still running:
+  no refusal comment;
 - the run is the newest of its workflow on the head, and the whole run
-  ended `cancelled`;
+  ended `cancelled` (GitHub gives a run with cancelled shards and a red
+  summary that conclusion, not `failure`);
 - it has sat cancelled for 10 minutes, so a label's own replacement run has
   had time to appear. Until then the head waits: no comment, and the log
   line is `a cancelled workflow run is all that blocks this head`;
@@ -919,6 +1014,38 @@ The engine installs its pinned wrangler under `~/.cache/gorfednet-site-deploy/`,
 outside every clone, the first time a Pages deploy runs. That one install needs
 `npm` on the bot's `PATH`.
 
+## When the deploy host is down (plan row 3.32)
+
+A row's `deployHost` names the ssh host its deploy steps need, such as
+`deploy@web-host`. The bot runs `ssh <deployHost> true` before the tag and the
+first setup step, and again before the first deploy step. If the host doesn't
+answer, or something before the first deploy step fails while the host or GitHub
+doesn't, nothing live has changed. So the bot:
+
+- records the merge as waiting (`hostWait` in `state.json`), leaves the
+  repository unblocked and merges nothing else there;
+- asks the host once on each later pass, without sleeping, so no other
+  repository waits;
+- deploys from the beginning once the host answers and the config's `preflight`
+  passes. A tag pushed before the wait is read back, never pushed again;
+- blocks the repository after 15 minutes, or when the host goes down again in a
+  third restarted deploy, with a reason that names the wait.
+
+The 15 minutes measure the host, so they run only while the bot is there to see
+it. A pass that can't reach GitHub never asks the host. A gap of over 5 minutes
+between looks (the Mac asleep, offline or restarting, or a long pass) adds 1
+minute; a shorter one counts in full. The wait stands still while the
+repository isn't live or its row is `off`, and while the host answers but a
+`needsHeadroom` row has none (a warning on each pass).
+
+Still blocked at once: a deploy step that started and failed (rollback, then
+block), a tag push that failed partway, a bot stopped during a deploy, and any
+other failure while the host and GitHub answer (a `needsHeadroom` row's setup that
+fails beside another full suite gets one second try first, below). A plain `--unblock` on a waiting
+repository changes nothing. After deploying the waiting merge by hand, run
+`--unblock <repo> --deployed <sha>` with its commit: that ends the wait and
+records the deploy. A row with no `deployHost` has no check and no wait.
+
 ## After a failed deploy
 
 The bot comments on the pull request, notifies you, and stops merging in that
@@ -942,7 +1069,7 @@ changing nothing, when:
 
 - the repository is not in the config, or the sha is not 40 characters;
 - the repository is blocked (that case is `--unblock <repo> --deployed <sha>`),
-  or a deploy is on record as in progress;
+  or a deploy is on record as in progress or waiting for its host;
 - its row has `onlyIfChanged` deploy steps: a site release id cannot vouch for
   an API or worker;
 - its row has `pausedIfChanged` paths and either no full-sha deploy is on record
@@ -1134,14 +1261,37 @@ merged. Each pass logs `gate scripts from the ...` with the source.
 - A deploy row with `"needsHeadroom": true` merges only while this Mac's
   1-minute load average is at or below its core count. Use it for a row whose
   setup or deploy steps are timing-sensitive, such as a local Playwright suite
-  (papers.4thcltr.com). Above that, or when either number can't be read, the
-  bot logs the load and looks again next pass. It posts nothing on the pull
-  request and never blocks the repository for it. The default is false.
+  (heuristics.4thcltr.com, papers.4thcltr.com). Above that, or when either
+  number can't be read, the bot logs the load and looks again next pass. It
+  posts nothing on the pull request and never blocks the repository for it. The
+  default is false.
+- On the same rows, a setup that fails beside another full suite is tried once more,
+  with the one test lock held (plan row 1.738). Beside means that another session
+  held the `gate-run` lock when the setup started or when it failed. With no other
+  suite there, a failure blocks at once. The load doesn't cover this: it is read
+  once, before the merge, and a suite can start or still be running after that.
+  - The bot comments on the pull request, takes a place in the `gate-run` line and
+    the merge waits (`hostWait.retry` in `state.json`). Nothing else merges in that
+    repository, and every other repository goes on as usual. An hc terminal does
+    the waiting (`turn-` and the folder name with dashes, such as
+    `turn-papers-4thcltr-com`; `gate-run --line` shows its folder), and each pass
+    asks hc whether it has the lock. When it does, the whole deploy starts again
+    from a clean workspace, with every check. The lock keeps other full suites
+    out, not every other load.
+  - A second failure blocks the repository and names both. So do 3 hours in line
+    (counted while the bot is there to see them, as for a host), or a place lost 3
+    times (hc or `gate-run` failed, or no pass within 5 minutes of getting the lock).
+  - The lock goes back after the try, when the deploy host is down, or 6 minutes
+    after it was won if the bot hasn't claimed it. If the bot stops for good in the
+    middle of a try, it goes back when the setup and deploy steps' own limits run out.
+  - A failed deploy step is still never retried.
 - When a check name appears more than once on a commit (a re-run), only its
   latest run counts.
 - `~/.ship-bot/logs/ship-bot.log` moves to `ship-bot.log.1` once it passes 5 MB.
 - A deploy that fails is rolled back (the repository's `rollback` steps, or a
-  redeploy of the previous commit) and never retried. A run interrupted in the
+  redeploy of the previous commit) and never retried. A deploy whose host was
+  down before its first deploy step waits instead (above), and a `needsHeadroom`
+  row whose setup failed beside another suite gets one second try (above). A run interrupted in the
   middle of a deploy blocks that repository on the next run.
 - The GitHub token comes from `gh auth token` each run and is never stored,
   logged, or passed on a command line. A failed read is tried again twice, about two

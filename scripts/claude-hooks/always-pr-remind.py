@@ -377,7 +377,7 @@ def _message_for(root: str, where: str) -> str | None:
         return (
             "Always-PR: HEAD is {branch}{where}. Feature work belongs on a branch with "
             "`gh pr create` (draft is fine). If this is a "
-            "release step on main after the feature PR merged (e.g. /ship), ignore."
+            "release step on main after the feature PR merged (e.g. /bc-ship), ignore."
         ).format(branch=branch, where=where)
 
     has_pr = _has_open_pr(root)

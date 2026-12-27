@@ -24,6 +24,9 @@ an ignore rule that did not cover them.
 | File | What it refuses to let happen |
 |---|---|
 | `bin/assert-tests-executed.mjs` | A test job reporting success while executing zero tests. Reads Playwright and Vitest JSON. |
+| `bin/run-node-tests.mjs` | A `node:test` suite that is green over a failure. `node --test` exits 0 when an `after` hook in a `describe` fails or a `describe` body throws (Node 22), when a top-level `after` never settles (Node 22 and 24) and when a file holds no test. Runs each file by itself, fails on all of those by name, and holds the floor (`--min`) and the skips (`--max-skipped`, 0 unless given). Plan rows 1.699 and 1.700. |
+| `bin/record-test-results.mjs` | A test's history lasting only as long as its CI log. Writes one JSON record per job from Playwright or Vitest reports: every test, its outcome, attempts and duration. Fails, and writes nothing, on a report it cannot read. |
+| `bin/report-test-history.mjs` | "This test never fails" said from memory. Reads a month of those records: failures, passes on a retry, the slowest 20 and the tests that never failed. A failed or partial read exits 2. |
 | `bin/check-ci-headroom.mjs` | A job quietly growing into its `timeout-minutes`. Green until it is not, and then it lands on an unrelated PR. |
 | `bin/assert-checks-started.mjs` | A pull request whose CI failed to *start*. That produces no check runs, so `gh pr checks` shows nothing at all and it reads as a repo with no CI. Also a run whose jobs failed without running a step (GitHub refusing jobs while an account's payment fails), which reads as a broken branch nobody tested. |
 | `bin/check-backlog.mjs` | The plan of record decaying into prose nobody validates. |
@@ -31,12 +34,13 @@ an ignore rule that did not cover them.
 | `bin/check-tracked-artifacts.mjs` | Generated files reaching `main` under an ignore rule that does not cover them. |
 | `bin/check-kit-drift.mjs` | This copy of the kit silently falling behind the canonical one, or being edited in place. |
 | `bin/mutation-canary.mjs` | A guard nobody has ever seen fail being counted as coverage. |
-| `bin/check-voice.mjs` | Copy drifting back to praise-then-pivot summaries, software metaphors, "delivers value" and "Learn more" links, and warns on runs of "I" openers and commas that join sentences. Enforces the checkable half of [`docs/content-guidelines.md`](../../docs/content-guidelines.md). |
-| `bin/check-privacy-date.mjs` | A privacy page's "last changed" date going stale after a policy edit, or moving with no edit behind it. Reads the pull request's own diff and the commit dates, never the network, and fails closed on a missing page, region or date. Rule V78. Warning-only until hardened (`PRIVACY_DATE_ENFORCE=1` fails). |
+| `bin/check-voice.mjs` | Copy drifting back to praise-then-pivot summaries, software metaphors, "delivers value" and "Learn more" links, and warns on runs of "I" openers, commas that join sentences and a lone digit before a counted noun. Enforces the checkable half of [`docs/content-guidelines.md`](../../docs/content-guidelines.md). |
+| `bin/check-privacy-date.mjs` | A privacy page's "last changed" date going stale after a policy edit, or moving with no edit behind it. Reads the pull request's own diff and the commit dates, never the network, and fails closed on a missing page, region or date. Rule V78. Fails by default; a config with `"mode": "warn"` and a `planRow` turns findings into warnings, never a page, date or base it could not read. Exit 1 is a finding, 2 is could not tell. |
 | `assets/ai-use-item/` | The AI Use footer item written nine times, each with its own baseline fault. One stylesheet (`ai-use-item.css`), the markup contract (`ai-use-item.html`) and a README with the custom properties and the Popover hook. A static site that can't serve the kit path lists a served copy in `kit-copies.json`; `refresh-kit` writes it and `check-kit-drift` holds it, in a site that wires `check-kit-drift --offline` in its own workflow. Plan row 1.216a, design `docs/design/2026-12-footer-shared-item.md`. |
-| `bin/check-footer-alignment.mjs` | A footer item (the AI Use button, Terms, the copyright) sitting off its neighbours: another baseline, size or line-height, overlapping, or off the right edge, at 1440, 1024, 768, 414, 375 and 320 px. Measures in Chromium from the site's own `verification-kit/footer-align.json` (starter in `templates/footer-align.json`), fails closed on a selector that matches nothing or a run that measured fewer items than configured. A row with `"sameLine": true` also fails an item dropped clear of its neighbours' text height (check `wrapped`), which the default reads as wrapped and skips. `mode: "warn"` with a `planRow` for a site that does not pass yet. Rule V79, plan row 1.215. |
+| `bin/check-footer-alignment.mjs` | A footer item (the AI Use button, Terms, the copyright) sitting off its neighbours: another baseline, size or line-height, overlapping, or off the right edge, at 1440, 1024, 768, 414, 375 and 320 px. Measures in Chromium from the site's own `verification-kit/footer-align.json` (starter in `templates/footer-align.json`), fails closed on a selector that matches nothing or a run that measured fewer items than configured. A row with `"sameLine": true` also fails an item dropped clear of its neighbours' text height (check `wrapped`), which the default reads as wrapped and skips. A row can name its `"role": "ai-use"` and `"role": "copyright"` items (row 1.251), one of each: the run then fails unless the two share a line at some width (check `neighbour`) and the copyright's text has the sign, the word or a year (check `copyright-text`), so a button beside only a divider glyph, or alone on its line at every width, no longer passes. A config with half the pair, or with a pair never on screen at the same width, is refused. Limits: one width on a shared line is enough, so add `sameLine` for all of them; the `ai-use` item's own text is not read; two copies of an item for different widths cannot both carry the role; a copyright whose sign and year sit in an element that wraps below its first line reads as `copyright-text`, so point the selector at the part that holds them; a misspelling other than case, a plural, a hyphen or an underscore reads as no role; a row with no roles is not held to any of this. `mode: "warn"` with a `planRow` for a site that does not pass yet. Rule V79, plan row 1.215. |
 | `bin/check-playwright-pinned.mjs` | A workflow that installs `playwright-core`, `playwright` or `@playwright/test` with no exact version (`npm install playwright-core`, `@latest`, `@^1`). A floating install takes the newest release that day, so the footer job goes red under a pull request that touched nothing (rule 5). Reads `.github/workflows` and `.github/actions`, fails closed on none. A bare `npx playwright install` runs what is already installed and is not flagged (a known limit: with no lockfile entry it would fetch the newest). A version that is not a literal `x.y.z` (a variable like `$PW_VERSION`, or a prerelease with a hyphen inside, `1.50.0-alpha-1`) reads as floating and fails closed. Nothing enforces it in a site until the site wires the step. Starter job in `templates/footer-job.yml`. Rule V79 item 6, plan row 1.250. |
-| `bin/check-security-headers.mjs` | A live site that serves none of the security headers its repository declares, or serves them on a page but not on a static asset (nginx drops inherited `add_header` in a `location` with its own). Fetches each `--page` and needs `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `X-Frame-Options` or CSP `frame-ancestors`, and on https `Strict-Transport-Security` with `max-age` of at least 15552000. An HTTP error or unreachable site is reported as an outage, never a pass; `--min-pages` fails closed. Run by `production-healthcheck.yml` when `expect-security-headers` is true (default false until a site serves them). Backlog `assess-1112-d1-security-headers-dropped-or-missing`. |
+| `bin/check-fail-closed.mjs` | A `runs-on` that goes to a billed hosted runner when its variable or input is unset (`vars.HEAVY_RUNS_ON \|\| '"ubuntu-latest"'`). Evaluates each expression with the settings unset and set, so a plain hosted runner, one a condition picks, and a fallback to a name no runner has all pass. Reads `.github/workflows`, fails closed on none or on an expression it cannot read. Enforced in the gate. |
+| `bin/check-security-headers.mjs` | A live site that serves none of the security headers its repository declares, or serves them on a page but not on a static asset (nginx drops inherited `add_header` in a `location` with its own). Fetches each `--page` and needs `X-Content-Type-Options: nosniff`, a `Referrer-Policy` other than `unsafe-url`, `X-Frame-Options` or a CSP `frame-ancestors` that isn't `*`, and on https `Strict-Transport-Security` with `max-age` of at least 15552000. An HTTP error or unreachable site is reported as an outage, never a pass; `--min-pages` fails closed. Run by `production-healthcheck.yml` when `expect-security-headers` is true (default false until a site serves them). Backlog `assess-1112-d1-security-headers-dropped-or-missing`. |
 | `bin/check-ai-use-version.mjs` | A vendored AI Use Levels spec staying at an old version after a release, or being edited in place. Finds the spec by its content, compares to `lib/ai-use-levels-pin.json` in this kit and never to the network, and reads the same spec re-indented as current. Enforced in the gate: a stale or edited copy fails the job. A repository known to carry a copy sets the gate's `require-ai-use-spec` input, so a copy that is renamed or put under a fixtures directory fails instead of reading as none. Plan rows 2.18 and 2.18a. |
 | `bin/check-links.mjs` | A built page linking to a page, asset, font or #fragment the build does not contain. Reads every page and stylesheet under the root, not a sample. Outbound links are not read: someone else's server belongs in a scheduled report. |
 | `bin/check-html.mjs` | A page the browser quietly repairs before axe sees it: a duplicate id, a stray end tag, a link inside a link. Runs the W3C's Nu Html Checker offline from the repository's `vnu-jar` and needs Java 11 or later. Errors fail; warnings are listed. |
@@ -69,7 +73,8 @@ cp docs/content-guidelines.md docs/content-guidelines.md      # from gorfednet/.
 - **Tier 1**: the vendored kit, `docs/backlog.json`, the drift check, and
   `check-voice` in every repository with user-facing copy (a site, an app, a
   published report). A tool with no visitor-facing text skips `check-voice`.
-- **Tier 2**: tier 1 plus `assert-tests-executed` on every test job.
+- **Tier 2**: tier 1 plus `assert-tests-executed` on every test job, or
+  `run-node-tests` where the tests are `node:test` files.
 - **Tier 3**: tier 2 plus `canaries.json` run by `mutation-canary`.
 
 `scripts/check-fleet.mjs` asks for the files each tier requires; it does not
@@ -123,7 +128,9 @@ of a median above 16) and the abstract nouns "judgment", "intent", "posture", "c
 already an error under rule 8. Five register warnings (guideline, 17 November
 2026) read body text and summaries: `i-run`, `i-share`, `i-lead` and `i-join`
 count sentences and paragraphs that open with "I", and `commas` flags a sentence
-with 2 or more commas outside a list. The guideline's Enforcement section gives
+with 2 or more commas outside a list. From v0.92.0 `numbers` warns on a lone
+digit from 1 to 9 before a counted noun in prose ("2 sentences"); Canadian Press
+spells it out. The guideline's Enforcement section gives
 the exact conditions. The allowlist covers warnings too: a repository
 that keeps a positioning sentence with "judgment" lists it with its reason and
 review date, and the list only shrinks.
@@ -205,6 +212,133 @@ on a retry, which the exit code hides and the summary reduces to a count
 (rule 58). Add `--max-flaky <n>` to make that a budget the job enforces rather
 than a line somebody has to read.
 
+For `node:test` files, run them through the kit instead of `node --test`. It counts
+what ran itself, so there is no report to read and no second step:
+
+```yaml
+- name: Unit tests
+  run: node verification-kit/bin/run-node-tests.mjs --min 60 'test/*.test.mjs'
+```
+
+Quote a glob so that one matching nothing fails by name. Flags for node itself go
+before the script. A file that ends its own process (`process.exit` in a test or in
+an `after` hook) is red: its report can't be known to be whole. So is a todo that
+fails, and a test that fails in a worker or a `fork()`ed child; fork a child that is
+meant to fail with `execArgv: []`.
+
+A test or a `before` hook that never settles is cancelled, and red, once nothing is
+left to do, on Node 24 as on Node 22. Node 24 by itself holds the process open and
+waits for it, so the file would sit until its limit. A test that waits only on an
+unref'd timer or handle is therefore cancelled on both. The exception is a test
+in a forked child or a worker: Node 24 keeps waiting there, and the file is red at
+its limit.
+
+A top-level `after` hook added late (below a late top-level `await`, or from a
+timer) is run and waited for, where Node may never run it. A forked child left
+running when the file ends is waited for, up to the file's limit, once it has used
+`node:test`. A child that does, if only for a hook, and then keeps serving is
+therefore red at the limit, and so is one that can't write the report (forked with
+`--permission`): end it in the test.
+
+What the runner can't see, and what a suite does instead:
+
+- **Some `detached` children outlive their file:** one started with `spawn()`,
+  one forked with other flags or another program, one that renames itself
+  (`process.title`), and one whose parent was killed or crashed before it could
+  name it, the runner's own stop included. It leaves the file's process group, and the runner signals a pid only when its command line
+  still carries that file's own flag. End it in the test that starts it, in a
+  `finally`, or don't detach it. One that was `fork()`ed and is being waited for is
+  stopped with the file.
+- **A child started with `spawn()` or `exec()`, or forked with another program as
+  `execPath`**, has none of the runner's flags, or a pid that isn't Node's. Wait for
+  it and assert on its exit code.
+- **A forked child that doesn't use `node:test` in the 5 seconds after it loads**, or before
+  the file's limit, once its file has ended. It is taken for a program with no tests
+  and stopped, and the log says so: Node can't say that a program will never make
+  a test. Wait for its `exit` in the test.
+- **A forked child that ends partway through a test**, killed or by `process.exit`,
+  after its file has ended. A parent may have stopped it on purpose. Assert on its
+  exit code. The same goes for its own top-level hooks: only its tests are read.
+- **A worker the file doesn't wait for** ends with the file, and what it had not yet
+  reported is lost. Wait for its `exit`.
+- **Hooks and tests made after the file has used `run()` from `node:test`.** Node
+  gives them a report of their own. Keep `run()` in a file by itself.
+- **An `after` added from a `beforeExit` listener, or to a test that has ended.** Node
+  never runs it. Add it at the top of the file.
+- **With `--test-force-exit`** Node leaves as soon as the first hooks have ended, so a
+  later one is missed. Don't use the flag: the runner stops what a file leaves behind.
+
+## Test history
+
+Two tools keep a per-test record and read a month of it, with the repository's
+own `GITHUB_TOKEN`. There is no threshold: a report says what happened.
+
+In each test job, after the tests, record and upload. Give every matrix shard its
+own `--label` and artifact name, and keep the run attempt in the name. A rerun is
+then counted as the same run. Both steps are `continue-on-error`, so keeping the
+record never fails a gate.
+
+```yaml
+- name: Record test results
+  if: ${{ !cancelled() }}
+  continue-on-error: true
+  run: node verification-kit/bin/record-test-results.mjs --report report.json --label e2e --out test-record/record.json
+
+- name: Upload the test record
+  if: ${{ !cancelled() }}
+  continue-on-error: true
+  uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+  with:
+    name: test-record-e2e-${{ github.run_attempt }}
+    path: test-record/record.json
+    retention-days: 35
+```
+
+Then a weekly job reports on the workflow that uploads them:
+
+```yaml
+on:
+  schedule:
+    - cron: '17 11 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  test-history:
+    name: Test history
+    runs-on: ${{ fromJSON(vars.HEAVY_RUNS_ON) }} # a public repository: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Report the last 30 days
+        run: node verification-kit/bin/report-test-history.mjs --artifact-prefix test-record- --days 30 --workflow ci.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+```
+
+Keep the artifacts a few days longer than the window, so none expires while the
+report is reading. The report splits the default branch (`--main`, default
+`main`) from pull requests, and says for each how many runs had a record and how
+many did not.
+
+A public repository writes `runs-on: ubuntu-latest` instead: a scheduled event
+carries no visibility for an expression to read.
+
+It makes one request per record, one per 100 artifacts in the repository and at
+least one per day of the window. Actions gives a repository 1,000 requests an
+hour across all its workflows, so the report stops at the last 100 and waits for
+the reset. Up to about 1,800 records fit in the job's 150 minutes, and past about
+850 the job waits an hour or more. Count a repository's records (jobs per run,
+times runs in the window) before wiring it.
+
+A step summary holds 1 MiB, so long never-failed lists are cut there and printed
+whole in the job log. Vitest reports no retry count: a pass that kept an error is
+read as a pass on a retry. Its report also names no project, so one file run in
+two Vitest projects is one test, and the worse result stands.
+
 ## Staying current
 
 The kit is distributed by copying, because a project with no package manager
@@ -271,8 +405,16 @@ with:
 The anchor must appear exactly once. Zero matches mutates nothing and the
 canary passes for the wrong reason; the runner treats both as a failure.
 
+Each command has 120 seconds. Give a slower one its own limit with
+`"timeoutSeconds": 300` in its entry. At the limit the runner ends the command,
+its process group and its other descendants, prints the canary's id, the processes that were
+running and the last output, restores the file, counts a failure and goes on to
+the next canary. Only a command that ran to its own non-zero exit counts as
+caught: one that timed out, was killed by a signal (a shell's exit 129 to 159
+included) or could not be started (126, 127) is a failure.
+
 The runner writes `.mutation-canary-dirty.json` before mutating and reverts
-from it on the next start. It blocks on a synchronous child process, so a
+from it on the next start. An interrupted run restores the file itself, but a
 SIGKILL lands with a deliberately broken file on disk and no handler able to
 run — the record on disk is the only thing that can undo it. Add that filename
 to `.gitignore`.

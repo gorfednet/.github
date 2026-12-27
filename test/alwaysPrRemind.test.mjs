@@ -2,6 +2,7 @@
 // `gh pr view --json url state`: gh took `state` as the PR selector, exited non-zero
 // and the hook said "no open GitHub PR" for branches that had one (desk-log, PR 139).
 // A stub `gh` first on PATH answers only to the exact args `pr view --json url,state`.
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -9,6 +10,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import '../scripts/lib/quietGit.mjs'; // row 1.749
 
 const here = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(here, '..', 'scripts', 'claude-hooks', 'always-pr-remind.py');
@@ -122,6 +124,14 @@ test('a plain git commit on main reminds, and so does one after a heredoc', () =
   assert.match(run(openPr(), { cwd: dir, command: 'git commit -m "msg"' }), /HEAD is main/);
   assert.match(run(openPr(), { cwd: dir, command: "cat > m <<'EOF'\nbody\nEOF\ngit commit -F m" }), /HEAD is main/);
   assert.match(run(openPr(), { cwd: dir, command: 'git add . && git commit -m "$(cat m)"' }), /HEAD is main/);
+});
+
+// Row 1.608: the example names BinderCurve's release skill. Claude Code's bundled skill answers to the old name.
+test('the default-branch message names /bc-ship as the release step', () => {
+  const { dir } = cloneWithWorktree({ checkout: 'main', worktree: 'feature-x' });
+  const msg = run(openPr(), { cwd: dir, command: 'git commit -m "msg"' });
+  assert.match(msg, /HEAD is main/);
+  assert.match(msg, /\(e\.g\. \/bc-ship\)/);
 });
 
 test('a tag push stays quiet; a branch push in the same command still reminds', () => {

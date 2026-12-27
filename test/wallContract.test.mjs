@@ -1,4 +1,5 @@
 // scripts/gates/check-wall-contract.mjs (plan row 1.375): each way it must fail, with the near-miss beside it.
+import '../scripts/lib/tempDir.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'

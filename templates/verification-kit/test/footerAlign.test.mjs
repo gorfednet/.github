@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { evaluate, expectedMeasurements, validateConfig } from '../lib/footerAlign.mjs'
+import { evaluate, expectedMeasurements, neighbourProblems, validateConfig } from '../lib/footerAlign.mjs'
 
 const pages = [{ path: '/', footer: 'footer', rows: [{ items: [{ name: 'a', selector: '.a' }, { name: 'b', selector: '.b' }] }] }]
 const page = {
@@ -154,19 +154,26 @@ describe('validateConfig and the executed floor', () => {
 })
 
 describe('the CLI on a bad config', () => {
-  const run = (config, env = {}) => {
+  const run = (config, env = {}, full = false) => {
     const dir = mkdtempSync(join(tmpdir(), 'footeralign-'))
     const file = join(dir, 'c.json')
     writeFileSync(file, JSON.stringify(config))
     const r = spawnSync('node', [fileURLToPath(new URL('../bin/check-footer-alignment.mjs', import.meta.url)), '--config', file], { encoding: 'utf8', env: { ...process.env, ...env } })
     rmSync(dir, { recursive: true, force: true })
-    return r.status
+    return full ? r : r.status
   }
   it('exits 2 in warn mode too: warn softens findings, never an invalid config', () => {
     assert.equal(run({ mode: 'warn', root: 'dist', pages: [] }), 2)
     assert.equal(run({ mode: 'warn', root: 'dist', pages }), 2) // warn without a planRow
     assert.equal(run({ mode: 'warn', planRow: '2.34', root: 'dist', pages }, { PLAYWRIGHT_CORE: tmpdir() }), 2) // could not run (no playwright): warn does not soften it
     assert.equal(run({ mode: 'enforce', root: 'dist', pages: [] }), 2)
+    const [a, b] = pages[0].rows[0].items
+    // Half a role pair, and a pair never on screen together. The message proves the refusal: an unbuilt root exits 2 as well.
+    for (const [items, why] of [[[{ ...a, role: 'ai-use' }, b], /no role copyright item/], [[{ ...a, role: 'ai-use', maxWidth: 400 }, { ...b, role: 'copyright', minWidth: 500 }, { name: 'c', selector: '.c' }], /never on screen at the same width/]]) {
+      const r = run({ mode: 'warn', planRow: '1.251', root: 'dist', pages: [{ ...pages[0], rows: [{ items }] }] }, {}, true)
+      assert.equal(r.status, 2)
+      assert.match(r.stdout, why)
+    }
     for (const bad of [{ rows: [{ items: [{ name: 'a', selector: '' }, { name: 'b', selector: '.b' }] }] }, { footer: '', rows: pages[0].rows }, { rows: {} }, { rows: pages[0].rows, flushRight: {} }, { rows: pages[0].rows, flushRight: [null] }]) {
       assert.equal(run({ mode: 'enforce', root: 'dist', pages: [{ path: '/', ...bad }] }), 2, JSON.stringify(bad))
     }
@@ -192,5 +199,87 @@ describe('the static server', () => {
       const status = await new Promise((done, fail) => get(`${url}/x%zz.css`, (res) => { res.resume(); done(res.statusCode) }).on('error', fail))
       assert.equal(status, 400)
     } finally { server.close() }
+  })
+})
+
+describe('the ai-use and copyright roles (row 1.251)', () => {
+  const rolePage = (copy = {}, ai = {}) => ({ ...page, rows: [{ name: 'bottom', items: [{ name: 'copy', selector: '.copy', role: 'copyright', ...copy }, { name: 'terms', selector: '.terms' }, { name: 'ai', selector: '.ai', role: 'ai-use', ...ai }] }] })
+  const conf = (p = rolePage(), extra = {}) => ({ root: 'x', pages: [p], ...extra })
+  const roleSheet = (content = '© 2026 Example', ai = {}) => { const s = sheet(ai); s['bottom/copy'].content = content; return s }
+  const wrapped = { text: { top: 130, bottom: 148, left: 300, right: 340 } }
+  // What run() does with the two halves: evaluate each width, tag the pairs with the page, judge the run.
+  const judge = (config, sheets) => neighbourProblems(config, config.pages.flatMap((p, pi) => config.widths.flatMap((w) => evaluate(p, w, sheets(w, pi)).pairs.map((x) => ({ ...x, page: pi })))))
+
+  it('passes the two items on one line', () => {
+    const r = evaluate(rolePage(), 1440, roleSheet())
+    assert.deepEqual(r.problems, [])
+    assert.deepEqual(r.pairs, [{ row: 0, width: 1440, shared: true }])
+    assert.deepEqual(judge(validateConfig(conf()), () => roleSheet()), [])
+  })
+  it('fails a pair that never shares a line, and passes one that wraps at the narrow widths only', () => {
+    const config = validateConfig(conf())
+    const never = judge(config, () => roleSheet(undefined, wrapped))
+    assert.deepEqual(never.map((p) => [p.check, p.items]), [['neighbour', ['bottom/ai', 'bottom/copy']]])
+    assert.match(never[0].message, /never share a line at any width/)
+    assert.deepEqual(judge(config, (w) => roleSheet(undefined, w < 768 ? wrapped : {})), [])
+  })
+  it('fails a pair that was never measured together: no measurement is not a pass', () => {
+    const config = validateConfig(conf())
+    const r = judge(config, () => ({ ...roleSheet(), 'bottom/copy': m({ matches: 0, visible: false, text: null }) }))
+    assert.deepEqual(r.map((p) => p.check), ['neighbour'])
+    assert.match(r[0].message, /never measured at the same width/)
+    assert.equal(neighbourProblems(config, []).length, 1)
+  })
+  it('judges each page and row by its own pair', () => {
+    const config = validateConfig({ root: 'x', pages: [rolePage(), { ...rolePage(), path: '/privacy/' }] })
+    const r = judge(config, (w, pi) => roleSheet(undefined, pi === 1 ? wrapped : {}))
+    assert.deepEqual(r.map((p) => p.page), ['/privacy/'])
+    const two = rolePage()
+    two.rows.push({ ...two.rows[0], name: 'second' })
+    assert.deepEqual(neighbourProblems(validateConfig(conf(two)), [{ page: 0, row: 0, width: 1440, shared: true }]).map((p) => p.items[0]), ['second/ai'])
+  })
+  it('refuses a config whose two items are never on screen at the same width', () => {
+    assert.throws(() => validateConfig(conf(rolePage({ minWidth: 1024 }, { maxWidth: 768 }))), /never on screen at the same width/)
+    // Near miss: one configured width in common is enough to compare them.
+    assert.doesNotThrow(() => validateConfig(conf(rolePage({ minWidth: 768 }, { maxWidth: 768 }))))
+    // The overlap has to fall on a configured width, not between two of them.
+    assert.throws(() => validateConfig(conf(rolePage({ minWidth: 800 }, { maxWidth: 900 }))), /never on screen at the same width/)
+  })
+  it('refuses half a pair and two of one role', () => {
+    assert.throws(() => validateConfig(conf(rolePage({ role: undefined }))), /role ai-use item and no role copyright item/)
+    assert.throws(() => validateConfig(conf(rolePage({}, { role: undefined }))), /role copyright item and no role ai-use item/)
+    for (const role of ['ai-use', 'copyright']) {
+      const p = rolePage()
+      p.rows[0].items[1] = { ...p.rows[0].items[1], role }
+      assert.throws(() => validateConfig(conf(p)), new RegExp(`more than one ${role} item`))
+    }
+  })
+  it('refuses a role that would be ignored: an unknown value, a misspelt key, the wrong level', () => {
+    assert.throws(() => validateConfig(conf(rolePage({ role: 'copy' }))), /role must be one of/)
+    assert.throws(() => validateConfig(conf({ ...page, rows: [{ items: [{ name: 'a', selector: '.a', Role: 'ai-use' }, { name: 'b', selector: '.b', roles: 'copyright' }, { name: 'c', selector: '.c', role_: 'ai-use' }] }] })), /Role is misspelt.*roles is misspelt.*role_ is misspelt/)
+    assert.throws(() => validateConfig(conf(page, { role: 'ai-use' })), /not on the config/)
+    assert.throws(() => validateConfig(conf({ ...page, role: 'ai-use' })), /not on the page/)
+    assert.throws(() => validateConfig(conf({ ...page, rows: [{ ...page.rows[0], role: 'ai-use' }] })), /not on the row/)
+  })
+  it('fails a copyright role on a divider glyph, or on text that was never read', () => {
+    for (const text of ['/', '·', '|', '—', '', 'Terms', '120', '12026', undefined]) {
+      const s = roleSheet()
+      s['bottom/copy'].content = text
+      assert.deepEqual(checks(evaluate(rolePage(), 1440, s)), ['copyright-text'], String(text))
+    }
+    for (const text of ['©', '© Example', 'Copyright Example', 'COPYRIGHT', 'Example 2026', '1994-2026']) {
+      assert.deepEqual(evaluate(rolePage(), 1440, roleSheet(text)).problems, [], text)
+    }
+  })
+  it('checks the copyright text where the item is alone in its row', () => {
+    const p = rolePage({}, { minWidth: 768 })
+    p.rows[0].items[1] = { ...p.rows[0].items[1], minWidth: 768 }
+    assert.deepEqual(checks(evaluate(p, 375, roleSheet('/'))), ['copyright-text'])
+  })
+  it('leaves a row with no roles as it was', () => {
+    const config = validateConfig(conf(page))
+    const r = evaluate(page, 1440, sheet(wrapped))
+    assert.deepEqual(r, { problems: [], measured: 3, pairs: [] })
+    assert.deepEqual(neighbourProblems(config, []), [])
   })
 })

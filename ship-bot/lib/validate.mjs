@@ -20,10 +20,25 @@ export const PATCH_CHECK_POOL = 30
 const NON_GATING = new Set(['skipped', 'neutral'])
 
 /**
- * @param {{config: object, github: object, repoNames?: string[], selectRepos: Function, sample?: number}} deps
+ * The merged pull requests the name check reads, newest merge first: the one behind the branch's head commit, then the
+ * pool by merge date. GitHub's list is cut by last update, so a comment on old PRs can push the latest merge out of a
+ * short page: the head's PR is read exactly, then a wider pool for the counts.
+ */
+export async function newestMerged({ github, slug, branch, afterLabel, sample = VALIDATE_SAMPLE }) {
+  const atHead = await github.getMergedPullAtHead(slug, branch)
+  const pool = await github.listMergedPulls(slug, PATCH_CHECK_POOL, afterLabel ? READY_LABEL : undefined, branch)
+  const headOk = atHead && (!afterLabel || atHead.labels?.some((l) => l.name === READY_LABEL))
+  const byMerge = (a, b) => Date.parse(b.merged_at ?? 0) - Date.parse(a.merged_at ?? 0) || b.number - a.number
+  const rest = [...pool].filter((p) => !headOk || p.number !== atHead.number).sort(byMerge)
+  return (headOk ? [atHead, ...rest] : rest).slice(0, sample)
+}
+
+/**
+ * `pullsFor(repo)` replaces the sample: lib/auto-patch.mjs passes the name check's own, so the two never judge a name on different pull requests.
+ * @param {{config: object, github: object, repoNames?: string[], selectRepos: Function, sample?: number, pullsFor?: Function}} deps
  * @returns {Promise<{slug: string, sampled: number[], missing: string[], unexpected: string[], ok: boolean, error?: string}[]>}
  */
-export async function validateExpectedChecks({ config, github, repoNames, selectRepos, sample = VALIDATE_SAMPLE }) {
+export async function validateExpectedChecks({ config, github, repoNames, selectRepos, sample = VALIDATE_SAMPLE, pullsFor }) {
   const ignored = new Set(config.ignoredChecks)
   const results = []
   for (const repo of selectRepos(config.repos, repoNames)) {
@@ -39,7 +54,9 @@ export async function validateExpectedChecks({ config, github, repoNames, select
       const hasExtra = Object.hasOwn(EXTRA_BASES, repo.slug.toLowerCase())
       const base = hasExtra ? (await github.getRepo(repo.slug))?.default_branch : undefined
       if (hasExtra && !base) throw new Error('GitHub did not report a default branch')
-      const pulls = repo.requireChecksAfterLabel
+      const pulls = pullsFor
+        ? await pullsFor(repo)
+        : repo.requireChecksAfterLabel
         ? await github.listMergedPulls(repo.slug, sample, READY_LABEL, base)
         : await github.listMergedPulls(repo.slug, sample, undefined, base)
       if (pulls.length === 0) {
@@ -167,13 +184,7 @@ export async function checkPatchedNames({ patch, config, github, sample = VALIDA
       if (!branch) throw new Error('GitHub did not report a default branch')
       if (typeof github.getMergedPullAtHead !== 'function') throw new Error('the GitHub client cannot read the pull request behind the head commit')
       quota(`after the first call on ${slug}`)
-      // The list is cut by last update, so a comment on old PRs can push the latest merge out of a short page: read the PR behind the branch head exactly, then a wider pool for the counts.
-      const atHead = await github.getMergedPullAtHead(slug, branch)
-      const pool = afterLabel ? await github.listMergedPulls(slug, PATCH_CHECK_POOL, READY_LABEL, branch) : await github.listMergedPulls(slug, PATCH_CHECK_POOL, undefined, branch)
-      const headOk = atHead && (!afterLabel || atHead.labels?.some((l) => l.name === READY_LABEL))
-      const byMerge = (a, b) => Date.parse(b.merged_at ?? 0) - Date.parse(a.merged_at ?? 0) || b.number - a.number
-      const rest = [...pool].filter((p) => !headOk || p.number !== atHead.number).sort(byMerge)
-      const pulls = (headOk ? [atHead, ...rest] : rest).slice(0, sample)
+      const pulls = await newestMerged({ github, slug, branch, afterLabel, sample })
       const seen = new Map()
       let newest = new Set()
       for (const [i, pr] of pulls.entries()) {

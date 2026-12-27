@@ -406,6 +406,20 @@ describe('gathering: only workflows that run on the branch speak for it', () => 
     const run = report(routes)
     assert.equal(line(run.summary, 'Main branch'), '**not green**: pages build and deployment (failure) (2 workflow(s) judged on main)')
   })
+
+  it("GitHub's own Dependabot updater does not speak for main, but a repository workflow of the same name does (plan row 1.601)", () => {
+    const updater = { id: 7, name: 'Dependabot Updates', path: 'dynamic/dependabot/dependabot-updates', state: 'active' }
+    const own = { id: 8, name: 'Dependabot Updates', path: '.github/workflows/dependabot-updates.yml', state: 'active' }
+    const routes = repository({ workflows: [CI, updater] })
+    routes[lastRun(updater.id)] = runs(completed('failure'))
+    const run = report(routes)
+    assert.match(line(run.summary, 'Main branch'), /^green \(1 workflow/)
+    assert.match(run.summary, /Dependabot Updates.*GitHub's own Dependabot updater, counted in STATUS\.md/)
+    const named = repository({ workflows: [CI, own] })
+    named[`repos/${SLUG}/contents/${own.path}`] = file('on: push\n')
+    named[lastRun(own.id)] = runs(completed('failure'))
+    assert.match(line(report(named).summary, 'Main branch'), /^\*\*not green\*\*: Dependabot Updates \(failure\)/)
+  })
 })
 
 describe('gathering: one page is not the whole', () => {
