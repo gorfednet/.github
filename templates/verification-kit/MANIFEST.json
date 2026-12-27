@@ -88,7 +88,7 @@
     "test/reportIssues.test.mjs": "1e9829bab43d2a5207ddd98e5c1f110a551dcc1aacd9a8d77a9912a31c9e6b61",
     "test/ruleCitations.test.mjs": "adca35331c0a5b6b6b62ff5c51aa4e7229bba09f4b9420d152fb45f9c98821ba",
     "test/runNodeTests.test.mjs": "0dca7b218837fb78461e6fb40801217ab9941d32f341e57afbbd8e4c86c7293d",
-    "test/securityHeaders.test.mjs": "23663a3576129b2d781a6d44c6a79e1352aa61ba85f7facbd9b817228474480a",
+    "test/securityHeaders.test.mjs": "dcd606d058ffab1d763f2008699f8a022df66c33ba1f4da76238379d273997fa",
     "test/sitemapPages.test.mjs": "5e0cb81c42f999e3f35b76d5ede39bb556e4de359c5a3ecca239d6c1832236ba",
     "test/testHistory.test.mjs": "ae758c1508c7b0746a20040847625051ffd2f66b155aec8a10954a17f6521946",
     "test/voice.test.mjs": "3270a2a7e2bd1e013d96ad31d40f2d22f78ff26ceec51cace5724ca6e6c129c0"
