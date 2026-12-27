@@ -9,7 +9,7 @@
  * Plan row 1.30 (a).
  *
  * It reads only what the range adds, so a change never goes red on content that is
- * already public (verification-floor rule 5). Twice: the net diff against the merge base
+ * already public (verification-floor rule 5). Twice, for a public target (a private one has no net diff read): the net diff against the merge base
  * (what a merge would land) and each commit's own diff (what a push publishes, so a value
  * one commit adds and the next removes still counts). A merge commit contributes only what
  * it wrote itself: the lines, added paths and new files in its diff against EVERY parent.
@@ -46,7 +46,7 @@
  *   new-file       a new file under docs/desk/, docs/handoff/ or briefs/ (not docs/plans/:
  *                  main holds public design notes there)
  *
- * Files git treats as binary are read as text (`--text`), so a `.gitattributes` line in
+ * For a public target, files git treats as binary are read as text (`--text`), so a `.gitattributes` line in
  * the change cannot switch the guard off. No file is skipped by name or type: a text file
  * called logo.png is read like any other, and real image bytes hold nothing the rules match.
  * The parsed added-line count is checked against `git diff --numstat`, and a
@@ -712,7 +712,7 @@ export function checkCounts(numstat, added, files = []) {
 
 function git(dir, args) {
   try {
-    return execFileSync('git', ['-C', dir, '-c', 'core.quotepath=false', ...args], {
+    return execFileSync('git', ['-C', dir, '-c', 'core.quotepath=false', '-c', 'log.showSignature=false', '-c', 'log.showRoot=true', ...args], {
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -823,7 +823,7 @@ export const EMAIL_HELP = (privateTarget) =>
 export function readCommits(dir, headSha, baseSha) {
   const MARK = 'privacy-guard-commit ' // no diff line starts with it: content lines start with +, - or a space
   const read = (...what) =>
-    git(dir, ['-c', 'log.showSignature=false', '-c', 'log.showRoot=true', 'log', ...DIFF_FLAGS, '--remerge-diff', ...what, `--format=${MARK}%H`, headSha, '--not', baseSha, '--'])
+    git(dir, ['log', ...DIFF_FLAGS, '--remerge-diff', ...what, `--format=${MARK}%H`, headSha, '--not', baseSha, '--'])
       .split(new RegExp(`(?:^|\\n)${MARK}`)).filter(Boolean) // no `m` flag: `^` would match after a bare carriage return too
       .map((entry) => [entry.split('\n', 1)[0], entry.slice(entry.split('\n', 1)[0].length + 1)]) // an empty commit's entry is its id alone
   const out = new Map(read('--name-status').map(([sha, body]) => {
@@ -836,8 +836,10 @@ export function readCommits(dir, headSha, baseSha) {
     // A merge of 3 or more parents has no remerge diff: null, and the caller reads it against each parent.
     return [sha, files.includes(null) ? null : { files, newFiles: [], added: [] }]
   }))
+  const unseen = new Set([...out].filter(([, diff]) => diff !== null).map(([sha]) => sha))
   for (const [sha, body] of read('--numstat', '-p', '--unified=0')) {
     if (out.get(sha) === null) continue
+    unseen.delete(sha)
     const at = body.search(/^diff --git /m)
     const counts = (at === -1 ? body : body.slice(0, at)).split('\n').map((l) => /^(\d+)\t/.exec(l)).filter(Boolean)
     const added = at === -1 ? [] : parseAddedLines(body.slice(at))
@@ -845,6 +847,7 @@ export function readCommits(dir, headSha, baseSha) {
     if (added.length !== want) throw new Error(`read ${added.length} added line(s) of commit ${sha.slice(0, 7)} but git counts ${want}`)
     out.get(sha).added = added
   }
+  if (unseen.size > 0) throw new Error(`the patch log is missing ${unseen.size} commit(s) the file list has`)
   return out
 }
 
@@ -887,7 +890,7 @@ function scanDiff({ files, newFiles, added }, sha, ctx, base, origin) {
       if (pathExempt(path, hit.rule, allow)) continue
       // The line that adds a site to the allowlist names it: it can't clear itself on main otherwise.
       if (path === ALLOWLIST_PATH && hit.rule === 'private-repo' && hit.value.toLowerCase() === isSiteLine(text)) continue
-      if (path === ALLOWLIST_PATH && hit.rule === 'email' && isEmailLine(text)) continue
+      if (!privateTarget && path === ALLOWLIST_PATH && hit.rule === 'email' && isEmailLine(text)) continue
       if (base.heldValue(origin.get(path) ?? path, path, hit.rule, hit.value)) continue
       flag(path, line, hit.rule, hit.value)
     }

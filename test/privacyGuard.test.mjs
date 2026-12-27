@@ -69,6 +69,7 @@ function guard({
   steps = [],
   head = 'pr',
   args = [],
+  signed = false,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'privacy-guard-'))
   try {
@@ -90,7 +91,9 @@ function guard({
     sh(dir, 'checkout', '-q', '-b', 'pr')
     put(after)
     sh(dir, 'add', '-A')
-    sh(dir, 'commit', '-q', '--allow-empty', '-m', message)
+    const key = join(dir, '.git', 'signing-key')
+    if (signed) assert.equal(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]).status, 0, 'no signing key')
+    sh(dir, ...(signed ? ['-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-S'] : ['commit']), '-q', '--allow-empty', '-m', message)
     // Further commits on the branch: { files, remove, message }. History is published whole.
     for (const step of steps) {
       put(step.files ?? {})
@@ -1984,6 +1987,7 @@ describe('email: only an approved address goes out, wherever it sits (plan row 1
   const SIGNS = 'someone' + '@' + 'gorfed.net'
   const quiet = (r) => {
     for (const secret of [ADDR, LOCAL, DOMAIN, createHash('sha1').update(ADDR).digest('hex').slice(0, 8)]) assert.ok(!r.out.toLowerCase().includes(secret), 'the address or a hash was printed')
+    assert.doesNotMatch(r.out, /path hash [0-9a-f]/, 'a hash of the path was printed')
   }
   /** Commits under this identity for the length of one call. */
   const as = (email, fn) => {
@@ -2051,6 +2055,19 @@ describe('email: only an approved address goes out, wherever it sits (plan row 1
     for (const after of [{ [list]: `email ${ADDR}\n`, 'a.md': ADDR }, { [list]: `# ${ADDR}\n` }, { 'x.txt': `email ${ADDR}\n` }]) assert.equal(guard({ allow: false, after }).status, 1)
     const before = { [list]: `email ${ADDR.replace('quiet', 'loud')}\n` }
     assert.equal(guard({ allow: false, before, after: { [list]: `# was ${ADDR.replace('quiet', 'loud')}\n` } }).status, 0, 'an approved address stays approved')
+  })
+
+  it('a private repository has no allowlist of its own: an approval line there is an address like any other', () => {
+    assert.equal(guard({ allow: false, after: { '.github/privacy-guard-allow.txt': `email ${ADDR}\n` }, args: TARGETS.private }).status, 1)
+  })
+
+  it('reads the commits whatever log.showSignature says', () => {
+    // With it on, git prints the signature check ahead of the format, so a signed commit's id line is not its id.
+    for (const args of Object.values(TARGETS)) {
+      const r = guard({ message: `work\n\n${ADDR}`, args, signed: true, env: { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'log.showSignature', GIT_CONFIG_VALUE_0: 'true' } })
+      assert.equal(r.status, 1, r.out)
+      assert.match(r.out, /^commit [0-9a-f]{7}: message line 3: /m)
+    }
   })
 
   it('a private repository with its own fleet.json of another shape is read', () => {

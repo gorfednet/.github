@@ -118,8 +118,8 @@ Approved everywhere: a noreply, a reserved example domain, the bots in `BASE_EMA
 | Added line of a file, or an added path | refuse | refuse |
 | Commit or tag message; author, committer or tagger line; ref name | refuse | refuse |
 | Lockfile, vendored folder, file git calls binary | refuse | not read |
-| Login in a URL, machine on the local network, `@user@host` handle | refuse | pass, except a local machine on an author line |
-| A line taken out, or edited in a file that already held it on the remote | pass | pass |
+| Login in a URL, machine on the local network, `@user@host` handle (anything straight after an at sign), or an address with `(` or a copy target (`:/`, `:~`) straight after it | refuse | pass, except a local machine on an author line |
+| A line taken out, or edited in a file that already held it in the published commit the push starts from | pass | pass |
 | The same address in another file | refuse | refuse |
 | List says `private report`, or was never installed | no effect | say what would be refused, and pass |
 | List says `private refuse` | no effect | refuse |
@@ -131,9 +131,10 @@ Approved everywhere: a noreply, a reserved example domain, the bots in `BASE_EMA
 - Someone else's commits pushed to a public repository are refused for their author lines, decided on 26 December 2026: no public repository here is a fork. One that takes commits from an upstream needs an `email` line for each author first.
 - A refusal names the file and line, or the commit, and prints the line that approves an address with a blank for it. It never prints the address, or a hash of a path that holds one.
 - Read with URL, JSON and HTML escapes decoded.
-- A private push is read in 2 `git log` runs, not one per commit, so a long branch takes about a second. A first push, or a branch with no history on the remote, is read whole.
+- "Already held it" is read where the branch left the remote's history, not on the default branch. A line cherry-picked from main onto an older branch is refused when that branch's file never held it. Merge main in, which passes.
+- A private push is read in 2 `git log` runs, not one per commit, so a long branch takes about a second. A first push, or a branch with no history on the remote, is read whole, and history that several branches share is read once.
 - The CI guard applies the public column to pull requests here. A private repository has no CI guard: the hook is its only stop.
-- It can't see an address in text sent through `gh` (a PR body, a comment), a push from another host, base64, a compressed or binary file, quoted-printable, a merged signed tag's own header, a name or domain with letters outside ASCII, or split over 2 lines.
+- It can't see an address in text sent through `gh` (a PR body, a comment), a push from another host, base64, a compressed or binary file, quoted-printable, a merged signed tag's own header, a name or domain with letters outside ASCII, or split over 2 lines. Nor one with a file extension after a rarer ending (`<name>@<domain>.dev.json`; the endings it knows are `MAIL_TLDS`), or, on a private target, one in a file moved out of a vendored folder with no other change.
 
 ### Known gaps
 
@@ -148,7 +149,7 @@ Install it (copies from origin/main, never a working tree):
 bash scripts/claude-hooks/install-git-hooks.sh
 ```
 
-It installs from the checkout the script sits in, whatever folder it is run from. A path given as its argument wins. A copy outside a checkout refuses and prints the line to run.
+It installs from the checkout the script sits in, whatever folder it is run from. A path given as its argument wins. A copy outside a checkout refuses and prints the line to run. When the checkout's own copy of the installer isn't the one on `origin/main`, the `origin/main` copy runs. A checkout from before 26 December 2026 has an installer that can't do that and leaves the approved list out, so bring it up to date first. The output has a line `Approved address list: private report, <n> approval line(s).` (or `private refuse`). If it isn't there, or says none, the list didn't go in.
 
 It puts `hook` in `~/.claude/git-hooks` under every client hook name (`pre-commit`, `commit-msg`, `post-checkout`, `pre-push` and the rest of `git help hooks`) and the four receive-side names (`pre-receive`, `update`, `post-receive`, `post-update`, which fire only inside the repository being pushed to). A global `core.hooksPath` hides every repository's `.git/hooks`, so any name left out would stop running in every clone, wherever it lives and whenever its hook was added. `hook` runs the repository's own hook of the same name afterwards, with the same arguments and input, and leaves at once when there is none. That includes the receive-side hooks of any local repository you push to, bare or not, inside `AUDIT_ROOT` or not. Two names are the exception, because they fire on nearly every git command (`reference-transaction` on each ref update, `post-index-change` on each index write) and linking them slowed git-heavy suites several times over: they are linked only when a clone under `AUDIT_ROOT` (default `~/Developer/gorfednet`) has its own hook of that name, so a hook of either name added later needs a new install. Never linked: `push-to-checkout` (it would replace git's own working-tree update), `proc-receive` (a two-way protocol) and `fsmonitor-watchman` (git expects its output). The installer sets the global `core.hooksPath` and stops if it already points somewhere else. Every file is written through a temp file and renamed, so a failed install keeps the old hooks. The hook runs the Node the installer resolved (`scripts/lib/resolve-node.sh`, recorded in `node-path`).
 

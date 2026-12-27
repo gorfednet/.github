@@ -10,9 +10,9 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nameReadings, slugOf } from '../scripts/claude-hooks/public-push-guard.mjs'
 import * as privacyGuard from '../scripts/privacy-guard.mjs'
@@ -1113,6 +1113,73 @@ describe('pre-push: only an approved mail address goes out, to any repository (p
       assert.ok(!x.stderr.includes(ADDR))
       assert.ok(refused(push(repo(w, { outgoing: { 'a.md': `${ADDR}\n` } }), 'origin', 'feature')), 'a public push is refused either way')
     }
+  })
+
+  it('report mode sends and refuse mode refuses, read from the working tree', () => {
+    // The other tests install from a commit. This one runs the files as they stand, so a canary's change to them shows.
+    const w = world({ install: false })
+    const at = join(w.dir, 'copy')
+    mkdirSync(at)
+    for (const f of ['scripts/claude-hooks/public-push-guard.mjs', 'scripts/privacy-guard.mjs']) copyFileSync(join(ROOT, f), join(at, basename(f)))
+    writeFileSync(join(at, 'private-repos.txt'), `${PRIVATE}\n`)
+    const r = repo(w, { slug: PRIVATE, outgoing: { 'a.md': `${ADDR}\n` } })
+    const input = `refs/heads/feature ${ok(r.dir, w, 'rev-parse', 'HEAD').trim()} refs/heads/feature ${zero}\n`
+    for (const [mode, status] of [['report', 0], ['refuse', 1]]) {
+      writeFileSync(join(at, 'approved-addresses.txt'), `private ${mode}\n`)
+      const x = spawnSync(process.execPath, [join(at, 'public-push-guard.mjs'), 'origin', `https://github.com/${PRIVATE}.git`], { cwd: r.dir, input, encoding: 'utf8', env: envOf(w) })
+      assert.equal(x.status, status, `${mode}: ${x.stderr}`)
+      assert.match(x.stderr, /a\.md:1: .*\[email\]/)
+      // A temp folder that can't be made is a fault like any other: only the refuse mode stops for it.
+      const y = spawnSync(process.execPath, [join(at, 'public-push-guard.mjs'), 'origin', `https://github.com/${PRIVATE}.git`], { cwd: r.dir, input, encoding: 'utf8', env: { ...envOf(w), TMPDIR: join(w.dir, 'no-such-folder') } })
+      assert.equal(y.status, status, `${mode}, no temp folder: ${y.stderr}`)
+    }
+  })
+
+  it('a first push of several branches reads their shared history once, and still reads each branch', () => {
+    const w = inForce()
+    const r = repo(w, { slug: PRIVATE })
+    ok(r.bare, w, 'update-ref', '-d', 'refs/heads/main')
+    for (const b of ['b1', 'b2']) {
+      ok(r.dir, w, 'checkout', '-q', '-b', b, 'feature')
+      commit(r.dir, w, { [`${b}.md`]: 'x\n' })
+    }
+    // Stands in for the installed guard: the same guard, with a line in a log for each run of it.
+    const log = join(w.dir, 'reads.log')
+    const real = join(w.hooks, 'privacy-guard.mjs')
+    const spy = join(w.dir, 'spy.mjs')
+    writeFileSync(spy, `import { appendFileSync } from 'node:fs'
+import { run } from ${JSON.stringify(real)}
+export * from ${JSON.stringify(real)}
+if (process.argv[2] === '--base') process.exit(run(process.argv.slice(2), process.env, { error: console.error, log: (t) => { appendFileSync(${JSON.stringify(log)}, t + '\\n'); console.log(t) } }))
+`)
+    process.env.PUBLIC_PUSH_GUARD_SCRIPT = spy
+    try {
+      const x = push(r, 'origin', 'main', 'feature', 'b1', 'b2')
+      assert.equal(x.status, 0, x.stderr)
+      const reads = [...readFileSync(log, 'utf8').matchAll(/each of (\d+) commit diff/g)].map((m) => Number(m[1]))
+      assert.equal(reads.reduce((a, b) => a + b, 0), Number(ok(r.dir, w, 'rev-list', '--count', '--all').trim()), `commits read per branch: ${reads}`)
+      ok(r.dir, w, 'checkout', '-q', '-b', 'b3', 'b1')
+      commit(r.dir, w, { 'b3.md': ADDR })
+      ok(r.dir, w, 'branch', 'a0', 'b2')
+      const y = push(r, 'origin', 'a0', 'b3')
+      assert.ok(refused(y) && !remoteHas(r, 'refs/heads/b3'), y.stderr)
+    } finally {
+      delete process.env.PUBLIC_PUSH_GUARD_SCRIPT
+    }
+  })
+
+  it('the installer says which list went in, and a stale copy of it hands over to the one at the revision', () => {
+    const w = listed('private report\nemail b.example\n# email c.example\npath x/y.md email\n')
+    assert.match(w.install.stdout, /^Approved address list: private report, 2 approval line\(s\)\.$/m)
+    assert.match(world().install.stdout, /^Approved address list: none, so a push to a private repository is never refused/m)
+    const stale = join(w.dir, 'install-git-hooks.sh')
+    writeFileSync(stale, '#!/usr/bin/env bash\n' + readFileSync(INSTALL, 'utf8').replace(/^list=.*$/m, 'list=no-such-file'))
+    rmSync(w.list)
+    const x = spawnSync('bash', [stale, ROOT], { encoding: 'utf8', env: { ...envOf(w), INSTALL_REV: 'HEAD', GIT_HOOKS_DIR: w.hooks, OPS_CLONE: join(w.dir, 'ops') } })
+    assert.equal(x.status, 0, x.stderr)
+    assert.match(x.stdout, /this copy is not the one at HEAD, so that one runs/)
+    assert.match(x.stdout, /^Approved address list: private report, 2/m)
+    assert.ok(existsSync(w.list))
   })
 
   it('once installed, a missing or broken list refuses a private push, and a push to a path on this machine still passes', () => {

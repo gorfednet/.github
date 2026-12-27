@@ -99,7 +99,8 @@ const REPO_EXTRA = {
   // hosts/ counts too, and so do control/ship-bot-patches/ rows, which reach the live ship-bot config (by hand, or by lib/auto-patch.mjs when a patch only adds): prefixes can't tell it from an install step.
   // control/phases.json sets each repository's review route (the `routes` skill, row 1.471 part 6): a change to it can lower review.
   // control/branch-deletes.json is the authority for the janitor's unattended branch deletes (row 1.476).
-  'gorfednet/ops': ['control/claude-home/', 'control/ship-bot-patches/', 'control/phases.json', 'control/branch-deletes.json', 'hosts/', 'infra/', 'scripts/', 'inventory-patches/', 'credentials.json', 'rotations.json', 'crawler-policy.json', 'cta-sites.json'],
+  // control/approved-addresses.txt decides which mail addresses every push to a private repository may carry (row 1.754).
+  'gorfednet/ops': ['control/claude-home/', 'control/ship-bot-patches/', 'control/phases.json', 'control/branch-deletes.json', 'control/approved-addresses.txt', 'hosts/', 'infra/', 'scripts/', 'inventory-patches/', 'credentials.json', 'rotations.json', 'crawler-policy.json', 'cta-sites.json'],
 }
 
 export function touchesControlPlane(path, slug = '') {

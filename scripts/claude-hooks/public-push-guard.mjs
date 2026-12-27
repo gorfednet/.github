@@ -20,7 +20,7 @@
  *   itself (one new `site` line counts for its own push), and a branch cut before an exemption landed still sees it.
  * - Outgoing commits are those reachable from the sent shas and not from anything the remote
  *   holds now (`git ls-remote`, not tracking refs, which go stale). scripts/privacy-guard.mjs
- *   reads them (messages, every commit's diff, the net diff). Ref names, and an annotated tag's
+ *   reads them (messages, author lines, every commit's diff, and for a public target the net diff). Ref names, and an annotated tag's
  *   own name, tagger line and message, are read here.
  * - Only an approved mail address is pushed (plan row 1.754). For a public repository that is its own allowlist. For the
  *   private ones it is one list in the private ops repository, which install-git-hooks.sh copies beside this file as
@@ -218,14 +218,15 @@ function tagsOf(sha) {
 /** A push to a private repository, read for addresses nobody approved and for nothing else, in what the remote says it lacks. */
 async function checkPrivate(slug, url, updates) {
   const approved = approvedList(slug)
-  const scratch = mkdtempSync(join(tmpdir(), 'ppg-'))
+  let scratch = null
   try {
+    scratch = mkdtempSync(join(tmpdir(), 'ppg-'))
     const mod = await guardModule()
     const place = addressInRefs(mod, mod.parseAllowlist(approved.text), updates, true)
     if (place) refuse(`${place} holds a mail address nobody approved.\n${mod.EMAIL_HELP(true)}\nNothing was sent.`)
     const allowFile = join(scratch, 'approved.txt')
     writeFileSync(allowFile, approved.text)
-    for (const { tip, base, count } of outgoing(remoteState(url, updates).holds, updates, { emptyBase: true })) {
+    for (const { tip, base, count } of outgoing(remoteState(url, updates).holds, updates, { privateTarget: true })) {
       const r = run(process.execPath, [realpathSync(GUARD), '--base', base, '--head', tip, '--dir', '.', '--target', 'private', '--allow', allowFile], { timeout: 600_000, env: { ...process.env, GITHUB_ACTIONS: '' } })
       const out = `${r.stdout}${r.stderr}`.trim()
       if (r.status === 0 && /^privacy-guard: OK/m.test(out)) continue
@@ -236,7 +237,7 @@ async function checkPrivate(slug, url, updates) {
     // Before the owner has approved the list, nothing here stops a push to a private repository, a fault included.
     console.error(`public-push-guard: note: this push goes out, but it will be refused once the approved address list is in force: ${error.message.replace(/\n?Nothing was sent\.$/, '')}`)
   } finally {
-    rmSync(scratch, { recursive: true, force: true })
+    if (scratch) rmSync(scratch, { recursive: true, force: true })
   }
 }
 
@@ -284,15 +285,20 @@ function remoteState(url, updates) {
 const commitTree = (tree, parents) =>
   must(['-c', 'user.name=guard', '-c', 'user.email=guard@example.invalid', '-c', 'commit.gpgsign=false', 'commit-tree', tree, ...parents.flatMap((b) => ['-p', b]), '-m', 'bases'], 'join the published bases').trim()
 
-/** Sent refs to the commits the remote lacks, per tip, with the published commit nearest them. With `emptyBase`, a history the remote has none of is measured against an empty commit. */
-function outgoing(holds, updates, { emptyBase = false } = {}) {
+/**
+ * Sent refs to the commits the remote lacks, per tip, with the published commit nearest them. For a private target a history the
+ * remote has none of is measured against an empty commit, and a later tip only against what the tips before it lack: a first
+ * push of 20 branches reads their shared history once.
+ */
+function outgoing(holds, updates, { privateTarget = false } = {}) {
   const rest = ['--not', ...holds]
   const out = []
   for (const tip of new Set(updates.map((u) => must(['rev-parse', '--verify', `${u.sha}^{commit}`], 'resolve a sent ref').trim()))) {
     const commits = must(['rev-list', tip, ...rest], 'list the outgoing commits').split('\n').filter(Boolean)
     if (commits.length === 0) continue
     const bounds = must(['rev-list', '--boundary', tip, ...rest], 'list the published boundary').split('\n').filter((l) => l.startsWith('-')).map((l) => l.slice(1))
-    if (bounds.length === 0 && emptyBase) {
+    if (privateTarget) rest.push(tip) // read once this tip is, so the next one starts where it ends
+    if (bounds.length === 0 && privateTarget) {
       out.push({ tip, base: commitTree(EMPTY_TREE, []), count: commits.length })
       continue
     }

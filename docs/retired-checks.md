@@ -12,7 +12,7 @@ check caught, why it went, and what still catches that class. Newest first.
 
 **Why it went:** it needed a secret and protected only what was on it. The owner chose a list of approved addresses.
 
-**What catches that class now:** the `email` rule, which refuses every address nobody approved, in files, paths, messages, refs, tags and author lines, for public and private repositories. The private half only reports until its list says `private refuse`. On a private repository it doesn't read what the old rule would have: files git calls binary, lockfiles and vendored folders. On neither does it read quoted-printable.
+**What catches that class now:** the `email` rule, which refuses every address nobody approved, in files, paths, messages, refs, tags and author lines, for public and private repositories. The private half only reports until its list says `private refuse`. On a private repository it doesn't read what the old rule would have: files git calls binary, lockfiles and vendored folders. On neither does it read quoted-printable, or an address with a file extension after an ending outside `MAIL_TLDS`. The old rule also ignored every exemption: a `commit <sha>` or `path <glob> *` allowlist line now clears an address like any other finding.
 
 ## 2026-12-22: no check that every fleet repository is in a project ranking (plan row 1.640)
 
