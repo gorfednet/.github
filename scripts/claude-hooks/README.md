@@ -93,7 +93,7 @@ Keeps private detail (private addresses, session ids, tailnet and internal host 
 
 - Git runs it, so the shell spelling of the push doesn't matter. It reads the remote URL and the refs and shas git is about to send: branches, tags, `--all`, `--mirror`, a push from a worktree.
 - Outgoing commits are those reachable from the sent shas and not from anything the remote holds now. The hook asks the remote with `git ls-remote` (tracking refs go stale, or point at another repository after a `set-url`) and refuses the push when it can't. Both that call and the fetch of the default branch tip go through `git-net`, which the installer copies beside the hook (row 1.511): 2 attempts each, of 20 s and 45 s, so one stalled TLS handshake to GitHub doesn't refuse the push. Without an executable `git-net` each makes one plain attempt, as before. `scripts/privacy-guard.mjs` reads them (messages, every commit's diff, the net diff). The hook itself reads ref names and each annotated tag in a chain: its own `tag` name, its tagger line and its message (below). A delete sends no commits and passes.
-- A repository on the local private list is read only for a listed mail address (below). A remote that is a path on this machine (or `file://`) publishes nothing and passes. Any other remote, including one it has never heard of, counts as public. For a `gorfednet/` repository that isn't on the list yet, the hook asks `gh` for the whole list once more first: a repository made since the list was cut (`gh repo create --private --push`) is on it by then. Other owners are never looked up.
+- A repository on the local private list is read only for a mail address nobody approved (below). A remote that is a path on this machine (or `file://`) publishes nothing and passes. Any other remote, including one it has never heard of, counts as public. For a `gorfednet/` repository that isn't on the list yet, the hook asks `gh` for the whole list once more first: a repository made since the list was cut (`gh repo create --private --push`) is on it by then. Other owners are never looked up.
 - The target repository's `.github/privacy-guard-allow.txt` is read from the remote's default branch tip, as `git ls-remote` reports it now (fetched when this clone is behind), never from the working tree, the push's own base or any commit the pusher sent. A change in the push can't clear itself (a single new `site` line is the exception: it counts for the push that adds it), and a branch cut before an exemption landed still sees it. The file goes to `privacy-guard.mjs` with `--allow`. A name a `repo` line clears isn't flagged in ref names or tag messages.
 - The public sites `fleet.json` lists (each project whose repository name is a web domain, unless it sets `"publicSite": false`) count as said in every repository, as a `site` allowlist line does. The hook reads the copy `install-git-hooks.sh` puts beside the guard, never one a push carries, so reinstall after the fleet gains a site. A broken copy refuses the push; a missing one (an older install) adds no sites.
 - The list is `~/.claude/git-hooks/private-repos.txt`, one `owner/name` a line. It is refreshed from `gh repo list gorfednet` at install, at most once a day by the first push after it goes stale, and by the one extra ask above. A failed refresh is ignored (the list stands, retry in an hour). `gh` is only ever asked for the whole list, never about one repository. The list can't live in this public repository because it names private ones.
@@ -107,33 +107,39 @@ Keeps private detail (private addresses, session ids, tailnet and internal host 
 - A tag message is read as words, with the owner-quote rule too.
 - The tagger line is read for addresses, session ids and host names, since a default git identity is built from the machine's host name. Private repository names aren't read there, because an everyday address can sit at a domain that shares one.
 
-### The private address list (plan row 1.502)
+### Approved mail addresses (plan row 1.754)
 
-- `~/.claude/git-hooks/private-addresses.txt` (mode 600) lists mail addresses that may appear in no repository, private ones included. One `<32 hex salt>:<64 hex HMAC-SHA256 of the lowercased address, keyed by the salt>` a line, `#` for a comment. It holds no address, and it's never committed: a salt beside its hash slows a guess and doesn't stop one.
-- What belongs on it: an address that may appear in no repository, such as a personal one that was never public. Never the address that signs commits: it is in every commit, so listing it refuses every push (22 December 2026, `docs/incidents.md`). Most machines have none to list.
-- The 3 commands, run from the installed copy only. None prints an address:
+Only an approved address may be pushed, to any repository. This replaced a list of refused addresses (rows 1.502 and 1.633), which needed a secret and protected only what was on it.
 
-  ```bash
-  # Add one, kept out of the shell history.
-  read -rs A; printf %s "$A" | node ~/.claude/git-hooks/public-push-guard.mjs --add-address; unset A
-  # Say that none belongs on it. Pushes stop printing the notice.
-  node ~/.claude/git-hooks/public-push-guard.mjs --none-listed
-  # Empty it, whatever state it is in. Pushes print the notice again.
-  node ~/.claude/git-hooks/public-push-guard.mjs --reset
-  ```
+Approved everywhere: a noreply, a reserved example domain, the bots in `BASE_EMAILS`, and, in a commit or tag message and on an author, committer or tagger line, the domain that signs the commits (`COMMIT_DOMAINS`). Everything else needs an `email <domain-or-address>` line. For a public repository that is its own `.github/privacy-guard-allow.txt`. For the private ones it is one list, `control/approved-addresses.txt` in `gorfednet/ops`, which the installer copies beside the hook.
 
-- `--add-address` refuses an address that signs commits (row 1.633): one in the global git config or `GIT_AUTHOR_EMAIL` or `GIT_COMMITTER_EMAIL`, in the config of a clone under the `AUDIT_ROOT` the installer ran with (one set at the time wins), or on an author or committer line of `origin`'s default branch in one of those clones. An old address that signed one commit there counts: it is in a repository already, so the list can't keep it out. It says how many clones it couldn't read in full. It compares the way a push is read, so an address whose `+tag` form signs commits is refused too. It reads what the clones hold now and asks no remote. It doesn't read trailers: an address your commits carry in a `Co-Authored-By` line would still refuse them. If pushes are ever refused for the address that signs them, `--reset` is the way back.
-- `--none-listed` and `--reset` drop whatever was listed and say how many entries went. `--none-listed` leaves a `# none-listed` line in the list. The line lives in the file, so a lost file still refuses. The next `--add-address` takes it out. The installer makes an empty list once and never overwrites it.
-- Read in every added line, path, ref name, tag, commit message and author or committer line, in any case and inside a longer string (`mailto:`, a trailer, JSON, URL, HTML and other escapes, a `+tag`, a file name). A longer local part or another domain is another address and passes. A refusal names the place, never the address or its hash.
-- On a private repository every added line counts. On a public one, a value the same file already held at the merge base passes, as for every rule.
-- Installed, a missing or unreadable list refuses every push except one to a path on this machine. So does one that has lost its entries (`private-addresses.filled` marks a list that had some). One never filled prints a one-line notice on each push until `--none-listed`. Run from a checkout, a missing one is that notice.
-- The CI guard reads the same lines from the secret `PRIVATE_ADDRESSES`. Decided 22 December 2026 (row 1.633): it stays optional and unset. There is no address to list, and salted hashes in a second store would be one more copy to keep in step. Unset, the guard writes one plain log line, not an annotation, and the rule doesn't run. Set it only once the local list holds an address and pushes also come from somewhere without this hook.
-- It can't see an address in text sent through `gh` (a PR body, a comment), a push from another host, base64, a compressed file, a merged tag's own header, split over 2 lines, or joined to a word by a letter, digit, hyphen, dot or underscore (`cv-<address>`).
+| Where the address sits | Public target | Private target |
+|---|---|---|
+| Added line of a file, or an added path | refuse | refuse |
+| Commit or tag message; author, committer or tagger line; ref name | refuse | refuse |
+| Lockfile, vendored folder, file git calls binary | refuse | not read |
+| Login in a URL, machine on the local network, `@user@host` handle (anything straight after an at sign), or an address with `(` or a copy target (`:/`, `:~`) straight after it | refuse | pass, except a local machine on an author line |
+| A line taken out, or edited in a file that already held it in the published commit the push starts from | pass | pass |
+| The same address in another file | refuse | refuse |
+| List says `private report`, or was never installed | no effect | say what would be refused, and pass |
+| List says `private refuse` | no effect | refuse |
+| List installed, then missing or unreadable | no effect | refuse |
+| Remote is a path on this machine | pass, nothing read | pass, nothing read |
+
+- The private list holds `private report` or `private refuse` once, `email` lines, and `path <repository>/<glob> email` for files kept word for word (a licence text, a job posting). Any other line stops the install, and the hooks installed before stay.
+- To approve an address, add its line by a pull request, then run the installer again. The approval is a reviewed commit, never a flag. The line itself passes in its own list and clears the address nowhere else until it merges. A public list is public for good: only an address that is public already goes on it.
+- Someone else's commits pushed to a public repository are refused for their author lines, decided on 26 December 2026: no public repository here is a fork. One that takes commits from an upstream needs an `email` line for each author first.
+- A refusal names the file and line, or the commit, and prints the line that approves an address with a blank for it. It never prints the address, or a hash of a path that holds one.
+- Read with URL, JSON and HTML escapes decoded.
+- "Already held it" is read where the branch left the remote's history, not on the default branch. A line cherry-picked from main onto an older branch is refused when that branch's file never held it. Merge main in, which passes.
+- A private push is read in 2 `git log` runs, not one per commit, so a long branch takes about a second. A first push, or a branch with no history on the remote, is read whole, and history that several branches share is read once.
+- The CI guard applies the public column to pull requests here. A private repository has no CI guard: the hook is its only stop.
+- It can't see an address in text sent through `gh` (a PR body, a comment), a push from another host, base64, a compressed or binary file, quoted-printable, a merged signed tag's own header, a name or domain with letters outside ASCII, or split over 2 lines. Nor one with a file extension after a rarer ending (`<name>@<domain>.dev.json`; the endings it knows are `MAIL_TLDS`), or, on a private target, one in a file moved out of a vendored folder with no other change.
 
 ### Known gaps
 
 - A hyphen join passes by design: `fix-<name>`, `<name>-v2`, `<name>-v1.2.3`. In every reading a hyphen makes a longer name, as in the CI guard. Refusing it would refuse every public repository whose name extends a private one.
-- Commit author and committer lines are read for a listed mail address only, here or in the CI guard. A commit made under a default identity publishes the host name.
+- Commit author and committer lines are read for a mail address only, here or in the CI guard. A default identity at `<host>.local` is refused as one. One with no dot in its host (`user@host`) isn't an address, so it passes and publishes the host name.
 - A private name that is also a common word is refused in a ref on a public repository that has never said it, for example `docs/<word>_notes`, `<word>.test.mjs` or `<word>.md-fix`. A session that hits this renames its branch, or the repository gets a `repo` line in its allowlist.
 - The guard's own check for a tag with no `tag` line is a second stop. Git can't peel such a tag, so the outgoing-commit step refuses it first.
 
@@ -143,11 +149,11 @@ Install it (copies from origin/main, never a working tree):
 bash scripts/claude-hooks/install-git-hooks.sh
 ```
 
-It installs from the checkout the script sits in, whatever folder it is run from. A path given as its argument wins. A copy outside a checkout refuses and prints the line to run.
+It installs from the checkout the script sits in, whatever folder it is run from. A path given as its argument wins. A copy outside a checkout refuses and prints the line to run. When the checkout's own copy of the installer isn't the one on `origin/main`, the `origin/main` copy runs. A checkout from before 26 December 2026 has an installer that can't do that and leaves the approved list out, so bring it up to date first. The output has a line `Approved address list: private report, <n> approval line(s).` (or `private refuse`). If it isn't there, or says none, the list didn't go in.
 
 It puts `hook` in `~/.claude/git-hooks` under every client hook name (`pre-commit`, `commit-msg`, `post-checkout`, `pre-push` and the rest of `git help hooks`) and the four receive-side names (`pre-receive`, `update`, `post-receive`, `post-update`, which fire only inside the repository being pushed to). A global `core.hooksPath` hides every repository's `.git/hooks`, so any name left out would stop running in every clone, wherever it lives and whenever its hook was added. `hook` runs the repository's own hook of the same name afterwards, with the same arguments and input, and leaves at once when there is none. That includes the receive-side hooks of any local repository you push to, bare or not, inside `AUDIT_ROOT` or not. Two names are the exception, because they fire on nearly every git command (`reference-transaction` on each ref update, `post-index-change` on each index write) and linking them slowed git-heavy suites several times over: they are linked only when a clone under `AUDIT_ROOT` (default `~/Developer/gorfednet`) has its own hook of that name, so a hook of either name added later needs a new install. Never linked: `push-to-checkout` (it would replace git's own working-tree update), `proc-receive` (a two-way protocol) and `fsmonitor-watchman` (git expects its output). The installer sets the global `core.hooksPath` and stops if it already points somewhere else. Every file is written through a temp file and renamed, so a failed install keeps the old hooks. The hook runs the Node the installer resolved (`scripts/lib/resolve-node.sh`, recorded in `node-path`).
 
-- A clone with its own local `core.hooksPath` (husky, `.githooks`) skips the global hook. The installer lists those clones. For a public one, and for a private one too (the address list), add `node ~/.claude/git-hooks/public-push-guard.mjs "$@"` to its own pre-push hook.
+- A clone with its own local `core.hooksPath` (husky, `.githooks`) skips the global hook. The installer lists those clones. For a public one, and for a private one too (the approved addresses), add `node ~/.claude/git-hooks/public-push-guard.mjs "$@"` to its own pre-push hook.
 - `git push --no-verify` skips every git hook. Its deny entry goes in `control/claude-home/settings.json` in `gorfednet/ops`.
 - Tests: `test/publicPushGuard.test.mjs` installs the hook into a throwaway HOME and pushes to a local bare repository through an insteadOf rewrite of a fake github.com URL. The values it plants are invented and built at run time.
 

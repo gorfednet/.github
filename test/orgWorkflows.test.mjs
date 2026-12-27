@@ -933,8 +933,8 @@ describe('production-healthcheck workflow', () => {
       assert.ok(m, `no floor found on the ${dir} suite run`)
       return Number(m[1])
     }
-    // Runner counts: 814 kit tests, 2,445 org guards. A floor below 90% of either passes with a tenth deleted.
-    assert.ok(floorOf('templates/verification-kit') >= 732, 'the kit suite floor is too far under its count')
+    // Runner counts: 841 kit tests, 2,445 org guards. A floor below 90% of either passes with a tenth deleted.
+    assert.ok(floorOf('templates/verification-kit') >= 757, 'the kit suite floor is too far under its count')
     assert.ok(floorOf('.') >= 2200, 'the org guards floor is too far under its count')
     assert.ok(!/^\s+run: node --test[^\n]*'test\/\*\.test\.mjs'/m.test(kit), 'the org guards run bare, with no executed count')
   })
@@ -948,7 +948,9 @@ describe('production-healthcheck workflow', () => {
    * actually run one.
    */
   describe('live og:image check', () => {
-    const step = text.slice(text.indexOf('- name: The card a scraper receives'))
+    // This step only: the headers step after it carries the same lines, which would keep these cases green.
+    const from = text.indexOf('- name: The card a scraper receives')
+    const step = text.slice(from, text.indexOf('- name: ', from + 1))
 
     it('is wired into this workflow at all', () => {
       assert.notEqual(
@@ -1004,6 +1006,65 @@ describe('production-healthcheck workflow', () => {
     it('gives the checker a floor equal to the paths it was asked for', () => {
       assert.match(step, /--min-pages "\$count"/)
       assert.match(step, /parsed to nothing/)
+    })
+  })
+
+  describe('live security headers check', () => {
+    const NAME = 'Live pages serve the security headers'
+
+    it('runs after an earlier failure, and only for a caller that asks', () => {
+      const step = text.slice(text.indexOf(`- name: ${NAME}`))
+      assert.match(step, /^.*\n\s+if: \$\{\{ !cancelled\(\) && inputs\.expect-security-headers \}\}\n/)
+      assert.match(step, /\n\s+SECURITY_HEADER_PAGES: \$\{\{ inputs\.security-header-pages \}\}\n\s+SITE_URL: \$\{\{ inputs\.site-url \}\}\n/)
+      assert.match(text, /\n      expect-security-headers:\n(?: {8}.*\n)*? {8}default: false\n/)
+    })
+
+    /** The step's own script, over a stand-in checker that prints the arguments it was given. */
+    const runWith = (pages, { vendored = true, code = 0 } = {}) => {
+      const dir = mkdtempSync(join(tmpdir(), 'sec-headers-'))
+      try {
+        if (vendored) {
+          mkdirSync(join(dir, 'verification-kit/bin'), { recursive: true })
+          writeFileSync(
+            join(dir, 'verification-kit/bin/check-security-headers.mjs'),
+            `console.log(JSON.stringify(process.argv.slice(2))); process.exit(${code})`,
+          )
+        }
+        const script = stepScript(text, NAME)
+        assert.doesNotMatch(script, /\$\{\{/, 'inputs reach the script through env, never spliced into the shell')
+        const env = { ...process.env, SECURITY_HEADER_PAGES: pages, SITE_URL: 'https://example.test' }
+        return spawnSync('bash', ['--noprofile', '--norc', '-c', script], { cwd: dir, encoding: 'utf8', env })
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+    const asked = ['--site-url', 'https://example.test', '--page', '/', '--page', '/a.css', '--min-pages', '2']
+
+    it('passes every listed path to the checker, on one line or several', () => {
+      for (const pages of ['/,/a.css', ' / , /a.css ,', '/,\n/a.css\n', '/\n/a.css', '\t/\n\n  /a.css\n']) {
+        const run = runWith(pages)
+        assert.equal(run.status, 0, run.stderr)
+        assert.deepEqual(JSON.parse(run.stdout), asked, JSON.stringify(pages))
+      }
+    })
+
+    it('hands an odd path over as written, never dropping it', () => {
+      const run = runWith(`-n,/a b,/it's`)
+      assert.equal(run.status, 0, run.stderr)
+      const want = ['--page', '-n', '--page', '/a b', '--page', `/it's`, '--min-pages', '3']
+      assert.deepEqual(JSON.parse(run.stdout).slice(2), want)
+    })
+
+    it('is red when the checker is, when the kit is absent, and when the list is empty', () => {
+      assert.equal(runWith('/', { code: 1 }).status, 1)
+      const absent = runWith('/', { vendored: false })
+      assert.equal(absent.status, 1)
+      assert.match(absent.stdout, /is not vendored/)
+      for (const pages of ['', ' , ']) {
+        const empty = runWith(pages)
+        assert.equal(empty.status, 1)
+        assert.match(empty.stdout, /parsed to nothing/)
+      }
     })
   })
 

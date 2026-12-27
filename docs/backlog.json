@@ -665,14 +665,16 @@
     },
     {
       "id": "assess-1112-d1-security-headers-dropped-or-missing",
-      "title": "D1: check-security-headers in kit and healthcheck; deploy engine carries headers",
-      "status": "confirmed-bug",
+      "title": "D1: check-security-headers in the kit and the live healthcheck",
+      "status": "landed",
+      "pr": 434,
       "assignee": "main-model",
       "userSymptom": "ssatcy drops every header it declares and anal0g serves none",
-      "evidence": "ssatcy PR 38, anal0g PR 32. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: main session specifies; Sonnet builder; reviewer reads. Re-dated 2026-12-18: still open on main 388c249d: the kit bin has no check-security-headers; only a proposed nginx snippet (infra/nginx/proposed/snippets/security-headers.inc) exists.",
+      "evidence": "ssatcy PR 38, anal0g PR 32. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Kit 0.106.0 adds bin/check-security-headers.mjs, and production-healthcheck.yml runs it when a caller sets expect-security-headers. Live read 2026-12-26 with the same judge: ssatcy.com and anal0g.org serve the full set on the home page and a 404, from the nginx vhosts, not the deploy script.",
+      "note": "Left as plan rows: 1.764 turns the check on site by site (some static assets still lack HSTS, anal0g.org's included), 1.765 makes the Cloudflare Pages backend refuse an upload without the headers.",
       "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-26"
     },
     {
       "id": "assess-1112-d2-no-vuln-scan-on-money-and-server-repos",
