@@ -4,6 +4,16 @@ A check taken out on purpose is a recorded decision, not a weakening
 (`~/.claude/rules/shipping.md`, "When CI is red"). Each entry says what the
 check caught, why it went, and what still catches that class. Newest first.
 
+## 2026-12-26: the list of refused mail addresses (plan row 1.754)
+
+**One rule removed.** `private-address` in `scripts/privacy-guard.mjs`, with the push hook's `--add-address`, `--none-listed` and `--reset`, the hashed list beside the installed hook, the `PRIVATE_ADDRESSES` variable, and their tests.
+
+**What it caught:** an address on the list, in any repository. The list was never filled, so it never refused anything.
+
+**Why it went:** it needed a secret and protected only what was on it. The owner chose a list of approved addresses.
+
+**What catches that class now:** the `email` rule, which refuses every address nobody approved, in files, paths, messages, refs, tags and author lines, for public and private repositories. The private half only reports until its list says `private refuse`. On a private repository it doesn't read what the old rule would have: files git calls binary, lockfiles and vendored folders. On neither does it read quoted-printable.
+
 ## 2026-12-22: no check that every fleet repository is in a project ranking (plan row 1.640)
 
 **One check removed.** `test/planOfRecord.test.mjs` failed on a fleet repository that `docs/plan-ranking.json` didn't place. `scripts/plan-of-record.mjs` exited 1 on the same fault. The script, the ranking file and the test are deleted.

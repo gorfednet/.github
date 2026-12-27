@@ -2,10 +2,10 @@
 # Install the public-push guard as a global git pre-push hook (plan row 1.30g).
 #   bash install-git-hooks.sh [<.github clone>]
 # With no argument the clone is the one this script sits in, whatever folder it is run from (row 1.633).
-# Copies the files from origin/main (never a working tree), refreshes the private list from gh,
-# then sets the global core.hooksPath. Environment: GIT_HOOKS_DIR (default ~/.claude/git-hooks),
-# INSTALL_REV (default origin/main), AUDIT_ROOT (default ~/Developer/gorfednet), NODE_BIN (see
-# scripts/lib/resolve-node.sh). Every file goes in through a temp file and a rename, so a failed
+# Copies the files from origin/main (never a working tree), refreshes the private list from gh, copies the approved address
+# list from the private ops clone, then sets the global core.hooksPath. Environment: GIT_HOOKS_DIR (default
+# ~/.claude/git-hooks), INSTALL_REV (default origin/main), AUDIT_ROOT (default ~/Developer/gorfednet), OPS_CLONE (default
+# $AUDIT_ROOT/ops), NODE_BIN (see scripts/lib/resolve-node.sh). Every file goes in through a temp file and a rename, so a failed
 # install leaves the hooks that were there.
 set -euo pipefail
 here=$(CDPATH="" cd -- "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd -P) || here=/
@@ -46,18 +46,47 @@ chmod +x "$tmp/hook"
 git -C "$src" show "$rev:scripts/lib/git-net" > "$tmp/git-net"
 chmod +x "$tmp/git-net"
 printf '%s\n' "$NODE_BIN" > "$tmp/node-path"
-# Where --add-address looks for the clones whose commits it compares (row 1.633).
-audit_root=${AUDIT_ROOT:-$HOME/Developer/gorfednet}
-case "$audit_root" in /*) ;; *) audit_root="$PWD/$audit_root" ;; esac
-printf '%s\n' "$audit_root" > "$tmp/audit-root"
-# The private address list (row 1.502), made once and never overwritten: the installed guard refuses every push without it.
-if [ ! -e "$dest/private-addresses.txt" ]; then
-  (umask 077 && echo '# Mail addresses that may appear in no repository, as salted hashes. Never the address that signs commits.' > "$tmp/private-addresses.txt")
-  mv -f "$tmp/private-addresses.txt" "$dest/private-addresses.txt"
+# The mail addresses approved for private repositories (row 1.754), from the private ops repository's default branch. A list
+# that can't be read as one stops the install. No list there yet: pushes to private repositories are reported, never refused.
+ops=${OPS_CLONE:-${AUDIT_ROOT:-$HOME/Developer/gorfednet}/ops}
+list=control/approved-addresses.txt
+approved=
+if git -C "$ops" rev-parse -q --verify origin/main >/dev/null 2>&1; then
+  "$net" -C "$ops" fetch -q origin main || echo "install-git-hooks.sh: could not fetch $ops, so its approved address list is the one it last fetched." >&2
+  if git -C "$ops" cat-file -e "origin/main:$list" 2>/dev/null; then
+    git -C "$ops" show "origin/main:$list" > "$tmp/approved-addresses.txt"
+    "$NODE_BIN" --input-type=module -e '
+      const [list, guard] = process.argv.slice(1) // the list first: the hook runs itself when argv[1] is its own path
+      const { parseApproved } = await import(guard)
+      try { parseApproved((await import("node:fs")).readFileSync(list, "utf8")) } catch (e) { console.error(`install-git-hooks.sh: the approved address list: ${e.message}. Nothing was installed.`); process.exit(1) }
+    ' "$tmp/approved-addresses.txt" "$tmp/public-push-guard.mjs"
+    chmod 600 "$tmp/approved-addresses.txt"
+    : > "$tmp/approved-addresses.installed"
+    approved="approved-addresses.installed approved-addresses.txt"
+  fi
 fi
-for f in public-push-guard.mjs privacy-guard.mjs fleet.json hook git-net node-path audit-root; do
+if [ -z "$approved" ]; then
+  if [ -e "$dest/approved-addresses.txt" ]; then
+    echo "install-git-hooks.sh: no approved address list in $ops, so the one installed before stays." >&2
+  elif [ -e "$dest/approved-addresses.installed" ]; then
+    echo "install-git-hooks.sh: the approved address list was installed before and is gone, and $ops has none on origin/main, so every push to a private repository is refused. Clone or fetch the ops repository there, or name it with OPS_CLONE, then run this again. Nothing was installed." >&2
+    exit 1
+  else
+    echo "install-git-hooks.sh: no approved address list in $ops yet, so a push to a private repository is never refused for an address." >&2
+  fi
+fi
+for f in public-push-guard.mjs privacy-guard.mjs fleet.json hook git-net node-path $approved; do
   mv -f "$tmp/$f" "$dest/$f"
 done
+# The list of refused addresses this replaced (rows 1.502 and 1.633). One that holds an entry is left for a person to look at.
+rm -f "$dest/audit-root" "$dest/private-addresses.filled"
+if [ -e "$dest/private-addresses.txt" ]; then
+  if grep -qvE '^[[:space:]]*(#|$)' "$dest/private-addresses.txt"; then
+    echo "install-git-hooks.sh: $dest/private-addresses.txt is no longer read, but it holds entries, so it was left there." >&2
+  else
+    rm -f "$dest/private-addresses.txt"
+  fi
+fi
 # Every client and receive-side hook name is linked: a global core.hooksPath hides every repository's .git/hooks, so a
 # name left out stops running in any clone, including clones outside AUDIT_ROOT and hooks added after the install. The
 # dispatcher leaves at once when the repository has no hook of that name. Two names are the exception because they fire
