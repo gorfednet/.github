@@ -687,14 +687,14 @@
     },
     {
       "id": "assess-1112-d3-dependabot-and-branch-protection-open",
-      "title": "D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
+      "title": "D3: require checks on main of career-portfolio, heuristics and papers",
       "status": "confirmed-bug",
       "assignee": "main-model",
-      "userSymptom": "Dependabot takes 7 days to merge and six repos have no required checks on main",
-      "evidence": "11 Nov assessment (git show 6b8a1b3:docs/assessment-2026-11-11.md, .github PR 117) section 4. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Who: runner; main session reads the script first. Re-dated 2026-12-18: still open on main 388c249d: .github/dependabot.yml and the branch-protection scripts exist, but grouping, green-bump labelling and protection on the six repositories were not re-read; unverified.",
+      "userSymptom": "Three private repositories can merge to main with no required check",
+      "evidence": "11 Nov assessment (git show 6b8a1b3:docs/assessment-2026-11-11.md, .github PR 117) section 4. Plan: gorfednet/ops control/assessments/2026-11-12-output-quality.md. Read live on 2026-12-26 (gh api). Done: every dependabot.yml found on a fleet.json repository has groups (monthly, where the plan said weekly); ship-bot labels a green bump on a clean review (row 1.492, ship-bot/test/bumps.test.mjs). Open: career-portfolio, heuristics.4thcltr.com and papers.4thcltr.com have no required status check, only a ruleset against deletion and force push. ship-bot/config.example.json gives their checks (check; check / check and derive), and those names ran on each one's last merged PR. Fix, a settings write for the main session: ship-bot/protect-branches.sh --dry-run with --repo for each of the three, read the printed checks, then run it without --dry-run; re-read repos/<slug>/branches/main/protection. Also delete_branch_on_merge is off on plex-lastfm-sync and gorfednet/gorfednet. The plan's one auto-fix attempt for a red bump was not found in ship-bot. The live ship-bot config was not read.",
       "reviewBy": "2027-01-31",
       "created": "2026-11-12",
-      "updated": "2026-12-18"
+      "updated": "2026-12-26"
     },
     {
       "id": "assess-1112-d4-settings-local-allowlists-uncommitted-and-stale",
