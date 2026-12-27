@@ -92,13 +92,19 @@ export const LOOK = `(() => {
   return { locked, zoom: visualViewport.scale, y: scrollY, height: innerHeight, scale: devicePixelRatio, top: top.depth, bottom: bottom.depth, gaps: { top: top.gap, bottom: bottom.gap }, inset }
 })()`
 
-const MODAL = `[...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].filter((one) => one.checkVisibility({ opacityProperty: true, visibilityProperty: true })).at(-1)`
-/** In the page: is a dialog open that keeps a visitor from the page behind it? */
-export const HAS_MODAL = `!!(${MODAL})`
+// A dialog by name, or else the fixed box over the middle of the screen: some panels never call themselves one.
+const COVER = `(() => {
+  const named = [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].filter((one) => one.checkVisibility({ opacityProperty: true, visibilityProperty: true })).at(-1)
+  let over = document.elementFromPoint(innerWidth / 2, innerHeight / 2)
+  while (!named && over && !(getComputedStyle(over).position === 'fixed' && over.getBoundingClientRect().height >= innerHeight / 2)) over = over.parentElement
+  return named ?? over
+})()`
+/** In the page: is a dialog or a panel open that keeps a visitor from the page behind it? */
+export const HAS_COVER = `!!${COVER}`
 
-/** In the page: the text fields a visitor can reach on it as it stands, by their place in the list. Behind an open dialog none can be. */
+/** In the page: the text fields a visitor can reach on it as it stands, by their place in the list. Behind an open dialog or panel none can be. */
 export const FIELDS = `(() => {
-  window.__edgeFields = [...(${MODAL} ?? document).querySelectorAll('input,textarea')].filter((field) =>
+  window.__edgeFields = [...(${COVER} ?? document).querySelectorAll('input,textarea')].filter((field) =>
     !/^(hidden|checkbox|radio|submit|button|reset|range|file|color|image|date|time|month|week|datetime-local)$/.test(field.type) &&
     !field.disabled && !field.readOnly && field.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && field.getBoundingClientRect().width > 20)
   return window.__edgeFields.map((field) => field.name || field.id || field.placeholder || field.type)

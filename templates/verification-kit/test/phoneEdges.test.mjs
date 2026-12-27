@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { throughProxy, withAgent } from '../lib/iosSafariDevice.mjs'
-import { expectedNow, FIELDS, HAS_MODAL, judge as judged, judgeBars, judgeField, judgeFilm, lookAtField, LOST, mark, readStates } from '../lib/phoneEdges.mjs'
+import { expectedNow, FIELDS, HAS_COVER, judge as judged, judgeBars, judgeField, judgeFilm, lookAtField, LOST, mark, readStates } from '../lib/phoneEdges.mjs'
 import { isLoopback, notPublic, proveResolver } from '../lib/publicUpstream.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/ios-safari-edges.mjs', import.meta.url))
@@ -139,12 +139,16 @@ test('judgeFilm: a film whose frames were dropped, or that never shows the page,
 test('mark: is a script a page can run, with and without something to leave out', () => {
   for (const except of [undefined, '.cover, [data-x="a"]']) assert.doesNotThrow(() => new Function(`return ${mark(except)}`))
 })
-test('FIELDS: leaves out what is behind an open dialog', () => {
+test('FIELDS: leaves out what is behind an open dialog or panel', () => {
   const field = (name) => ({ name, type: 'text', checkVisibility: () => true, getBoundingClientRect: () => ({ width: 200 }) })
   const dialog = { checkVisibility: () => true, querySelectorAll: () => [field('inside')] }
-  const ask = (script, open) => new Function('window', 'document', `return ${script}`)({}, { querySelectorAll: (of) => of.includes('dialog') ? open : [field('behind')] })
-  assert.deepEqual([ask(FIELDS, [dialog]), ask(HAS_MODAL, [dialog])], [['inside'], true])
-  assert.deepEqual([ask(FIELDS, [{ ...dialog, checkVisibility: () => false }]), ask(HAS_MODAL, [])], [['behind'], false])
+  const panel = (height, parentElement = null) => ({ position: 'fixed', parentElement, getBoundingClientRect: () => ({ height }), querySelectorAll: () => [field('in the panel')] })
+  const ask = (script, open, over = null) => new Function('window', 'document', 'innerWidth', 'innerHeight', 'getComputedStyle', `return ${script}`)({},
+    { querySelectorAll: (of) => of.includes('dialog') ? open : [field('behind')], elementFromPoint: () => over }, 402, 714, (element) => element)
+  assert.deepEqual([ask(FIELDS, [dialog]), ask(HAS_COVER, [dialog])], [['inside'], true])
+  assert.deepEqual([ask(FIELDS, [{ ...dialog, checkVisibility: () => false }]), ask(HAS_COVER, [])], [['behind'], false])
+  assert.deepEqual([ask(FIELDS, [], panel(391)), ask(HAS_COVER, [], { ...panel(20), position: 'static', parentElement: panel(391) })], [['in the panel'], true])
+  assert.deepEqual([ask(FIELDS, [], panel(60)), ask(HAS_COVER, [], panel(60))], [['behind'], false], 'a small fixed box covers nothing')
 })
 
 const home = { name: 'home', path: '/', top: true, bottom: false }

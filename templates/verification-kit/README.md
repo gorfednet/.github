@@ -203,7 +203,7 @@ node verification-kit/bin/ios-safari-edges.mjs --address http://127.0.0.1:4193 \
 
 `top` and `bottom` are `true`, `false`, `"floating"`, for a bar meant to stand off its
 edge, or `"scrolled"`, for one that sticks only further down the page. A page that opens under
-a dialog says `"dialog": true`: its fields are touched, and its bars aren't judged. A bar that isn't on the list is a finding too. A site that lays its own colour over
+a dialog or a panel says `"dialog": true`: its fields are touched, and its bars aren't judged. A bar that isn't on the list is a finding too. A site that lays its own colour over
 its content to keep the strips clean names that layer in `except`, or it is marked as page. `before` returns `false` when it didn't get there, and the run stops.
 A header that hides on the way down can't be listed, and one that turns fixed only after a
 scroll fails the film.

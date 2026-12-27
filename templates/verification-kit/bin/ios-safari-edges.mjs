@@ -11,7 +11,7 @@
  *           `before`, a script run in the page first, to reach a state: a menu opened, a notice accepted.
  *           `fields`, how many text fields it has at least: without it, a form that never drew is not missed.
  *           `except`, a selector for what the site lays over its own content to keep the strips clean.
- *           `dialog`: true for a page that opens under a dialog: its fields are touched, its bars not judged
+ *           `dialog`: true for a page that opens under a dialog or a panel: its fields are touched, its bars not judged
  * --marker  the colour the page is given, behind its bars (default #ff00ff)
  * --only    names to run, with commas     --phones  only these of `PHONES`, for a closer look: such a run proves nothing
  *
@@ -34,7 +34,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { openDevice, PHONES, sleep } from '../lib/iosSafariDevice.mjs'
 import { isMain } from '../lib/isMain.mjs'
-import { CONTROL, expectedNow, FIELDS, HAS_MODAL, judge, judgeBars, judgeField, judgeFilm, KNOWN_GAP, LOOK, lookAtField, LOST, mark, readStates, showField } from '../lib/phoneEdges.mjs'
+import { CONTROL, expectedNow, FIELDS, HAS_COVER, judge, judgeBars, judgeField, judgeFilm, KNOWN_GAP, LOOK, lookAtField, LOST, mark, readStates, showField } from '../lib/phoneEdges.mjs'
 
 const MOST_FIELDS = 6
 const EDGES = ['top', 'bottom']
@@ -184,8 +184,8 @@ async function main() {
           if (phone !== phones[0]) continue
           await arrive(state)
           count.pages++
-          if (!await device.ask(HAS_MODAL)) { count.fields++; say(['no dialog is open over it, and the list says there is'], state.name) }
-          else console.log(`     ${state.name}: under a dialog, so its fields only`)
+          if (!await device.ask(HAS_COVER)) { count.fields++; say(['no dialog or panel is open over it, and the list says there is'], state.name) }
+          else console.log(`     ${state.name}: under a dialog or a panel, so its fields only`)
           await fields(state)
           continue
         }
