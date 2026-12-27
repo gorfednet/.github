@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-27T04:32:01.470Z",
-  "renderedAt": "2026-12-27T04:32:01.470Z",
+  "generatedAt": "2026-12-27T06:37:04.528Z",
+  "renderedAt": "2026-12-27T06:37:04.528Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 5,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 3,
@@ -648,7 +648,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 17,
+      "openPrCount": 18,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 15,
@@ -1011,7 +1011,7 @@
         "title": null,
         "label": null,
         "problem": "unknown label",
-        "ageDays": 3
+        "ageDays": 4
       },
       {
         "slug": null,
@@ -1100,24 +1100,16 @@
         "label": "weekly-report",
         "problem": null,
         "ageDays": 5
-      },
-      {
-        "slug": null,
-        "number": null,
-        "title": null,
-        "label": "worker-health",
-        "problem": null,
-        "ageDays": 48
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-27T04:32:01.470Z",
+    "measuredAt": "2026-12-27T06:37:04.528Z",
     "counts": {
       "pr": {
         "total": 40,
-        "orphans": 13
+        "orphans": 11
       },
       "session": null,
       "worktree": null,
@@ -1153,7 +1145,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 10,
+    "hiddenPrivate": 8,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1177,7 +1169,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-27T04:32:37.799Z",
+    "measuredAt": "2026-12-27T06:37:45.198Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
