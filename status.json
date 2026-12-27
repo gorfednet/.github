@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-26T22:31:55.338Z",
-  "renderedAt": "2026-12-26T22:31:55.338Z",
+  "generatedAt": "2026-12-27T00:45:10.810Z",
+  "renderedAt": "2026-12-27T00:45:10.810Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 3,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -143,7 +143,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 26,
       "idlePrCount": 0,
@@ -662,13 +662,13 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 18,
+      "openPrCount": 17,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 15,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
-      "updaterFailed": 2,
+      "updaterFailed": 1,
       "kitVersion": "0.98.0",
       "kitPin": {
         "version": "0.98.0",
@@ -1127,10 +1127,10 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-26T22:31:55.338Z",
+    "measuredAt": "2026-12-27T00:45:10.810Z",
     "counts": {
       "pr": {
-        "total": 43,
+        "total": 40,
         "orphans": 10
       },
       "session": null,
@@ -1183,7 +1183,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-26T22:32:34.080Z",
+    "measuredAt": "2026-12-27T00:46:02.360Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
