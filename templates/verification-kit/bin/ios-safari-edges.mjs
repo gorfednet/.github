@@ -6,10 +6,12 @@
  *   node verification-kit/bin/ios-safari-edges.mjs --address http://127.0.0.1:4183 --states states.json --udid <simulator> --out <dir>
  *
  * --states  a JSON list of { name, path, top, bottom }: which bars that page must have. true, false, or
- *           "floating" for one that is meant to stand off its edge with the page around it. Optional:
+ *           "floating" for one that is meant to stand off its edge with the page around it, or "scrolled"
+ *           for one that sticks only further down the page. Optional:
  *           `before`, a script run in the page first, to reach a state: a menu opened, a notice accepted.
  *           `fields`, how many text fields it has at least: without it, a form that never drew is not missed.
- *           `except`, a selector for what the site lays over its own content to keep the strips clean
+ *           `except`, a selector for what the site lays over its own content to keep the strips clean.
+ *           `dialog`: true for a page that opens under a dialog: its fields are touched, its bars not judged
  * --marker  the colour the page is given, behind its bars (default #ff00ff)
  * --only    names to run, with commas     --phones  only these of `PHONES`, for a closer look: such a run proves nothing
  *
@@ -32,7 +34,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { openDevice, PHONES, sleep } from '../lib/iosSafariDevice.mjs'
 import { isMain } from '../lib/isMain.mjs'
-import { CONTROL, FIELDS, judge, judgeBars, judgeField, judgeFilm, KNOWN_GAP, LOOK, lookAtField, LOST, mark, readStates, showField } from '../lib/phoneEdges.mjs'
+import { CONTROL, expectedNow, FIELDS, HAS_MODAL, judge, judgeBars, judgeField, judgeFilm, KNOWN_GAP, LOOK, lookAtField, LOST, mark, readStates, showField } from '../lib/phoneEdges.mjs'
 
 const MOST_FIELDS = 6
 const EDGES = ['top', 'bottom']
@@ -69,7 +71,7 @@ async function main() {
     for (let i = 0; i < 12; i++) {
       await sleep(400)
       const now = await device.ask(LOOK)
-      if (JSON.stringify(now) === JSON.stringify(last) && EDGES.every((edge) => now[edge] || !expected[edge])) return now
+      if (JSON.stringify(now) === JSON.stringify(last) && EDGES.every((edge) => now[edge] || !expected[edge] || expected[edge] === 'scrolled')) return now
       last = now
     }
     return { ...last, restless: true }
@@ -91,8 +93,9 @@ async function main() {
       await paint(opposite)
       await sleep(300)
       const second = await shoot(`${phone}-${state.name}-${size}-2`)
-      const { problems, rows } = judge(first, second, marker, now, state)
-      problems.push(...judgeBars(now, state))
+      const here = expectedNow(state, now)
+      const { problems, rows } = judge(first, second, marker, now, here)
+      problems.push(...judgeBars(now, here))
       const [moved, grew] = [now.y - last.y, now.height - last.height].map((change) => size === 'small' ? change : -change)
       if (now.restless) problems.push('the page or its bars never came to rest')
       if (Math.abs(now.zoom - 1) > 0.01) problems.push(`the page is zoomed to ${now.zoom.toFixed(2)}, wider than the phone, so points can't be counted`)
@@ -134,11 +137,24 @@ async function main() {
     }
     if (!names.length) return
     // Where the page sits on the screen: a touch the page is told to swallow, and where it felt it.
-    const felt = device.ask(`new Promise((done) => addEventListener('touchstart', (touch) => { touch.preventDefault(); touch.stopImmediatePropagation(); done(touch.touches[0].clientY) }, { capture: true, passive: false, once: true }))`)
-    felt.catch(() => {}) // Awaited below. Until then a failure of its own would end node with the simulator's settings changed.
-    await sleep(500)
-    await device.gesture('tapat:200,400')
-    const offset = 400 - await felt
+    // Some pages are given only the click, and a page loaded again in the meantime feels nothing.
+    let felt
+    for (let i = 0; i < 4 && typeof felt !== 'number'; i++) {
+      await device.ask(`(() => {
+        window.__barsFelt = null
+        const feel = (event) => { event.preventDefault(); event.stopImmediatePropagation(); window.__barsFelt ??= (event.touches?.[0] ?? event).clientY; for (const kind of ['touchstart', 'click']) removeEventListener(kind, feel, true) }
+        for (const kind of ['touchstart', 'click']) addEventListener(kind, feel, { capture: true, passive: false })
+        return 1
+      })()`)
+      await device.gesture('tapat:200,400')
+      await sleep(500)
+      felt = await device.ask('window.__barsFelt ?? null')
+    }
+    if (typeof felt !== 'number') {
+      count.fields++
+      return say(['the page never felt a touch, so no field could be tried'], `${state.name} fields`)
+    }
+    const offset = 400 - felt
     for (let i = 0; i < Math.min(names.length, MOST_FIELDS); i++) {
       const at = await device.ask(showField(i))
       await device.gesture(`tapat:${Math.round(at.x)},${Math.round(at.y + offset)}`)
@@ -164,6 +180,15 @@ async function main() {
       const wrong = (await screens(CONTROL, phone)).filter((result) => !{ plain: (n) => n === 0, 'status-band': (n) => n > 0 && n < 30, 'status-shade': (n) => n >= 30 }[phone](points(result)))
       if (wrong.length) throw new Error(`${phone}: the control page did not read as it must, so nothing here would mean anything (${wrong.map(({ line, problems }) => [line, ...problems].join(': ')).join('; ')})`)
       for (const state of states) {
+        if (state.dialog) {
+          if (phone !== phones[0]) continue
+          await arrive(state)
+          count.pages++
+          if (!await device.ask(HAS_MODAL)) { count.fields++; say(['no dialog is open over it, and the list says there is'], state.name) }
+          else console.log(`     ${state.name}: under a dialog, so its fields only`)
+          await fields(state)
+          continue
+        }
         let results = await screens(state, phone)
         // A busy Safari can load a page again and lose the marker with it. Once is not a finding.
         if (results.some(({ problems }) => problems.includes(LOST))) {

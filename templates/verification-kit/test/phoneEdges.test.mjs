@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { throughProxy, withAgent } from '../lib/iosSafariDevice.mjs'
-import { judge as judged, judgeBars, judgeField, judgeFilm, LOST, mark, readStates } from '../lib/phoneEdges.mjs'
+import { expectedNow, FIELDS, HAS_MODAL, judge as judged, judgeBars, judgeField, judgeFilm, lookAtField, LOST, mark, readStates } from '../lib/phoneEdges.mjs'
 import { isLoopback, notPublic, proveResolver } from '../lib/publicUpstream.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/ios-safari-edges.mjs', import.meta.url))
@@ -85,6 +85,13 @@ test('judgeBars: a bar off its edge, past it, or not on the list is a finding', 
   assert.deepEqual(judgeBars({ ...page, top: 0, bottom: 0 }, { top: false, bottom: false }), [])
 })
 
+test('expectedNow: a bar that sticks further down is judged where it is, and not missed where it is not', () => {
+  const list = { top: 'scrolled', bottom: true }
+  assert.deepEqual(expectedNow(list, { top: 17, bottom: 65 }), { top: true, bottom: true })
+  assert.deepEqual(expectedNow(list, { top: 0, bottom: 0 }), { top: false, bottom: true })
+  assert.deepEqual(expectedNow({ top: 'floating', bottom: false }, page), { top: 'floating', bottom: false })
+})
+
 const field = { still: true, focused: true, keyboard: 300, top: 100, bottom: 80, tall: false, points: 9, covered: 0, height: 50, bar: '' }
 test('judgeField: passes one in sight, and fails one covered, out of sight, or never really opened', () => {
   assert.deepEqual(judgeField(field), [])
@@ -96,6 +103,16 @@ test('judgeField: passes one in sight, and fails one covered, out of sight, or n
   assert.match(judgeField({ ...field, points: 0, tall: true })[0], /out of sight/)
   assert.match(judgeField({ ...field, keyboard: 0 })[0], /keyboard did not open/)
   assert.match(judgeField({ ...field, focused: false })[0], /does not focus/)
+})
+test('lookAtField: reads a field in sight as in sight when Safari counts the keyboard twice, and one above the view as out of it', async () => {
+  // What iOS 27.3 said on a page the keyboard had scrolled, its field in plain sight.
+  const look = async (top, pageTop) => {
+    const field = { getBoundingClientRect: () => ({ top, bottom: top + 48, left: 10, width: 300, height: 48 }), contains: () => false }
+    const window = { __edgeFields: [field] }, document = { activeElement: field, elementFromPoint: () => field }
+    return judgeField(await new Function('window', 'document', 'visualViewport', 'scrollY', 'innerHeight', 'setTimeout', `return ${lookAtField(0)}`)(window, document, { offsetTop: 207.66, pageTop, height: 384 }, 1150, 714, setImmediate))
+  }
+  assert.deepEqual(await look(166, 1149.66), [])
+  assert.match((await look(166, 1450))[0], /out of sight/)
 })
 
 /** A film of the screen above, one colour of strip to a frame. */
@@ -122,6 +139,13 @@ test('judgeFilm: a film whose frames were dropped, or that never shows the page,
 test('mark: is a script a page can run, with and without something to leave out', () => {
   for (const except of [undefined, '.cover, [data-x="a"]']) assert.doesNotThrow(() => new Function(`return ${mark(except)}`))
 })
+test('FIELDS: leaves out what is behind an open dialog', () => {
+  const field = (name) => ({ name, type: 'text', checkVisibility: () => true, getBoundingClientRect: () => ({ width: 200 }) })
+  const dialog = { checkVisibility: () => true, querySelectorAll: () => [field('inside')] }
+  const ask = (script, open) => new Function('window', 'document', `return ${script}`)({}, { querySelectorAll: (of) => of.includes('dialog') ? open : [field('behind')] })
+  assert.deepEqual([ask(FIELDS, [dialog]), ask(HAS_MODAL, [dialog])], [['inside'], true])
+  assert.deepEqual([ask(FIELDS, [{ ...dialog, checkVisibility: () => false }]), ask(HAS_MODAL, [])], [['behind'], false])
+})
 
 const home = { name: 'home', path: '/', top: true, bottom: false }
 test('readStates: refuses a list that would skip something and still be called clear', () => {
@@ -133,6 +157,8 @@ test('readStates: refuses a list that would skip something and still be called c
   assert.throws(() => read({ ...home, bottom: undefined }), /say top and bottom/)
   assert.throws(() => read({ ...home, top: 'true' }), /say top and bottom/)
   assert.throws(() => read({ ...home, botom: true }), /unknown botom/)
+  assert.equal(read({ ...home, top: 'scrolled', dialog: true }).length, 1)
+  assert.throws(() => read({ ...home, dialog: false }), /dialog is true or left out/)
   assert.throws(() => read({ ...home, fields: 0 }), /a number from 1/)
   assert.throws(() => read({ ...home, path: 'about' }), /a path from \//)
 })

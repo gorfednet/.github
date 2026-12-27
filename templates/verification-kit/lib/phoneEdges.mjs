@@ -35,16 +35,17 @@ export const mark = (except) => `(() => {
     __barsHold()
     const kept = ['[data-bars-keep]', ${JSON.stringify(except ?? '')}].filter(Boolean).map((one) => ':is(' + one + ')')
     const page = 'body *:not(' + [...kept, ...kept.map((one) => one + ' *'), ':has([data-bars-keep=bar])'].join() + ')'
+    const stripes = striped ? '; background-image: repeating-linear-gradient(transparent 0 40px, rgb(0 0 0 / 0.25) 40px 80px) !important' : ''
     // First in the page, in a layer: no \`!important\` in the site's stylesheets outranks it. One in a style attribute does.
     const holds = 'body :has([data-bars-keep=bar]):not(' + [...kept, ...kept.map((one) => one + ' *')].join() + ')'
     style.textContent = '@layer bars-marker { ' + ['', '::before', '::after'].map((part) => page + part).join() + ' { ' +
       ['background', 'color', '-webkit-text-fill-color', 'fill', 'stroke', 'border-color'].map((name) => name + ': ' + colour + ' !important').join('; ') +
-      (striped ? '; background-image: repeating-linear-gradient(transparent 0 40px, rgb(0 0 0 / 0.25) 40px 80px) !important' : '') +
-      '; box-shadow: none !important; text-shadow: none !important; transition: none !important } ' + page + ':is(img, svg, video, canvas, iframe) { visibility: hidden !important } ' +
+      // A site's own filter, such as greyscale photos, would turn the marker into another colour.
+      stripes + '; filter: none !important; mix-blend-mode: normal !important; box-shadow: none !important; text-shadow: none !important; transition: none !important } ' + page + ':is(img, svg, video, canvas, iframe) { visibility: hidden !important } ' +
       // What a bar sits in takes the colour behind it only: a bar inherits the words' colour.
-      holds + ' { background: ' + colour + ' !important }' + ' }'
-    // Room for the first swipe, so that it does not run into the page's end.
-    if (document.documentElement.scrollHeight < innerHeight + 3000) [...document.querySelectorAll(page)].filter((element) => !element.parentElement.matches(page) && element.offsetHeight).at(-1)?.style.setProperty('padding-bottom', '3000px', 'important')
+      holds + ' { background: ' + colour + ' !important' + stripes + ' }' + ' }'
+    // Room for the first swipe, so that it does not run into the page's end: some pages open near it.
+    if (document.documentElement.scrollHeight - innerHeight - scrollY < 3000) [...document.querySelectorAll(page)].filter((element) => !element.parentElement.matches(page) && element.offsetHeight).at(-1)?.style.setProperty('padding-bottom', '3000px', 'important')
     return 1
   }
   return 1
@@ -91,9 +92,13 @@ export const LOOK = `(() => {
   return { locked, zoom: visualViewport.scale, y: scrollY, height: innerHeight, scale: devicePixelRatio, top: top.depth, bottom: bottom.depth, gaps: { top: top.gap, bottom: bottom.gap }, inset }
 })()`
 
-/** In the page: the text fields a visitor can reach on it as it stands, by their place in the list. */
+const MODAL = `[...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].filter((one) => one.checkVisibility({ opacityProperty: true, visibilityProperty: true })).at(-1)`
+/** In the page: is a dialog open that keeps a visitor from the page behind it? */
+export const HAS_MODAL = `!!(${MODAL})`
+
+/** In the page: the text fields a visitor can reach on it as it stands, by their place in the list. Behind an open dialog none can be. */
 export const FIELDS = `(() => {
-  window.__edgeFields = [...document.querySelectorAll('input,textarea')].filter((field) =>
+  window.__edgeFields = [...(${MODAL} ?? document).querySelectorAll('input,textarea')].filter((field) =>
     !/^(hidden|checkbox|radio|submit|button|reset|range|file|color|image|date|time|month|week|datetime-local)$/.test(field.type) &&
     !field.disabled && !field.readOnly && field.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && field.getBoundingClientRect().width > 20)
   return window.__edgeFields.map((field) => field.name || field.id || field.placeholder || field.type)
@@ -112,8 +117,11 @@ export const showField = (index) => `(async () => {
 export const lookAtField = (index) => `(async () => {
   const field = window.__edgeFields[${index}]
   const seen = visualViewport
+  // Where the part in view starts, in the page's own terms. \`offsetTop\` says it too, but in iOS 27.3
+  // it counts what the keyboard scrolled a second time, and calls a field in plain sight out of it.
+  const start = () => seen.pageTop - scrollY
   // Safari slides the page and the part of it in view, each in its own time: both have to have stopped.
-  const place = () => [field.getBoundingClientRect().top, seen.offsetTop, seen.height, scrollY].map(Math.round).join()
+  const place = () => [field.getBoundingClientRect().top, start(), seen.height, scrollY].map(Math.round).join()
   let last, still = 0
   for (let i = 0; i < 40 && still < 5; i++) {
     const now = place()
@@ -121,12 +129,12 @@ export const lookAtField = (index) => `(async () => {
     last = now
     await new Promise((done) => setTimeout(done, 200))
   }
-  const box = field.getBoundingClientRect()
+  const box = field.getBoundingClientRect(), from = start()
   const bars = []
   let points = 0, covered = 0
   for (const down of [0.1, 0.5, 0.9]) for (const across of [0.1, 0.5, 0.9]) {
     const x = box.left + box.width * across, y = box.top + box.height * down
-    if (y < seen.offsetTop || y > seen.offsetTop + seen.height) continue
+    if (y < from || y > from + seen.height) continue
     points++
     const hit = document.elementFromPoint(x, y)
     if (!hit || hit === field || field.contains(hit) || hit.contains(field) || field.labels?.[0]?.contains(hit)) continue
@@ -135,7 +143,7 @@ export const lookAtField = (index) => `(async () => {
       if (/fixed|sticky/.test(getComputedStyle(element).position)) { covered++; bars.push(element.id || element.className || element.tagName); break }
     }
   }
-  return { still: still >= 5, focused: document.activeElement === field, keyboard: innerHeight - seen.height, top: box.top - seen.offsetTop, bottom: seen.offsetTop + seen.height - box.bottom, height: box.height, tall: box.height > seen.height, points, covered, bar: String(bars[0] ?? '').slice(0, 40) }
+  return { still: still >= 5, focused: document.activeElement === field, keyboard: innerHeight - seen.height, top: box.top - from, bottom: from + seen.height - box.bottom, height: box.height, tall: box.height > seen.height, points, covered, bar: String(bars[0] ?? '').slice(0, 40) }
 })()`
 
 /** `at` is what `lookAtField` said. */
@@ -149,6 +157,9 @@ export function judgeField(at) {
   if (!at.points || (!at.tall && out > at.height / 4)) return [`it is out of sight with the keyboard open (${Math.round(at.top)} points from the top of the view, ${Math.round(at.bottom)} from its bottom)`]
   return []
 }
+
+/** A "scrolled" bar is one that sticks only further down the page: there it is judged, and elsewhere it isn't missed. */
+export const expectedNow = (state, now) => ({ ...state, ...Object.fromEntries(['top', 'bottom'].filter((edge) => state[edge] === 'scrolled').map((edge) => [edge, now[edge] > 0])) })
 
 /** What the page itself says of its bars, against the list: `true`, `false` or "floating" at each edge. */
 export function judgeBars(now, expected) {
@@ -264,8 +275,9 @@ export function readStates(text, only) {
   if (new Set(states.map(({ name }) => name)).size !== states.length) throw new Error('two pages in --states share a name')
   for (const state of states) {
     if (!/^[\w.-]+$/.test(state.name ?? '') || !state.path?.startsWith('/')) throw new Error(`${state.name}: a name of letters, digits, dots and dashes, and a path from /`)
-    for (const edge of ['top', 'bottom']) if (![true, false, 'floating'].includes(state[edge])) throw new Error(`${state.name}: say top and bottom, true, false or "floating"`)
-    const extra = Object.keys(state).filter((key) => !['name', 'path', 'top', 'bottom', 'before', 'fields', 'except'].includes(key))
+    for (const edge of ['top', 'bottom']) if (![true, false, 'floating', 'scrolled'].includes(state[edge])) throw new Error(`${state.name}: say top and bottom, true, false, "floating" or "scrolled"`)
+    if (![undefined, true].includes(state.dialog)) throw new Error(`${state.name}: dialog is true or left out`)
+    const extra = Object.keys(state).filter((key) => !['name', 'path', 'top', 'bottom', 'before', 'fields', 'except', 'dialog'].includes(key))
     if (state.fields !== undefined && !(Number.isInteger(state.fields) && state.fields > 0)) throw new Error(`${state.name}: fields is a number from 1`)
     if (extra.length) throw new Error(`${state.name}: unknown ${extra.join(', ')}`)
   }
