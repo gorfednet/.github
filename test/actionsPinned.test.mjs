@@ -1,7 +1,8 @@
 /**
  * Backlog assess-1112-d2: every third-party action (anything outside the gorfednet org) is pinned
  * by a full commit SHA with its version in a comment, in the workflows and composite actions here
- * and in the workflow templates other repositories copy. Our own org's actions follow @main by design.
+ * and in the workflow templates and README snippets other repositories copy. Our own org's actions
+ * follow @main by design. Whether the comment names the right version needs the network, so it isn't read here.
  */
 import { strict as assert } from 'node:assert'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -10,25 +11,29 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const yamls = (dir) =>
+const sources = (dir) =>
   readdirSync(dir).flatMap((n) => {
     const p = join(dir, n)
-    if (statSync(p).isDirectory()) return n === 'node_modules' ? [] : yamls(p)
-    return /\.ya?ml$/.test(n) ? [p] : []
+    if (statSync(p).isDirectory()) return n === 'node_modules' ? [] : sources(p)
+    return /\.(ya?ml|md)$/.test(n) ? [p] : []
   })
 
-/** Every `uses:` value in a YAML text, block or flow style, with whatever follows it on the line. */
+/** Every `uses:` in a YAML text, block or flow style. A value left for the next line reads as empty, so unpinned. */
 const uses = (text) =>
   text
-    .split('\n')
+    .split(/\r?\n/)
     .filter((line) => !/^\s*#/.test(line))
-    .flatMap((line) => [...line.matchAll(/(?:^\s*(?:-\s+)?|[{,]\s*)["']?uses["']?\s*:\s*["']?([^\s"',}#]+)["']?(.*)$/g)])
-    .map((m) => ({ ref: m[1], rest: m[2] }))
+    .flatMap((line) =>
+      [...line.matchAll(/(?:^\s*(?:-\s+)?|[{,]\s*)["']?uses["']?\s*:(?:\s+["']?([^\s"',}#]*)|$)/g)].map((m) => ({
+        ref: m[1] ?? '',
+        versioned: /#\s*v\d/.test(line),
+      })),
+    )
 
+const thirdParty = (text) => uses(text).filter(({ ref }) => !ref.startsWith('./') && !ref.startsWith('gorfednet/'))
 const unpinned = (text) =>
-  uses(text)
-    .filter(({ ref }) => !ref.startsWith('./') && !ref.startsWith('gorfednet/'))
-    .filter(({ ref, rest }) => !/@[0-9a-f]{40}$/.test(ref) || !/#\s*v\d/.test(rest))
+  thirdParty(text)
+    .filter(({ ref, versioned }) => !versioned || !/(@[0-9a-f]{40}|^docker:.*@sha256:[0-9a-f]{64})$/.test(ref))
     .map(({ ref }) => ref)
 
 describe('third-party actions are SHA-pinned', () => {
@@ -41,6 +46,9 @@ describe('third-party actions are SHA-pinned', () => {
       assert.deepEqual(unpinned(`      - { uses: ${ref} } # v7\n`), [ref])
     }
     assert.deepEqual(unpinned(`- uses: actions/checkout@${sha}\n`), [`actions/checkout@${sha}`])
+    assert.deepEqual(unpinned('- uses:\n    actions/checkout@v7\n'), [''], 'a value on the next line')
+    assert.deepEqual(unpinned('- uses: actions/checkout@v7\r\n'), ['actions/checkout@v7'], 'CRLF')
+    assert.deepEqual(unpinned(`steps: [{ uses: a/b@${sha} }, { uses: c/d@v1 }] # v7\n`), ['c/d@v1'], 'second on the line')
     // Another org whose name only starts like ours is third-party.
     assert.deepEqual(unpinned('- uses: gorfednet-x/a@main\n'), ['gorfednet-x/a@main'])
   })
@@ -48,16 +56,22 @@ describe('third-party actions are SHA-pinned', () => {
   it('accepts a pinned action, our own org, a local path and a comment', () => {
     assert.deepEqual(unpinned(`- uses: actions/checkout@${sha} # v7\n`), [])
     assert.deepEqual(unpinned('- uses: gorfednet/.github/.github/actions/x@main\n- uses: ./.github/workflows/a.yml\n'), [])
+    assert.deepEqual(unpinned(`- uses: docker://alpine@sha256:${'b'.repeat(64)} # v3\n`), [])
     assert.deepEqual(unpinned('# - uses: actions/checkout@v7\n'), [])
   })
 
-  for (const [dir, floor] of [['.github', 40], ['templates', 1]]) {
+  // Floors sit just under what is there (43 and 3 on 26 December 2026), and each file named must yield a third-party use.
+  for (const [dir, floor, named] of [
+    ['.github', 40, ['workflows/fleet-audit.yml', 'workflows/verification-kit.yml', 'actions/setup-node/action.yml']],
+    ['templates', 3, ['verification-kit/templates/footer-job.yml', 'verification-kit/README.md']],
+  ]) {
     it(`finds none in ${dir}`, () => {
-      const files = yamls(join(root, dir))
-      const seen = files.flatMap((f) => uses(readFileSync(f, 'utf8')))
-      assert.ok(seen.length >= floor, `fail closed: read only ${seen.length} uses in ${files.length} files`)
-      const bad = files.flatMap((f) => unpinned(readFileSync(f, 'utf8')).map((u) => `${f.slice(root.length)}: ${u}`))
-      assert.deepEqual(bad, [])
+      const read = sources(join(root, dir)).map((f) => [f.slice(root.length), readFileSync(f, 'utf8')])
+      const seen = read.flatMap(([, text]) => thirdParty(text))
+      assert.ok(seen.length >= floor, `fail closed: read only ${seen.length} third-party uses in ${read.length} files`)
+      const byName = new Map(read)
+      for (const n of named) assert.ok(thirdParty(byName.get(`${dir}/${n}`) ?? '').length > 0, `${dir}/${n} was not read`)
+      assert.deepEqual(read.flatMap(([f, text]) => unpinned(text).map((u) => `${f}: ${u}`)), [])
     })
   }
 })
