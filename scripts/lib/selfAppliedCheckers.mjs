@@ -37,6 +37,8 @@ export const SELF_APPLIED = [
 
 /** Name → why running it against this repository would prove nothing. */
 export const NOT_APPLICABLE = {
+  'ios-safari-edges.mjs':
+    'Opens a site in the iOS simulator on a Mac, by hand. This repository has no site, and a runner has no simulator.',
   'assert-checks-started.mjs':
     'Reads a pull request\u2019s check runs from the API. It guards a caller\u2019s CI, not a checkout.',
   'assert-tests-executed.mjs':
