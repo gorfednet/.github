@@ -55,13 +55,13 @@ async function main() {
 
   const device = await openDevice({ udid: o.udid, address: o.address })
   console.log(`${device.model}, ${o.address}${device.canaries ? `, public DNS (${device.canaries} canary hosts answered)` : ''}`)
-  const count = { phones: phones.length, screens: 0, clear: 0, fields: 0, fieldsClear: 0, pages: 0 }
+  const count = { untouched: 0, screens: 0, clear: 0, fields: 0, fieldsClear: 0, pages: 0 }
   const say = (problems, line) => console.log(`${problems.length ? 'FAIL' : 'ok  '} ${line}${problems.map((problem) => `: ${problem}`).join('')}`)
   const shoot = (name) => device.shot(join(o.out, `${name}.png`))
   const paint = (colour, striped = false) => device.ask(`window.__barsPaint?.(${JSON.stringify(colour)}, ${striped}) ?? 0`)
   const arrive = async ({ path, before }) => {
     await device.goto(path)
-    if (before) await device.ask(`(async () => { ${before} })()`)
+    if (before && await device.ask(`(async () => { ${before} })()`) === false) throw new Error(`${path}: its \`before\` script returned false, so the page is not in the state to check`)
   }
   /** The page once its address bar has stopped moving: two readings alike, with the bars it must have. */
   async function settled(expected) {
@@ -72,7 +72,7 @@ async function main() {
       if (JSON.stringify(now) === JSON.stringify(last) && EDGES.every((edge) => now[edge] || !expected[edge])) return now
       last = now
     }
-    return last
+    return { ...last, restless: true }
   }
   async function screens(state, phone) {
     const results = []
@@ -85,6 +85,8 @@ async function main() {
       await paint(o.marker)
       await device.gesture(gesture)
       const now = await settled(state)
+      await paint(o.marker) // again, for a bar that is fixed only now
+      await sleep(300)
       const first = await shoot(`${phone}-${state.name}-${size}`)
       await paint(opposite)
       await sleep(300)
@@ -92,13 +94,18 @@ async function main() {
       const { problems, rows } = judge(first, second, marker, now, state)
       problems.push(...judgeBars(now, state))
       const [moved, grew] = [now.y - last.y, now.height - last.height].map((change) => size === 'small' ? change : -change)
-      if (!now.locked && moved < 40) problems.push(`the swipe did not scroll the page (${last.y} to ${now.y})`)
-      if (!now.locked && size === 'full' && grew <= 0) problems.push('the address bar did not grow back')
-      last = now
+      if (now.restless) problems.push('the page or its bars never came to rest')
+      if (Math.abs(now.zoom - 1) > 0.01) problems.push(`the page is zoomed to ${now.zoom.toFixed(2)}, wider than the phone, so points can't be counted`)
+      // Its styles say it holds still, and it did.
+      const locked = now.locked && now.y === last.y
+      if (!locked && moved < 40) problems.push(`the swipe did not scroll the page (${last.y} to ${now.y})`)
+      if (!locked && size === 'full' && grew <= 0) problems.push('the address bar did not grow back')
+      last = { ...now, locked }
       for (const edge of EDGES) strip[edge] = Math.min(strip[edge], rows[edge] ?? 0)
       const reaches = EDGES.filter((edge) => rows[edge] === 0)
-      results.push({ problems, line: `${phone} ${state.name} ${size} (bars ${Math.round(now.top)} and ${Math.round(now.bottom)} points${now.locked ? '; the page does not scroll' : ''}${reaches.length ? `; no strip left at the ${reaches.join(' and ')}` : ''})` })
+      results.push({ problems, line: `${phone} ${state.name} ${size} (bars ${Math.round(now.top)} and ${Math.round(now.bottom)} points${locked ? '; the page does not scroll' : ''}${reaches.length ? `; no strip left at the ${reaches.join(' and ')}` : ''})` })
     }
+    if (last.locked) results.at(-1).line += '; not filmed'
     if (last.locked || !EDGES.some((edge) => state[edge] === true)) return results
     await arrive(state)
     await device.ask('document.fonts.ready.then(() => 1)')
@@ -128,6 +135,7 @@ async function main() {
     if (!names.length) return
     // Where the page sits on the screen: a touch the page is told to swallow, and where it felt it.
     const felt = device.ask(`new Promise((done) => addEventListener('touchstart', (touch) => { touch.preventDefault(); touch.stopImmediatePropagation(); done(touch.touches[0].clientY) }, { capture: true, passive: false, once: true }))`)
+    felt.catch(() => {}) // Awaited below. Until then a failure of its own would end node with the simulator's settings changed.
     await sleep(500)
     await device.gesture('tapat:200,400')
     const offset = 400 - await felt
@@ -143,6 +151,7 @@ async function main() {
       if (!problems.length) count.fieldsClear++
       say(problems, `${state.name} field ${names[i]}`)
     }
+    count.untouched += Math.max(0, names.length - MOST_FIELDS)
     if (names.length > MOST_FIELDS) console.log(`     ${state.name}: ${MOST_FIELDS} of ${names.length} fields touched`)
   }
   try {
@@ -150,12 +159,17 @@ async function main() {
       await device.become(phone)
       await device.openTab(states[0].path)
       await device.gesture('upright')
-      const wrong = (await screens(CONTROL, phone)).filter(({ problems }) => problems.some((problem) => problem.includes('beyond the top bar')) === (phone === 'plain'))
+      // Clear on the phone out of the box, 9 points under the solid band, 58 under the shade.
+      const points = ({ problems }) => problems.length === 1 && problems[0].includes('beyond the top bar') ? Number(problems[0].match(/(\d+) points/)[1]) : problems.length ? -1 : 0
+      const wrong = (await screens(CONTROL, phone)).filter((result) => !{ plain: (n) => n === 0, 'status-band': (n) => n > 0 && n < 30, 'status-shade': (n) => n >= 30 }[phone](points(result)))
       if (wrong.length) throw new Error(`${phone}: the control page did not read as it must, so nothing here would mean anything (${wrong.map(({ line, problems }) => [line, ...problems].join(': ')).join('; ')})`)
       for (const state of states) {
         let results = await screens(state, phone)
         // A busy Safari can load a page again and lose the marker with it. Once is not a finding.
-        if (results.some(({ problems }) => problems.includes(LOST))) results = await screens(state, phone)
+        if (results.some(({ problems }) => problems.includes(LOST))) {
+          const kept = results.filter(({ problems }) => problems.length && !problems.includes(LOST))
+          results = [...await screens(state, phone), ...kept.map(({ problems, line }) => ({ problems, line: `${line}, first try` }))]
+        }
         for (const { problems, line } of results) {
           count.screens++
           if (!problems.length) count.clear++
@@ -168,7 +182,7 @@ async function main() {
     }
     console.log(`     ${KNOWN_GAP}`)
   } finally { await device.close() }
-  console.log(`\nios-safari-edges: ${count.clear} of ${count.screens} screens clear, ${count.fieldsClear} of ${count.fields} fields clear, ${count.pages} pages on ${phones.join(', ')}, ${device.model}, ${o.address}, ${new Date().toISOString().slice(0, 16)}Z`)
+  console.log(`\nios-safari-edges${o.only || phones.length < Object.keys(PHONES).length ? ', part of the list only' : ''}: ${count.clear} of ${count.screens} screens clear, ${count.fieldsClear} of ${count.fields} fields clear${count.untouched ? ` (${count.untouched} more not touched)` : ''}, ${count.pages} pages on ${phones.join(', ')}, ${device.model}, ${o.address}, ${new Date().toISOString().slice(0, 16)}Z`)
   const passed = count.screens > 0 && count.clear === count.screens && count.fieldsClear === count.fields
   if (passed) console.log('A simulator, not a phone: a fault seen on a phone is fixed when the phone says so.')
   process.exitCode = passed ? 0 : 1

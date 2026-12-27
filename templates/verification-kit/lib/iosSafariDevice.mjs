@@ -4,7 +4,7 @@
  *
  * A small proxy stands between Safari and the address, so any site, local or live, gets the agent
  * script that measures and marks the page. It only ever sends GETs, so a run can't post a form or
- * a question to a live site, and it asks public DNS (`publicUpstream.mjs`). The gestures are real touches (`Drive.swift`), because
+ * a question to a live site, it asks public DNS (`publicUpstream.mjs`), and a page's own requests to other hosts are refused. The gestures are real touches (`Drive.swift`), because
  * a scroll made by script never shrinks Safari's address bar.
  */
 import { execFile, spawn } from 'node:child_process'
@@ -54,6 +54,9 @@ const agent = `<script>(()=>{const d=Object.getOwnPropertyDescriptor(HTMLScriptE
 let v;try{v=await (0,eval)(q.js)}catch(e){v={__failed:String(e)}}
 await fetch('/__bars/answer?id='+q.id,{method:'POST',body:JSON.stringify(v??null)})}catch{await new Promise(f=>setTimeout(f,300))}}})()</script>`
 
+/** First in the head, or first of all in a page that leaves the tag out. */
+export const withAgent = (html) => /<head(\s[^>]*)?>/i.test(html) ? html.replace(/<head(\s[^>]*)?>/i, (head) => head + agent) : html.replace(/^(\s*<!doctype[^>]*>)?/i, (start) => start + agent)
+
 /** A queue one side fills and the other long-polls. */
 function mailbox() {
   const items = []
@@ -94,7 +97,9 @@ export async function openDevice({ udid, address }) {
   let arrived = () => {}
   let id = 0
 
-  const server = createServer(async (request, response) => {
+  /** A request cut off half way is Safari being stopped, not an error to end the run on. */
+  const server = createServer((request, response) => { serve(request, response).catch((error) => { if (!response.headersSent) response.writeHead(502); response.end(String(error)) }) })
+  const serve = async (request, response) => {
     const url = new URL(request.url, 'http://x')
     const send = (body) => response.end(body)
     if (url.pathname === '/__bars/ask') {
@@ -120,23 +125,22 @@ export async function openDevice({ udid, address }) {
     }
     if (url.pathname === '/__bars/next') return send((await gestures.take(20000)) ?? 'wait')
     if (url.pathname === '/__bars/done') { gestureDone?.(await read(request)); return send('') }
-    if (url.pathname === CONTROL.path) { response.writeHead(200, { 'content-type': 'text/html' }); return send(CONTROL_PAGE.replace('<head>', () => '<head>' + agent)) }
+    if (url.pathname === CONTROL.path) { response.writeHead(200, { 'content-type': 'text/html' }); return send(withAgent(CONTROL_PAGE)) }
     if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405); return send('') }
-    try {
-      const out = url.pathname.match(/^\/__bars\/out\/([^/]+)(\/.*)?$/)
-      const from = out ? `https://${out[1]}${out[2] ?? '/'}${url.search}` : new URL(request.url, address).href
-      const { status, headers, body } = await get(from, { accept: request.headers.accept ?? '*/*', 'user-agent': request.headers['user-agent'] ?? '' })
-      const type = headers['content-type'] ?? 'application/octet-stream'
-      const reply = { 'content-type': type, 'cache-control': 'no-store' }
-      if (headers.location) {
-        const to = new URL(headers.location, from)
-        reply.location = to.host === host ? to.pathname + to.search : `/__bars/out/${to.host}${to.pathname}${to.search}`
-      }
-      response.writeHead(status, reply)
-      if (!type.includes('text/html') || out) return send(body)
-      send(throughProxy(body.toString().replace(/<meta[^>]+content-security-policy[^>]*>/gi, ''), host).replace(/<head[^>]*>/i, (head) => head + agent))
-    } catch (error) { response.writeHead(502); send(String(error)) }
-  })
+    const out = url.pathname.match(/^\/__bars\/out\/([^/]+)(\/.*)?$/)
+    const from = out ? `https://${out[1]}${out[2] ?? '/'}${url.search}` : new URL(request.url, address).href
+    const { status, headers, body } = await get(from, { accept: request.headers.accept ?? '*/*', 'user-agent': request.headers['user-agent'] ?? '' })
+    const type = headers['content-type'] ?? 'application/octet-stream'
+    // What still asks another host by itself is refused: it would go through this machine's DNS, and could be a POST.
+    const reply = { 'content-type': type, 'cache-control': 'no-store', 'content-security-policy': "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:" }
+    if (headers.location) {
+      const to = new URL(headers.location, from)
+      reply.location = to.host === host ? to.pathname + to.search : `/__bars/out/${to.host}${to.pathname}${to.search}`
+    }
+    response.writeHead(status, reply)
+    if (!type.includes('text/html') || out) return send(body)
+    send(withAgent(throughProxy(body.toString().replace(/<meta[^>]+content-security-policy[^>]*>/gi, ''), host)))
+  }
   // A free port each time: with a fixed one, two runs on one Mac answer each other's simulator.
   await new Promise((ready, failed) => server.once('error', failed).listen(0, '127.0.0.1', ready))
   const { port } = server.address()
@@ -150,20 +154,24 @@ export async function openDevice({ udid, address }) {
   const build = join(tmpdir(), `ios-safari-build-${version}`)
   const spawned = (...of) => run('xcrun', ['simctl', 'spawn', udid, ...of])
   const undo = []
+  let closing = false
   /** The settings of the phone before go back first, so no phone is checked with a part of another. */
   const restore = async () => {
     if (!undo.length) return
     await run('xcrun', ['simctl', 'terminate', udid, SAFARI]).catch(() => {})
-    for (const step of undo.splice(0).reverse()) await step()
+    const failed = []
+    while (undo.length) await undo.pop()().catch((error) => failed.push(error.message))
+    if (failed.length) throw new Error(`the simulator's settings were not all put back: ${failed.join('; ')}`)
     await spawned('notifyutil', '-p', 'com.apple.accessibility.cache.enhance.background.contrast')
   }
+  let look
   const off = async () => {
-    await restore().catch((error) => console.error(`the simulator's settings were not put back: ${error.message}`))
+    await restore().catch((error) => { console.error(error.message); process.exitCode = 1 })
+    if (look) await run('xcrun', ['simctl', 'ui', udid, 'appearance', look]).catch(() => {})
     server.closeAllConnections()
     server.close()
     if (!wasBooted) await run('xcrun', ['simctl', 'shutdown', udid]).catch(() => {})
   }
-  let look
   try {
     await run('xcrun', ['simctl', 'bootstatus', udid, '-b'])
     look = (await run('xcrun', ['simctl', 'ui', udid, 'appearance'])).stdout.trim()
@@ -207,12 +215,11 @@ export async function openDevice({ udid, address }) {
     return { path: `${path}${path.includes('?') ? '&' : '?'}${name}`, there: arrival((query) => query.get('at')?.includes(name)) }
   }
   const handsOff = new Promise((resolve) => hands.on('exit', resolve))
-  let closing = false
+  let camera, screenHeight
   // Stopped by hand, the simulator would keep the settings of the phone it was.
-  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { closing = true; hands.kill(); off().finally(() => process.exit(1)) })
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { closing = true; camera?.kill('SIGINT'); hands.kill(); setTimeout(() => off().finally(() => process.exit(1)), 1000) })
 
   const device = {
-    origin: `http://127.0.0.1:${port}`,
     model: `${phone.deviceTypeIdentifier.split('.').pop().replaceAll('-', ' ')}, iOS ${runtime.split('iOS-').pop().replaceAll('-', '.')}`,
     canaries,
     /** Asked again every 5 seconds: a busy machine loses a question with the request that took it. */
@@ -234,18 +241,20 @@ export async function openDevice({ udid, address }) {
       const next = named(path)
       await device.ask(`setTimeout(() => location.assign(${JSON.stringify(next.path)}), 30), 1`)
       await within(next.there, 60000, path)
+      // The page asks from its head, before it has a body and before its own scripts have drawn it.
+      await device.ask("new Promise((done) => { const ready = () => setTimeout(() => done(1), 500); document.readyState === 'complete' ? ready() : addEventListener('load', ready, { once: true }); setTimeout(ready, 20000) })")
     },
     async gesture(name, ms = 60000) {
       const done = new Promise((resolve) => { gestureDone = resolve })
       gestures.put(name)
       const result = await within(done, ms, name)
-      if (result === 'missing' || result === 'unknown') throw new Error(`gesture ${name}: ${result}`)
+      if (result === 'unknown') throw new Error(`gesture ${name}: ${result}`)
       return result
     },
     /** A new tab, named, so a page left open by the run before is not taken for it. */
     async openTab(path) {
       const first = named(path)
-      await run('xcrun', ['simctl', 'openurl', udid, device.origin + first.path])
+      await run('xcrun', ['simctl', 'openurl', udid, `http://127.0.0.1:${port}${first.path}`])
       await within(first.there, 60000, path)
     },
     /** Safari as one of `PHONES`, and stopped: it reads these settings when it starts. */
@@ -254,6 +263,7 @@ export async function openDevice({ udid, address }) {
       await restore()
       await run('xcrun', ['simctl', 'terminate', udid, SAFARI]).catch(() => {})
       for (const [domain, key, type, value] of settings) {
+        if (closing) throw new Error('stopped')
         const before = (await spawned('defaults', 'read', domain, key).catch(() => null))?.stdout.trim()
         undo.push(() => before === undefined ? spawned('defaults', 'delete', domain, key) : spawned('defaults', 'write', domain, key, type, type === '-bool' ? String(before === '1') : before))
         await spawned('defaults', 'write', domain, key, type, value)
@@ -263,24 +273,25 @@ export async function openDevice({ udid, address }) {
     },
     /** Films what `during` does. Gives the movie's size and its rows of colour, one frame after another. */
     async film(file, during) {
-      const camera = spawn('xcrun', ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--force', file], { stdio: ['ignore', 'ignore', 'pipe'] })
+      camera = spawn('xcrun', ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--force', file], { stdio: ['ignore', 'ignore', 'pipe'] })
       const ended = new Promise((resolve) => camera.on('exit', resolve))
       try {
         await within(new Promise((resolve) => camera.stderr.on('data', (words) => { if (/Recording started/.test(words)) resolve() })), 30000, 'film')
         await during()
       } finally { camera.kill('SIGINT'); await within(ended, 30000, 'the film to end').catch(() => camera.kill('SIGKILL')) }
       const { height, data } = await pixels(file)
+      if (height !== screenHeight) throw new Error(`the film is ${height} rows tall and the screenshots ${screenHeight}`)
       return { height, rows: data }
     },
     async shot(file) {
       await run('xcrun', ['simctl', 'io', udid, 'screenshot', '--type=png', file])
       const { width, height, data } = await pixels(file)
+      screenHeight = height
       return { width, height, data, channels: 4 }
     },
-    /** Leaves the simulator as it was found: upright, light or dark, and off if it was off. */
+    /** Leaves the simulator as it was found, but for a tab in Safari for each phone. */
     async close() {
       await device.gesture('upright', 10000).catch(() => {})
-      await run('xcrun', ['simctl', 'ui', udid, 'appearance', look]).catch(() => {})
       closing = true
       gestures.put('stop')
       await within(handsOff, 20000, 'close').catch(() => hands.kill())

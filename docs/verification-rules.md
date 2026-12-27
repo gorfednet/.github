@@ -1240,7 +1240,8 @@ test's own comment said that Chromium has no such strips (plan rows 2.350, 2.351
    hid a real fault. The page's own elements take the colour, all of them but the bars.
 4. Stills miss a first swipe. A cover tied to the scroll was clear on 60 stills of 60
    and let the page through for four frames, so the first swipe is filmed and every
-   frame read.
+   frame read. A page that doesn't scroll, or whose bars are all meant to float, is not
+   filmed. The film reads the left edge of the screen only.
 5. One gap is let through, by name: at the very end of a page the bounce shows it
    behind the clock for about a third of a second (plan row 2.350). The run gives a
    short page more room so the first swipe never reaches that end, and says so.

@@ -4,7 +4,7 @@
  */
 export const LOST = 'the page is not in the marker\'s colour from side to side, so nothing was shown about it'
 /** Real, seen, and let through by name. Every run prints it, and nothing else is let through. */
-export const KNOWN_GAP = 'Not judged, by decision (row 2.350): the bounce at the very end of a page shows it behind the clock for about a third of a second.'
+export const KNOWN_GAP = 'Not judged, by decision (row 2.350): the bounce at the very end of a page shows it behind the clock for about a third of a second. For the film a short page is given more room, so the swipe never gets there.'
 
 /**
  * A page with a header no site should ship on these phones: where Safari paints the page above it, this
@@ -35,11 +35,14 @@ export const mark = (except) => `(() => {
     __barsHold()
     const kept = ['[data-bars-keep]', ${JSON.stringify(except ?? '')}].filter(Boolean).map((one) => ':is(' + one + ')')
     const page = 'body *:not(' + [...kept, ...kept.map((one) => one + ' *'), ':has([data-bars-keep=bar])'].join() + ')'
-    // First in the page, in a layer: no \`!important\` of the site's own outranks it.
+    // First in the page, in a layer: no \`!important\` in the site's stylesheets outranks it. One in a style attribute does.
+    const holds = 'body :has([data-bars-keep=bar]):not(' + [...kept, ...kept.map((one) => one + ' *')].join() + ')'
     style.textContent = '@layer bars-marker { ' + ['', '::before', '::after'].map((part) => page + part).join() + ' { ' +
       ['background', 'color', '-webkit-text-fill-color', 'fill', 'stroke', 'border-color'].map((name) => name + ': ' + colour + ' !important').join('; ') +
       (striped ? '; background-image: repeating-linear-gradient(transparent 0 40px, rgb(0 0 0 / 0.25) 40px 80px) !important' : '') +
-      '; box-shadow: none !important; text-shadow: none !important; transition: none !important } ' + page + ':is(img, svg, video, canvas, iframe) { visibility: hidden !important } }'
+      '; box-shadow: none !important; text-shadow: none !important; transition: none !important } ' + page + ':is(img, svg, video, canvas, iframe) { visibility: hidden !important } ' +
+      // What a bar sits in takes the colour behind it only: a bar inherits the words' colour.
+      holds + ' { background: ' + colour + ' !important }' + ' }'
     // Room for the first swipe, so that it does not run into the page's end.
     if (document.documentElement.scrollHeight < innerHeight + 3000) [...document.querySelectorAll(page)].filter((element) => !element.parentElement.matches(page) && element.offsetHeight).at(-1)?.style.setProperty('padding-bottom', '3000px', 'important')
     return 1
@@ -58,7 +61,9 @@ export const LOOK = `(() => {
     return element
   }
   const bar = (edge) => {
-    for (let out = 1; out < 100; out += 3) {
+    let found = null
+    for (let out = 1; out < 160; out += 3) {
+      if (found && out > found.depth + 3) break
       for (const hit of document.elementsFromPoint(innerWidth / 2, edge === 'top' ? out : innerHeight - out)) {
         const element = held(hit)
         if (!element) continue
@@ -67,10 +72,12 @@ export const LOOK = `(() => {
         const gap = edge === 'top' ? box.top : innerHeight - box.bottom
         // A sticky box still travelling with the page is not a bar yet.
         if (style.position === 'sticky' && !(Math.abs(gap - parseFloat(style[edge])) < 1)) continue
-        return { depth: edge === 'top' ? box.bottom : innerHeight - box.top, gap: Math.round(gap * 10) / 10 }
+        // A notice above a header, or a line of progress on it, is one bar with it.
+        const depth = edge === 'top' ? box.bottom : innerHeight - box.top
+        found = found ? { depth: Math.max(found.depth, depth), gap: Math.min(found.gap, Math.round(gap * 10) / 10) } : { depth, gap: Math.round(gap * 10) / 10 }
       }
     }
-    return { depth: 0, gap: 0 }
+    return found ?? { depth: 0, gap: 0 }
   }
   const probe = document.createElement('div')
   probe.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)'
@@ -81,7 +88,7 @@ export const LOOK = `(() => {
   const [top, bottom] = [bar('top'), bar('bottom')]
   // An app that holds the page still, such as a game: a swipe moves nothing, and that is no fault.
   const locked = [document.documentElement, document.body].some((element) => /hidden|clip/.test(getComputedStyle(element).overflowY)) || getComputedStyle(document.body).position === 'fixed'
-  return { locked, y: scrollY, height: innerHeight, scale: devicePixelRatio, top: top.depth, bottom: bottom.depth, gaps: { top: top.gap, bottom: bottom.gap }, inset }
+  return { locked, zoom: visualViewport.scale, y: scrollY, height: innerHeight, scale: devicePixelRatio, top: top.depth, bottom: bottom.depth, gaps: { top: top.gap, bottom: bottom.gap }, inset }
 })()`
 
 /** In the page: the text fields a visitor can reach on it as it stands, by their place in the list. */
@@ -173,10 +180,11 @@ export function judge(first, second, marker, bars, expected) {
   // The page is there when every channel moved the way the marker's did. A clock that ticks over or
   // a strip still settling into its own colour doesn't do that.
   const follows = (at) => marker.every((value, c) => (data[at + c] - second.data[at + c]) * Math.sign(value - 127.5) > 12)
-  // The marker spans the page, so where the page shows it reaches a side of the screen. Safari's glass
+  // At the bottom, where the page shows it reaches a side of the screen. Safari's glass
   // buttons never do, and their rims take on the colour of a see-through bar beside them.
   const side = Math.round(width * 0.02)
   const atASide = (y) => share(y, follows, 0, side) > 0.5 || share(y, follows, width - side) > 0.5
+  const hue = (at) => Math.min(...marker.flatMap((value, c) => value > 127 ? [second.data[at + c]] : [])) - Math.max(...marker.flatMap((value, c) => value > 127 ? [] : [second.data[at + c]])) > 40
   const middle = Math.round(height / 2)
   const rows = { top: null, bottom: null }
   if (![expected.top, expected.bottom].includes(true)) return { problems: [], rows }
@@ -194,13 +202,16 @@ export function judge(first, second, marker, bars, expected) {
     if (!bars[edge] || y < 0 || y >= height) { problems.push(`no bar at the ${edge}`); continue }
     const near = y
     const last = edge === 'top' ? 0 : height - 1
-    let showing = 0
+    let showing = 0, alike = 0
     rows[edge] = 0
     // 4 points of slack, for a bar whose near edge fades.
     for (y = near + step * Math.round((bars[edge] + 4) * bars.scale); y >= 0 && y < height; y += step) {
       rows[edge]++
-      if (share(y, follows) > 0.05 && atASide(y)) showing++
+      if (share(y, follows) > 0.05 && (edge === 'top' || atASide(y))) showing++
+      if (share(y, hue, 0, side) > 0.5) alike++
     }
+    if (alike) problems.push(`the ${edge} strip has the marker's hue by itself, and the film can't tell them apart: give another --marker`)
+    if (!rows[edge] && !(bars.inset?.[edge] > 0)) problems.push(`no strip could be read beyond the ${edge} bar: it is see-through, or its box is taller than it looks`)
     if (showing) problems.push(`the page shows in ${Math.ceil(showing / bars.scale)} points beyond the ${edge} bar`)
     // The bar's own box covers the inset, or all of it with no strip left, and may be see-through by
     // design: only the plain marker counts there.

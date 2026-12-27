@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { throughProxy } from '../lib/iosSafariDevice.mjs'
+import { throughProxy, withAgent } from '../lib/iosSafariDevice.mjs'
 import { judge as judged, judgeBars, judgeField, judgeFilm, LOST, mark, readStates } from '../lib/phoneEdges.mjs'
 import { isLoopback, notPublic, proveResolver } from '../lib/publicUpstream.mjs'
 
@@ -44,7 +44,8 @@ test("judge: passes the rim of a browser button, and fails one row of page acros
     for (let x = from; x < to; x++) shot.data.set(marker, (5 * 40 + x) * 3)
     return shot
   }
-  assert.deepEqual(judge(withRow(PINK, 8, 32), withRow(GREEN, 8, 32), PINK, bars, both), [])
+  assert.deepEqual(judge(withRow(PINK, 8, 32), withRow(GREEN, 8, 32), PINK, bars, { top: false, bottom: true }), [])
+  assert.equal(judge(withRow(PINK, 8, 32), withRow(GREEN, 8, 32), PINK, bars, both).length, 1, 'a card narrower than the screen, behind the clock')
   assert.deepEqual(judge(withRow(PINK, 0, 40), withRow(GREEN, 0, 40), PINK, bars, both), ['the page shows in 1 points beyond the top bar'])
 })
 test('judge: fails a page with no bar where one is expected, and a marker missing from either shot', () => {
@@ -65,7 +66,8 @@ test('judge: counts the rows it read, and reads the inset where a bar reaches th
   assert.deepEqual(judge(screen(PINK, PINK), screen(GREEN, GREEN), PINK, app, both), [
     "the page shows in 20 points at the top, inside the bar's box", "the page shows in 20 points at the bottom, inside the bar's box",
   ])
-  assert.equal(judge(screen(PINK, PINK), screen(GREEN, GREEN), PINK, { ...app, inset: { top: 0, bottom: 0 } }, both).length, 2)
+  // No inset and no strip: a see-through header, or a box taller than it looks. Nothing was read.
+  for (const colour of [PINK, DARK]) assert.match(judge(screen(PINK, colour), screen(GREEN, colour === PINK ? GREEN : DARK), PINK, { ...app, inset: { top: 0, bottom: 0 } }, both)[0], /no strip could be read beyond the top bar/)
 })
 test('judge: leaves a floating bar and an edge with no bar alone', () => {
   assert.deepEqual(judge(screen(PINK, PINK), screen(GREEN, GREEN), PINK, bars, { top: 'floating', bottom: false }), [])
@@ -155,6 +157,15 @@ test('throughProxy: sends other hosts through the proxy, the site itself to its 
   assert.equal(throughProxy('<script async src="https://cdn.example/a.js?x=1"></script>', 'site.example'), '<script async src="/__bars/out/cdn.example/a.js?x=1"></script>')
   assert.equal(throughProxy('<link rel="stylesheet" href="https://site.example/a.css">', 'site.example'), '<link rel="stylesheet" href="/a.css">')
   assert.equal(throughProxy('<a href="https://other.example/">x</a><img src="/a.png">', 'site.example'), '<a href="https://other.example/">x</a><img src="/a.png">')
+})
+
+test('withAgent: goes into the head, never a header, and first where there is no head', () => {
+  assert.match(withAgent('<!doctype html><html><head lang="x"><title>'), /<head lang="x"><script>/)
+  assert.match(withAgent('<!doctype html><title>a</title><header>b</header>'), /^<!doctype html><script>[^]*<header>b/)
+})
+test('judge: a strip of the marker\'s own hue asks for another marker', () => {
+  const violet = [124, 58, 237]
+  assert.match(judge(screen(PINK, violet), screen(GREEN, violet), PINK, bars, both)[0], /give another --marker/)
 })
 
 test('ios-safari-edges: ends red, opening no simulator, when the list is wrong or nothing answers', () => {

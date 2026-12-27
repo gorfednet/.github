@@ -198,17 +198,20 @@ node verification-kit/bin/ios-safari-edges.mjs --address http://127.0.0.1:4193 \
 ```json
 [{ "name": "home", "path": "/", "top": true, "bottom": false },
  { "name": "contact", "path": "/contact/", "top": true, "bottom": false, "fields": 3 },
- { "name": "menu", "path": "/", "top": true, "bottom": false, "before": "document.querySelector('#menu').click()" }]
+ { "name": "menu", "path": "/", "top": true, "bottom": false, "before": "document.querySelector('#menu').click(); return document.querySelector('#nav').checkVisibility()" }]
 ```
 
 `top` and `bottom` are `true`, `false` or `"floating"`, for a bar meant to stand off its
 edge. A bar that isn't on the list is a finding too. A site that lays its own colour over
-its content to keep the strips clean names that layer in `except`, or it is marked as page.
+its content to keep the strips clean names that layer in `except`, or it is marked as page. `before` returns `false` when it didn't get there, and the run stops.
+A header that hides on the way down can't be listed, and one that turns fixed only after a
+scroll fails the film.
 
 Each page runs on three phones: one out of the box, and two with dark appearance, the
 compact tab bar and Adaptive Dark Mode, with Reduce Transparency on and off. A page of the
-check's own, with a known fault, goes first on each, so a setting that no longer takes ends
-the run. The settings go back afterwards. Allow 12 seconds a page for each phone. The last
+check's own, with a known fault at the top, goes first on each, so a setting that no longer
+takes ends the run. It has no bottom bar. The settings go back afterwards. If the header is
+pink or violet, give another `--marker`. Allow 12 seconds a page for each phone. The last
 line goes in the pull request's body:
 
 ```
@@ -217,7 +220,8 @@ ios-safari-edges: 27 of 27 screens clear, 3 of 3 fields clear, 3 pages on plain,
 
 A live address works as well. Its names are asked of public DNS, never of this
 machine's, and the run stops before the first page if a filter is in the way. Only
-GETs are sent, so no form is ever posted. Run one simulator at a time: with three
+GETs are sent, so no form is ever posted, and what a page asks of other hosts by itself (a
+fetch, a beacon, a font named in another host's stylesheet) is refused. Run one simulator at a time: with three
 booted, touches time out. A bar that changes
 colour without a load isn't covered: Safari can keep the strip of the page before.
 
