@@ -99,7 +99,7 @@ async function main() {
       const reaches = EDGES.filter((edge) => rows[edge] === 0)
       results.push({ problems, line: `${phone} ${state.name} ${size} (bars ${Math.round(now.top)} and ${Math.round(now.bottom)} points${now.locked ? '; the page does not scroll' : ''}${reaches.length ? `; no strip left at the ${reaches.join(' and ')}` : ''})` })
     }
-    if (last.locked) return results
+    if (last.locked || !EDGES.some((edge) => state[edge] === true)) return results
     await arrive(state)
     await device.ask('document.fonts.ready.then(() => 1)')
     await device.ask(mark(state.except))

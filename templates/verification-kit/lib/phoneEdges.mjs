@@ -179,6 +179,7 @@ export function judge(first, second, marker, bars, expected) {
   const atASide = (y) => share(y, follows, 0, side) > 0.5 || share(y, follows, width - side) > 0.5
   const middle = Math.round(height / 2)
   const rows = { top: null, bottom: null }
+  if (![expected.top, expected.bottom].includes(true)) return { problems: [], rows }
   // Both shots, or a repaint that came late would make every strip look still.
   const lost = (test) => share(middle, test) < 0.5 || share(middle, test, 0, side) < 0.5
   if (lost(isMarker) || lost(isOpposite)) return { problems: [LOST], rows }

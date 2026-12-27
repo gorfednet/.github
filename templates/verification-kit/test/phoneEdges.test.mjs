@@ -69,6 +69,7 @@ test('judge: counts the rows it read, and reads the inset where a bar reaches th
 })
 test('judge: leaves a floating bar and an edge with no bar alone', () => {
   assert.deepEqual(judge(screen(PINK, PINK), screen(GREEN, GREEN), PINK, bars, { top: 'floating', bottom: false }), [])
+  assert.deepEqual(judge(screen(DARK, DARK), screen(DARK, DARK), PINK, bars, { top: false, bottom: false }), [])
 })
 
 const page = { top: 56, bottom: 62, gaps: { top: 0, bottom: 0 } }
