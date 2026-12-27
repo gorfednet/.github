@@ -10,13 +10,13 @@
  *
  * Each `--page` is fetched and must answer with:
  *   X-Content-Type-Options: nosniff
- *   Referrer-Policy: any policy but unsafe-url
+ *   Referrer-Policy: any policy that keeps the full URL from other sites
  *   X-Frame-Options (DENY or SAMEORIGIN) or a CSP frame-ancestors that isn't *
  *   Strict-Transport-Security with max-age >= 15552000 (https sites only)
  *
  * Pass static asset paths as pages too, to catch the `location` drop.
- * An unreachable site is an outage, a missing header is a defect: reported
- * apart, never as a pass.
+ * A page that can't be read (no answer, or an HTTP error, a wrong path included)
+ * is reported apart from a missing header, and never as a pass.
  *
  * Usage:
  *   node verification-kit/bin/check-security-headers.mjs
@@ -56,18 +56,33 @@ function parseArgs(argv) {
 const { siteUrl, pages, minPages, timeoutMs } = parseArgs(process.argv.slice(2))
 
 if (!siteUrl) refuse('--site-url is required.')
-if (!/^https?:\/\/[^/]/i.test(siteUrl) || !URL.canParse(siteUrl)) refuse(`--site-url "${siteUrl}" is not an http or https URL.`)
-if (new Set(pages).size < minPages) {
+const site = /^https?:\/\/[^/]/i.test(siteUrl) && URL.canParse(siteUrl) ? new URL(siteUrl) : null
+if (!site) refuse(`--site-url "${siteUrl}" is not an http or https URL.`)
+// Either would swallow every --page after it: https://a.test/# plus /a.css asks for the home page.
+if (/[?#]/.test(siteUrl)) refuse(`--site-url "${siteUrl}" carries a query or a fragment.`)
+
+// By the address requested, so /b, b and /b#x are one page and can't make up a floor between them.
+const urls = [
+  ...new Set(
+    pages.map((page) => {
+      const url = `${siteUrl}${page.startsWith('/') ? page : `/${page}`}`
+      if (!URL.canParse(url)) refuse(`--page "${page}" does not make a URL.`)
+      const parsed = new URL(url)
+      parsed.hash = ''
+      return parsed.href.replace(/\?$/, '')
+    }),
+  ),
+]
+if (urls.length < minPages) {
   refuse(
-    `${new Set(pages).size} different page(s) given, at least ${minPages} required. A check over fewer pages than asked for cannot fail.`,
+    `${urls.length} different page(s) given, at least ${minPages} required. A check over fewer pages than asked for cannot fail.`,
   )
 }
 
 const problems = []
 const unreachable = []
 
-for (const page of pages) {
-  const url = `${siteUrl}${page.startsWith('/') ? page : `/${page}`}`
+for (const url of urls) {
   let response
   try {
     response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' })
@@ -90,7 +105,7 @@ for (const page of pages) {
 }
 
 if (unreachable.length > 0) {
-  console.error('\n✗ check-security-headers: could not read the site (an outage, not a header defect):')
+  console.error('\n✗ check-security-headers: could not read these pages (an outage or a wrong path, not a header defect):')
   for (const line of unreachable) console.error(`  - ${line}`)
 }
 if (problems.length > 0) {
@@ -101,4 +116,4 @@ if (unreachable.length > 0 || problems.length > 0) {
   console.error('')
   process.exit(1)
 }
-console.log(`✓ check-security-headers: ${pages.length} page(s) serve the required headers`)
+console.log(`✓ check-security-headers: ${urls.length} page(s) serve the required headers`)

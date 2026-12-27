@@ -956,6 +956,7 @@ describe('production-healthcheck workflow', () => {
     it('runs after an earlier failure, and only for a caller that asks', () => {
       const step = text.slice(text.indexOf(`- name: ${NAME}`))
       assert.match(step, /^.*\n\s+if: \$\{\{ !cancelled\(\) && inputs\.expect-security-headers \}\}\n/)
+      assert.match(step, /\n\s+SECURITY_HEADER_PAGES: \$\{\{ inputs\.security-header-pages \}\}\n\s+SITE_URL: \$\{\{ inputs\.site-url \}\}\n/)
       assert.match(text, /\n      expect-security-headers:\n(?: {8}.*\n)*? {8}default: false\n/)
     })
 
@@ -970,10 +971,10 @@ describe('production-healthcheck workflow', () => {
             `console.log(JSON.stringify(process.argv.slice(2))); process.exit(${code})`,
           )
         }
-        const filled = stepScript(text, NAME).replaceAll('${{ inputs.site-url }}', 'https://example.test')
-        assert.doesNotMatch(filled, /\$\{\{/, 'an expression the test does not fill')
-        const env = { ...process.env, SECURITY_HEADER_PAGES: pages }
-        return spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', filled], { cwd: dir, encoding: 'utf8', env })
+        const script = stepScript(text, NAME)
+        assert.doesNotMatch(script, /\$\{\{/, 'inputs reach the script through env, never spliced into the shell')
+        const env = { ...process.env, SECURITY_HEADER_PAGES: pages, SITE_URL: 'https://example.test' }
+        return spawnSync('bash', ['--noprofile', '--norc', '-c', script], { cwd: dir, encoding: 'utf8', env })
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }

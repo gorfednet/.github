@@ -111,7 +111,8 @@ on:
         description: >-
           Comma-separated paths to check, each answering 200 itself (a redirect
           fails). Include a static asset, because nginx drops inherited add_header
-          in any location that sets its own.
+          in any location that sets its own. Name one whose address never changes:
+          a site that answers an old hashed name with its home page would pass.
         required: false
         type: string
         default: "/"
@@ -670,6 +671,7 @@ jobs:
         if: ${{ !cancelled() && inputs.expect-security-headers }}
         env:
           SECURITY_HEADER_PAGES: ${{ inputs.security-header-pages }}
+          SITE_URL: ${{ inputs.site-url }}
         run: |
           set -euo pipefail
           checker=verification-kit/bin/check-security-headers.mjs
@@ -694,7 +696,7 @@ jobs:
             exit 1
           fi
           node "$checker" \
-            --site-url "${{ inputs.site-url }}" \
+            --site-url "$SITE_URL" \
             "${args[@]}" \
             --min-pages "$count"
 

@@ -14,7 +14,7 @@
       "guards": "check-security-headers fails a live page that does not serve X-Content-Type-Options: nosniff. Without this the checker can lose a header and every case still reads as a pass.",
       "command": "node --test 'templates/verification-kit/test/securityHeaders.test.mjs'",
       "file": "templates/verification-kit/lib/securityHeaders.mjs",
-      "find": "list(get('x-content-type-options'))[0] !== 'nosniff'",
+      "find": "parts(get('x-content-type-options'))[0] !== 'nosniff'",
       "replace": "false"
     },
     {

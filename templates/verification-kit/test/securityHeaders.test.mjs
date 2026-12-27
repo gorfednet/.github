@@ -89,10 +89,36 @@ describe('check-security-headers', () => {
     assert.equal(r.code, 1)
   })
 
-  it('reports an HTTP error as an outage, not a pass', async () => {
-    const r = await check({ '/': { status: 503, headers: GOOD } })
-    assert.equal(r.code, 1)
-    assert.match(r.out, /outage/)
+  it('reports an HTTP error apart, never as a pass, whatever headers it carries', async () => {
+    for (const status of [400, 404, 503]) {
+      const r = await check({ '/': { status, headers: GOOD } })
+      assert.equal(r.code, 1, String(status))
+      assert.match(r.out, /outage or a wrong path/)
+    }
+  })
+
+  it('reads every page it is given, to the last', async () => {
+    const good = { headers: GOOD }
+    const args = ['/', '/a', '/b', '/c'].flatMap((p) => ['--page', p])
+    const passed = await check({ '/': good, '/a': good, '/b': good, '/c': good }, args)
+    assert.equal(passed.code, 0, passed.out)
+    assert.match(passed.out, /4 page\(s\)/)
+    const failed = await check({ '/': good, '/a': good, '/b': good, '/c': { headers: {} } }, args)
+    assert.equal(failed.code, 1)
+    assert.match(failed.out, /\/c: /)
+  })
+
+  it('gives up on a page that never answers', async () => {
+    const server = createServer(() => {})
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const r = await run(['--site-url', `http://127.0.0.1:${server.address().port}`, '--timeout-ms', '300'])
+      assert.equal(r.code, 1)
+      assert.match(r.out, /outage or a wrong path/)
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
   })
 
   it('fails closed when fewer pages than --min-pages are given', async () => {
@@ -111,7 +137,7 @@ describe('check-security-headers', () => {
   })
 
   it('requires a usable --site-url', async () => {
-    for (const args of [[], ['--site-url', ''], ['--site-url', 'example.test'], ['--site-url', 'https://']]) {
+    for (const args of [[], ['--site-url', ''], ['--site-url', 'example.test'], ['--site-url', 'https://'], ['--site-url', 'https://a b'], ['--site-url', 'https://a.test/#'], ['--site-url', 'https://a.test?x=1']]) {
       const r = await run(args)
       assert.equal(r.code, 1, args.join(' '))
       assert.match(r.out, /--site-url/)
@@ -125,6 +151,7 @@ describe('check-security-headers', () => {
       ['--min-pages', '0'],
       ['--min-pages'],
       ['--page', ''],
+      ['--page', '--min-pages'],
       ['--pages', '/a.css'],
       ['--timeout-ms', 'soon'],
     ]) {
@@ -134,10 +161,23 @@ describe('check-security-headers', () => {
     }
   })
 
-  it('counts a page listed twice once', async () => {
-    const r = await check({ '/': { headers: GOOD } }, ['--page', '/', '--page', '/', '--min-pages', '2'])
-    assert.equal(r.code, 1)
-    assert.match(r.out, /at least 2/)
+  it('counts one address once, however it is written', async () => {
+    const routes = { '/': { headers: GOOD }, '/b': { headers: GOOD } }
+    for (const same of [['/', '/'], ['b', '/b'], ['/', '/#a.css'], ['/', '/?'], ['/', '/./']]) {
+      const r = await check(routes, [...same.flatMap((p) => ['--page', p]), '--min-pages', '2'])
+      assert.equal(r.code, 1, same.join(' '))
+      assert.match(r.out, /at least 2/)
+    }
+  })
+
+  it('takes a site URL with a trailing slash', async () => {
+    const site = await origin({ '/a': { headers: GOOD } })
+    try {
+      const r = await run(['--site-url', `${site.url}/`, '--page', '/a'])
+      assert.equal(r.code, 0, r.out)
+    } finally {
+      site.close()
+    }
   })
 
   it('reports an origin that does not answer as an outage', async () => {
@@ -160,11 +200,10 @@ describe('judgeHeaders over https (HSTS)', () => {
   it('fails a missing header', () => {
     assert.match(judgeHeaders(url, reader({})).join(), /Strict-Transport-Security is not served/)
   })
-  it('fails a short max-age', () => {
-    assert.match(
-      judgeHeaders(url, reader({ 'strict-transport-security': 'max-age=60' })).join(),
-      /below/,
-    )
+  it('fails a max-age one second short, and passes the exact floor', () => {
+    const at = (age) => judgeHeaders(url, reader({ 'strict-transport-security': `max-age=${age}` })).join()
+    assert.match(at(15_551_999), /below/)
+    assert.equal(at(15_552_000), '')
   })
   it('does not ask http for HSTS', () => {
     assert.deepEqual(judgeHeaders('http://example.test/', reader({})), [])
@@ -176,27 +215,32 @@ describe('judgeHeaders reads a value the way a browser does', () => {
   const csp = (value) => ({ 'content-security-policy': value })
 
   it('passes a harmless repeat', () => {
-    assert.equal(judge({ 'x-content-type-options': 'nosniff, nosniff', 'x-frame-options': 'DENY, deny' }), '')
+    assert.equal(judge({ 'x-content-type-options': 'nosniff, nosniff', 'x-frame-options': 'SAMEORIGIN, sameorigin' }), '')
     assert.equal(judge({ 'referrer-policy': 'no-referrer, strict-origin-when-cross-origin' }), '')
+  })
+  it('fails nosniff behind an empty first value', () => {
+    assert.match(judge({ 'x-content-type-options': ', nosniff' }), /nosniff/)
   })
   it('fails contradictory or unknown X-Frame-Options', () => {
     for (const v of ['DENY, SAMEORIGIN', 'ALLOWALL', 'ALLOW-FROM https://a.test']) {
-      assert.match(judge({ 'x-frame-options': v }), /X-Frame-Options/, v)
+      assert.match(judge({ 'x-frame-options': v }), /is not DENY or SAMEORIGIN/, v)
     }
   })
   it('fails a Referrer-Policy that protects nothing', () => {
     assert.match(judge({ 'referrer-policy': 'unsafe-url' }), /unsafe-url/)
+    assert.match(judge({ 'referrer-policy': 'no-referrer-when-downgrade' }), /full URL/)
     assert.match(judge({ 'referrer-policy': 'strict' }), /no policy a browser knows/)
     // The last known keyword wins, so the safe one before it does not help.
     assert.match(judge({ 'referrer-policy': 'no-referrer, unsafe-url' }), /unsafe-url/)
   })
   it('fails frame-ancestors open to everyone, even beside X-Frame-Options, which it overrides', () => {
-    for (const v of ['frame-ancestors *', "default-src 'self'; frame-ancestors https:", 'frame-ancestors http://* https://*']) {
-      assert.match(judge(csp(v)), /any site frame/, v)
+    const open = ['*', 'http:', 'https:', 'http://*', 'https://*', '*:*', '*:443', 'https://*:*', 'https://*:443', 'https://*/']
+    for (const source of open) {
+      assert.match(judge(csp(`default-src 'self'; frame-ancestors 'self' ${source}`)), /any site frame/, source)
     }
   })
   it('passes closed frame-ancestors, an empty list, and one closed policy of two', () => {
-    for (const v of ["frame-ancestors 'self'", 'frame-ancestors', "default-src 'none', frame-ancestors 'none'", "frame-ancestors *, frame-ancestors 'self'"]) {
+    for (const v of ["frame-ancestors 'self'", 'frame-ancestors https://*.a.test https://a.test:443', 'frame-ancestors', "default-src 'none', frame-ancestors 'none'", "frame-ancestors *, frame-ancestors 'self'"]) {
       assert.equal(judge({ 'x-frame-options': undefined, ...csp(v) }), '', v)
     }
   })
@@ -205,11 +249,20 @@ describe('judgeHeaders reads a value the way a browser does', () => {
       assert.match(judge({ 'x-frame-options': undefined, ...csp(v) }), /neither/, v)
     }
   })
-  it('reads the first HSTS header, and max-age only as its own directive', () => {
+  it('reads the first HSTS header, and fails one a browser would ignore', () => {
     const hsts = (v) =>
       judgeHeaders('HTTPS://example.test/', (name) => ({ ...GOOD, 'strict-transport-security': v })[name] ?? null).join()
     assert.equal(hsts('includeSubDomains; max-age=31536000'), '')
+    assert.equal(hsts('max-age=31536000; preload, max-age=31536000'), '')
     assert.match(hsts('max-age=0, max-age=31536000'), /below/)
-    assert.match(hsts('x-max-age=31536000'), /no max-age/)
+    for (const v of [
+      'x-max-age=31536000',
+      'max-age=31536000, includeSubDomains',
+      'max-age=31536000 includeSubDomains',
+      'max-age=31536000; max-age=0',
+      'max-age="31536000',
+    ]) {
+      assert.match(hsts(v), /no max-age a browser can read/, v)
+    }
   })
 })
