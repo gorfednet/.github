@@ -130,6 +130,25 @@ Keeps private detail (private addresses, session ids, tailnet and internal host 
 - The CI guard reads the same lines from the secret `PRIVATE_ADDRESSES`. Decided 22 December 2026 (row 1.633): it stays optional and unset. There is no address to list, and salted hashes in a second store would be one more copy to keep in step. Unset, the guard writes one plain log line, not an annotation, and the rule doesn't run. Set it only once the local list holds an address and pushes also come from somewhere without this hook.
 - It can't see an address in text sent through `gh` (a PR body, a comment), a push from another host, base64, a compressed file, a merged tag's own header, split over 2 lines, or joined to a word by a letter, digit, hyphen, dot or underscore (`cv-<address>`).
 
+### Approved addresses (plan row 1.754): the design, not built yet
+
+Only an approved address may be pushed. This replaces the list of refused ones above. "Approved" means a noreply, a reserved example domain, a known bot, or a line on the target's list: `.github/privacy-guard-allow.txt` for a public repository, one list in the private ops repository for all the private ones. Only what a push adds is judged.
+
+| Where the address sits | Public target | Private target |
+|---|---|---|
+| Added line of a file, approved | pass | pass |
+| Added line of a file, not approved | refuse (as today) | refuse |
+| Lockfile or vendored folder | read, as today | skip |
+| Path or ref name, not approved | refuse | refuse |
+| Commit or tag message, not approved | refuse | refuse |
+| Author, committer or tagger line, not approved | refuse | refuse |
+| Line taken out, or already on the remote | pass | pass |
+| List never installed, or not yet marked as approved | built-in approvals only | say what would be refused, and pass |
+| List installed, then missing or unreadable | refuse | refuse |
+| Remote is a path on this machine | pass, nothing read | pass, nothing read |
+
+A refusal names the file and line, never the address, and prints the line that approves it with the address left for the person to fill in.
+
 ### Known gaps
 
 - A hyphen join passes by design: `fix-<name>`, `<name>-v2`, `<name>-v1.2.3`. In every reading a hyphen makes a longer name, as in the CI guard. Refusing it would refuse every public repository whose name extends a private one.
