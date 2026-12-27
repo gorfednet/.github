@@ -83,11 +83,11 @@ jobs:
       # 1.219). The counts come from node:test's own summaries, never a grep of
       # `ok` lines, and the same script runs the other suites in tool-tests.yml.
       # Each file is its own process with a time limit, and no report crosses
-      # the pipe Node 22 can hang on (plan row 1.645). Floor: 5 under the 861 tests a real run reports
-      # (34 files: 841 before plan row 2.351, which added 20). An empty glob, a failure, a cancel or a todo fails it. fleet.json quotes this command: change both.
+      # the pipe Node 22 can hang on (plan row 1.645). Floor: 5 under the 864 tests a real run reports
+      # (34 files: 841 before plan row 2.351, which added 23). An empty glob, a failure, a cancel or a todo fails it. fleet.json quotes this command: change both.
       - name: Unit and behavioural tests
         if: ${{ !cancelled() }}
-        run: bash scripts/ci-tool-tests.sh templates/verification-kit 856 0
+        run: bash scripts/ci-tool-tests.sh templates/verification-kit 859 0
 
       # No workflow here may install Playwright without an exact version (plan row 1.250).
       - name: Playwright installs are pinned
