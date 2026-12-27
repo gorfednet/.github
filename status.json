@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-27T00:45:10.810Z",
-  "renderedAt": "2026-12-27T00:45:10.810Z",
+  "generatedAt": "2026-12-27T02:32:23.823Z",
+  "renderedAt": "2026-12-27T02:32:23.823Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 5,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 2,
@@ -143,7 +143,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 26,
       "idlePrCount": 0,
@@ -195,6 +195,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 497,
+          "title": "Push guard: only approved email addresses may be pushed (row 1.754)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "92c87336617c2c83c6d6b4ba02e7676efebbc205",
+          "ci": "green",
+          "next": "Desk: step 2 stopped where the brief says to stop. The repository and path are in this session's last message, not here. Answer there, then the session goes on.",
+          "author": "gorfednet"
+        },
         {
           "number": 436,
           "title": ".github: D2: claude-security on those paths, security-guidance everywhere, actions pinned by SHA",
@@ -636,7 +648,7 @@
         },
         {
           "number": 382,
-          "idleDays": 19
+          "idleDays": 20
         }
       ],
       "duplicatePrs": [],
@@ -710,7 +722,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 67
+        "unreleasedDays": 68
       }
     },
     {
@@ -949,9 +961,9 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 7,
       "lapsedBacklogCount": 0,
-      "noPrCount": 48,
+      "noPrCount": 49,
       "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -968,8 +980,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-26T02:31:48.147Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-27T02:32:23.823Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1127,10 +1139,10 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-27T00:45:10.810Z",
+    "measuredAt": "2026-12-27T02:32:23.823Z",
     "counts": {
       "pr": {
-        "total": 40,
+        "total": 39,
         "orphans": 10
       },
       "session": null,
@@ -1142,6 +1154,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#497",
+        "label": "Push guard: only approved email addresses may be pushed (row 1.754)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1159,12 +1179,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 8,
+    "hiddenPrivate": 7,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "aiUseTags": {
-    "readAt": "2026-12-26T02:33:03.727Z",
+    "readAt": "2026-12-27T02:33:38.517Z",
     "read": 12,
     "gaps": [
       {
@@ -1183,8 +1203,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-27T00:46:02.360Z",
-    "branches": 59,
+    "measuredAt": "2026-12-27T02:34:45.138Z",
+    "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
