@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-27T12:33:30.688Z",
-  "renderedAt": "2026-12-27T12:33:30.688Z",
+  "generatedAt": "2026-12-27T14:31:41.543Z",
+  "renderedAt": "2026-12-27T14:31:41.543Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 4,
+      "openPrCount": 5,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -23,8 +23,8 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 6,
+      "mainRed": false,
+      "openPrCount": 7,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 3,
@@ -177,7 +177,7 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 11,
       "idlePrCount": 0,
@@ -648,7 +648,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 19,
+      "openPrCount": 21,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 15,
@@ -846,7 +846,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 28
+        "unreleasedDays": 29
       },
       "alertsUnread": "alerts-off"
     },
@@ -1043,7 +1043,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 16
+        "ageDays": 17
       },
       {
         "slug": null,
@@ -1083,7 +1083,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 33
+        "ageDays": 34
       },
       {
         "slug": null,
@@ -1091,7 +1091,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 33
+        "ageDays": 34
       },
       {
         "slug": null,
@@ -1099,17 +1099,17 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 5
+        "ageDays": 6
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-27T12:33:30.688Z",
+    "measuredAt": "2026-12-27T14:31:41.543Z",
     "counts": {
       "pr": {
-        "total": 45,
-        "orphans": 13
+        "total": 48,
+        "orphans": 16
       },
       "session": null,
       "worktree": null,
@@ -1145,7 +1145,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 10,
+    "hiddenPrivate": 13,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1169,7 +1169,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-27T12:34:06.508Z",
+    "measuredAt": "2026-12-27T14:32:20.672Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
