@@ -167,6 +167,9 @@ export function judgeField(at) {
 /** A "scrolled" bar is one that sticks only further down the page: there it is judged, and elsewhere it isn't missed. */
 export const expectedNow = (state, now) => ({ ...state, ...Object.fromEntries(['top', 'bottom'].filter((edge) => state[edge] === 'scrolled').map((edge) => [edge, now[edge] > 0])) })
 
+/** `stuck` holds the edges a bar was seen at. A "scrolled" one that never came would leave its edge unread and the page clear. */
+export const neverStuck = (state, stuck) => ['top', 'bottom'].filter((edge) => state[edge] === 'scrolled' && !stuck.has(edge)).map((edge) => `the list says a bar sticks further down at the ${edge}, and none did, so nothing was read there`)
+
 /** What the page itself says of its bars, against the list: `true`, `false` or "floating" at each edge. */
 export function judgeBars(now, expected) {
   return ['top', 'bottom'].flatMap((edge) => {

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { throughProxy, withAgent } from '../lib/iosSafariDevice.mjs'
-import { expectedNow, FIELDS, HAS_COVER, judge as judged, judgeBars, judgeField, judgeFilm, lookAtField, LOST, mark, readStates } from '../lib/phoneEdges.mjs'
+import { expectedNow, FIELDS, HAS_COVER, judge as judged, judgeBars, judgeField, judgeFilm, lookAtField, LOST, mark, neverStuck, readStates } from '../lib/phoneEdges.mjs'
 import { isLoopback, mayAsk, notPublic, proveResolver, upstream } from '../lib/publicUpstream.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/ios-safari-edges.mjs', import.meta.url))
@@ -111,6 +111,10 @@ test('judgeField: passes one in sight, and fails one covered, out of sight, or n
   assert.match(judgeField({ ...field, points: 0, tall: true })[0], /out of sight/)
   assert.match(judgeField({ ...field, keyboard: 0 })[0], /keyboard did not open/)
   assert.match(judgeField({ ...field, focused: false })[0], /does not focus/)
+})
+test('neverStuck: a bar that should stick further down and never did is a finding', () => {
+  assert.match(neverStuck({ top: 'scrolled', bottom: true }, new Set(['bottom']))[0], /sticks further down at the top, and none did/)
+  assert.deepEqual(neverStuck({ top: 'scrolled', bottom: true }, new Set(['top'])), [])
 })
 test('lookAtField: reads a field in sight as in sight when Safari counts the keyboard twice, and one above the view as out of it', async () => {
   // What iOS 27.3 said on a page the keyboard had scrolled, its field in plain sight.

@@ -34,7 +34,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { openDevice, PHONES, sleep } from '../lib/iosSafariDevice.mjs'
 import { isMain } from '../lib/isMain.mjs'
-import { CONTROL, expectedNow, FIELDS, HAS_COVER, judge, judgeBars, judgeField, judgeFilm, KNOWN_GAP, LOOK, lookAtField, LOST, mark, readStates, showField } from '../lib/phoneEdges.mjs'
+import { CONTROL, expectedNow, neverStuck, FIELDS, HAS_COVER, judge, judgeBars, judgeField, judgeFilm, KNOWN_GAP, LOOK, lookAtField, LOST, mark, readStates, showField } from '../lib/phoneEdges.mjs'
 
 const MOST_FIELDS = 6
 const EDGES = ['top', 'bottom']
@@ -107,11 +107,11 @@ async function main() {
       if (!locked && moved < 40) problems.push(`the swipe did not scroll the page (${last.y} to ${now.y})`)
       if (!locked && size === 'full' && grew <= 0) problems.push('the address bar did not grow back')
       last = { ...now, locked }
-      for (const edge of EDGES) strip[edge] = Math.min(strip[edge], rows[edge] ?? 0)
+      for (const edge of EDGES) strip[edge] = Math.min(strip[edge], state[edge] === true ? rows[edge] ?? 0 : 0)
       const reaches = EDGES.filter((edge) => rows[edge] === 0)
       results.push({ problems, line: `${phone} ${state.name} ${size} (bars ${Math.round(now.top)} and ${Math.round(now.bottom)} points${locked ? '; the page does not scroll' : ''}${reaches.length ? `; no strip left at the ${reaches.join(' and ')}` : ''})` })
     }
-    for (const edge of EDGES) if (state[edge] === 'scrolled' && !stuck.has(edge)) results.at(-1).problems.push(`the list says a bar sticks further down at the ${edge}, and none did, so nothing was read there`)
+    results.at(-1).problems.push(...neverStuck(state, stuck))
     if (last.locked) results.at(-1).line += '; not filmed'
     if (last.locked || !EDGES.some((edge) => state[edge] === true)) return results
     await arrive(state)
@@ -176,7 +176,7 @@ async function main() {
   }
   /** What the page asked of other hosts and didn't get. A bar drawn by one of them isn't there to be checked. */
   async function refused(state) {
-    const hosts = await device.ask('[...(window.__barsRefused ?? [])]')
+    const hosts = [...new Set([...await device.ask('[...(window.__barsRefused ?? [])]'), ...device.unanswered()])]
     if (hosts.length) console.log(`     ${state.name}: not loaded from other hosts, so a bar they draw isn't checked: ${hosts.join(', ')}`)
   }
   try {
@@ -218,9 +218,9 @@ async function main() {
     }
     console.log(`     ${KNOWN_GAP}`)
   } finally { await device.close() }
-  console.log(`\nios-safari-edges${o.only || phones.length < Object.keys(PHONES).length ? ', part of the list only' : ''}: ${count.clear} of ${count.screens} screens clear, ${count.fieldsClear} of ${count.fields} fields clear${count.untouched ? ` (${count.untouched} more not touched)` : ''}, ${count.pages} pages on ${phones.join(', ')}, ${device.model}, ${o.address}, ${new Date().toISOString().slice(0, 16)}Z`)
   const passed = count.screens + count.fields > 0 && count.clear === count.screens && count.fieldsClear === count.fields
-  if (passed) console.log('A simulator, not a phone: a fault seen on a phone is fixed when the phone says so.')
+  if (passed) console.log('     A simulator, not a phone: a fault seen on a phone is fixed when the phone says so.')
+  console.log(`\nios-safari-edges${o.only || phones.length < Object.keys(PHONES).length ? ', part of the list only' : ''}: ${count.clear} of ${count.screens} screens clear, ${count.fieldsClear} of ${count.fields} fields clear${count.untouched ? ` (${count.untouched} more not touched)` : ''}, ${count.pages} pages on ${phones.join(', ')}, ${device.model}, ${o.address}, ${new Date().toISOString().slice(0, 16)}Z`)
   // Settings that weren't put back have already made it 1.
   if (!passed) process.exitCode = 1
 }

@@ -101,15 +101,18 @@ export async function openDevice({ udid, address }) {
   let id = 0
   /** How each page opened by name was answered: a missing page has the site's header too, and is not the page. */
   const statuses = new Map()
+  /** Other hosts the proxy asked, or would not ask, and got nothing from. */
+  const unanswered = new Set()
   const carried = (search) => search.match(/bars-\d+-\d+/)?.[0]
 
   /** A request cut off half way is Safari being stopped, not an error to end the run on. */
-  const server = createServer((request, response) => { serve(request, response).catch((error) => { if (!response.headersSent) response.writeHead(502); response.end(String(error)) }) })
+  const server = createServer((request, response) => { serve(request, response).catch((error) => { const [, host] = request.url.match(/^\/__bars\/out\/([^/?]+)/) ?? []; if (host) unanswered.add(host); if (!response.headersSent) response.writeHead(502); response.end(String(error)) }) })
   const serve = async (request, response) => {
     // Another page open on this Mac could ask this port too, under a name of its own.
     if (request.headers.host !== `127.0.0.1:${port}`) { response.writeHead(403); return response.end() }
     // Read as a path of the site, whatever it looks like: `//host.example/` is no other host here.
-    const url = new URL(request.url.replace(/^\/+/, '/'), 'http://x')
+    const url = new URL('http://x' + request.url)
+    const local = url.pathname.replace(/^\/+/, '/')
     const send = (body) => response.end(body)
     if (url.pathname === '/__bars/ask') {
       const from = url.searchParams.get('page')
@@ -137,7 +140,7 @@ export async function openDevice({ udid, address }) {
     if (url.pathname === CONTROL.path) { statuses.set(carried(url.search), 200); response.writeHead(200, { 'content-type': 'text/html' }); return send(withAgent(CONTROL_PAGE)) }
     if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405); return send('') }
     const out = url.pathname.match(/^\/__bars\/out\/([^/]+)(\/.*)?$/)
-    const from = out ? `https://${out[1]}${out[2] ?? '/'}${url.search}` : new URL(url.pathname + url.search, address).href
+    const from = out ? `https://${out[1]}${out[2] ?? '/'}${url.search}` : new URL(local + url.search, address).href
     const { status, headers, body } = await get(from, { accept: request.headers.accept ?? '*/*', 'user-agent': request.headers['user-agent'] ?? '' })
     if (!out && carried(url.search)) statuses.set(carried(url.search), status)
     const type = headers['content-type'] ?? 'application/octet-stream'
@@ -171,7 +174,8 @@ export async function openDevice({ udid, address }) {
     if (!undo.length) return
     await run('xcrun', ['simctl', 'terminate', udid, SAFARI]).catch(() => {})
     const failed = []
-    while (undo.length) await undo.pop()().catch((error) => failed.push(error.message))
+    // Twice each: a second Ctrl-C reaches the command that is putting one back, not only this script.
+    while (undo.length) { const one = undo.pop(); await one().catch(one).catch((error) => failed.push(error.message)) }
     if (failed.length) throw new Error(`the simulator's settings were not all put back: ${failed.join('; ')}`)
     await spawned('notifyutil', '-p', 'com.apple.accessibility.cache.enhance.background.contrast')
   }
@@ -240,6 +244,8 @@ export async function openDevice({ udid, address }) {
   })
 
   const device = {
+    /** The hosts above since it was last asked. */
+    unanswered() { const hosts = [...unanswered]; unanswered.clear(); return hosts },
     model: `${phone.deviceTypeIdentifier.split('.').pop().replaceAll('-', ' ')}, iOS ${runtime.split('iOS-').pop().replaceAll('-', '.')}`,
     canaries,
     /** Asked again every 5 seconds: a busy machine loses a question with the request that took it. */
