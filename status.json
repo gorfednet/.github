@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-27T08:31:18.820Z",
-  "renderedAt": "2026-12-27T08:31:18.820Z",
+  "generatedAt": "2026-12-27T10:31:39.399Z",
+  "renderedAt": "2026-12-27T10:31:39.399Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 3,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -23,7 +23,7 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 4,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
@@ -224,11 +224,11 @@
           "title": "Phone bars are checked in real iPhone Safari, on three phones and on film (row 2.351)",
           "ageDays": 0,
           "labels": [],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "8ebac1c0895e5ad3a57d0a102e0ea7cbadc1200a",
-          "ci": "red",
-          "next": "Repeat the before and after on the final head, and sweep every site in `fleet.json` that a visitor opens: the table goes here with its count",
+          "draft": false,
+          "review": "clean",
+          "headSha": "ac676896d1875916f8763dd54dc2220ade10a474",
+          "ci": "green",
+          "next": "The sweep on 8c8e91e7 ends, its table replaces the note above, counted against `fleet.json`",
           "author": "gorfednet"
         },
         {
@@ -1047,7 +1047,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 18
+        "ageDays": 19
       },
       {
         "slug": null,
@@ -1071,7 +1071,7 @@
         "title": null,
         "label": "production-monitor",
         "problem": null,
-        "ageDays": 46
+        "ageDays": 47
       },
       {
         "slug": null,
@@ -1117,11 +1117,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-27T08:31:18.820Z",
+    "measuredAt": "2026-12-27T10:31:39.399Z",
     "counts": {
       "pr": {
-        "total": 42,
-        "orphans": 13
+        "total": 43,
+        "orphans": 11
       },
       "session": null,
       "worktree": null,
@@ -1157,7 +1157,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 10,
+    "hiddenPrivate": 8,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1181,7 +1181,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-27T08:31:57.799Z",
+    "measuredAt": "2026-12-27T10:32:18.524Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
