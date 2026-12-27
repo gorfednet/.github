@@ -3,6 +3,8 @@ description: >-
   Builds the diff the Claude reviewer reads (full.diff, files.txt, README.txt, and for a release
   train merges.diff, own.diff and carried.txt) from a full-history checkout, so a pull request of any
   size is reviewed whole. `gh pr diff` goes through GitHub's diff API, which refuses past 300 files.
+  It also replaces REVIEW.md, every CLAUDE.md and the other instruction files in the checkout with the
+  base branch's copies, so a pull request is not reviewed under its own rules (plan row 1.727).
 
   The script runs from this action's own directory, which GitHub fetches at the ref the workflow
   names (gorfednet/.github@main), never from the checkout under review: the review job holds the
@@ -15,6 +17,10 @@ inputs:
   head:
     description: Head commit sha of the pull request
     required: true
+  rules:
+    description: Commit sha the house rules come from, the tip of the base branch. Empty means base.
+    required: false
+    default: ""
   out:
     description: Directory to write the review input into
     required: false
@@ -27,9 +33,10 @@ runs:
       env:
         BASE: ${{ inputs.base }}
         HEAD: ${{ inputs.head }}
+        RULES: ${{ inputs.rules || inputs.base }}
         OUT: ${{ inputs.out }}
       run: |
         set -euo pipefail
         env -i PATH="${PATH}" HOME="${HOME}" node "${GITHUB_ACTION_PATH}/review-input.mjs" \
-          --repo "${GITHUB_WORKSPACE}" --base "${BASE}" --head "${HEAD}" --out "${GITHUB_WORKSPACE}/${OUT}"
+          --repo "${GITHUB_WORKSPACE}" --base "${BASE}" --head "${HEAD}" --out "${GITHUB_WORKSPACE}/${OUT}" --rules "${RULES}"
         head -n 3 "${GITHUB_WORKSPACE}/${OUT}/README.txt"

@@ -62,6 +62,9 @@ export function lapsedBacklog(backlog, today) {
 
 const PASSING = ['success', 'skipped', 'neutral']
 
+/** The path GitHub gives its own Dependabot updater. A workflow file in a repository always has a `.github/workflows/` path. */
+export const UPDATER_PATH = 'dynamic/dependabot/dependabot-updates'
+
 /**
  * The main branch's verdict, from one entry per active workflow: `run` is its
  * last completed run on the branch (null when it has none there, as with a
@@ -282,8 +285,9 @@ export function gather(slug, today) {
     // `event` cannot tell these apart, because the stale runs are push runs on
     // main from before the trigger changed; the workflow file's `on:` can.
     // A workflow whose triggers cannot be read is undetermined, never skipped.
-    // GitHub-managed workflows (Pages, Dependabot) have no file and keep being
-    // judged by their runs.
+    // GitHub-managed workflows (Pages, code scanning) have no file and keep being
+    // judged by their runs, all but the Dependabot updater: its failures are about
+    // dependencies, not the branch (plan row 1.601), and STATUS.md counts them.
     // A registered workflow whose file is not on the default branch cannot run
     // from a push to it or its schedule: GitHub keeps registering workflows that
     // were pushed on other branches (subrythm.com gate-ref-test, 2026-10). The
@@ -296,7 +300,9 @@ export function gather(slug, today) {
       if (classes.has(workflow.id)) return classes.get(workflow.id)
       const path = workflow.path ?? ''
       let result
-      if (!path.startsWith('.github/workflows/')) {
+      if (path === UPDATER_PATH) {
+        result = { judged: false, why: "GitHub's own Dependabot updater, counted in STATUS.md" }
+      } else if (!path.startsWith('.github/workflows/')) {
         result = { judged: true }
       } else if (onBranch && !onBranch.has(path)) {
         result = { judged: false, why: 'not on the default branch' }

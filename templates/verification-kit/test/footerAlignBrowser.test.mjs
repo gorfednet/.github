@@ -22,6 +22,12 @@ const config = (file, extra = {}) => ({
   ] }] }],
   ...extra,
 })
+const roleConfig = (file) => {
+  const c = config(file)
+  c.pages[0].rows[0].items[0].role = 'copyright'
+  c.pages[0].rows[0].items[2].role = 'ai-use'
+  return c
+}
 const checks = (r) => [...new Set(r.problems.map((p) => p.check))]
 
 describe('check-footer-alignment in a browser', { skip: on ? false : 'FOOTER_ALIGN_BROWSER=1 not set: browser cases not run' }, () => {
@@ -44,6 +50,35 @@ describe('check-footer-alignment in a browser', { skip: on ? false : 'FOOTER_ALI
   })
   it('compares an item dropped 10px, as a min-height box drops it', async () => {
     assert.ok(checks(await run(config('drop-10px.html'))).includes('baseline'))
+  })
+  it('passes an ai-use button on its copyright line (row 1.251)', async () => {
+    const r = await run(roleConfig('good.html'))
+    assert.deepEqual(r.problems, [])
+    assert.equal(r.measured, 18)
+  })
+  it('fails an ai-use button that never shares a line with the copyright, and says FAIL for both in the table', async () => {
+    const r = await run(roleConfig('no-neighbour.html'))
+    assert.deepEqual(checks(r), ['neighbour'])
+    const lines = table(r).split('\n').filter((l) => l.includes('bottom/'))
+    assert.deepEqual(lines.map((l) => [l.split(' | ')[1], l.includes('pass'), l.includes('FAIL')]), [['bottom/copy', false, true], ['bottom/terms', true, false], ['bottom/ai', false, true]])
+    // The same page with no roles is not held to the rule.
+    assert.deepEqual((await run(config('no-neighbour.html'))).problems, [])
+  })
+  it('fails a copyright role that points at another item, by the text the browser measured', async () => {
+    const c = config('good.html')
+    c.pages[0].rows[0].items[1].role = 'copyright'
+    c.pages[0].rows[0].items[2].role = 'ai-use'
+    const r = await run(c)
+    assert.deepEqual(checks(r), ['copyright-text'])
+    assert.match(r.problems[0].message, /"Terms"/)
+  })
+  it('reads the copyright from the text nodes on the measured line, not from one below it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fa-role-'))
+    const html = readFileSync(new URL('./fixtures/footer-align/good.html', import.meta.url), 'utf8')
+    writeFileSync(join(dir, 'below.html'), html.replace('© 2026 Example', '/<br>© 2026 Example'))
+    try {
+      assert.ok(checks(await run({ ...roleConfig('below.html'), root: dir })).includes('copyright-text'))
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   })
   it('refuses a non-loopback baseUrl in a gate', async () => {
     const c = config('good.html')

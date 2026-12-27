@@ -1,5 +1,5 @@
 {
-  "$comment": "Copy to verification-kit/footer-align.json and set the gate input footer-align-config. mode: \"enforce\" fails the job; \"warn\" needs planRow (the plan row that fixes this site) and only warns. Use root (a built directory) or baseUrl (a running preview). An item with \"own\": true measures the text sitting directly in its element. minWidth and maxWidth say where an item is meant to be on screen. A row with \"sameLine\": true fails an item that drops onto its own line, which is otherwise not compared. flushRight groups name \"row/item\" refs whose right edges must match.",
+  "$comment": "Copy to verification-kit/footer-align.json and set the gate input footer-align-config. mode: \"enforce\" fails the job; \"warn\" needs planRow (the plan row that fixes this site) and only warns. Use root (a built directory) or baseUrl (a running preview). An item with \"own\": true measures the text sitting directly in its element. minWidth and maxWidth say where an item is meant to be on screen. A row with \"sameLine\": true fails an item that drops onto its own line, which is otherwise not compared. role \"ai-use\" (the AI Use button) and role \"copyright\" go on one item each in the same row: the run fails unless the two share a line at some width and the copyright's text has the sign, the word or a year. flushRight groups name \"row/item\" refs whose right edges must match.",
   "mode": "enforce",
   "root": "dist",
   "pages": [
@@ -10,9 +10,9 @@
         {
           "name": "bottom",
           "items": [
-            { "name": "copyright", "selector": "footer .site-footer__copy" },
+            { "name": "copyright", "selector": "footer .site-footer__copy", "role": "copyright" },
             { "name": "terms", "selector": "footer .site-footer__terms a" },
-            { "name": "ai-use", "selector": "footer .site-footer__ai-button" }
+            { "name": "ai-use", "selector": "footer .site-footer__ai-button", "role": "ai-use" }
           ]
         }
       ],

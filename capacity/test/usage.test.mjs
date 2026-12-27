@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as cap from '../capacity.mjs'
 
-const base = { cores: 10, freeGb: 8, working: 2, load1: 3 }
+const base = { cores: 10, freeGb: 8, diskFreeGb: 100, working: 2, load1: 3 }
 const NOW = Date.parse('2026-11-20T15:00:00Z')
 const H = 3600 * 1000
 const opts = { now: NOW }
@@ -56,7 +56,7 @@ function harness(usage) {
     get written() { return written },
     deps: {
       now: Date.parse('2026-11-20T15:00:00Z'),
-      read: () => ({ load1: 3, cores: 10, freeGb: 8, backup: null, idlePct: null }),
+      read: () => ({ load1: 3, cores: 10, freeGb: 8, diskFreeGb: 100, backup: null, idlePct: null }),
       working: () => 2,
       queue: () => null,
       usage,
@@ -95,7 +95,7 @@ test('a 90+ reading taken after the reset stays valid at any age; a lower one ke
   const read = (pct, at) => cap.readWeeklyUsage('x', reader(JSON.stringify({ usage: { pct, at } })), { now: SUN })
   assert.equal(read(92, SUN - 40 * H).pct, 92)
   assert.equal(read(90, SUN - 40 * H).pct, 90)
-  assert.deepEqual(read(85, SUN - 40 * H), { pct: null, reason: 'stale' })
+  assert.deepEqual(read(85, SUN - 40 * H), { pct: null, reason: 'stale', last: { pct: 85, at: SUN - 40 * H } })
   assert.equal(read(85, SUN - H).pct, 85)
   assert.deepEqual(read(92, Date.parse('2026-11-20T09:00:00Z')), { pct: null, reason: 'stale' }) // before the 05:00 ET reset
 })
@@ -142,7 +142,7 @@ test('production wiring passes the usage reading to run', async () => {
 })
 test('an overload hold during a usage hold is the same state: no second push', async () => {
   const h = harness(() => ({ pct: 93, reason: null, at: NOW - H }))
-  h.deps.read = () => ({ load1: 30, cores: 10, freeGb: 8, backup: null, idlePct: null }) // overloaded as well
+  h.deps.read = () => ({ load1: 30, cores: 10, freeGb: 8, diskFreeGb: 100, backup: null, idlePct: null }) // overloaded as well
   h.deps.readPrevious = () => ({ state: 'hold', lastPushedState: 'hold', reason: 'weekly usage at 93%, at or over 90%' })
   await cap.run(h.deps)
   assert.equal(h.written.state, 'hold')

@@ -8,11 +8,10 @@
  * obeyed. This fails on:
  *
  *   - retired terms: Cursor (and `.cursor/`), Bugbot, coordinator sessions;
- *   - model names outside the current roster: Haiku, Sonnet, Opus 5.5,
+ *   - model names outside the current roster: Haiku 5.5, Sonnet 5.6, Opus 5.6,
  *     Fable 5.2. A bare family name ("Sonnet builder") is a tier and passes;
  *     a versioned one must match the roster's version where the roster gives
  *     one. Older Claude generations and other vendors' models fail.
- *     (Haiku and Sonnet are pinned at 5.5; see ROSTER.)
  *
  * Historical mentions pass only through the allowlists below, each entry with
  * its reason:
@@ -76,12 +75,12 @@ export const OPS_SCOPE = {
 }
 
 /**
- * The current model roster. The plan names Haiku and Sonnet without a version;
- * the fleet's live model list has both at 5.5, so a versioned mention must say
- * 5.5. A bare family name is a tier and always passes. `null` would mean "any
+ * The current model roster, the versions the fleet's sessions run (Opus and
+ * Sonnet 5.6 since 2026-12-21). A versioned mention must say the roster's
+ * version. A bare family name is a tier and always passes. `null` would mean "any
  * version", which is how a Sonnet 3.5 instruction would get through.
  */
-export const ROSTER = { Haiku: '5.5', Sonnet: '5.5', Opus: '5.5', Fable: '5.2' }
+export const ROSTER = { Haiku: '5.5', Sonnet: '5.6', Opus: '5.6', Fable: '5.2' }
 
 /** .github keeps no dated archives in scope since its handoffs moved to ops. */
 export const ARCHIVES = []
@@ -271,6 +270,11 @@ export const OPS_LINES = [
     file: 'control/desk/brief.md',
     text: 'held by the retired fleet-coordinator-5',
     reason: 'Incident history: the name of a session that held Herdr jobs, quoted as it was.',
+  },
+  {
+    file: 'control/desk/brief.md',
+    text: 'Model: Opus 5.5, effort high.',
+    reason: "ops main's copy of Desk's brief isn't live (ops REVIEW.md, row 1.355) and no pull request edits it; the live one is on desk-log.",
   },
 ]
 

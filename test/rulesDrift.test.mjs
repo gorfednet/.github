@@ -31,7 +31,7 @@ function repo(files) {
     'REVIEW.md': 'clean\n',
     'templates/CLAUDE.snippet.md': 'clean\n',
     'templates/handoff.md': 'clean\n',
-    'templates/agents/x.md': 'Model: Opus 5.5, effort high.\n',
+    'templates/agents/x.md': 'Model: Opus 5.6, effort high.\n',
   }
   for (const [path, body] of Object.entries({ ...base, ...files })) {
     if (body === null) continue
@@ -49,7 +49,7 @@ function opsRepo(files) {
     ...Object.fromEntries(['docs/verification-rules.md', 'docs/content-guidelines.md', 'docs/programme-template.md', 'REVIEW.md', 'templates/CLAUDE.snippet.md', 'templates/handoff.md', 'templates/agents/x.md'].map((f) => [f, null])),
     'control/claude-home/CLAUDE.md': 'clean\n',
     'control/claude-home/rules/shipping.md': 'Cursor and Bugbot were retired on 2026-10-16.\n',
-    'control/desk/brief.md': 'Model: Opus 5.5. 23 jobs held by the retired fleet-coordinator-5 were left held.\n',
+    'control/desk/brief.md': 'Model: Opus 5.5, effort high.\n23 jobs held by the retired fleet-coordinator-5 were left held.\n',
     'control/handoff/2026-11-01-x.md': 'clean\n',
     ...files,
   })
@@ -137,8 +137,11 @@ describe('check-rules-drift', () => {
     const r = run(opsRepo({ 'control/claude-home/agents/desk.md': 'model: Sonnet 4.5\n' }), '--profile', 'ops')
     assert.equal(r.status, 1, r.out)
     assert.match(r.out, /control\/claude-home\/agents\/desk\.md:1: model Sonnet 4\.5/)
+    // Only the exact fragment is excused: another old model in the same file still fails (row 1.590).
+    assert.match(run(opsRepo({ 'control/desk/brief.md': 'Model: Opus 5.5, effort high. Builders: Sonnet 5.5.\n23 jobs held by the retired fleet-coordinator-5.\n' }), '--profile', 'ops').out, /model Sonnet 5\.5 outside the roster/)
+    assert.match(run(opsRepo({ 'control/desk/brief.md': 'Model: Opus 5.5.\n23 jobs held by the retired fleet-coordinator-5.\n' }), '--profile', 'ops').out, /model Opus 5\.5 outside the roster/)
     assert.match(run(opsRepo({ 'control/desk/brief.md': null }), '--profile', 'ops').out, /control\/desk\/brief\.md is named in scope but is not a tracked file/)
-    assert.match(run(opsRepo({ 'control/desk/brief.md': 'Model: Opus 5.5.\n' }), '--profile', 'ops').out, /allowlist entry for control\/desk\/brief\.md matched nothing/)
+    assert.match(run(opsRepo({ 'control/desk/brief.md': 'Model: Opus 5.6.\n' }), '--profile', 'ops').out, /allowlist entry for control\/desk\/brief\.md matched nothing/)
   })
 
   it('refuses an unknown profile', () => {
@@ -201,8 +204,12 @@ describe('check-rules-drift', () => {
   })
 
   it('keeps tiers, roster versions and pagination cursors out of the findings', () => {
-    for (const ok of ['Opus builder', 'Fable 5.2 reviewer', 'claude-opus-5-5', 'Sonnet 5.5', 'Claude 5.5 Sonnet', 'Claude Code', 'a pagination cursor']) {
+    for (const ok of ['Opus builder', 'Fable 5.2 reviewer', 'claude-opus-5-6', 'Sonnet 5.6', 'Claude 5.6 Sonnet', 'Haiku 5.5', 'Claude Code', 'a pagination cursor']) {
       assert.deepEqual(lineFindings(ok), [], ok)
+    }
+    // The versions the roster left on 2026-12-21 (row 1.590).
+    for (const old of ['Opus 5.5', 'claude-opus-5-5', 'Sonnet 5.5', 'Claude 5.5 Sonnet', 'claude-sonnet-5-5']) {
+      assert.equal(lineFindings(old).length, 1, old)
     }
   })
 })

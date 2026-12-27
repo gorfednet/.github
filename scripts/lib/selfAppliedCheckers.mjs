@@ -28,6 +28,7 @@
 export const SELF_APPLIED = [
   'check-ai-use-version.mjs',
   'check-backlog.mjs',
+  'check-fail-closed.mjs',
   'check-machine-paths.mjs',
   'check-playwright-pinned.mjs',
   'check-rule-citations.mjs',
@@ -40,6 +41,8 @@ export const NOT_APPLICABLE = {
     'Reads a pull request\u2019s check runs from the API. It guards a caller\u2019s CI, not a checkout.',
   'assert-tests-executed.mjs':
     'Takes a test report a runner produces. This repository asserts its own floor directly in the workflow, against a count it computes there.',
+  'run-node-tests.mjs':
+    'Runs a project\u2019s node:test files. This repository runs its own through scripts/ci-tool-tests.sh, which fails on the same things and holds an exact skip count.',
   'check-voice.mjs':
     'Reads built pages and locale or content files a visitor sees. This repository ships neither; its one piece of public prose, docs/content-guidelines.md, quotes the banned phrases on purpose.',
   'check-ci-headroom.mjs':
@@ -48,6 +51,10 @@ export const NOT_APPLICABLE = {
     'Validates a publish root of HTML pages. This repository publishes no site.',
   'check-links.mjs':
     'Follows links between the pages of a publish root. This repository publishes no site.',
+  'record-test-results.mjs':
+    'Writes a record from a test report a runner produces. This repository has no Playwright or Vitest report to record.',
+  'report-test-history.mjs':
+    'A scheduled report over records a repository uploads. This repository uploads none, and the report is never a check.',
   'report-outbound-links.mjs':
     'A scheduled report over a site\u2019s built pages. This repository publishes no site, and the report is never a check.',
   'sync-report-issues.mjs':

@@ -136,7 +136,7 @@ function harness(pools, { prev = { state: 'headroom', lastPushedState: 'headroom
   const queue = [...pools]
   const deps = {
     now: NOW,
-    read: () => ({ load1: 1, cores: 10, freeGb: 8, backup: null, idlePct: null }),
+    read: () => ({ load1: 1, cores: 10, freeGb: 8, diskFreeGb: 100, backup: null, idlePct: null }),
     working: () => 1,
     queue: () => 0,
     readPrevious: () => file,

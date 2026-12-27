@@ -1,5 +1,5 @@
 {
-  "$comment": "The kit's own canaries. A template that ships broken replicates across every project that copies it, so these run in CI on this repo.",
+  "$comment": "The kit's own canaries. A template that ships broken replicates across every project that copies it, so these run in CI on this repo. A canary that runs the whole orgWorkflows file keeps --experimental-test-isolation=none while CI is on Node 22: its report is over 300 KB, and that version's test runner can hang on one that size (docs/incidents.md, 2026-12-22).",
   "canaries": [
     {
       "id": "share-guard-excused-all-prose-instead-of-one-document",
@@ -68,7 +68,7 @@
     {
       "id": "reusable-workflow-skips-the-gate",
       "guards": "A reusable pr-check workflow that does not run the verification gate fails. Otherwise the project that adopts it gets a green check over nothing checked.",
-      "command": "node --test 'test/orgWorkflows.test.mjs'",
+      "command": "node --test --experimental-test-isolation=none 'test/orgWorkflows.test.mjs'",
       "file": ".github/workflows/pr-check-static.yml",
       "find": "        uses: gorfednet/.github/.github/actions/verification-gate@main",
       "replace": "        run: echo skipping the gate"
@@ -76,7 +76,7 @@
     {
       "id": "gate-step-loses-its-cancelled-guard",
       "guards": "A step in the verification gate without `if: !cancelled()` fails. GitHub defaults a step to success(), so an unrelated earlier failure switches the assertion off at exactly the moment it matters.",
-      "command": "node --test 'test/orgWorkflows.test.mjs'",
+      "command": "node --test --experimental-test-isolation=none 'test/orgWorkflows.test.mjs'",
       "file": ".github/actions/verification-gate/action.yml",
       "find": "    - name: No generated files tracked in git\n      if: ${{ !cancelled() }}",
       "replace": "    - name: No generated files tracked in git"
@@ -124,7 +124,7 @@
     {
       "id": "healthcheck-skips-a-missing-smoke-spec",
       "guards": "Nine production sites are watched by one reusable workflow, whose Playwright step used to exit 0 when the spec file was absent. Renaming a spec silently ended live monitoring and printed a tick. Asking for the smoke and not having it must fail; not wanting it is run-playwright: false, which a reader can see in the caller.",
-      "command": "node --test 'test/orgWorkflows.test.mjs'",
+      "command": "node --test --experimental-test-isolation=none 'test/orgWorkflows.test.mjs'",
       "file": ".github/workflows/production-healthcheck.yml",
       "find": "            echo \"::error::run-playwright is true but $spec does not exist.\" \\\n                 \"Point smoke-spec at the real file, or set run-playwright: false\" \\\n                 \"and accept that nothing is watching this site's behaviour.\"\n            exit 1",
       "replace": "            echo \"no $spec; skipping\"\n            exit 0"
@@ -132,7 +132,7 @@
     {
       "id": "healthcheck-accepts-a-blank-200",
       "guards": "A status code says a server answered, not that it served the site. The body size floor and the expected-text match are what separate a live site from a parking page, a CDN error page, or an empty 200 from a broken deploy.",
-      "command": "node --test 'test/orgWorkflows.test.mjs'",
+      "command": "node --test --experimental-test-isolation=none 'test/orgWorkflows.test.mjs'",
       "file": ".github/workflows/production-healthcheck.yml",
       "find": "            if [ \"$bytes\" -lt \"$min_bytes\" ]; then",
       "replace": "            if false; then"
@@ -140,7 +140,7 @@
     {
       "id": "healthcheck-html-floor-on-xml",
       "guards": "Callers list sitemap.xml and robots.txt beside HTML. The byte floor is an HTML budget; applying it to a 512-byte sitemap is how gorfed.net went red on 2026-09-21 while the site was up.",
-      "command": "node --test 'test/orgWorkflows.test.mjs'",
+      "command": "node --test --experimental-test-isolation=none 'test/orgWorkflows.test.mjs'",
       "file": ".github/workflows/production-healthcheck.yml",
       "find": "              text/html*)\n                if [ \"$bytes\" -lt \"$min_bytes\" ]; then",
       "replace": "              text/html*|application/xml*|text/xml*)\n                if [ \"$bytes\" -lt \"$min_bytes\" ]; then"
@@ -148,7 +148,7 @@
     {
       "id": "gate-input-goes-nowhere",
       "guards": "An input a project can set that the gate never receives. The configuration reads as applied and does nothing, which is worse than not offering it. source-dirs was added to the assertion and not to the generator that writes these workflows, so the script the test recommends produced a workflow that failed the test.",
-      "command": "node --test 'test/orgWorkflows.test.mjs'",
+      "command": "node --test --experimental-test-isolation=none 'test/orgWorkflows.test.mjs'",
       "file": ".github/workflows/pr-check-static.yml",
       "find": "          source-dirs: ${{ inputs.source-dirs }}",
       "replace": "          # source-dirs: dropped"
@@ -202,6 +202,22 @@
       "replace": "if (false)"
     },
     {
+      "id": "test-history-reads-a-failed-page",
+      "guards": "report-test-history exits 2 on a page that fails. Without this a failed day of runs reads as a day with none, and the report looks like a quiet month.",
+      "command": "node --test 'templates/verification-kit/test/testHistory.test.mjs'",
+      "file": "templates/verification-kit/bin/report-test-history.mjs",
+      "find": "if (response.ok) {",
+      "replace": "if (true) {"
+    },
+    {
+      "id": "test-history-accepts-a-short-list",
+      "guards": "report-test-history exits 2 when a list holds fewer items than it promised.",
+      "command": "node --test 'templates/verification-kit/test/testHistory.test.mjs'",
+      "file": "templates/verification-kit/bin/report-test-history.mjs",
+      "find": "if (items.size < promised)",
+      "replace": "if (false)"
+    },
+    {
       "id": "retries-reported-without-a-name",
       "guards": "assert-tests-executed names each test that only passed on a retry. Without this the run prints a count, exits 0, and the failing test is findable only by reading the JSON report by hand.",
       "command": "node --test 'templates/verification-kit/test/cli.test.mjs'",
@@ -237,7 +253,7 @@
       "id": "flake-detector-fires-on-expected-failure",
       "guards": "A test.fail() case — one asserting something is broken — is not reported as an intermittent failure. Counting any failed attempt as a retry made this check invent flakiness, and a repository with a budget of 0 would go red over tests behaving exactly as written.",
       "command": "node --test 'templates/verification-kit/test/cli.test.mjs'",
-      "file": "templates/verification-kit/bin/assert-tests-executed.mjs",
+      "file": "templates/verification-kit/lib/testReports.mjs",
       "find": "if (status === 'flaky' || (failedEarlier && finalAttempt?.status === 'passed')) {",
       "replace": "if (status === 'flaky' || failedEarlier || finalAttempt?.status === 'failed') {"
     },
@@ -245,7 +261,7 @@
       "id": "retry-detector-ignores-a-timeout",
       "guards": "A test that timed out and passed on the retry is named. The commonest intermittent shape there is, and the first version of the detector looked only for the literal status failed.",
       "command": "node --test 'templates/verification-kit/test/cli.test.mjs'",
-      "file": "templates/verification-kit/bin/assert-tests-executed.mjs",
+      "file": "templates/verification-kit/lib/testReports.mjs",
       "find": "attempt.status === 'failed' || attempt.status === 'timedOut'",
       "replace": "attempt.status === 'failed'"
     },
@@ -292,7 +308,7 @@
     {
       "id": "healthcheck-read-without-a-newline",
       "guards": "The monitor's curl format ends with a newline. Without it `read` reports failure at EOF though it has assigned every variable, and under set -e the step dies before printing the URL it was checking — which took live monitoring for all nine sites down between 2026-09-07 and 2026-09-11 while looking like an infrastructure hiccup (V61).",
-      "command": "node --test 'test/orgWorkflows.test.mjs'",
+      "command": "node --test --experimental-test-isolation=none 'test/orgWorkflows.test.mjs'",
       "file": ".github/workflows/production-healthcheck.yml",
       "find": "%{content_type}\\n'",
       "replace": "%{content_type}'"
@@ -300,7 +316,7 @@
     {
       "id": "healthcheck-setup-skipped-after-a-failure",
       "guards": "Playwright's install runs under the same condition as the smoke that needs it. Mismatched, an earlier failure skips the install while the smoke proceeds, and the run's error becomes a missing npm package rather than the fault that occurred.",
-      "command": "node --test 'test/orgWorkflows.test.mjs'",
+      "command": "node --test --experimental-test-isolation=none 'test/orgWorkflows.test.mjs'",
       "file": ".github/workflows/production-healthcheck.yml",
       "find": "      - name: Setup Node for Playwright\n        if: ${{ !cancelled() && inputs.run-playwright }}",
       "replace": "      - name: Setup Node for Playwright\n        if: inputs.run-playwright"
@@ -726,7 +742,7 @@
       "guards": "A file whose own name holds a value is shown as a hash of its path. Printed, the value reaches the public log.",
       "command": "node --test --test-name-pattern='never reaches the log' test/privacyGuard.test.mjs",
       "file": "scripts/privacy-guard.mjs",
-      "find": "const place = secret ? `path hash ${shortHash(f.path)}` : f.path",
+      "find": "const place = listed ? 'a path that holds a listed address' : secret ? `path hash ${shortHash(f.path)}` : f.path",
       "replace": "const place = f.path"
     },
     {
@@ -1078,24 +1094,24 @@
       "guards": "A policy change with the date untouched fails (V78). Without it the check passes every stale date.",
       "command": "node --test --test-name-pattern='fails a policy change with the date left alone' templates/verification-kit/test/privacyDate.test.mjs",
       "file": "templates/verification-kit/bin/check-privacy-date.mjs",
-      "find": "  if (policyChanged) {\n    if (!requiredDay.has(after.date)) {",
-      "replace": "  if (false) {\n    if (!requiredDay.has(after.date)) {"
+      "find": "  if (policyChanged && after.date !== required) {",
+      "replace": "  if (false) {"
     },
     {
       "id": "privacy-date-only-policy-commits-count",
       "guards": "Only a commit that changed the policy text supplies the required day. Without it a footer-only commit on a later day makes that day valid.",
       "command": "node --test --test-name-pattern='counts only commits that change the policy text' templates/verification-kit/test/privacyDate.test.mjs",
       "file": "templates/verification-kit/bin/check-privacy-date.mjs",
-      "find": "now.policy !== prev.policy) {",
-      "replace": "true) {"
+      "find": "now.policy !== prev.policy) count(line)",
+      "replace": "true) count(line)"
     },
     {
       "id": "privacy-date-no-backdating",
       "guards": "A date moving backwards fails. Without it an old branch can date a policy change before the base date.",
       "command": "node --test --test-name-pattern='fails a date that moves back' templates/verification-kit/test/privacyDate.test.mjs",
       "file": "templates/verification-kit/bin/check-privacy-date.mjs",
-      "find": "after.date < before.date",
-      "replace": "after.date < \"0000\""
+      "find": "|| authorDay >= beforeDate) return authorDay",
+      "replace": "|| true) return authorDay"
     },
     {
       "id": "privacy-date-scope-change-refused",
@@ -1110,16 +1126,16 @@
       "guards": "A base config that does not parse fails the check. Without it both locks switch off for a PR that corrupts the config.",
       "command": "node --test --test-name-pattern='base config does not parse' templates/verification-kit/test/privacyDate.test.mjs",
       "file": "templates/verification-kit/bin/check-privacy-date.mjs",
-      "find": "      bail(`the base config ${renamedFrom ?? configRel} does not parse",
-      "replace": "      void (`the base config ${renamedFrom ?? configRel} does not parse"
+      "find": "    if (parsed === undefined) unparsed(configRel)\n    if (!Array.isArray(parsed?.pages)) bail(",
+      "replace": "    if (parsed === undefined) return null\n    if (!Array.isArray(parsed?.pages)) bail("
     },
     {
       "id": "privacy-date-repoint-needs-a-real-move",
       "guards": "An entry re-pointed at a copy is refused while the old page still exists. Without it a stale copy stands in for the page and a policy edit keeps its old date.",
       "command": "node --test --test-name-pattern='copy as file when dateFile' templates/verification-kit/test/privacyDate.test.mjs",
       "file": "templates/verification-kit/bin/check-privacy-date.mjs",
-      "find": "baseEntry && oldFile !== page.file && showAt(head, oldFile, cwd) !== null) {",
-      "replace": "baseEntry && oldFile !== page.file && oldFile !== dateFile && showAt(head, oldFile, cwd) !== null) {"
+      "find": "baseEntry && !samePath(oldFile, page.file) && showAt(head, oldFile, cwd) !== null) {",
+      "replace": "baseEntry && !samePath(oldFile, page.file) && oldFile !== dateFile && showAt(head, oldFile, cwd) !== null) {"
     },
     {
       "id": "privacy-date-touched-by-blob-not-path",
@@ -1134,7 +1150,7 @@
       "guards": "A dateFile change is refused in a PR that also touches the page. Without it a policy edit takes its date from any file holding today's date.",
       "command": "node --test --test-name-pattern='dateFile change in a PR that also edits' templates/verification-kit/test/privacyDate.test.mjs",
       "file": "templates/verification-kit/bin/check-privacy-date.mjs",
-      "find": "if (baseEntry && (baseEntry.dateFile ?? null) !== (page.dateFile ?? null) && pageTouched) {",
+      "find": "if (baseEntry && ownDateFile(baseEntry) !== ownDateFile(page) && pageTouched && !dateMoved) {",
       "replace": "if (false) {"
     },
     {
@@ -1142,16 +1158,128 @@
       "guards": "The required day is the latest author day across policy-changing commits, not the last in log order. Without it a reordered or amended history demands an older day than the text visitors read.",
       "command": "node --test --test-name-pattern='latest author day across policy commits' templates/verification-kit/test/privacyDate.test.mjs",
       "file": "templates/verification-kit/bin/check-privacy-date.mjs",
-      "find": "if (day === null || d > day) day = d",
-      "replace": "day = d"
+      "find": "if (days.authorDay === null || author > days.authorDay) days.authorDay = author",
+      "replace": "days.authorDay = author"
     },
     {
-      "id": "privacy-date-default-path-warns",
-      "guards": "With PRIVACY_DATE_ENFORCE unset a real problem prints ::warning and exits 0. Without it the warning-only ship condition is lost and a site job fails.",
-      "command": "node --test --test-name-pattern='default path, with ENFORCE unset' templates/verification-kit/test/privacyDate.test.mjs",
+      "id": "privacy-date-enforces-by-default",
+      "guards": "A config with no mode fails the job on a finding (plan row 2.17). Without it the check is back to a warning nobody has to act on.",
+      "command": "node --test --test-name-pattern='enforces by default' templates/verification-kit/test/privacyDate.test.mjs",
       "file": "templates/verification-kit/bin/check-privacy-date.mjs",
-      "find": "      if (!ENFORCE) {\n        for (const p of result.problems)",
-      "replace": "      if (false) {\n        for (const p of result.problems)"
+      "find": "      process.exit(result.soft ? 0 : 1)",
+      "replace": "      process.exit(0)"
+    },
+    {
+      "id": "privacy-date-could-not-tell-fails",
+      "guards": "A page, date or base it cannot read fails in either mode. Without it a page the check never read passes.",
+      "command": "node --test --test-name-pattern='warn does not soften a page it could not read' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "    process.exit(2)\n",
+      "replace": "    process.exit(0)\n"
+    },
+    {
+      "id": "privacy-date-warn-needs-a-plan-row",
+      "guards": "Warn mode names the plan row that fixes the site. Without it any site can opt out for good with one word.",
+      "command": "node --test --test-name-pattern='warn without a planRow' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "if (config.mode === 'warn' && !/^",
+      "replace": "if (false && !/^"
+    },
+    {
+      "id": "privacy-date-no-self-softening",
+      "guards": "A PR that turns warn on is still judged by the enforcing config at its base. Without it the edit and the opt-out land together.",
+      "command": "node --test --test-name-pattern='cannot turn warn on for its own edit' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "(baseConfig === null || baseConfig.mode === 'warn')",
+      "replace": "true"
+    },
+    {
+      "id": "privacy-date-shared-date-one-day",
+      "guards": "Entries that read one date share the latest required day. Without it two entries edited on two days can never both pass.",
+      "command": "node --test --test-name-pattern='passes two entries sharing one dateFile' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "read.filter((r) => r.shares === shares && r.day !== null)",
+      "replace": "read.filter((r) => r.page === page && r.day !== null)"
+    },
+    {
+      "id": "privacy-date-two-constants-two-dates",
+      "guards": "Sharing is one place in one file, not one file. Without it a second constant takes the first one's day.",
+      "command": "node --test --test-name-pattern='two constants in one file' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "\\0${after.dateAt}`",
+      "replace": "`"
+    },
+    {
+      "id": "privacy-date-new-path-is-held-to-the-old-config",
+      "guards": "A config at a new path is compared with the one the base had. Without it moving the config switches every lock off.",
+      "command": "node --test --test-name-pattern='is held to the config the base had' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "  return found[0]?.parsed ?? null",
+      "replace": "  return null"
+    },
+    {
+      "id": "privacy-date-later-base-date-stands",
+      "guards": "An older edit merged on top of a later date passes on that date. Without it no date is accepted and the PR is stuck.",
+      "command": "node --test --test-name-pattern='a later date already on main stands' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "  return commitDay > beforeDate ? commitDay : beforeDate",
+      "replace": "  return authorDay"
+    },
+    {
+      "id": "privacy-date-merges-are-not-edits",
+      "guards": "A merge commit never supplies the required day. Without it the merge commit CI checks out asks for the day it was built.",
+      "command": "node --test --test-name-pattern='a clean merge that joins two edits' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "  for (const line of list('--no-merges')) {",
+      "replace": "  for (const line of list()) {"
+    },
+    {
+      "id": "privacy-date-step-retries-a-fetch",
+      "guards": "The gate step tries a failed fetch again. Without it one dropped connection fails a site's job.",
+      "command": "node --test --test-name-pattern='tries a failed fetch again' test/orgWorkflows.test.mjs",
+      "file": ".github/actions/verification-gate/action.yml",
+      "find": "for pause in 5 15 0; do",
+      "replace": "for pause in 0; do"
+    },
+    {
+      "id": "privacy-date-old-commit-picked-later",
+      "guards": "An old commit picked onto a page with a newer date takes the day it was picked. Without it any edit with an old author date keeps the date it finds.",
+      "command": "node --test --test-name-pattern='an old commit picked onto the page later' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "  return commitDay > beforeDate ? commitDay : beforeDate",
+      "replace": "  return beforeDate"
+    },
+    {
+      "id": "privacy-date-future-base-date-shields-nothing",
+      "guards": "A base date later than the base's own commit is ignored. Without it a typo of a year switches the check off until that day.",
+      "command": "node --test --test-name-pattern='a base date in the future shields nothing' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "beforeDate > baseDay || ",
+      "replace": ""
+    },
+    {
+      "id": "privacy-date-moved-date-file-is-unedited",
+      "guards": "A date file is let through a move only byte for byte. Without it a policy edit takes its date from a new file.",
+      "command": "node --test --test-name-pattern='a date file can move unedited' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "=== null && blobAt(mergeBase, oldDateFile) === blobAt(head, dateFile)",
+      "replace": "=== null"
+    },
+    {
+      "id": "privacy-date-step-keeps-the-exit-code",
+      "guards": "The gate step ends with the checker's own exit code. Without it an enforcing site's check is decoration.",
+      "command": "node --test --test-name-pattern='own code, output left visible' test/orgWorkflows.test.mjs",
+      "file": ".github/actions/verification-gate/action.yml",
+      "find": "          --base \"origin/${base}\"\n",
+      "replace": "          --base \"origin/${base}\" || true\n"
+    },
+    {
+      "id": "privacy-date-moved-on-main-has-a-day",
+      "guards": "An edit no commit at the page's path explains still gets a day to show. Without it a PR open while main moves the page can never pass.",
+      "command": "node --test --test-name-pattern='an edit at the old path' templates/verification-kit/test/privacyDate.test.mjs",
+      "file": "templates/verification-kit/bin/check-privacy-date.mjs",
+      "find": "  if (days.authorDay === null) {",
+      "replace": "  if (false) {"
     },
     {
       "id": "ai-use-version-passes-a-stale-copy",
@@ -1168,6 +1296,7 @@
     {"id": "ai-use-version-step-exit-1-branch", "guards": "With ENFORCE=1 a failing checker must exit 1. A step that logs the error and exits 0 turns the enforced check into a decoration.", "command": "node --test --test-name-pattern='AI Use Levels copy is the published version' test/orgWorkflows.test.mjs", "file": ".github/actions/verification-gate/action.yml", "find": "or none was found where one is required. See this step's log.\"\n            exit 1", "replace": "or none was found where one is required. See this step's log.\"\n            exit 0"},
     {"id": "ai-use-version-require-flag-reaches-checker", "guards": "require-ai-use-spec reaches the checker as --require. If it is dropped, a repository that lost its copy passes as none.", "command": "node --test --test-name-pattern='AI Use Levels copy is the published version' test/orgWorkflows.test.mjs", "file": ".github/actions/verification-gate/action.yml", "find": "inputs.require-ai-use-spec == 'true' && '--require' || ''", "replace": "inputs.require-ai-use-spec == 'true' && '' || ''"},
     {"id": "footer-align-baseline-rule", "guards": "Items on one line must share a text bottom edge within 1px. If the comparison is switched off, an AI Use button 3px below Terms passes (plan row 1.215).", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if (drop > TOLERANCE) flag(", "replace": "if (false) flag("},
+    {"id": "privacy-guard-skips-the-private-address-list", "guards": "A mail address on the private list (salted hashes, never in a committed file) must fail the guard wherever it is added (plan row 1.502).", "command": "node --test --test-name-pattern='refuses a file that holds it' test/privacyGuard.test.mjs", "file": "scripts/privacy-guard.mjs", "find": "if (on('private-address')) add(", "replace": "if (false) add("},
     {"id": "footer-align-same-line-rule", "guards": "A row with sameLine: true fails an item dropped clear of its neighbours. If the branch is switched off, a footer item that wraps to its own line passes on a row that promised one line (plan row 1.377).", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "} else if (row.sameLine === true) {", "replace": "} else if (false) {"},
     {"id": "footer-align-selector-fails-closed", "guards": "A configured selector that matches nothing is an error. If it is skipped, a renamed footer class turns the check into a pass that measured nothing.", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if (!m || m.matches !== 1) {", "replace": "if (!m || m.matches !== 1) { continue"},
     {"id": "footer-align-flush-right-rule", "guards": "Items grouped as flush right must share a right edge within 1px.", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if (Math.max(...rights) - Math.min(...rights) > TOLERANCE) {", "replace": "if (false) {"},
@@ -1175,8 +1304,38 @@
     {"id": "footer-align-step-swallows-exit", "guards": "The Footer items align step must exit with the checker's code. With `|| true` an enforcing site's misaligned footer passes (plan row 1.215).", "command": "node --test --test-name-pattern='Footer items align' test/orgWorkflows.test.mjs", "file": ".github/actions/verification-gate/action.yml", "find": "--config \"${{ inputs.footer-align-config }}\"\n", "replace": "--config \"${{ inputs.footer-align-config }}\" || true\n"},
     {"id": "footer-align-step-gate-input", "guards": "The step runs only for a caller that set footer-align-config, and always with !cancelled(). Dropping !cancelled() lets an earlier failure switch the check off.", "command": "node --test --test-name-pattern='Footer items align' test/orgWorkflows.test.mjs", "file": ".github/actions/verification-gate/action.yml", "find": "if: ${{ !cancelled() && inputs.footer-align-config != '' }}", "replace": "if: ${{ inputs.footer-align-config != '' }}"},
     {"id": "footer-align-network-closed", "guards": "Every request outside the page's origin is aborted, so a gate's measure never loads a site's third-party scripts or fonts. If the route handler lets them through, a per-PR check depends on the network (rule 5). Needs FOOTER_ALIGN_BROWSER=1 and PLAYWRIGHT_CORE, which the kit job sets.", "command": "node --test 'templates/verification-kit/test/footerAlignBrowser.test.mjs'", "file": "templates/verification-kit/bin/check-footer-alignment.mjs", "find": "route.continue() : route.abort()", "replace": "route.continue() : route.continue()"},
+    {"id": "footer-align-role-half-pair", "guards": "A row with a role ai-use item and no role copyright item (or the reverse) is refused. If it is accepted, the neighbour rule has no pair to judge and the button is compared with nothing (plan row 1.251).", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if (roles.includes(role) && !roles.includes(other)) errors.push(", "replace": "if (false) errors.push("},
+    {"id": "footer-align-role-ignored", "guards": "A role value the check does not know is refused. If it is accepted, a typo in both roles reads as a row with no roles and passes (plan row 1.251, rule 2).", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if (item.role !== undefined && !ROLES.includes(item.role)) errors.push(", "replace": "if (false) errors.push("},
+    {"id": "footer-align-role-twice", "guards": "A row with two items of one role is refused. If it is accepted, only the first is judged and the second can sit anywhere (plan row 1.251).", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if (roles.filter((r) => r === role).length > 1) errors.push(", "replace": "if (false) errors.push("},
+    {"id": "footer-align-role-misspelt", "guards": "A misspelt role key is refused. If it is ignored, a row that names both roles as Role or roles reads as one with none and passes (plan row 1.251, rule 2).", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if (key !== 'role' && ", "replace": "if (false && "},
+    {"id": "footer-align-role-wrong-level", "guards": "A role on the row is refused. If it is ignored, the row reads as one with no roles and passes (plan row 1.251, rule 2).", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if ('role' in row) errors.push(", "replace": "if (false) errors.push("},
+    {"id": "footer-align-roles-never-together", "guards": "A config whose ai-use and copyright items are never on screen at the same width is refused. If it is accepted, no width measures the pair (plan row 1.251, rule 2).", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if (pair && !widths.some(", "replace": "if (false && !widths.some("},
+    {"id": "footer-align-neighbour-rule", "guards": "A row whose ai-use and copyright items never share a line, or were never measured together, fails. If the verdict returns early, a button alone on its own line passes (plan row 1.251).", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if (seen.some((p) => p.shared === true)) return", "replace": "return"},
+    {"id": "footer-align-neighbour-wired", "guards": "The run reports the neighbour verdict. If it is worked out and dropped, the pure rule stays green and the checker passes (plan row 1.251). Needs FOOTER_ALIGN_BROWSER=1 and PLAYWRIGHT_CORE, which the kit job sets.", "command": "node --test --test-name-pattern='never shares a line with the copyright' 'templates/verification-kit/test/footerAlignBrowser.test.mjs'", "file": "templates/verification-kit/bin/check-footer-alignment.mjs", "find": "problems.push(...neighbours)", "replace": "void neighbours"},
+    {"id": "footer-align-copyright-text", "guards": "The role copyright item's text has a copyright sign, the word or a year. If it is not read, a divider glyph given the role counts as the button's neighbour (plan row 1.251).", "command": "node --test 'templates/verification-kit/test/footerAlign.test.mjs'", "file": "templates/verification-kit/lib/footerAlign.mjs", "find": "if (item.role === 'copyright' && !isCopyrightText(m.content)) {", "replace": "if (false) {"},
+    {"id": "footer-align-copyright-text-measured", "guards": "The browser hands over the text nodes on the measured line. If it hands over every node of the item, the copyright-text rule judges words from a line below (plan row 1.251). Needs FOOTER_ALIGN_BROWSER=1 and PLAYWRIGHT_CORE, which the kit job sets.", "command": "node --test --test-name-pattern='nodes on the measured line' 'templates/verification-kit/test/footerAlignBrowser.test.mjs'", "file": "templates/verification-kit/bin/check-footer-alignment.mjs", "find": "[...new Set(line.map((r) => nodeOf.get(r)))]", "replace": "[...new Set(nodeOf.values())]"},
     {"id": "playwright-pinned-install-rule", "guards": "A workflow that installs Playwright with no exact version must be flagged. If the rule is switched off, a floating npm install playwright-core in the footer job passes and the check goes red under unrelated pull requests (plan row 1.250, rule 5).", "command": "node --test 'templates/verification-kit/test/playwrightPinned.test.mjs'", "file": "templates/verification-kit/lib/playwrightPinned.mjs", "find": "if (floating) findings.push(", "replace": "if (false) findings.push("},
     {"id": "playwright-pinned-exit-code", "guards": "The checker must exit 1 on a finding. If it exits 0, every floating install is reported and still passes.", "command": "node --test 'templates/verification-kit/test/playwrightPinned.test.mjs'", "file": "templates/verification-kit/bin/check-playwright-pinned.mjs", "find": "if (bad > 0) return 1", "replace": "if (bad > 0) return 0"},
-    {"id": "playwright-pinned-fails-closed", "guards": "A run that reads no workflow files must fail (exit 2). If it passes, a wrong --root proves nothing and reads as green (rule 2).", "command": "node --test 'templates/verification-kit/test/playwrightPinned.test.mjs'", "file": "templates/verification-kit/bin/check-playwright-pinned.mjs", "find": "    return 2\n  }\n  let bad", "replace": "    return 0\n  }\n  let bad"}
+    {"id": "playwright-pinned-fails-closed", "guards": "A run that reads no workflow files must fail (exit 2). If it passes, a wrong --root proves nothing and reads as green (rule 2).", "command": "node --test 'templates/verification-kit/test/playwrightPinned.test.mjs'", "file": "templates/verification-kit/bin/check-playwright-pinned.mjs", "find": "    return 2\n  }\n  let bad", "replace": "    return 0\n  }\n  let bad"},
+    {"id": "fail-closed-fallback-rule", "guards": "A runs-on that picks a hosted runner only because its setting is unset must be flagged. If it passes, a repository with no HEAVY_RUNS_ON bills hosted minutes and nothing is red (MoonMan, 6 October 2026; plan row 1.488).", "command": "node --test 'templates/verification-kit/test/failClosed.test.mjs'", "file": "templates/verification-kit/bin/check-fail-closed.mjs", "find": "if (!isHosted(evaluate(tree, set, open))) return true", "replace": "if (!isHosted(evaluate(tree, set, open))) return false"},
+    {"id": "fail-closed-unreadable-expression", "guards": "An expression the check cannot read must fail (exit 2). If it passes, a new spelling of the fallback reads as clean (rule 2).", "command": "node --test 'templates/verification-kit/test/failClosed.test.mjs'", "file": "templates/verification-kit/bin/check-fail-closed.mjs", "find": "if (unread > 0) return 2", "replace": "if (unread > 0) return 0"},
+    {"id": "fail-closed-no-workflows", "guards": "A run that reads no workflow files must fail (exit 2). If it passes, a wrong --root proves nothing and reads as green (rule 2).", "command": "node --test 'templates/verification-kit/test/failClosed.test.mjs'", "file": "templates/verification-kit/bin/check-fail-closed.mjs", "find": "A run that read nothing proves nothing.`)\n    return 2", "replace": "A run that read nothing proves nothing.`)\n    return 0"},
+    {"id": "fail-closed-gate-step-exit", "guards": "The gate step must fail the job on a finding. If it only prints, every caller's fallback merges green (plan row 1.488).", "command": "node --test --test-name-pattern='No runner falls back' test/orgWorkflows.test.mjs", "file": ".github/actions/verification-gate/action.yml", "find": "or could not be read. See this step's log.\"\n          exit 1", "replace": "or could not be read. See this step's log.\"\n          exit 0"},
+    {
+      "id": "canary-hang-reads-as-caught",
+      "guards": "A canary whose command never finishes. A null or missing exit code is not 0, so read the old way a hang is a pass, and the run is green over a guard nobody saw fail.",
+      "command": "node --test --test-name-pattern='fails a canary that hangs' templates/verification-kit/test/mutationCanary.test.mjs",
+      "file": "templates/verification-kit/bin/mutation-canary.mjs",
+      "find": "  if (result.why !== 'exit') {",
+      "replace": "  if (false) {"
+    },
+    {
+      "id": "canary-hang-leaves-children",
+      "guards": "What a hung command started. Ending the shell alone leaves its children running against a file that is about to be reverted.",
+      "command": "node --test --test-name-pattern='fails a canary that hangs' templates/verification-kit/test/mutationCanary.test.mjs",
+      "file": "templates/verification-kit/bin/mutation-canary.mjs",
+      "find": "  const targets = [-leader, ...tree.map((row) => row.pid)]",
+      "replace": "  const targets = [leader]"
+    }
   ]
 }

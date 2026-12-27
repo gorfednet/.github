@@ -5,8 +5,8 @@
  *   node ~/.ship-bot/app/patch-config.mjs ~/.ship-bot/app/patches/<file>.json
  *
  * Sessions never read the live config, so row edits are written as a patch in
- * the repository, reviewed on a pull request, and applied by the owner with
- * this. A patch is {"label": "...", "repos": {"owner/name": {"key": value}}}:
+ * the repository, reviewed on a pull request, and applied with this: by a
+ * person, or by the bot itself when the patch only adds (lib/auto-patch.mjs). A patch is {"label": "...", "repos": {"owner/name": {"key": value}}}:
  * each key replaces that key in the named row. A null value removes the key.
  * A patch may also carry "add": [row, ...], whole rows for repositories the
  * config does not have yet (scripts/register-repo.mjs writes these). An added
@@ -30,7 +30,7 @@
  * expectedChecks names it read (check names, not secrets).
  */
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -96,6 +96,39 @@ export function applyPatch(raw, patch) {
   return { changed, problems }
 }
 
+export const LABEL = /^[a-z0-9-]+$/
+export const backupPath = (configPath, label) => `${configPath}.bak-${label}`
+
+/** The config `patch` makes of `bytes` (the file as read), and every reason it may not be written. Touches nothing on disk. */
+export function preparePatch(bytes, patch) {
+  const raw = JSON.parse(bytes.toString('utf8'))
+  const { changed, problems } = applyPatch(raw, patch)
+  return { changed, problems: [...problems, ...validateConfig(raw)], next: Buffer.from(`${JSON.stringify(raw, null, 2)}\n`) }
+}
+
+/**
+ * The one writer of a patched config. `bytes` is the file the patch was judged against: it becomes the backup, and
+ * nothing is written when the file no longer holds it (the name check takes seconds, and --set-live may have run).
+ * @returns {string | null} why nothing was written, or null when it was
+ */
+export function writePatched({ configPath, label, bytes, next }) {
+  const backup = backupPath(configPath, label)
+  const tmp = `${configPath}.tmp-${process.pid}`
+  if (existsSync(backup)) return 'a backup with this label exists'
+  try {
+    writeFileSync(backup, bytes, { flag: 'wx', mode: 0o600 })
+    writeFileSync(tmp, next, { mode: 0o600 })
+    if (!readFileSync(configPath).equals(bytes)) throw new Error('the config changed while the patch was being checked')
+    renameSync(tmp, configPath)
+    return null
+  } catch (cause) {
+    rmSync(tmp, { force: true })
+    // EEXIST: another run made that backup a moment ago, so it is not this one's to remove.
+    if (cause.code !== 'EEXIST') rmSync(backup, { force: true })
+    return cause.message
+  }
+}
+
 /** Runs `ship-bot.mjs --check-patch` beside this file; the child reads GitHub with the bot's own auth. Returns its exit code. */
 export function checkNamesAgainstGitHub(patchPath, configPath) {
   const bot = join(dirname(fileURLToPath(import.meta.url)), 'ship-bot.mjs')
@@ -110,20 +143,19 @@ export function main(argv, { checkNames = checkNamesAgainstGitHub } = {}) {
     return 64
   }
   const patch = JSON.parse(readFileSync(patchPath, 'utf8'))
-  if (!/^[a-z0-9-]+$/.test(patch.label ?? '')) {
+  if (!LABEL.test(patch.label ?? '')) {
     console.error('patch-config: the patch needs a "label" of lower-case letters, digits and "-"')
     return 64
   }
-  const raw = JSON.parse(readFileSync(configPath, 'utf8'))
-  const { changed, problems } = applyPatch(raw, patch)
-  const invalid = validateConfig(raw)
-  if (problems.length > 0 || invalid.length > 0) {
+  const bytes = readFileSync(configPath)
+  const { changed, problems, next } = preparePatch(bytes, patch)
+  if (problems.length > 0) {
     // Problems name slugs and keys only, so printing them leaks no value.
-    for (const p of [...problems, ...invalid]) console.error(`patch-config: ${p}`)
+    for (const p of problems) console.error(`patch-config: ${p}`)
     console.error('patch-config: nothing written')
     return 1
   }
-  const backup = `${configPath}.bak-${patch.label}`
+  const backup = backupPath(configPath, patch.label)
   if (existsSync(backup)) {
     console.error(`patch-config: ${backup} exists; this patch was applied already, nothing written`)
     return 1
@@ -132,10 +164,11 @@ export function main(argv, { checkNames = checkNamesAgainstGitHub } = {}) {
     console.error('patch-config: an expectedChecks name was not seen on a recent merged pull request, or could not be checked; nothing written')
     return 1
   }
-  copyFileSync(configPath, backup)
-  const tmp = `${configPath}.tmp`
-  writeFileSync(tmp, `${JSON.stringify(raw, null, 2)}\n`, { mode: 0o600 })
-  renameSync(tmp, configPath)
+  const failed = writePatched({ configPath, label: patch.label, bytes, next })
+  if (failed) {
+    console.error(`patch-config: ${failed}; nothing written`)
+    return 1
+  }
   for (const c of changed) console.log(c)
   console.log(`patch-config: written; backup at ${backup}; validateConfig 0 problems`)
   return 0

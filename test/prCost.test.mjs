@@ -2,6 +2,7 @@
  * Token cost per PR (plan row 1.26) on synthetic transcripts in the real format: the numbers are known in advance, so
  * every total here is checked against a sum written by hand, and what matches no PR is counted, never dropped.
  */
+import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'

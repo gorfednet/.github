@@ -3,6 +3,7 @@
  * the unknown (never zero) rule, the 70%, 90% and 100% memo, and the alert. It is wired to nothing public: the
  * last describe pins that. All values are made up for the tests.
  */
+import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

@@ -1,4 +1,5 @@
 // The GitHub quota sampler and the guard's call log: a burn can be matched to its callers (row 1.14 follow-up).
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'

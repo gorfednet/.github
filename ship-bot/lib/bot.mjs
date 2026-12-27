@@ -10,15 +10,17 @@ import { createHash } from 'node:crypto'
 import * as nodeFs from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
+import { runAutoPatch } from './auto-patch.mjs'
 import { Board } from './board.mjs'
 import { HOLD_LABEL, READY_LABEL } from './config.mjs'
+import { claimTurn, endTurn, readTurn, takeTurn } from './gate-turn.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
-import { DeployLog, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
+import { DeployLog, deployHostAnswers, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
 import { BUMP_REVIEW_ASKS, DEPENDABOT_LOGIN, bumpContentProblem, bumpIneligibleReason, controlPlaneFiles, draftClaim, draftIneligibleReason, nextBumpReviewAsk } from './drafts.mjs'
 import { CONFLICTED, DOCS_KEY, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, extraBase, ineligibleReason, notDocsReason, sizeBudgetBlock, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
 import { HOTFIX_LABEL, RELEASE_LABEL, planDeploy } from './deploy-plan.mjs'
-import { isTagRunOf, planVersionFileTag, tagDeployStatus } from './release.mjs'
+import { isTagRunOf, planVersionFileTag, readTagDeploy } from './release.mjs'
 import { Redactor, publicNames } from './redact.mjs'
 import { guardCommands, succeeded } from './runner.mjs'
 import { GATES_REPO, advanceGatesWorktree, ownInstallFreshness, toolWorktreeFor } from './gates-worktree.mjs'
@@ -171,7 +173,38 @@ export async function runOnce(deps) {
       ctx.say('warn', `could not build the board: ${String(cause.message).split('\n')[0].slice(0, 300)}`)
     }
   }
+  if (!dry && summary.complete) await autoPatch(ctx, deps)
   return ctx.decisions
+}
+
+/**
+ * The last step of a full live pass (plan row 1.624): apply the merged config patches that only add. The config's path
+ * comes with the version link, so a copy run from a checkout applies nothing. An error is one warning: the pass has done its work.
+ */
+async function autoPatch(ctx, deps) {
+  if (!ctx.selfInstall?.configPath) return
+  try {
+    await runAutoPatch({
+      config: ctx.config,
+      configPath: ctx.selfInstall.configPath,
+      state: ctx.state,
+      // The untapped client: the board is built, and nothing here writes to GitHub.
+      github: guardWrites(deps.github),
+      git: (args) => ctx.runner.run({ kind: 'git-read', cmd: 'git', args, env: ctx.baseEnv, timeoutMs: 15_000 }),
+      selectRepos,
+      installCurrent: ctx.ownInstall.state === 'current',
+      say: (level, text) => ctx.say(level, text),
+      // The queue flushSelfInstallNotices retries until the phone has it. The caller saves the state.
+      queue: (text) => {
+        const memo = (ctx.state.data.ownInstall ??= {})
+        ;(memo.notify ??= []).push({ text, at: ctx.clock.now().toISOString() })
+        ctx.noticesQueued = true
+      },
+    })
+    if (ctx.noticesQueued) await flushSelfInstallNotices(ctx)
+  } catch (cause) {
+    ctx.say('warn', `config patches: stopped on an unexpected error: ${String(cause.message).split('\n')[0].slice(0, 300)}`)
+  }
 }
 
 /**
@@ -321,6 +354,11 @@ async function processRepo(ctx, repo) {
     return
   }
   const rs = ctx.state.repo(repo.slug)
+  // A turn on the test lock with no retry left to use it (the bot stopped mid-retry, or a person recorded the deploy): give it back.
+  if (rs.turn && (!rs.hostWait?.retry || rs.hostWait.retry.spent) && !ctx.dry) {
+    await giveTurnBack(ctx, repo, rs)
+    ctx.state.save()
+  }
   if (rs.tagDeploy && (await watchTagDeploy(ctx, repo, rs))) return
   if (rs.blocked) {
     queueDiagnosis(ctx, repo, rs.blocked)
@@ -339,6 +377,8 @@ async function processRepo(ctx, repo) {
   const info = await ctx.github.getRepo(repo.slug)
   const defaultBranch = info?.default_branch
   if (!defaultBranch) throw new Error('GitHub did not report a default branch')
+  // After the read above on purpose: a Mac that cannot reach GitHub stops there and never asks the host (waitedSince).
+  if (rs.hostWait) return void (await resumeHostWait(ctx, repo, rs))
   // A release or hotfix goes first (plan row 1.25): its head must contain main, so a plain merge ahead of it would force a new gate and smoke.
   const deploysFirst = (p) => ((p.labels ?? []).some((l) => [RELEASE_LABEL, HOTFIX_LABEL].includes(String(l.name).toLowerCase())) ? 0 : 1)
   const pulls = [...(await ctx.github.listOpenPulls(repo.slug))].sort((a, b) => deploysFirst(a) - deploysFirst(b) || a.number - b.number)
@@ -399,6 +439,132 @@ async function processRepo(ctx, repo) {
   }
 }
 
+/** How long a merge waits for its deploy host, over the whole wait, before the repository is blocked (plan row 3.32). */
+export const HOST_WAIT_MS = 15 * 60_000
+
+/** How many times a waiting deploy starts again. Each can be a full setup, so a host that comes and goes ends in a block. */
+export const HOST_WAIT_TRIES = 3
+
+/**
+ * What the time since the last look adds to a wait. The 15 minutes measure the host, so they run only while the bot is
+ * there to see it: a gap longer than HOST_LOOK_GAP_MS (this Mac asleep, off the network or restarting, or a long pass) adds
+ * HOST_AWAY_MS, whatever its length. Not zero, so a wait always ends.
+ */
+const HOST_LOOK_GAP_MS = 5 * 60_000
+const HOST_AWAY_MS = 60_000
+const waitedSince = (lookedAt, now) => {
+  const gap = now - new Date(lookedAt)
+  return gap >= 0 && gap <= HOST_LOOK_GAP_MS ? gap : HOST_AWAY_MS
+}
+
+/** Why a row marked needsHeadroom has to wait for a quieter Mac, or null. Unreadable numbers wait too. */
+function lacksHeadroom(ctx, repo) {
+  if (!repo.needsHeadroom) return null
+  const { load, cores } = ctx.machineLoad()
+  if (![load, cores].every((n) => Number.isFinite(n) && n > 0)) return `the load (${load}) or core count (${cores}) could not be read`
+  return load > cores ? `the 1-minute load ${load.toFixed(2)} is above ${cores} cores` : null
+}
+
+/** How long a failed setup waits in line for its second try, counted as `waitedSince` does, before the repository is blocked (plan row 1.738). */
+export const SETUP_RETRY_MS = 3 * 60 * 60_000
+
+/** How many places in line one retry may take. A place is lost when hc or gate-run fails, or no pass came in time while the lock was held. */
+export const SETUP_RETRY_TURNS = 3
+
+/** `rs.turn` stays on record until hc confirms the turn is over, so the next pass asks again. The caller saves the state. */
+async function giveTurnBack(ctx, repo, rs) {
+  if (await endTurn(ctx, repo)) {
+    delete rs.turn
+    return true
+  }
+  ctx.say('warn', `${repo.slug}: hc did not confirm that the turn on the test lock is over; asked again next pass`)
+  return false
+}
+
+/**
+ * Where a failed setup's second try stands (`rs.hostWait.retry`, plan row 1.738): null once this repository holds the
+ * test lock, else what it waits for, or why it gave up. The load isn't asked: right after another suite ends the
+ * 1-minute average is still that suite's, and the lock is what keeps the next one out.
+ */
+async function awaitTurn(ctx, repo, rs, waitedMs) {
+  const { retry } = rs.hostWait
+  const turn = await readTurn(ctx, repo)
+  if (turn === 'held') {
+    // On record before the claim, whatever an earlier pass made of hc: only a turn on record is given back.
+    rs.turn = true
+    ctx.state.save()
+    claimTurn(ctx, repo)
+    return null
+  }
+  retry.waitedMs += waitedMs
+  if (retry.waitedMs > SETUP_RETRY_MS) return { gaveUp: `no turn on the test lock came in ${SETUP_RETRY_MS / 3_600_000} hours for a second try` }
+  if (turn === 'waiting') return { wait: 'its setup failed once and its second try is in line for the test lock' }
+  if (turn === 'unknown') return { wait: 'its setup failed once and hc did not say whether its second try has the test lock' }
+  if (turn === 'late') await giveTurnBack(ctx, repo, rs)
+  if (retry.turns >= SETUP_RETRY_TURNS) return { gaveUp: `its place in line for the test lock was lost ${SETUP_RETRY_TURNS} times, so there was no second try` }
+  retry.turns += 1
+  // Saved first: a stop between the two leaves a turn on record to give back, never one nobody knows of.
+  rs.turn = true
+  ctx.state.save()
+  const failed = await takeTurn(ctx, repo)
+  // Only when hc itself says there is no such terminal. One that could not be asked may still have it.
+  if (failed && (await readTurn(ctx, repo)) === 'none') delete rs.turn
+  return { wait: failed ? `its setup failed once and its second try could not join the line for the test lock (${failed})` : 'its setup failed once and its second try joined the line for the test lock' }
+}
+
+/**
+ * A merge whose deploy host did not answer (`rs.hostWait`, plan row 3.32). Nothing live has changed, so the repository is
+ * not blocked and nothing else merges in it. Each pass asks the host once and moves on, so no other repository waits.
+ * When it answers, and the config's preflight passes as before any merge that deploys, the deploy starts again from the
+ * beginning. `downMs` and `tries` are kept when the host goes down again.
+ */
+async function resumeHostWait(ctx, repo, rs) {
+  const w = rs.hostWait
+  const retrying = Boolean(w.retry && !w.retry.spent)
+  const waiting = (what, level = 'info') => ctx.say(level, `${repo.slug}: #${w.pr} is merged as ${short(w.mergeSha)} and not deployed yet: ${what}. Nothing else merges here until it is deployed`)
+  if (ctx.dry) return waiting(retrying ? 'its setup failed once and waits for a second try (a dry run does not start it)' : 'its deploy host did not answer (a dry run does not ask it again)')
+  const finish = (outcome, deployLog = openDeployLog(ctx, repo, w.pr, w.mergeSha)) => finishDeploy(ctx, repo, { pr: { number: w.pr }, mergeSha: w.mergeSha, outcome, deployLog, release: w.release, plan: w.plan, waited: w, secondTry: retrying })
+  if (repo.mode !== 'deploy') return finish({ status: 'not-started', tagged: w.tagged, error: `it was waiting for ${retrying ? 'a second try of its setup' : 'its deploy host'} when this row stopped being a deploy row` })
+  const host = await deployHostAnswers(ctx, repo)
+  if (host.ok) {
+    const pf = await deployPreflight(ctx)
+    if (!pf.ok) Object.assign(host, { ok: false, why: `the deploy preflight failed: ${pf.reason}` })
+  }
+  const now = ctx.clock.now()
+  const sinceLook = waitedSince(w.lookedAt, now)
+  if (!host.ok) w.downMs += sinceLook
+  w.lookedAt = now.toISOString()
+  ctx.state.save()
+  if (!host.ok) {
+    // No session waits behind a lock this deploy can't use yet. The place isn't counted as lost: the host's 15 minutes bound this.
+    if (retrying && rs.turn && ['held', 'late'].includes(await readTurn(ctx, repo))) {
+      if (await giveTurnBack(ctx, repo, rs)) w.retry.turns -= 1
+      ctx.state.save()
+    }
+    if (w.downMs > HOST_WAIT_MS) return finish({ status: 'host-down', tagged: w.tagged, why: host.why })
+    return waiting(`its deploy host has not answered for ${Math.floor(w.downMs / 60_000)} of ${HOST_WAIT_MS / 60_000} minutes (${host.why})`)
+  }
+  if (retrying) {
+    const turn = await awaitTurn(ctx, repo, rs, sinceLook)
+    if (turn?.gaveUp) return finish({ status: 'not-started', tagged: w.tagged, error: `${w.retry.error}, and ${turn.gaveUp}` })
+    ctx.state.save()
+    if (turn) return waiting(turn.wait)
+  }
+  const busy = retrying ? null : lacksHeadroom(ctx, repo)
+  if (busy) return waiting(`its deploy host answers, but this row needs headroom and ${busy}`, 'warn')
+  ctx.pass.merges += 1
+  ctx.say('info', `${repo.slug}: ${retrying ? 'its turn on the test lock has come; trying the setup once more for' : 'the deploy host answers again; deploying'} ${short(w.mergeSha)} (#${w.pr})`)
+  // One save: a stop from here on is an interrupted deploy (recoverInterruptedDeploys), never a wait that would run it twice.
+  if (retrying) w.retry.spent = true
+  else w.tries += 1
+  delete rs.hostWait
+  rs.deployInProgress = { pr: w.pr, sha: w.sha, mergeSha: w.mergeSha, stage: 'deploy', startedAt: now.toISOString() }
+  ctx.state.save()
+  const deployLog = openDeployLog(ctx, repo, w.pr, w.mergeSha)
+  const outcome = await deployMerged(ctx, repo, { mergeSha: w.mergeSha, log: deployLog, release: w.release && { ...w.release, pushed: w.tagged === 'yes' }, since: rs.lastDeployedSha ?? null, expectParent: w.plan.kind === 'hotfix' ? rs.lastDeployedSha : null })
+  await finish(outcome, deployLog)
+}
+
 /** How long a pushed tag may go with no workflow run before the repository is blocked. */
 export const TAG_RUN_GRACE_MS = 15 * 60_000
 
@@ -410,7 +576,7 @@ export const TAG_RUN_LONG_MS = 4 * 60 * 60_000
 
 /**
  * Has the tag deploy's run already ended? A Mac asleep or a bot down for hours makes a deploy look long out when its run ended long ago, and
- * the pass that follows settles it, so the long-out notice stays silent. A run that cannot be read, has no id yet or has no workflow to read
+ * the pass that follows settles it, so the long-out notice stays silent (watchTagDeploy sends it after all when that run turns out not settled). A run that cannot be read, has no id yet or has no workflow to read
  * is not known to be finished, so the notice goes out. Returns 'finished', 'none' (no run was ever found: a tag with no run 4 hours on is a stuck deploy, and the notice says so) or 'open'.
  */
 async function runFinished(ctx, repo, workflow, d) {
@@ -433,9 +599,9 @@ async function findTagRun(ctx, repo, workflow, d) {
 /**
  * A tag the bot pushed is deployed by the repository's own workflow (`release.workflow`, plan row 1.109), which can
  * take hours. So the merge only records the tag, and each later pass reads its run here: the run id once it exists,
- * then how the finished run ended (lib/release.mjs `tagDeployStatus`). Until it ends nothing else merges in the
- * repository. The bot runs no rollback for this mode: the workflow's rollback job is the only one. Anything but
- * `deployed` blocks the repository. Returns true while the repository waits.
+ * then how the finished run ended (lib/release.mjs `readTagDeploy`). Until it ends nothing else merges in the
+ * repository. The bot runs no rollback for this mode: the workflow's rollback job is the only one. `not-settled` waits
+ * for the next pass, and any other ending but `deployed` blocks the repository. Returns true while the repository waits.
  */
 async function watchTagDeploy(ctx, repo, rs) {
   const d = rs.tagDeploy
@@ -449,13 +615,13 @@ async function watchTagDeploy(ctx, repo, rs) {
   // The flag is saved before the send, not after it: with ntfy unset or down the send reports false, and saving only on success would repeat the notice every pass.
   const longOut = !d.longNotified && ctx.clock.now() - new Date(d.pushedAt) >= TAG_RUN_LONG_MS
   const ran = longOut ? await runFinished(ctx, repo, workflow, d) : null
-  if (longOut && ran !== 'finished') {
+  const sayLongOut = async (what) => {
     d.longNotified = true
     ctx.state.save()
-    const what = ran === 'none' ? ' with no run started' : d.runId ? ` (run ${d.runId})` : ''
     ctx.say('warn', `${repo.slug}#${d.pr}: the deploy of ${d.tag} has been out over 4 hours${what}`)
     await notify(ctx, `${repo.name} #${d.pr}: the deploy of ${d.tag} has been out over 4 hours${what}; if it is stuck, ship-bot --unblock ${repo.name}`, true)
   }
+  if (longOut && ran !== 'finished') await sayLongOut(ran === 'none' ? ' with no run started' : d.runId ? ` (run ${d.runId})` : '')
   // The row changed under a running deploy: nothing says which workflow to read, so a person decides.
   if (!workflow) return waiting(`this row no longer names the workflow that deploys ${d.tag}`)
   checkQuota(ctx)
@@ -473,7 +639,25 @@ async function watchTagDeploy(ctx, repo, rs) {
     if (run?.status !== 'completed') {
       return waiting(`${workflow} run ${d.runId} is ${run?.status ?? 'unreadable'}`)
     }
-    status = tagDeployStatus(await ctx.github.listRunJobs(repo.slug, d.runId), repo.release)
+    // The notice above stayed silent for a run that reads completed. When that run turns out not settled, this is a wait
+    // like any other, and one that never ends must still reach the owner (plan row 1.719). A read that fails counts from
+    // its second pass in a row: one failed read after a long sleep is no stuck deploy, and a spent quota is no failed read.
+    const stillOut = async () => longOut && !d.longNotified && (await sayLongOut(` (run ${d.runId})`))
+    try {
+      status = await readTagDeploy(ctx.github, repo.slug, run, repo.release)
+    } catch (cause) {
+      if (cause instanceof RateLimitError) throw cause
+      if (d.readFailed) await stillOut()
+      d.readFailed = true
+      ctx.state.save()
+      throw cause
+    }
+    delete d.readFailed
+    if (status === 'not-settled') {
+      ctx.state.save()
+      await stillOut()
+      return waiting(`${workflow} run ${d.runId} has not settled (it read completed, but a job has not ended or it was started again)`)
+    }
   }
   delete rs.tagDeploy
   const tag = `${repo.slug}#${d.pr}`
@@ -487,7 +671,7 @@ async function watchTagDeploy(ctx, repo, rs) {
       'no-run': `no ${workflow} run started within 15 minutes of pushing ${d.tag}; the bot can't tell whether ${d.tag} reached GitHub or whether anything was deployed, so check the tag and the site`,
       'rolled-back': `the deploy of ${d.tag} failed and the workflow's rollback passed (run ${d.runId}); the previous build is live`,
       'rollback-failed': `THE DEPLOY OF ${d.tag} FAILED AND THE WORKFLOW'S ROLLBACK FAILED TOO (run ${d.runId}); the live site may be broken`,
-      'failed-not-rolled-back': `${workflow} run ${d.runId} for ${d.tag} ended with no passing smoke and no rollback; check whether anything was deployed`,
+      'failed-not-rolled-back': `${workflow} run ${d.runId} for ${d.tag} ended with no passing smoke and no rollback; check whether anything was deployed: if its deploy started, the new build may be live, whole or in part`,
     }[status]
     rs.blocked = { reason: what, at: ctx.clock.now().toISOString(), pr: d.pr, failedSha: d.mergeSha }
     body = `Merged as ${short(d.mergeSha)}, but ${what}. The tag stays (the bot never deletes a tag), so the next tag goes one higher. The bot ran no rollback of its own.\n\nThe bot will not merge anything else in this repo until someone checks the site and runs \`ship-bot --unblock ${repo.name}\`.`
@@ -908,14 +1092,10 @@ async function processPull(ctx, repo, pr, defaultBranch) {
     // A row whose setup or deploy is timing-sensitive waits for a quiet Mac
     // (papers 35, INCIDENTS.md). Unreadable numbers defer too. Nothing is
     // posted and the repo is not blocked: the next pass looks again.
-    if (repo.needsHeadroom) {
-      const { load, cores } = ctx.machineLoad()
-      const readable = [load, cores].every((n) => Number.isFinite(n) && n > 0)
-      if (!readable || load > cores) {
-        const why = readable ? `the 1-minute load ${load.toFixed(2)} is above ${cores} cores` : `the load (${load}) or core count (${cores}) could not be read`
-        ctx.say('info', `${tag}: ready, but not merging yet: this row needs headroom and ${why}; looked at again next pass`)
-        return false
-      }
+    const busy = lacksHeadroom(ctx, repo)
+    if (busy) {
+      ctx.say('info', `${tag}: ready, but not merging yet: this row needs headroom and ${busy}; looked at again next pass`)
+      return false
     }
   }
 
@@ -947,7 +1127,7 @@ async function processPull(ctx, repo, pr, defaultBranch) {
 
 /**
  * Rerun the cancelled workflow runs that alone keep a labelled head from green (plan row 1.59; gates.mjs
- * `cancelledRunsToRerun` decides which). Each run is asked for once per head: the ask is written to the state
+ * `cancelledRunsToRerun` decides which; a red summary of the cancelled jobs doesn't stop it, row 1.637). Each run is asked for once per head: the ask is written to the state
  * file before anything else, so a crash or a refusal never repeats it. A run the bot already asked for and that is
  * cancelled again is a person's, and so is a head that would pass MAX_RERUNS_PER_HEAD asks in all.
  *
@@ -966,7 +1146,7 @@ async function rerunCancelled(ctx, repo, headState, tag, ids, checks = {}) {
   if (Object.keys(headState.reruns ?? {}).length + fresh.length > MAX_RERUNS_PER_HEAD) return false
   if (ctx.dry) {
     // Nothing is remembered on a dry or observed pass, so this would repeat every pass: debug, and no annotation read.
-    ctx.say('debug', `${tag}: would rerun cancelled workflow run(s) ${fresh.join(', ')} unless an annotation says a job timed out: every other check on this head is green`)
+    ctx.say('debug', `${tag}: would rerun cancelled workflow run(s) ${fresh.join(', ')} unless an annotation says a job timed out: every other check on this head is green or only sums up the cancelled ones`)
     return true
   }
   let asked = 0
@@ -985,7 +1165,7 @@ async function rerunCancelled(ctx, repo, headState, tag, ids, checks = {}) {
       }
       await ctx.github.rerunFailedJobs(repo.slug, id)
       asked += 1
-      ctx.say('info', `${tag}: reran the cancelled jobs of workflow run ${id}: every other check on this head is green. Once per run and head`)
+      ctx.say('info', `${tag}: reran the cancelled jobs of workflow run ${id}: every other check on this head is green or only sums up the cancelled ones. Once per run and head`)
     } catch (cause) {
       if (cause instanceof RateLimitError) {
         // Refused before it was performed: not an ask.
@@ -2224,10 +2404,7 @@ async function liveMerge(ctx, repo, pr, tag, plan, { target = null, budgetFile =
   rs.deployInProgress.stage = 'deploy'
   rs.deployInProgress.mergeSha = mergeSha
   ctx.state.save()
-  const stamp = ctx.clock.now().toISOString().replace(/[:.]/g, '-')
-  const deployLog = new DeployLog(join(ctx.config.stateDir, 'logs', 'deploys', `${stamp}-${repo.dir}-pr${pr.number}.log`), ctx.redactor, ctx.fsx)
-  ctx.redactor.add(envSecrets(repo, ctx.fsx))
-  deployLog.write(`[ship-bot] ${repo.slug} #${pr.number}: deploying merge ${mergeSha}\n`)
+  const deployLog = openDeployLog(ctx, repo, pr.number, mergeSha)
 
   let release = plan.tag ?? null
   let unplanned = null
@@ -2260,17 +2437,69 @@ async function liveMerge(ctx, repo, pr, tag, plan, { target = null, budgetFile =
     await postOnce(ctx, repo, pr.number, mergeSha, 'tag-pushed', `Merged as ${short(mergeSha)} and ${outcome.status === 'deployed' ? 'tagged' : `began pushing the tag`} ${release.tag}${outcome.status === 'deployed' ? '' : ` (${outcome.error})`}. \`${repo.release.workflow}\` deploys the tag; the bot reports how it ends and merges nothing else in this repo until then.`)
     return true
   }
-  if (outcome.status === 'deployed' && plan.kind === 'release') rs.lastReleasedAt = ctx.clock.now().toISOString()
-  await report(ctx, repo, pr, mergeSha, outcome, deployLog, release?.kind === 'release' ? release : null, plan)
-  ctx.state.forgetPr(repo.slug, pr.number)
-  ctx.state.save()
+  await finishDeploy(ctx, repo, { pr, mergeSha, outcome, deployLog, release: release?.kind === 'release' ? release : null, plan })
   return true
 }
+
+function openDeployLog(ctx, repo, number, mergeSha) {
+  const stamp = ctx.clock.now().toISOString().replace(/[:.]/g, '-')
+  const deployLog = new DeployLog(join(ctx.config.stateDir, 'logs', 'deploys', `${stamp}-${repo.dir}-pr${number}.log`), ctx.redactor, ctx.fsx)
+  // A row that stopped being a deploy row has no env files to mask.
+  if (repo.envFiles) ctx.redactor.add(envSecrets(repo, ctx.fsx))
+  deployLog.write(`[ship-bot] ${repo.slug} #${number}: deploying merge ${mergeSha}\n`)
+  return deployLog
+}
+
+/** What a deploy attempt leaves on record: a wait for the host (`waited` is the wait it came from, if any), or the reported outcome. */
+async function finishDeploy(ctx, repo, { pr, mergeSha, outcome, deployLog, release, plan, waited = null, secondTry = false }) {
+  const rs = ctx.state.repo(repo.slug)
+  delete rs.deployInProgress
+  delete rs.hostWait
+  // A row whose setup is timing-sensitive, and failed beside another full suite, gets one second try (plan row 1.738). A tag push of unknown outcome never gets here: it fails before setup.
+  if (outcome.setupFailed && outcome.beside && !waited?.retry) {
+    const now = ctx.clock.now().toISOString()
+    rs.hostWait = { pr: pr.number, sha: pr.head?.sha ?? waited?.sha ?? null, mergeSha, plan: { kind: plan.kind, exemption: plan.exemption }, release, tagged: outcome.tagged, error: outcome.error, since: waited?.since ?? now, lookedAt: now, downMs: waited?.downMs ?? 0, tries: waited?.tries ?? 0, retry: { error: outcome.error, waitedMs: 0, turns: 0 } }
+    ctx.say('warn', `${repo.slug}#${pr.number}: merged as ${short(mergeSha)}, but ${outcome.error} while ${outcome.beside}. Nothing live changed; it is tried once more when this repository's turn on the test lock comes, and nothing else merges here until then`)
+    ctx.state.save()
+    await postOnce(ctx, repo, pr.number, mergeSha, 'setup-retry', `Merged as ${short(mergeSha)}, not deployed yet: ${outcome.error} while ${outcome.beside}. Nothing live was changed. The bot tries it once more when no other full suite can run beside it. If that fails too, it says so here and stops.\n\n${logTailOf(deployLog)}`)
+    ctx.state.forgetPr(repo.slug, pr.number)
+    ctx.state.save()
+    return
+  }
+  const firstFailure = waited?.retry?.error
+  if (outcome.setupFailed && firstFailure) outcome = { ...outcome, error: `${outcome.error}${secondTry ? ' on the second try, with the test lock held' : ' again, after a second try that the deploy host cut short'} (the first: ${firstFailure})` }
+  if (outcome.status === 'deployed' && firstFailure) outcome = { ...outcome, note: ` The first try stopped before anything was uploaded (${firstFailure}).` }
+  const spent = waited && (waited.downMs > HOST_WAIT_MS || waited.tries >= HOST_WAIT_TRIES)
+  if (outcome.status === 'host-down' && !spent) {
+    const now = ctx.clock.now().toISOString()
+    rs.hostWait = { pr: pr.number, sha: pr.head?.sha ?? waited?.sha ?? null, mergeSha, plan: { kind: plan.kind, exemption: plan.exemption }, release, tagged: outcome.tagged, error: outcome.error ?? waited?.error ?? null, since: waited?.since ?? now, lookedAt: now, downMs: waited?.downMs ?? 0, tries: waited?.tries ?? 0, ...(waited?.retry ? { retry: waited.retry } : {}) }
+    ctx.say('warn', `${repo.slug}#${pr.number}: merged as ${short(mergeSha)}, but the deploy host does not answer (${outcome.why}). Nothing live changed; the bot asks again each pass, for up to ${HOST_WAIT_MS / 60_000} minutes, and merges nothing else here`)
+  } else {
+    if (outcome.status === 'host-down') {
+      ctx.say('warn', `${repo.slug}#${pr.number}: gave up on the deploy host (${outcome.why})`)
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(new Date(waited.since))
+      const due = secondTry && !waited.retry.spent
+      const first = due ? null : (outcome.error ?? waited.error)
+      outcome = { status: 'not-started', tagged: outcome.tagged, error: `the bot waited ${Math.floor(waited.downMs / 60_000)} minutes for the deploy host since ${day} ${easternTime(waited.since)}, started again ${waited.tries} of ${HOST_WAIT_TRIES} times, and it does not answer${first ? ` (what failed while it was down: ${first})` : ''}${due ? ` (a second try was due: ${firstFailure})` : ''}` }
+    }
+    if (outcome.status === 'deployed' && plan.kind === 'release') rs.lastReleasedAt = ctx.clock.now().toISOString()
+    await report(ctx, repo, pr, mergeSha, outcome, deployLog, release, plan)
+  }
+  ctx.state.forgetPr(repo.slug, pr.number)
+  ctx.state.save()
+  // Last, and after the save: until then the disk still says a deploy is in progress, so a stop here is a block, never a merge nobody hears of.
+  if (rs.turn) {
+    await giveTurnBack(ctx, repo, rs)
+    ctx.state.save()
+  }
+}
+
+const logTailOf = (deployLog) => `<details><summary>Log tail (full log on the owner's Mac: ${deployLog.path})</summary>\n\n\`\`\`\n${deployLog.tail()}\n\`\`\`\n</details>`
 
 async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = null, plan = null) {
   const rs = ctx.state.repo(repo.slug)
   const tag = `${repo.slug}#${pr.number}`
-  const logTail = `<details><summary>Log tail (full log on the owner's Mac: ${deployLog.path})</summary>\n\n\`\`\`\n${deployLog.tail()}\n\`\`\`\n</details>`
+  const logTail = logTailOf(deployLog)
   const block = (reason, extra = {}) => {
     // failedSha lets `--unblock --deployed <sha>` check the commit a person says they deployed by hand.
     rs.blocked = { reason, at: ctx.clock.now().toISOString(), pr: pr.number, failedSha: mergeSha, ...extra }
@@ -2284,7 +2513,7 @@ async function report(ctx, repo, pr, mergeSha, outcome, deployLog, release = nul
     rs.lastDeployedSha = mergeSha
     const skipped = outcome.skipped?.length ? ` Skipped (nothing they cover changed): ${outcome.skipped.join(', ')}.` : ''
     const tagged = release ? ` Tagged ${release.tag}.` : ''
-    body = `Merged as ${short(mergeSha)} and deployed${as}: ${outcome.steps.join(', ')}.${tagged}${skipped}\n\n${logTail}`
+    body = `Merged as ${short(mergeSha)} and deployed${as}: ${outcome.steps.join(', ')}.${tagged}${skipped}${outcome.note ?? ''}\n\n${logTail}`
     ctx.say('info', `${tag}: deployed ${short(mergeSha)}${as}`)
     if (release) await createGitHubRelease(ctx, repo, release)
     await notify(ctx, `${repo.name} #${pr.number} merged and deployed${as}`)
@@ -2333,11 +2562,13 @@ export function tailscaleApprovalLink(text) {
   return /https:\/\/login\.tailscale\.com\/\S+/.exec(text)?.[0] ?? null
 }
 
+const BANNER_TIMEOUT_MS = 15_000
+
 /** Why the Mac banner failed: stderr and the spawn error when they have text, always the exit code, signal and timeout. */
-export function bannerFailure(result) {
+export function bannerFailure(result, timeoutMs) {
   const parts = [`exit ${result.code ?? 'none'}`]
   if (result.signal) parts.push(`signal ${result.signal}`)
-  if (result.timedOut) parts.push('timed out')
+  if (result.timedOut) parts.push(timeoutMs ? `timed out after ${timeoutMs / 1000}s` : 'timed out')
   const text = [result.stderr, result.error].map((t) => (t ?? '').trim()).filter(Boolean).join(' / ')
   if (text) parts.push(text)
   return parts.join(', ')
@@ -2352,8 +2583,8 @@ async function notify(ctx, message, loud = false, { mac = true } = {}) {
   const text = ctx.redactor.apply(message)
   if (mac) {
     const script = `display notification "${escapeAppleScript(text)}" with title "ship bot"${loud ? ' sound name "Basso"' : ''}`
-    const result = await ctx.runner.run({ kind: 'notify', cmd: 'osascript', args: ['-e', script], env: ctx.baseEnv, timeoutMs: 15_000 })
-    if (result.code !== 0) ctx.say('warn', `notification failed: ${bannerFailure(result)}`)
+    const result = await ctx.runner.run({ kind: 'notify', cmd: 'osascript', args: ['-e', script], env: ctx.baseEnv, timeoutMs: BANNER_TIMEOUT_MS })
+    if (result.code !== 0) ctx.say('warn', `notification failed: ${bannerFailure(result, BANNER_TIMEOUT_MS)}`)
   }
   return notifyNtfy(ctx, text, loud)
 }
@@ -2397,7 +2628,7 @@ async function notifyNtfy(ctx, text, loud) {
     if (!res.ok) throw new Error(`ntfy answered HTTP ${res.status}`)
     return true
   } catch (cause) {
-    ctx.say('warn', `ntfy notification failed: ${cause.message}`)
+    ctx.say('warn', `ntfy notification failed: ${cause.message}${cause.cause?.code ? ` (cause ${cause.cause.code})` : ''}`)
     return false
   }
 }

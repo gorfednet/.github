@@ -61,7 +61,7 @@ import { rotateLog } from './lib/logs.mjs'
 import { STATE_VERSION, StateStore, acquireLock, lockPath } from './lib/state.mjs'
 import { beginProbationPass, currentVersion, findBotHome, judgeHealth, recoverSwapping, settleProbation, versionRefusesConfig } from './lib/install.mjs'
 import { isMain } from './lib/isMain.mjs'
-import { isTagRunOf, tagDeployStatus, tagRulesetProblems } from './lib/release.mjs'
+import { isTagRunOf, readTagDeploy, tagRulesetProblems } from './lib/release.mjs'
 import { checkPatchedNames, formatPatchCheck, formatValidation, validateExpectedChecks } from './lib/validate.mjs'
 
 const USAGE =
@@ -781,8 +781,8 @@ function unblock(config, name, deps, deployed) {
       return 2
     }
     if (!current) {
-      deps.out(`${repo.slug} is not blocked.`)
-      return 0
+      deps.out(notBlocked(repo, onDisk))
+      return onDisk?.hostWait && deployed ? 2 : 0
     }
     const refused = pausedRefusal(repo, current, deployed)
     if (refused) {
@@ -798,8 +798,13 @@ function unblock(config, name, deps, deployed) {
     const state = new StateStore(join(config.stateDir, 'state.json')).load()
     const rs = state.repo(repo.slug)
     const gaveUp = tagDeployToBlock(rs, deps.clock.now())
+    // A person deployed the waiting merge by hand: the wait becomes a block on that commit, which --deployed has to name.
+    if (rs.hostWait && deployed && !rs.blocked) {
+      rs.blocked = { reason: `#${rs.hostWait.pr} was waiting for ${waitsFor(rs.hostWait)}`, at: deps.clock.now().toISOString(), pr: rs.hostWait.pr, failedSha: rs.hostWait.mergeSha }
+      delete rs.hostWait
+    }
     if (!rs.blocked) {
-      deps.out(`${repo.slug} is not blocked.`)
+      deps.out(notBlocked(repo, rs))
       return 0
     }
     // Nothing is saved on a refusal, so a refused --deployed leaves a recorded tag deploy as it was.
@@ -833,6 +838,13 @@ export function tagDeployToBlock(rs, now) {
   delete rs.tagDeploy
   return what
 }
+
+/** What a merge that is not deployed yet waits for: its host (plan row 3.32), or a second try of a setup that failed (row 1.738). */
+const waitsFor = (wait) => (wait.retry && !wait.retry.spent ? 'a second try of its setup' : 'its deploy host')
+
+/** A merge waiting for its deploy host (plan row 3.32) is no block, and dropping the wait would lose the deploy: a plain --unblock says so and changes nothing. */
+const notBlocked = (repo, rs) =>
+  rs?.hostWait ? `${repo.slug} is not blocked: #${rs.hostWait.pr} is merged and waits for ${waitsFor(rs.hostWait)}. The bot deploys it then, or blocks. If you deployed it by hand, run this between passes with --deployed ${short(rs.hostWait.mergeSha)}. Nothing was changed.` : `${repo.slug} is not blocked.`
 
 const unblockDir = (stateDir) => join(stateDir, 'unblock')
 
@@ -1113,7 +1125,9 @@ async function tagDeployProof(github, repo, sha) {
   const finished = runs.filter((r) => r.status === 'completed')
   if (finished.length === 0) return { problem: `the ${workflow} run for ${runs[0].head_branch} has not finished` }
   for (const run of finished.sort((a, b) => b.id - a.id)) {
-    if (tagDeployStatus(await github.listRunJobs(repo.slug, run.id), repo.release) === 'deployed') return { tag: run.head_branch, runId: run.id }
+    const status = await readTagDeploy(github, repo.slug, run, repo.release)
+    if (status === 'deployed') return { tag: run.head_branch, runId: run.id }
+    if (status === 'not-settled') return { problem: `the ${workflow} run for ${run.head_branch} (run ${run.id}) has not settled: a job has not ended, or the run was started again; try again when it ends` }
   }
   return { problem: `${workflow} on ${finished[0].head_branch} (run ${finished[0].id}) did not end deployed: its ${repo.release.smokeJob} did not pass, or ${repo.release.rollbackJob} ran` }
 }
@@ -1160,6 +1174,7 @@ async function recordDeployed(config, { name, sha: given }, liveId, deps, print)
     const state = new StateStore(join(config.stateDir, 'state.json')).load()
     const rs = state.repo(repo.slug)
     if (rs.tagDeploy) return refuse(`the deploy of ${rs.tagDeploy.tag} is still out with its workflow; the bot records it when the run ends.`)
+    if (rs.hostWait) return refuse(`the deploy of ${short(rs.hostWait.mergeSha)} is waiting for ${waitsFor(rs.hostWait)}. If it was deployed by hand, record it first with: ship-bot --unblock ${repo.name} --deployed ${short(rs.hostWait.mergeSha)}.`)
     if (rs.deployInProgress) return refuse(`a deploy of ${String(rs.deployInProgress.sha ?? '').slice(0, 7) || 'an unknown commit'} is on record as in progress; the next live pass settles it.`)
     if (rs.blocked) return refuse(`blocked (${rs.blocked.reason}). A block is lifted, and its deploy recorded, with: ship-bot --unblock ${repo.name} --deployed <sha>.`)
     if (rs.lastDeployedSha === sha) {

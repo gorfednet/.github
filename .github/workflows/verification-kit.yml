@@ -79,27 +79,33 @@ jobs:
           echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
           echo "FOOTER_ALIGN_BROWSER=1" >> "$GITHUB_ENV"
 
-      # One TAP run gives the kit suite's result and its executed count
-      # (plan row 1.219). The counts come from node:test's own summary, never a
-      # grep of `ok` lines, and the same script runs the other suites in
-      # tool-tests.yml. Floor: 5 under the 613 tests a real run reports
-      # (29 files). An empty glob, a failure, a cancel or a todo fails it.
+      # One run gives the kit suite's result and its executed count (plan row
+      # 1.219). The counts come from node:test's own summaries, never a grep of
+      # `ok` lines, and the same script runs the other suites in tool-tests.yml.
+      # Each file is its own process with a time limit, and no report crosses
+      # the pipe Node 22 can hang on (plan row 1.645). Floor: 5 under the 814 tests a real run reports
+      # (32 files). An empty glob, a failure, a cancel or a todo fails it.
       - name: Unit and behavioural tests
         if: ${{ !cancelled() }}
-        run: bash scripts/ci-tool-tests.sh templates/verification-kit 608 0
+        run: bash scripts/ci-tool-tests.sh templates/verification-kit 809 0
 
       # No workflow here may install Playwright without an exact version (plan row 1.250).
       - name: Playwright installs are pinned
         if: ${{ !cancelled() }}
         run: node templates/verification-kit/bin/check-playwright-pinned.mjs
 
+      # No workflow here may reach a hosted runner because a setting is unset (plan row 1.488).
+      - name: No runner falls back to a hosted one
+        if: ${{ !cancelled() }}
+        run: node templates/verification-kit/bin/check-fail-closed.mjs
+
       # Guards on this repository's own workflows. Every project inherits its
       # CI from one of them, so a gap here is a gap in fifteen places.
       - name: Org workflow guards
         if: ${{ !cancelled() }}
-        # Floor: 5% under the 1,788 tests the runner executes (59 files; a local run counts about 26 fewer because the rg half of noSmbGuard skips without rg on PATH), so a
-        # deleted file or a skipped suite is red, not green (plan row 1.219).
-        run: bash scripts/ci-tool-tests.sh . 1699 0
+        # Executed-test floor, so a deleted file or a skipped suite is red, not green (plan row 1.219).
+        # Set from a full run's own count: 2445 passed, 0 skipped, on a Mac on 26 December 2026 (plan row 1.694), plus the 2 tests of row 1.749. The runner counted 2463 on main that day.
+        run: bash scripts/ci-tool-tests.sh . 2447 0
 
       # The shared deploy helper's own suite, which nothing ran until now. Every
       # static site in the fleet sources this script from a sibling checkout, so

@@ -2,6 +2,7 @@
 // brief's tier with brief-tier (fail closed), then runs the row gate on it (fail open). Both helpers are private, so these
 // cases use stand-ins that follow the real contracts: exit 0 to start, exit 65 with a `row-gate: ...` or
 // `brief-tier: <file>: ...` line on stderr to refuse. The stand-in tier keeps brief-tier's three refusals by marker.
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, spawn } from 'node:child_process';

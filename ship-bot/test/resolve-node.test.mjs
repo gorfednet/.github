@@ -1,6 +1,7 @@
 // install.sh and capacity/install.sh pick their Node with scripts/lib/resolve-node.sh (14 November 2026,
 // INCIDENTS.md): a Node inside another tool's private folder (~/.hermes) is refused, because archiving
 // that tool would stop the only merger.
+import '../../scripts/lib/tempDir.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'

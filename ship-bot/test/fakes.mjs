@@ -2,6 +2,7 @@
  * Fakes for the ship bot's tests: a GitHub client, a command runner and a
  * scenario builder. Nothing here talks to a network or starts a process.
  */
+import '../../scripts/lib/tempDir.mjs'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -199,7 +200,7 @@ export class FakeGitHub {
 
   async getWorkflowRun(slug, runId) {
     this.log('getWorkflowRun', slug, runId)
-    return structuredClone(this.workflowRun ?? null)
+    return structuredClone(this.workflowRun ?? Object.values(this.workflowRunsBySha ?? {}).flat().find((r) => r.id === runId) ?? null)
   }
 
   async listRunJobs(slug, runId) {

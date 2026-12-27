@@ -1,5 +1,6 @@
 // The review's "Pick the credential" step routes the one secret to the matching action input and
 // fails closed on an empty or unrecognised value (owner, 2026-10-27: reviews move to an API key).
+import '../scripts/lib/tempDir.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'

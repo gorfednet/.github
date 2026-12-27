@@ -50,6 +50,12 @@ describe('--seed-deployed (gate 1: the first record on a tag-deploy row)', () =>
     return { deps, github, read, text: () => out.join('\n') }
   }
 
+  it('seeds from a run cancelled after its smoke passed: its rollback never started (plan row 1.690)', async () => {
+    const h = harness({ jobs: [{ name: 'post-deploy-smoke', conclusion: 'success' }, { name: 'rollback', conclusion: 'cancelled', runner_id: null, steps: [] }] })
+    assert.equal(await main(['--seed-deployed', 'site', SHA], h.deps), 0, h.text())
+    assert.equal(h.read().lastDeployedSha, SHA)
+  })
+
   it('seeds an empty record from a finished tag run whose smoke passed, and writes nothing to GitHub', async () => {
     const h = harness()
     assert.equal(await main(['--seed-deployed', 'site', SHA], h.deps), 0, h.text())
@@ -83,12 +89,30 @@ describe('--seed-deployed (gate 1: the first record on a tag-deploy row)', () =>
     await refused('a run still going', { runs: [{ id: 5, event: 'push', head_branch: 'v0.22.0.1', head_sha: SHA, path: `${WORKFLOW}@refs/tags/v0.22.0.1`, status: 'in_progress' }] }, [SHA], /has not finished/)
     await refused('smoke failed', { jobs: [{ name: 'post-deploy-smoke', conclusion: 'failure' }] }, [SHA], /did not end deployed/)
     await refused('rolled back', { jobs: [{ name: 'post-deploy-smoke', conclusion: 'success' }, { name: 'rollback', conclusion: 'success' }] }, [SHA], /did not end deployed/)
+    // Row 1.690: a rollback cut off part way, and one on a run so old that GitHub no longer lists its steps.
+    for (const steps of [[{ name: 'Set up job', conclusion: 'success' }], []]) await refused(`rollback cut off, ${steps.length} steps listed`, { jobs: [{ name: 'post-deploy-smoke', conclusion: 'success' }, { name: 'rollback', conclusion: 'cancelled', runner_id: 1000000001, steps }] }, [SHA], /did not end deployed/)
     await refused('not on main', { compares: { [`main...${SHA}`]: 'diverged' } }, [SHA], /is not on main/)
     await refused('a short sha', {}, ['aaaaaaa'], /not a full 40-character commit sha/)
     await refused('a record already there', { repoState: { lastDeployedSha: 'c'.repeat(40) } }, [SHA], /already on record \(ccccccc\)/)
     await refused('blocked', { repoState: { blocked: { reason: 'paused', at: 'x' } } }, [SHA], /blocked \(paused\)/)
     await refused('a tag deploy out', { repoState: { tagDeploy: { pr: 7, mergeSha: SHA, tag: 'v0.22.0.1', pushedAt: '2026-10-09T11:50:00.000Z' } } }, [SHA], /still out with its workflow/)
     await refused('a row that is not a tag-deploy row', { row: { release: undefined, pausedIfChanged: undefined, deploy: repoEntry().deploy, setup: repoEntry().setup } }, [SHA], /--record-deployed with --live-id/)
+  })
+
+  it('refuses a run that has not settled: a job with no conclusion, or a re-run started while its jobs were read (plan row 1.719)', async () => {
+    const refused = async (h, label) => {
+      assert.equal(await main(['--seed-deployed', 'site', SHA], h.deps), 2, `${label}: ${h.text()}`)
+      assert.match(h.text(), /the milestone-release\.yml run for v0\.22\.0\.1 \(run 5\) has not settled[\s\S]*Nothing was changed/, label)
+      assert.equal(h.read()?.lastDeployedSha, undefined, label)
+    }
+    const smoke = (conclusion) => ({ name: 'post-deploy-smoke', conclusion })
+    await refused(harness({ jobs: [smoke('success'), { name: 'rollback', conclusion: null }] }), 'rollback')
+    await refused(harness({ jobs: [smoke(null), { name: 'rollback', conclusion: 'skipped' }] }), 'smoke')
+    const rerun = harness({ jobs: [smoke('success')] })
+    rerun.github.workflowRun = { id: 5, status: 'in_progress', run_attempt: 2 }
+    await refused(rerun, 're-run')
+    const run = { id: 5, event: 'push', head_branch: 'v0.22.0.1', head_sha: SHA, path: `${WORKFLOW}@refs/tags/v0.22.0.1`, status: 'completed', run_attempt: 1 }
+    await refused(harness({ runs: [run], jobs: [{ ...smoke('success'), run_attempt: 2 }] }), 'a job from a later attempt')
   })
 
   it('takes no companion flag that would write state a second way', () => {
