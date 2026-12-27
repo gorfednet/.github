@@ -1219,6 +1219,42 @@ the copyright's first line, so one whose sign and year are in an element that wr
 below it fails until the selector names that element. Font weight, a page that scrolls
 sideways and an item the config doesn't name are not measured.
 
+**V80. A phone's bars are proven in the phone's own browser, not in one that imitates it.**
+
+A page showed above its header and below its bottom bar on the owner's iPhone four
+times. Its test handed Chromium a made-up inset and asserted what Safari was believed
+to do. Safari changed, the test stayed green, and three fixes shipped on it. The
+test's own comment said that Chromium has no such strips (plan rows 2.350, 2.351).
+
+1. In a browser tab Safari paints the page over the whole screen and keeps a fixed box
+   inside a smaller area: on an iPhone 17, about 62 points at the top and 58 at the
+   bottom belong to no element. `env(safe-area-inset-top)` and `-bottom` are 0 there
+   when it is held upright. A full-screen fixed layer over a bar, a see-through bar, or
+   a gap at the edge lets the page show.
+2. A phone out of the box is not enough. With dark appearance, the compact tab bar and
+   Adaptive Dark Mode, Safari starts a fixed header 62 points down and paints the page
+   above it, on a page that is light and declares its own colour scheme. A page is run
+   on all three phones in `ios-safari-edges.mjs`, the last two with Reduce Transparency
+   on and off.
+3. Nothing is laid over the page to mark it: a layer changes what Safari draws, and one
+   hid a real fault. The page's own elements take the colour, all but the bars, what else is fixed
+   and what the list leaves out by name. The body itself takes none.
+4. Stills miss a first swipe. A cover tied to the scroll was clear on 60 stills of 60
+   and let the page through for four frames, so the first swipe is filmed and every
+   frame read. A page that doesn't scroll, or whose bars all float or stick only further
+   down, is not filmed. The film reads the left edge of the screen only.
+5. One gap is let through, by name: at the very end of a page the bounce shows it
+   behind the clock for about a third of a second (plan row 2.350). The run gives a
+   short page more room so the first swipe never reaches that end, and says so.
+6. A test that imitates a phone says what it can't show, and its name claims no more
+   than it asserts. An assertion that real Safari contradicts is corrected, not deleted.
+7. The simulator isn't a phone. On 26 December 2026 a page passed there 60 times in 60
+   and the owner's iPhone still showed a band. A fault seen on a phone is closed on a
+   phone; until then it is written down as unproven.
+
+A change to a fixed or sticky bar, a safe-area rule or the viewport tag carries a clear
+run of `ios-safari-edges.mjs` in its pull request's body. Nothing enforces that yet.
+
 ## Provenance
 
 Every rule above was first written in
