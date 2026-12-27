@@ -1031,44 +1031,48 @@ _READS_ALL = {
     "cat", "head", "tail", "wc", "ls", "stat", "sort", "diff", "nl", "cut", "uniq", "file", "cmp", "strings",
     "hexdump", "od", "tac", "column", "paste", "base64",
 }
-# the first word that isn't an option is a pattern or a script, not a file; the options that take a value, and how many words
+# the first word that isn't an option is a pattern or a script, not a file; the options whose next words are values, and how many
+_GREP_VALUES = {"-A": 1, "-B": 1, "-C": 1, "-m": 1, "--max-count": 1, "-e": 1, "--regexp": 1}
 _READS_AFTER_PATTERN = {
-    **dict.fromkeys(("grep", "egrep", "fgrep"), {"-A": 1, "-B": 1, "-C": 1, "-m": 1, "-e": 1, "-f": 1}),
-    "rg": {"-A": 1, "-B": 1, "-C": 1, "-m": 1, "-e": 1, "-f": 1, "-g": 1, "-t": 1, "-T": 1},
-    "sed": {"-e": 1, "-f": 1},
-    "awk": {"-F": 1, "-v": 1, "-f": 1},
-    "jq": {"--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2, "--indent": 1, "-L": 1, "-f": 1},
+    **dict.fromkeys(("grep", "egrep", "fgrep"), {**_GREP_VALUES, "--include": 1}),
+    "rg": {**_GREP_VALUES, "-g": 1, "--glob": 1, "-t": 1, "--type": 1},
+    "sed": {"-e": 1},
+    "awk": {"-F": 1, "-v": 1},
+    "jq": {"--arg": 2, "--indent": 1},
 }
-_PATTERN_OPTIONS = {"-e", "-f"}  # given one of these, no word is the pattern
+_PATTERN_OPTIONS = {"-e", "--regexp", "-f"}  # given one of these, no word is the pattern
+_FIND_PATHS = {"-path", "-ipath", "-wholename", "-newer", "-anewer", "-samefile"}
 _READ_WRAPPERS = {"env", "nohup", "nice", "command", "timeout"}
 _READ_KEYWORDS = _KEYWORDS - {"{", "}", "fi", "done"}
 
 
-_BRACES = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
-_ELEMENT = re.compile(r"[A-Za-z_]\w*\[[^\]\s]*\]\+?=")
+_VARIABLE = re.compile(r"\$([A-Za-z_]\w*)")
+_BRACES = re.compile(r"\{([^{}]*)\}")
+_ELEMENT = re.compile(r"[A-Za-z_]\w{0,80}\[[^\]\s;]{0,80}\]\+?=")
 _NAME = re.compile(r"[A-Za-z_]\w*")
 
 
-def _variables_used(text: str) -> set[str] | None:
-    """The variables a line uses; None when it holds syntax that makes Claude Code skip the Read rules for the whole line.
+def _variables_used(text: str) -> tuple[set[str], set[str]] | None:
+    """The variables a line uses, and the names that follow a `$` in single quotes, where it is text. None when it holds syntax that makes Claude Code skip the Read rules for the whole line.
 
     Read only to stay silent there: `echo $?; tail x.log` runs, `echo "$?"; tail x.log` is refused.
     """
     names: set[str] = set()
+    literal: set[str] = set()
     i, n = 0, len(text)
     word = None  # where the current word starts
-    bare = ""  # its unquoted text
+    bare: list[str] = []  # its unquoted text
     lead, assigns, target = True, False, False  # before the command name; in an assignment; in a redirection's target
     while i <= n:
         c = text[i] if i < n else "\n"
         if c in " \t\n;&|<>":
             if word is not None:
                 typed = text[word:i]
-                if _BRACES.search(bare) or (lead and typed in ("{", "case", "select", "function")):
+                if any("," in b or ".." in b for b in _BRACES.findall("".join(bare))) or (lead and typed in ("{", "case", "select", "function")):
                     return None
                 if not target and not assigns and typed not in _READ_KEYWORDS and typed != "export":
                     lead = False
-                word, bare, assigns, target = None, "", False, False
+                word, bare, assigns, target = None, [], False, False
             if c in "\n;&|":
                 lead = True
             if c in "<>":
@@ -1101,9 +1105,11 @@ def _variables_used(text: str) -> set[str] | None:
         if c == "\\":
             i += 2
         elif c == "'":
-            i = text.find("'", i + 1) + 1
-            if i == 0:
+            end = text.find("'", i + 1)
+            if end < 0:
                 return None
+            literal.update(_VARIABLE.findall(text[i:end]))
+            i = end + 1
         elif c == '"':
             end = _close_dquote(text, i + 1)
             i += 1
@@ -1134,9 +1140,9 @@ def _variables_used(text: str) -> set[str] | None:
             else:
                 return None
         else:
-            bare += c
+            bare.append(c)
             i += 1
-    return names
+    return names, literal
 
 
 def _path_words(name: str, args: list[str]) -> list[str]:
@@ -1147,16 +1153,18 @@ def _path_words(name: str, args: list[str]) -> list[str]:
         return [a for a in args if a[:1] != "-"][:-1]  # the last one is written
     if name == "find":
         start = next((k for k, a in enumerate(args) if a[:1] in ("-", "(", "!")), len(args))
-        return args[:start] + [args[k + 1] for k in range(start, len(args) - 1) if args[k] in ("-path", "-newer")]
+        return args[:start] + [args[k + 1] for k in range(start, len(args) - 1) if args[k] in _FIND_PATHS]
     if name in _READS_AFTER_PATTERN:
         takes, files, pattern, i = _READS_AFTER_PATTERN[name], [], False, 0
         while i < len(args):
             a = args[i]
-            if a in takes:
+            if a in takes or a == "-f":
                 pattern = pattern or a in _PATTERN_OPTIONS
-                i += takes[a]
+                if a == "-f":
+                    files += args[i + 1 : i + 2]  # the patterns or the script are in that file
+                i += takes.get(a, 1)
             elif a[:1] == "-" or not a:
-                pass
+                pattern = pattern or a.startswith("--regexp=")
             elif pattern:
                 files.append(a)
             else:
@@ -1178,6 +1186,8 @@ def _reads(words: list[str]) -> tuple[list[str], str | None]:
             while i < len(words) and words[i].startswith("-"):
                 i += 2 if words[i] in takes else 1
             i += wrapper == "timeout"  # the duration
+            if wrapper == "command" and words[i - 1] in ("-v", "-V"):
+                return [], None  # looks the name up, runs nothing
         else:
             break
     name, args = (words[i], words[i + 1 :]) if i < len(words) else ("", [])
@@ -1189,9 +1199,9 @@ def _reads(words: list[str]) -> tuple[list[str], str | None]:
             folder = args[1] if len(args) > 1 else None
         args = args[2 if args[0] in _GIT_GLOBAL_VALUES or args[0] == "-c" else 1 :]
     if args[:1] == ["diff"]:
-        return [a for a in args[1:] if a[:1] not in ("-", ":")], folder
+        return [a for a in args[1:] if a[:1] != "-"], folder  # a branch or a `:!x.log` counts too, by its text
     if args[:1] == ["grep"]:
-        return [a for a in _path_words("grep", args[1:]) if a[:1] != ":"], folder
+        return _path_words("grep", args[1:]), folder
     return [], folder
 
 
@@ -1223,16 +1233,13 @@ def _read_denies(home: str) -> list[tuple[str, re.Pattern]]:
     return rules
 
 
-_VARIABLE = re.compile(r"\$([A-Za-z_]\w*)")
-
-
 def _expand(word: str, variables: dict) -> str | None:
     """The word with the variables this line set put in; None when some of it is only known to the shell."""
     try:
         word = _VARIABLE.sub(lambda m: variables[m.group(1)], word)
     except KeyError:
         return None
-    return None if DYN in word or "$" in word else word
+    return None if DYN in word or "$" in word or len(word) > 4096 else word
 
 
 def _resolve(word: str, cwd: str, home: str) -> str | None:
@@ -1247,35 +1254,45 @@ def _resolve(word: str, cwd: str, home: str) -> str | None:
     return os.path.normpath(os.path.join(cwd, word)) if word else None
 
 
+_RESETS = {"for", "read", "unset", "local", "declare", "typeset", "readonly"}  # give a variable a value this hook doesn't follow
+
+
 def denied_read(command: str, cwd: str, home: str) -> tuple[str, str, bool] | None:
     """(rule, word, whether this line also writes that file) for the first file the line reads that a Read deny fits."""
     commands: list = []
     parse(command, commands)
-    used = _variables_used(command)
-    if used is None:
+    scanned = _variables_used(command)
+    if scanned is None:
         return None
+    used, literal = scanned
     rules = _read_denies(home)
     variables, written, found, moved = {"PWD": cwd, "HOME": home}, set(), None, False
-    known = {"PWD", "HOME"}  # variables Claude Code can fill in: set once on this line, to plain text, before any `cd`
+    known, changed = {"PWD", "HOME"}, set()  # Claude Code fills in a variable set to one plain text, before any `cd`
     for words in commands:
         if not words.top:
             continue
-        settings = words[1:] if words[0] == "export" else words
+        lead = 0
+        while lead < len(words) - 1 and words[lead] in _READ_KEYWORDS:
+            lead += 1
+        typed = words[lead:]
+        if typed[0] in _RESETS:
+            changed |= {w.partition("=")[0].rstrip("+") for w in typed[1:]}
+        settings = typed[1:] if typed[0] == "export" else typed
         if all(_ASSIGN.match(w) for w in settings):
             for w in settings:
                 key, _, value = w.partition("=")
-                value = _expand(value, variables)
-                if value is None or moved or key in variables:
-                    known.discard(key)
-                else:
-                    known.add(key)
+                value = None if key.endswith("+") else _expand(value, variables)
+                key = key.rstrip("+")
+                if value is None or moved or variables.get(key, value) != value:
+                    changed.add(key)
+                known.add(key)
                 variables[key] = value or ""
             continue
-        if words[0] in ("cd", "pushd"):
+        if typed[0] in ("cd", "pushd"):
             moved = True
-            target = _expand(words[1], variables) if len(words) == 2 else None
+            target = _expand(typed[1], variables) if len(typed) == 2 else None
             target = target and _resolve(target, cwd, home)
-            if not target or words[1] == "-":
+            if not target or typed[1] == "-":
                 return None  # the rest of the line runs in a folder this hook can't name
             cwd = variables["PWD"] = target
             continue
@@ -1289,7 +1306,7 @@ def denied_read(command: str, cwd: str, home: str) -> tuple[str, str, bool] | No
                     found = rule, word if word == value else f"{word} ({value})", path in written
         outputs = list(words.writes) + ([a for a in words[1:] if a[:1] != "-"] if words[0] == "tee" else [])
         written |= {_resolve(v, cwd, home) for v in (_expand(w, variables) for w in outputs) if v}
-    return found if used <= known else None
+    return found if used <= known - changed and not literal & known else None
 
 
 MESSAGE = (
@@ -1334,7 +1351,9 @@ def read_note(command: str, cwd: str) -> str | None:
     if not found:
         return None
     rule, word, own = found
-    fix = READ_FIX_OUTPUT if own else READ_FIX + (READ_FIX_LATER if _BY_EXTENSION.search(rule) else "")
+    fix = READ_FIX
+    if _BY_EXTENSION.search(rule):  # never for `.env`, a named file or a folder: that would be another way to read it
+        fix = READ_FIX_OUTPUT if own else READ_FIX + READ_FIX_LATER
     return READ_NOTE.format(rule=rule, word=word, fix=fix)
 
 

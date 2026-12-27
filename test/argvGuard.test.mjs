@@ -465,12 +465,12 @@ test('a line a Read deny refuses gets a note that names the rule and the word', 
     assert.ok(text, `expected a note for: ${command}`);
     assert.ok(text.includes(`the settings rule ${rule}, which fits the word \`${word}\``), `${command}\n${text}`);
   });
-  assert.ok(ran >= 60, `ran ${ran}`);
+  assert.ok(ran >= 110, `ran ${ran}`);
 });
 
 test('a line Claude Code runs gets nothing: writes, text, process.env, programs it does not read for, syntax it skips', async () => {
   const ran = await each(cases.readRuns, async (command) => assert.equal(await note(command), null, `expected silence for: ${command}`));
-  assert.ok(ran >= 70, `ran ${ran}`);
+  assert.ok(ran >= 105, `ran ${ran}`);
 });
 
 test('a push that then reads its own .log is told to use .txt or split the line', async () => {
@@ -482,7 +482,8 @@ test('a push that then reads its own .log is told to use .txt or split the line'
 
 test('the .txt advice is for output, never for a secret or a named file', async () => {
   assert.match(await note('tail x/push.log'), /\.txt/);
-  for (const command of ['cat .env', 'cat ~/kept/secret.json', 'cat package-lock.json']) assert.doesNotMatch(await note(command), /\.txt/, command);
+  const lines = ['cat .env', 'cat ~/kept/secret.json', 'cat package-lock.json', 'gen > .env; cat .env', 'gen > package-lock.json; head package-lock.json', 'gen > dist/out.json; tail dist/out.json'];
+  for (const command of lines) assert.doesNotMatch(await note(command), /\.txt/, command);
 });
 
 test('the rules come from the settings file, not a copy', async () => {
@@ -509,4 +510,11 @@ test('a line the guard itself refuses gets the refusal and no note', () => {
   const out = JSON.parse(r.stdout).hookSpecificOutput;
   assert.equal(out.permissionDecision, 'deny');
   assert.equal(out.additionalContext, undefined);
+});
+
+test('a long or doubling line ends quickly', async () => {
+  const lines = [`echo {${'a:1,'.repeat(10_000)}; cat x/push.log`, `A=x; ${'A=$A$A; '.repeat(40)}cat $A/push.log`, `echo ${'a[;'.repeat(20_000)} cat x/push.log`, `cat ${'x/a.txt '.repeat(5_000)}`];
+  const start = Date.now();
+  await each(lines, (command) => note(command));
+  assert.ok(Date.now() - start < 15_000, `took ${Date.now() - start} ms`);
 });

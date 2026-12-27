@@ -625,6 +625,271 @@
    "cat ~/kept/secret.json",
    "Read(~/kept/secret.json)",
    "~/kept/secret.json"
+  ],
+  [
+   "head -c 3 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "stat -f %z x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "sort -k 1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "sort -o x/push.log x/a.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "nl x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cut -d , -f 1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "uniq x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "file -b x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cmp x/push.log x/a.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "strings x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "hexdump x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "od x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "tac x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "column -t -s , x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "paste -d , x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "base64 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "fgrep hi x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "grep -e hi x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "grep -f x/push.log x/a.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "grep --regexp hi x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "rg -e hi x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "sed -n -e 1p x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "sed -f x/push.log x/a.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "awk -v a=1 1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "awk -f x/push.log x/a.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "jq --indent 1 . x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "jq -f x/push.log x/a.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "find x -samefile x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "find x -path x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cat - x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "mv -f x/push.log x/b2.txt",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cp x/a.txt x/push.log x",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "git grep -e hi x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "env -u A cat x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "A=1 cat x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "while true; do tail -1 x/push.log; break; done",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "cat x/a.txt <<< hi; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "unset A; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "read a < x/a.txt; tail -1 x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
+  ],
+  [
+   "A=x; A=x; tail -1 $A/push.log",
+   "Read(//**/*.log)",
+   "$A/push.log (x/push.log)"
+  ],
+  [
+   "pushd x; tail -1 push.log",
+   "Read(//**/*.log)",
+   "push.log"
+  ],
+  [
+   "if true; then cd x; fi; tail -1 push.log",
+   "Read(//**/*.log)",
+   "push.log"
+  ],
+  [
+   "git -C x diff -- ../dist",
+   "Read(//**/dist/**)",
+   "../dist"
+  ],
+  [
+   "git -C dist diff -- a.txt",
+   "Read(//**/dist/**)",
+   "a.txt"
+  ],
+  [
+   "git diff feature/dist",
+   "Read(//**/dist/**)",
+   "feature/dist"
+  ],
+  [
+   "git diff main..fix/dist",
+   "Read(//**/dist/**)",
+   "main..fix/dist"
+  ],
+  [
+   "git diff -- ':!x/push.log'",
+   "Read(//**/*.log)",
+   ":!x/push.log"
+  ],
+  [
+   "git diff -S node_modules",
+   "Read(//**/node_modules/**)",
+   "node_modules"
+  ],
+  [
+   "grep -rn foo x --exclude-dir node_modules",
+   "Read(//**/node_modules/**)",
+   "node_modules"
+  ],
+  [
+   "diff -r -x node_modules x x",
+   "Read(//**/node_modules/**)",
+   "node_modules"
+  ],
+  [
+   "grep -rnA 3 process.env x",
+   "Read(//**/*.env*)",
+   "process.env"
+  ],
+  [
+   "grep --color always process.env x/a.txt",
+   "Read(//**/*.env*)",
+   "process.env"
+  ],
+  [
+   "grep --regexp=hi x/push.log",
+   "Read(//**/*.log)",
+   "x/push.log"
   ]
  ],
  "readRuns": [
@@ -699,7 +964,42 @@
   "cat <<'E' | head -1\nbody\nE\ntail -1 x/push.log",
   "A=(1 2); tail -1 x/push.log",
   "S=x; true > $S/zz.txt; tail -1 x/push.log",
-  "cd x; S=push.log; tail -1 $S"
+  "cd x; S=push.log; tail -1 $S",
+  "grep -rn --include '*.ts' process.env x",
+  "grep --max-count 1 process.env x/a.txt",
+  "grep -rn -m 1 process.env x",
+  "grep -B 2 process.env x/a.txt",
+  "grep -C 2 process.env x/a.txt",
+  "grep -nE process.env x/a.txt",
+  "grep -- process.env x/a.txt",
+  "rg --type ts process.env x",
+  "rg -t ts process.env x",
+  "rg --glob '*.ts' node_modules x",
+  "rg -g '*.ts' process.env x",
+  "rg -A 2 process.env x/a.txt",
+  "rg --max-count 1 process.env x/a.txt",
+  "sed 's/process.env/x/' x/a.txt",
+  "awk -v p=process.env 1 x/a.txt",
+  "jq -rn --arg a process.env 1",
+  "command -v cat x/push.log",
+  "cat x/a.txt <<< x/push.log",
+  "cat <> x/push.log",
+  "find x -name push.log",
+  "find x -path '*/push.log'",
+  "timeout 5 grep process.env x/a.txt",
+  "F=x/push.log; F+=.txt; cat $F",
+  "F=x/push.log; for F in x/a.txt; do cat $F; done",
+  "F=x/push.log; read F < x/a.txt; cat $F",
+  "F=x/push.log; unset F; cat $F x/a.txt",
+  "if true; then cd x; fi; S=push.log; tail -1 $S",
+  "A=1; A=2; echo $A; tail -1 x/push.log",
+  "cat '$HOME/x.log'",
+  "PATH=$PATH:/x; tail -1 x/push.log",
+  "IFS=, ; tail -1 x/push.log",
+  "A[0]=1; tail -1 x/push.log",
+  "echo a\\\n b; tail -1 x/push.log",
+  "select a in b; do break; done; tail -1 x/push.log",
+  "echo $; tail -1 x/push.log"
  ],
  "_read": "Plan row 1.768. Commands run on 27 December 2026 in fresh Claude Code 2.1.358 sessions whose settings held the Read denies. readRefused: Claude Code refused the line; [command, rule, word] is what the note must name. readRuns: Claude Code ran the line, so the hook must print nothing."
 }
