@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-27T06:37:04.528Z",
-  "renderedAt": "2026-12-27T06:37:04.528Z",
+  "generatedAt": "2026-12-27T08:31:18.820Z",
+  "renderedAt": "2026-12-27T08:31:18.820Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 3,
       "noPrCount": 48,
       "idlePrCount": 3,
@@ -196,6 +196,18 @@
       "mainRed": false,
       "openPrs": [
         {
+          "number": 500,
+          "title": ".github: D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "8af7842b6673836a6006de8229c780043c55b2d2",
+          "ci": "green",
+          "next": "Review worktree-iterative-questing-crane (the job ended without writing a summary)",
+          "author": "gorfednet"
+        },
+        {
           "number": 499,
           "title": ".github: D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
           "ageDays": 0,
@@ -209,14 +221,14 @@
         },
         {
           "number": 498,
-          "title": "Phone bars are checked in real iPhone Safari, and a change to one carries the run (row 2.351)",
+          "title": "Phone bars are checked in real iPhone Safari, on three phones and on film (row 2.351)",
           "ageDays": 0,
           "labels": [],
           "draft": true,
           "review": "not-run",
-          "headSha": "f90b2d56108f9a508a70fee09b55b57759690f9c",
+          "headSha": "8ebac1c0895e5ad3a57d0a102e0ea7cbadc1200a",
           "ci": "red",
-          "next": "Run the full suites",
+          "next": "Repeat the before and after on the final head, and sweep every site in `fleet.json` that a visitor opens: the table goes here with its count",
           "author": "gorfednet"
         },
         {
@@ -648,7 +660,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 18,
+      "openPrCount": 19,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 15,
@@ -935,7 +947,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 9,
       "lapsedBacklogCount": 0,
       "noPrCount": 49,
       "idlePrCount": 5,
@@ -1027,7 +1039,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 18
+        "ageDays": 19
       },
       {
         "slug": null,
@@ -1105,11 +1117,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-27T06:37:04.528Z",
+    "measuredAt": "2026-12-27T08:31:18.820Z",
     "counts": {
       "pr": {
-        "total": 40,
-        "orphans": 11
+        "total": 42,
+        "orphans": 13
       },
       "session": null,
       "worktree": null,
@@ -1123,16 +1135,16 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#499",
-        "label": ".github: D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
+        "ref": "#500",
+        "label": ".github: D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
         "private": false,
         "lapsed": false
       },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#498",
-        "label": "Phone bars are checked in real iPhone Safari, and a change to one carries the run (row 2.351)",
+        "ref": "#499",
+        "label": ".github: D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
         "private": false,
         "lapsed": false
       },
@@ -1145,7 +1157,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 8,
+    "hiddenPrivate": 10,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1169,8 +1181,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-27T06:37:45.198Z",
-    "branches": 59,
+    "measuredAt": "2026-12-27T08:31:57.799Z",
+    "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
