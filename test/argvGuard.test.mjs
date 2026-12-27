@@ -480,10 +480,12 @@ test('a push that then reads its own .log is told to use .txt or split the line'
   assert.match(own, /don't stop to ask the owner/);
 });
 
-test('the .txt advice is for output, never for a secret or a named file', async () => {
+test('the .txt advice is for a .log, never for a secret, a named file or a folder', async () => {
   assert.match(await note('tail x/push.log'), /\.txt/);
   const lines = ['cat .env', 'cat ~/kept/secret.json', 'cat package-lock.json', 'gen > .env; cat .env', 'gen > package-lock.json; head package-lock.json', 'gen > dist/out.json; tail dist/out.json'];
   for (const command of lines) assert.doesNotMatch(await note(command), /\.txt/, command);
+  const secrets = denying('Read(//**/*.env)', 'Read(//**/*.pem)');
+  for (const command of ['gen > .env; cat .env', 'cat k.pem']) assert.doesNotMatch(await note(command, secrets), /\.txt/, command);
 });
 
 test('the rules come from the settings file, not a copy', async () => {
@@ -512,9 +514,31 @@ test('a line the guard itself refuses gets the refusal and no note', () => {
   assert.equal(out.additionalContext, undefined);
 });
 
-test('a long or doubling line ends quickly', async () => {
-  const lines = [`echo {${'a:1,'.repeat(10_000)}; cat x/push.log`, `A=x; ${'A=$A$A; '.repeat(40)}cat $A/push.log`, `echo ${'a[;'.repeat(20_000)} cat x/push.log`, `cat ${'x/a.txt '.repeat(5_000)}`];
-  const start = Date.now();
-  await each(lines, (command) => note(command));
-  assert.ok(Date.now() - start < 15_000, `took ${Date.now() - start} ms`);
+test('a value the line changes in a way the hook does not follow, or an escaped dollar: silent', async () => {
+  const lines = ['F=x/push.log; printf -v F %s x/a.txt; cat $F', 'F=x/push.log; eval "$X"; cat $F', 'F=x/push.log; . x/a.txt; cat $F', 'F=x/push.log; cat \\$F', 'F=x/push.log; cat "\\$F"'];
+  for (const command of lines) assert.equal(await note(command), null, command);
+});
+
+test('a folder change it cannot follow ends the search and keeps the word already found', async () => {
+  assert.match(await note('tail -1 x/push.log; cd -'), /`x\/push\.log`/);
+  assert.equal(await note('cd -; ls src'), null);
+});
+
+test('no note for Monitor, and none lost when the call has no cwd', () => {
+  const ask = (extra) => spawnHook(JSON.stringify({ tool_input: { command: 'tail x/push.log' }, ...extra }), HOME).stdout;
+  assert.equal(ask({ tool_name: 'Monitor', cwd: CWD }), '');
+  assert.match(ask({ tool_name: 'Bash' }), /x\/push\.log/);
+});
+
+// Processor time, so a busy machine can't fail it. Claude Code stops the hook at 5 s, and so does the limit here: with the cap gone, a doubling line eats memory until something does.
+test('a long or doubling line ends well inside the hook timeout', () => {
+  const lines = [`echo {${'a:1,'.repeat(10_000)}; cat x/push.log`, `A=x; ${'A=$A$A; '.repeat(26)}cat $A/push.log`, `echo ${'a[;'.repeat(20_000)} cat x/push.log`, `cat ${'x/a.txt '.repeat(5_000)}`];
+  const value = 'y'.repeat(1_000);
+  lines.push(`A=${value}; cat ${'$A '.repeat(3_000)}`, `A=${value}; cat ${'$A'.repeat(3_000)}`, `A=${value}; cat ${Array.from({ length: 3_000 }, (_, k) => `$A${k}`).join(' ')}`);
+  const timer = 'import resource, subprocess, sys; resource.setrlimit(resource.RLIMIT_CPU, (5, 5)); subprocess.run([sys.executable, "-I", sys.argv[1]], stdin=sys.stdin, stdout=subprocess.DEVNULL, check=True); u = resource.getrusage(resource.RUSAGE_CHILDREN); print(u.ru_utime + u.ru_stime)';
+  for (const command of lines) {
+    const r = spawnSync('python3', ['-c', timer, HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: CWD }), encoding: 'utf8', env: { ...process.env, HOME } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(Number(r.stdout) < 2.5, `${r.stdout.trim()} s of processor time for: ${command.slice(0, 60)}`);
+  }
 });

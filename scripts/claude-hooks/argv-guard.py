@@ -341,7 +341,7 @@ def parse(text: str, out: list, depth: int = 0) -> None:
     """Append the words of every simple command in `text` to `out`.
 
     Words have their quoting removed. Commands inside `$(...)` and backticks are
-    appended too. Redirections and heredoc bodies are dropped;
+    appended too. Redirection targets go to `stdin` and `writes`, not the words; heredoc bodies are dropped;
     a heredoc fed to a shell is parsed as code.
     """
     if depth > MAX_DEPTH:
@@ -1053,7 +1053,7 @@ _NAME = re.compile(r"[A-Za-z_]\w*")
 
 
 def _variables_used(text: str) -> tuple[set[str], set[str]] | None:
-    """The variables a line uses, and the names that follow a `$` in single quotes, where it is text. None when it holds syntax that makes Claude Code skip the Read rules for the whole line.
+    r"""The variables a line uses, and the names after a `$` that is text (`'$x'`, `\\$x`). None when it holds syntax that makes Claude Code skip the Read rules for the whole line.
 
     Read only to stay silent there: `echo $?; tail x.log` runs, `echo "$?"; tail x.log` is refused.
     """
@@ -1103,6 +1103,7 @@ def _variables_used(text: str) -> tuple[set[str], set[str]] | None:
         if c in "()" or text.startswith("\\\n", i):
             return None
         if c == "\\":
+            literal.update(_VARIABLE.findall(text[i + 1 : i + 80])[:1] if text[i + 1 : i + 2] == "$" else ())
             i += 2
         elif c == "'":
             end = text.find("'", i + 1)
@@ -1119,6 +1120,8 @@ def _variables_used(text: str) -> tuple[set[str], set[str]] | None:
                     names.add(name.group())
                 elif text[i] == "`" or (text[i] == "$" and text[i + 1] in "({0123456789@*#!$-"):
                     return None
+                if text[i] == "\\" and text[i + 1] == "$":
+                    literal.update(_VARIABLE.findall(text[i + 1 : i + 80])[:1])
                 i += 2 if text[i] == "\\" else 1
             i = end + 1
         elif c == "`":
@@ -1206,7 +1209,7 @@ def _reads(words: list[str]) -> tuple[list[str], str | None]:
 
 
 def _rule_regex(pattern: str, home: str) -> re.Pattern | None:
-    """A `//absolute` or `~/home` rule as a regex for a path or any folder above it; None for a form this hook doesn't read."""
+    """A `//absolute` or `~/home` rule as a regex for a path it names or anything under one; None for a form this hook doesn't read."""
     if pattern.startswith("//"):
         pattern = pattern[1:]
     elif pattern.startswith("~/"):
@@ -1235,11 +1238,13 @@ def _read_denies(home: str) -> list[tuple[str, re.Pattern]]:
 
 def _expand(word: str, variables: dict) -> str | None:
     """The word with the variables this line set put in; None when some of it is only known to the shell."""
+    if word.count("$") > 32:
+        return None
     try:
         word = _VARIABLE.sub(lambda m: variables[m.group(1)], word)
     except KeyError:
         return None
-    return None if DYN in word or "$" in word or len(word) > 4096 else word
+    return None if DYN in word or "$" in word or len(word) > 1024 else word  # longer than any path
 
 
 def _resolve(word: str, cwd: str, home: str) -> str | None:
@@ -1254,7 +1259,9 @@ def _resolve(word: str, cwd: str, home: str) -> str | None:
     return os.path.normpath(os.path.join(cwd, word)) if word else None
 
 
-_RESETS = {"for", "read", "unset", "local", "declare", "typeset", "readonly"}  # give a variable a value this hook doesn't follow
+# give a variable a value this hook doesn't follow
+_RESETS = {"for", "read", "unset", "local", "declare", "typeset", "readonly", "printf", "getopts", "mapfile", "readarray", "let"}
+_RUNS_TEXT = {"eval", "source", "."}  # can set any variable
 
 
 def denied_read(command: str, cwd: str, home: str) -> tuple[str, str, bool] | None:
@@ -1267,7 +1274,7 @@ def denied_read(command: str, cwd: str, home: str) -> tuple[str, str, bool] | No
     used, literal = scanned
     rules = _read_denies(home)
     variables, written, found, moved = {"PWD": cwd, "HOME": home}, set(), None, False
-    known, changed = {"PWD", "HOME"}, set()  # Claude Code fills in a variable set to one plain text, before any `cd`
+    known, changed, clear = {"PWD", "HOME"}, set(), set()  # Claude Code fills in a variable set to one plain text, before any `cd`
     for words in commands:
         if not words.top:
             continue
@@ -1277,6 +1284,8 @@ def denied_read(command: str, cwd: str, home: str) -> tuple[str, str, bool] | No
         typed = words[lead:]
         if typed[0] in _RESETS:
             changed |= {w.partition("=")[0].rstrip("+") for w in typed[1:]}
+        if typed[0] in _RUNS_TEXT:
+            changed |= set(variables) - {"PWD", "HOME"}
         settings = typed[1:] if typed[0] == "export" else typed
         if all(_ASSIGN.match(w) for w in settings):
             for w in settings:
@@ -1293,7 +1302,7 @@ def denied_read(command: str, cwd: str, home: str) -> tuple[str, str, bool] | No
             target = _expand(typed[1], variables) if len(typed) == 2 else None
             target = target and _resolve(target, cwd, home)
             if not target or typed[1] == "-":
-                return None  # the rest of the line runs in a folder this hook can't name
+                break  # the rest of the line runs in a folder this hook can't name
             cwd = variables["PWD"] = target
             continue
         files, folder = _reads(words)
@@ -1302,8 +1311,9 @@ def denied_read(command: str, cwd: str, home: str) -> tuple[str, str, bool] | No
             value = _expand(word, variables)
             path = value and where and _resolve(value, where, home)
             for rule, regex in rules if path else ():
-                if not found and regex.match(path):
+                if not found and path not in clear and regex.match(path):
                     found = rule, word if word == value else f"{word} ({value})", path in written
+            clear.add(path)
         outputs = list(words.writes) + ([a for a in words[1:] if a[:1] != "-"] if words[0] == "tee" else [])
         written |= {_resolve(v, cwd, home) for v in (_expand(w, variables) for w in outputs) if v}
     return found if used <= known - changed and not literal & known else None
@@ -1335,14 +1345,15 @@ UNREAD_MESSAGE = (
 
 
 READ_NOTE = (
-    "argv-guard (plan row 1.768): if Claude Code refused this command, the reason is the settings rule {rule}, which fits "
-    "the word `{word}`. A Read deny covers files a shell command reads, and one such word refuses the whole line, so "
-    "nothing on it ran. {fix} Leave that file unread, and don't stop to ask the owner about it."
+    "argv-guard (plan row 1.768): if Claude Code refused this command and named no rule, the likely reason is the settings rule "
+    "{rule}, which fits the word `{word}`. A Read deny covers files a shell command reads, and one such word refuses the "
+    "whole line, so nothing on it ran. {fix} Leave that file unread, and don't stop to ask the owner about it. "
+    "If the word is a pattern or a branch, not a file, respell the line without it."
 )
 READ_FIX_OUTPUT = "Send that output to a `.txt` file instead, or run the other steps on their own."
 READ_FIX = "Run the other steps on their own, without that word."
 READ_FIX_LATER = " When a command of yours makes output to read later, send it to a `.txt` file."
-_BY_EXTENSION = re.compile(r"/\*(?:\.\w+)+\)\Z")  # `Read(//**/*.log)`: a kind of output, not `.env` or a named file
+_OUTPUT_RULE = re.compile(r"/\*\.log\)\Z")  # the one denied kind that is a command's own output; never `*.env` or `*.pem`
 
 
 def read_note(command: str, cwd: str) -> str | None:
@@ -1352,7 +1363,7 @@ def read_note(command: str, cwd: str) -> str | None:
         return None
     rule, word, own = found
     fix = READ_FIX
-    if _BY_EXTENSION.search(rule):  # never for `.env`, a named file or a folder: that would be another way to read it
+    if _OUTPUT_RULE.search(rule):  # for any other rule that would be another way to read the file
         fix = READ_FIX_OUTPUT if own else READ_FIX + READ_FIX_LATER
     return READ_NOTE.format(rule=rule, word=word, fix=fix)
 
@@ -1382,6 +1393,8 @@ def main() -> int:
             )
         )
         return 0
+    if payload.get("tool_name", "Bash") != "Bash":
+        return 0  # Monitor wasn't measured
     try:
         note = read_note(command, payload.get("cwd"))
         if note:  # no permissionDecision: Claude Code's own rules decide, as they would without this hook
