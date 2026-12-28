@@ -628,7 +628,7 @@ jobs:
           if [[ "$state" == unread ]]; then
             echo "::error::Could not read the comments of pull request ${NUMBER}, so whether ${HEAD} has a verdict is unknown."
           else
-            echo "::error::The review of ${HEAD} ended without a verdict comment. Nothing was reviewed: ask again with a claude review comment."
+            echo "::error::The review of ${HEAD} ended without a verdict comment, so nothing vouches for it. Ask again: claude review, or claude review force if this run was forced."
           fi
           node --input-type=module - <<'JS' || echo "refused tools: unread"
           import { readFileSync } from 'node:fs'
