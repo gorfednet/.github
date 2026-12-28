@@ -200,7 +200,7 @@ jobs:
       # a running review (it never cancels one, so a head's review is never lost). The head is
       # resolved here, when the job starts, so a queued run always reviews the newest head. If
       # the bot has already posted a verdict for exactly that head, this run is a duplicate and
-      # every later step skips. A different head has a different sha and is never skipped; a
+      # every later step but the last skips. A different head has a different sha and is never skipped; a
       # review that failed before its verdict comment leaves none, so a retry still runs (ops 188
       # took 11 reviewer runs for 3 lines). Two ways to review the same head again: a comment
       # line `claude review force` (a retarget, or a verdict that says it could not read everything),
@@ -596,12 +596,17 @@ jobs:
           HEAD: ${{ steps.pr.outputs.head }}
           SKIP: ${{ steps.dup.outputs.skip }}
           SEEN: ${{ steps.dup.outputs.seen }}
+          REVIEW: ${{ steps.review.outcome }}
           EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
           RETRY_SECONDS: 5
         run: |
           set -euo pipefail
           if [[ ! "$HEAD" =~ ^[0-9a-f]{40}$ || ! "$NUMBER" =~ ^[0-9]+$ || ! "$SEEN" =~ ^[0-9]+$ ]]; then
             echo "::error::No review ran: an earlier step failed before the head and its verdicts were known."
+            exit 1
+          fi
+          if [[ "$SKIP" != true && "$REVIEW" != success && "$REVIEW" != failure ]]; then
+            echo "::error::No review of ${HEAD} ran: an earlier step failed."
             exit 1
           fi
           want=$((SEEN + 1))
@@ -628,8 +633,14 @@ jobs:
           if [[ "$state" == unread ]]; then
             echo "::error::Could not read the comments of pull request ${NUMBER}, so whether ${HEAD} has a verdict is unknown."
           else
-            echo "::error::The review of ${HEAD} ended without a verdict comment, so nothing vouches for it. Ask again: claude review, or claude review force if this run was forced."
+            earlier=""
+            if [[ "$SKIP" != true ]] && (( SEEN > 0 )); then earlier=" The verdict this head had before still counts."; fi
+            echo "::error::The review of ${HEAD} ended without a new verdict comment.${earlier}"
           fi
+          # A re-run, not a new comment: a comment's run reports on the default branch, so its verdict
+          # would leave this check red on the pull request, and ship-bot holds a head with a red check.
+          # A re-run keeps a force, and passes as a duplicate once the head has its verdict.
+          echo "To clear this check: gh run rerun ${GITHUB_RUN_ID} --failed --repo ${GITHUB_REPOSITORY}"
           node --input-type=module - <<'JS' || echo "refused tools: unread"
           import { readFileSync } from 'node:fs'
           let names

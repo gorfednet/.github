@@ -730,7 +730,7 @@ describe('one finished review per head', () => {
     }
   })
 
-  it('skips every step after it, so a duplicate runs no checkout, no credential read and no review', () => {
+  it('skips every step after it but the verdict check, so a duplicate runs no checkout, no credential read and no review', () => {
     const after = workflow.slice(workflow.indexOf('- name: Skip a head that already has a verdict'))
     const steps = after.split('\n      - ').slice(1)
     assert.ok(steps.length >= 5, `found ${steps.length} later steps`)
@@ -1425,7 +1425,7 @@ describe('a review that leaves no verdict on the head is red', () => {
       const child = spawnSync('bash', ['-e', '-c', script], {
         encoding: 'utf8',
         timeout: 20_000,
-        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r', NUMBER: '7', HEAD, SKIP: 'false', SEEN: '0', EXECUTION_FILE: file, RETRY_SECONDS: '0', ...env },
+        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '99', NUMBER: '7', HEAD, SKIP: 'false', SEEN: '0', REVIEW: 'success', EXECUTION_FILE: file, RETRY_SECONDS: '0', ...env },
       })
       const out = child.stdout + child.stderr
       assert.doesNotMatch(out, new RegExp(SECRET), 'only tool names may leave the execution file')
@@ -1448,6 +1448,11 @@ describe('a review that leaves no verdict on the head is red', () => {
     assert.doesNotMatch(text, /continue-on-error/)
   })
 
+  it('a review step that failed after its verdict passes here: the run is red on that step', () => {
+    assert.equal(run([[verdict(HEAD)]], { env: { REVIEW: 'failure' } }).status, 0)
+    red(run([[]], { env: { REVIEW: 'failure' } }), /without a new verdict/)
+  })
+
   it('passes on a verdict for this head', () => {
     const got = run([[bot('Intro.'), verdict(HEAD)]])
     assert.equal(got.status, 0, got.out)
@@ -1456,30 +1461,33 @@ describe('a review that leaves no verdict on the head is red', () => {
 
   it('no verdict is red and names the refused tools with their counts, never an argument', () => {
     const got = run([[bot('Reviewed, nothing found.')]])
-    red(got, /::error::The review of a{40} ended without a verdict comment/)
+    red(got, /::error::The review of a{40} ended without a new verdict comment\.$/m)
+    assert.match(got.out, /^To clear this check: gh run rerun 99 --failed --repo o\/r$/m)
     assert.match(got.out, /^refused tools: Bash x2, Workflow x1$/m)
   })
 
-  it('near miss: a verdict for another head does not count', () => red(run([[verdict(OTHER)]]), /without a verdict/))
-  it('near miss: a marker a person pasted does not count', () => red(run([[{ user: { login: 'someone' }, body: verdict(HEAD).body }]]), /without a verdict/))
-  it('near miss: a malformed marker does not count', () => red(run([[verdict(HEAD, 'findings=N blocking=M -->')]]), /without a verdict/))
+  it('near miss: a verdict for another head does not count', () => red(run([[verdict(OTHER)]]), /without a new verdict/))
+  it('near miss: a marker a person pasted does not count', () => red(run([[{ user: { login: 'someone' }, body: verdict(HEAD).body }]]), /without a new verdict/))
+  it('near miss: a malformed marker does not count', () => red(run([[verdict(HEAD, 'findings=N blocking=M -->')]]), /without a new verdict/))
   it('near miss: a comment whose first marker is another head does not count', () => {
-    red(run([[bot(`${verdict(OTHER).body}\nEarlier:\n${verdict(HEAD).body}`)]]), /without a verdict/)
+    red(run([[bot(`${verdict(OTHER).body}\nEarlier:\n${verdict(HEAD).body}`)]]), /without a new verdict/)
   })
 
   it('a duplicate request passes on the verdict that is there', () => {
-    assert.equal(run([[verdict(HEAD)]], { env: { SKIP: 'true', SEEN: '1', EXECUTION_FILE: '' } }).status, 0)
+    assert.equal(run([[verdict(HEAD)]], { env: { SKIP: 'true', SEEN: '1', REVIEW: 'skipped', EXECUTION_FILE: '' } }).status, 0)
   })
 
   it('a forced review needs a new verdict: the old one alone is red', () => {
-    red(run([[verdict(HEAD)]], { env: { SEEN: '1' } }), /without a verdict/)
+    red(run([[verdict(HEAD)]], { env: { SEEN: '1' } }), /without a new verdict comment\. The verdict this head had before still counts\./)
     assert.equal(run([[verdict(HEAD), verdict(HEAD)]], { env: { SEEN: '1' } }).status, 0)
   })
 
   it('comments that cannot be read are red, after three tries', () => {
-    const got = run([null])
-    red(got, /::error::Could not read the comments/)
-    assert.equal(got.reads, 3)
+    for (const lists of [[null], [[], null]]) {
+      const got = run(lists)
+      red(got, /::error::Could not read the comments/)
+      assert.equal(got.reads, 3)
+    }
   })
 
   it('a verdict that shows late, or a read that fails once, still passes', () => {
@@ -1487,10 +1495,10 @@ describe('a review that leaves no verdict on the head is red', () => {
     assert.equal(run([null, [verdict(HEAD)]]).status, 0)
   })
 
-  it('an earlier step that failed leaves no head or count: red, with no read', () => {
-    for (const env of [{ HEAD: '' }, { NUMBER: '' }, { SEEN: '' }]) {
+  it('an earlier step that failed, so no review started: red, with no read', () => {
+    for (const env of [{ HEAD: '' }, { NUMBER: '' }, { SEEN: '' }, { REVIEW: 'skipped' }, { REVIEW: '' }]) {
       const got = run([[verdict(HEAD)]], { env })
-      red(got, /::error::No review ran/)
+      red(got, /::error::No review (of a{40} )?ran: an earlier step failed/)
       assert.equal(got.reads, 0)
     }
   })
@@ -1498,7 +1506,7 @@ describe('a review that leaves no verdict on the head is red', () => {
   it('a missing or odd execution file is still red and says unread; a strange tool name is not printed', () => {
     for (const execution of [null, 'not json', '[]', '{}']) {
       const got = run([[]], { execution })
-      red(got, /without a verdict/)
+      red(got, /without a new verdict/)
       assert.match(got.out, /^refused tools: unread/m)
     }
     assert.match(run([[]], { execution: denied() }).out, /^refused tools: none$/m)
