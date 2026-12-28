@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-27T22:31:55.106Z",
-  "renderedAt": "2026-12-27T22:31:55.106Z",
+  "generatedAt": "2026-12-28T00:46:47.456Z",
+  "renderedAt": "2026-12-28T00:46:47.456Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 5,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -25,7 +25,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 7,
-      "lapsedBacklogCount": 3,
+      "lapsedBacklogCount": 4,
       "noPrCount": 48,
       "idlePrCount": 3,
       "duplicatePrCount": 0,
@@ -76,7 +76,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 0,
-      "lapsedBacklogCount": 0,
+      "lapsedBacklogCount": 1,
       "noPrCount": 5,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
@@ -628,7 +628,7 @@
       "duplicatePrs": [],
       "lastDeploy": null,
       "mainSha": "7c4553909c1d6fa5928c652b1fbd315fd6f1e39c",
-      "incidents7d": 13,
+      "incidents7d": 10,
       "dependabotRed": 0,
       "updaterFailed": 1,
       "kitVersion": "0.107.0",
@@ -648,7 +648,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 22,
+      "openPrCount": 26,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 17,
@@ -1105,11 +1105,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-27T22:31:55.106Z",
+    "measuredAt": "2026-12-28T00:46:47.456Z",
     "counts": {
       "pr": {
-        "total": 47,
-        "orphans": 15
+        "total": 53,
+        "orphans": 18
       },
       "session": null,
       "worktree": null,
@@ -1145,7 +1145,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 12,
+    "hiddenPrivate": 15,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1169,7 +1169,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-27T22:32:35.956Z",
+    "measuredAt": "2026-12-28T00:47:52.765Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
