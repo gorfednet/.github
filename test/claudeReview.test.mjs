@@ -657,7 +657,8 @@ describe('one finished review per head', () => {
         writeFileSync(out, '')
         execFileSync('bash', [join(dir, 'step.sh')], { env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: out, NUMBER: '1', HEAD: head, FORCE: force, EVENT: event } })
         const posted = existsSync(join(dir, 'posted')) ? readFileSync(join(dir, 'posted'), 'utf8') : ''
-        return { skip: /skip=(\w+)/.exec(readFileSync(out, 'utf8'))[1], posted }
+        const written = readFileSync(out, 'utf8')
+        return { skip: /skip=(\w+)/.exec(written)[1], seen: /seen=(\d+)/.exec(written)[1], posted }
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }
@@ -683,6 +684,12 @@ describe('one finished review per head', () => {
       assert.equal(skip([[bot(line(HEAD))]], HEAD, 'true'), 'false')
       assert.equal(skip([[bot(line(HEAD))]], HEAD, 'false'), 'true')
       assert.equal(skip([[bot(line(HEAD))]], HEAD, ''), 'true')
+    })
+    it('counts the verdicts this head already had, forced or not, for the verdict step (plan row 1.789)', () => {
+      const before = [[bot(line(HEAD)), bot(line(OTHER)), bot('Intro.'), bot(line(HEAD))]]
+      assert.equal(run(before, HEAD, 'true').seen, '2')
+      assert.equal(run(before).seen, '2')
+      assert.equal(run([[bot(line(OTHER))]]).seen, '0')
     })
     it('says why on a skipped comment request: names the verdict and force, carries no marker and no bare trigger line', () => {
       const { skip: result, posted } = run([[bot('Intro.'), bot(line(HEAD))]])
@@ -727,11 +734,14 @@ describe('one finished review per head', () => {
     const after = workflow.slice(workflow.indexOf('- name: Skip a head that already has a verdict'))
     const steps = after.split('\n      - ').slice(1)
     assert.ok(steps.length >= 5, `found ${steps.length} later steps`)
-    // Only the token-count step also carries !cancelled(), so a failed review is still counted (row 1.674).
+    // The token-count step also carries !cancelled(), so a failed review is still counted (row 1.674).
+    // The verdict step runs on a duplicate too: it reads comments only, and passes on the one there (row 1.789).
     for (const text of steps) {
       const wanted = text.startsWith("name: Record the review's token counts\n")
         ? /\n\s+if: \$\{\{ !cancelled\(\) && steps\.dup\.outputs\.skip != 'true' \}\}\n/
-        : /\n\s+if: steps\.dup\.outputs\.skip != 'true'\n/
+        : text.startsWith('name: Require a verdict on this head\n')
+          ? /\n\s+if: \$\{\{ !cancelled\(\) \}\}\n/
+          : /\n\s+if: steps\.dup\.outputs\.skip != 'true'\n/
       assert.match(text, wanted, text.split('\n')[0])
     }
   })
@@ -1381,5 +1391,121 @@ describe('claude-review model choice', () => {
     it('never overrides an explicit model', () => {
       assert.equal(choose('gorfednet/ops', 'claude-opus-5-5', { files: ['package-lock.json'] }), opus)
     })
+  })
+})
+
+// Plan row 1.789: on 28 December 2026 three reviews of one release train ended green with no verdict.
+describe('a review that leaves no verdict on the head is red', () => {
+  const text = step(workflow, 'Require a verdict on this head')
+  const script = (text.split('run: |\n')[1] ?? '').split('\n').map((l) => l.slice(10)).join('\n')
+  const HEAD = 'a'.repeat(40)
+  const OTHER = 'b'.repeat(40)
+  const SECRET = 'PLANTED-ARGUMENT'
+  const bot = (body) => ({ user: { login: 'github-actions[bot]' }, body })
+  const verdict = (head, tail = 'findings=0 blocking=0 -->') => bot(`Reviewed.\n<!-- claude-review head=${head} ${tail}`)
+  const denied = (...names) => JSON.stringify([
+    { type: 'assistant', message: { content: [{ type: 'text', text: SECRET }] } },
+    { type: 'result', subtype: 'success', result: SECRET, permission_denials: names.map((tool_name) => ({ tool_name, tool_input: { command: SECRET } })) },
+  ])
+
+  /** Runs the step's own script. `lists` is the comment list each read returns, the last one repeating; null is a failed read. */
+  function run(lists, { env = {}, execution = denied('Bash', 'Workflow', 'Bash') } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), 'verdict-'))
+    try {
+      lists.forEach((list, i) => list && writeFileSync(join(dir, `list${i + 1}`), JSON.stringify(list)))
+      writeFileSync(join(dir, 'reads'), '')
+      // The step's own --jq filter runs through real jq, so the bot filter that ships is the one tested.
+      writeFileSync(
+        join(dir, 'gh'),
+        `#!/bin/sh\nd="$(dirname "$0")"\ncase "$*" in "api --paginate repos/o/r/issues/7/comments "*) ;; *) echo "unexpected gh $*" >&2; exit 9 ;; esac\necho x >> "$d/reads"\nn=$(($(wc -l < "$d/reads")))\n[ "$n" -gt ${lists.length} ] && n=${lists.length}\n[ -f "$d/list$n" ] || { echo "HTTP 502" >&2; exit 1; }\nwhile [ $# -gt 0 ]; do [ "$1" = --jq ] && filter="$2"; shift; done\n[ -n "$filter" ] || exit 8\njq -r "$filter" "$d/list$n"\n`,
+        { mode: 0o755 },
+      )
+      const file = join(dir, 'execution.json')
+      if (execution !== null) writeFileSync(file, execution)
+      const child = spawnSync('bash', ['-e', '-c', script], {
+        encoding: 'utf8',
+        timeout: 20_000,
+        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r', NUMBER: '7', HEAD, SKIP: 'false', SEEN: '0', EXECUTION_FILE: file, RETRY_SECONDS: '0', ...env },
+      })
+      const out = child.stdout + child.stderr
+      assert.doesNotMatch(out, new RegExp(SECRET), 'only tool names may leave the execution file')
+      return { status: child.status, out, reads: readFileSync(join(dir, 'reads'), 'utf8').length / 2 }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const red = (got, reason) => {
+    assert.equal(got.status, 1, got.out)
+    assert.match(got.out, reason)
+  }
+
+  it('is the last step, runs after any failure but not a cancel, and takes its values by env', () => {
+    assert.ok(workflow.trimEnd().endsWith(text.trimEnd()), 'a step after it could hide its result')
+    assert.match(text, /\n\s+if: \$\{\{ !cancelled\(\) \}\}\n/)
+    assert.match(text, /SEEN: \$\{\{ steps\.dup\.outputs\.seen \}\}/)
+    assert.match(text, /SKIP: \$\{\{ steps\.dup\.outputs\.skip \}\}/)
+    assert.doesNotMatch(script, /\$\{\{/)
+    assert.doesNotMatch(text, /continue-on-error/)
+  })
+
+  it('passes on a verdict for this head', () => {
+    const got = run([[bot('Intro.'), verdict(HEAD)]])
+    assert.equal(got.status, 0, got.out)
+    assert.equal(got.reads, 1)
+  })
+
+  it('no verdict is red and names the refused tools with their counts, never an argument', () => {
+    const got = run([[bot('Reviewed, nothing found.')]])
+    red(got, /::error::The review of a{40} ended without a verdict comment/)
+    assert.match(got.out, /^refused tools: Bash x2, Workflow x1$/m)
+  })
+
+  it('near miss: a verdict for another head does not count', () => red(run([[verdict(OTHER)]]), /without a verdict/))
+  it('near miss: a marker a person pasted does not count', () => red(run([[{ user: { login: 'someone' }, body: verdict(HEAD).body }]]), /without a verdict/))
+  it('near miss: a malformed marker does not count', () => red(run([[verdict(HEAD, 'findings=N blocking=M -->')]]), /without a verdict/))
+  it('near miss: a comment whose first marker is another head does not count', () => {
+    red(run([[bot(`${verdict(OTHER).body}\nEarlier:\n${verdict(HEAD).body}`)]]), /without a verdict/)
+  })
+
+  it('a duplicate request passes on the verdict that is there', () => {
+    assert.equal(run([[verdict(HEAD)]], { env: { SKIP: 'true', SEEN: '1', EXECUTION_FILE: '' } }).status, 0)
+  })
+
+  it('a forced review needs a new verdict: the old one alone is red', () => {
+    red(run([[verdict(HEAD)]], { env: { SEEN: '1' } }), /without a verdict/)
+    assert.equal(run([[verdict(HEAD), verdict(HEAD)]], { env: { SEEN: '1' } }).status, 0)
+  })
+
+  it('comments that cannot be read are red, after three tries', () => {
+    const got = run([null])
+    red(got, /::error::Could not read the comments/)
+    assert.equal(got.reads, 3)
+  })
+
+  it('a verdict that shows late, or a read that fails once, still passes', () => {
+    assert.equal(run([[], [verdict(HEAD)]]).status, 0)
+    assert.equal(run([null, [verdict(HEAD)]]).status, 0)
+  })
+
+  it('an earlier step that failed leaves no head or count: red, with no read', () => {
+    for (const env of [{ HEAD: '' }, { NUMBER: '' }, { SEEN: '' }]) {
+      const got = run([[verdict(HEAD)]], { env })
+      red(got, /::error::No review ran/)
+      assert.equal(got.reads, 0)
+    }
+  })
+
+  it('a missing or odd execution file is still red and says unread; a strange tool name is not printed', () => {
+    for (const execution of [null, 'not json', '[]', '{}']) {
+      const got = run([[]], { execution })
+      red(got, /without a verdict/)
+      assert.match(got.out, /^refused tools: unread/m)
+    }
+    assert.match(run([[]], { execution: denied() }).out, /^refused tools: none$/m)
+    assert.match(run([[]], { execution: denied('Bash', `x\n::add-mask::${'y'.repeat(9)}`) }).out, /^refused tools: Bash x1, unnamed x1$/m)
+  })
+
+  it('the review runs its subagents in the foreground, so its turn cannot end before they do', () => {
+    assert.match(step(workflow, 'Review'), /\n {8}env:\n(?: {10}#.*\n)* {10}CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"\n {8}with:\n/)
   })
 })
