@@ -95,6 +95,9 @@ export function updaterFailures(runs) {
   return [...latest.values()].filter((r) => FAILED.has(String(r.conclusion).toUpperCase())).length
 }
 
+/** A finished run whose every job was skipped: it says nothing about the commit. */
+const ranNothing = (run) => run.status === 'completed' && String(run.conclusion).toUpperCase() === 'SKIPPED'
+
 /**
  * green, red, pending or none for one commit, from the REST results a fine-grained token can read:
  * `runs` is the `workflow_runs` array of `actions/runs?head_sha=` and `status` the combined commit status.
@@ -105,6 +108,8 @@ export function updaterFailures(runs) {
  * not-run. Cost: a gate chained by `workflow_run` on main would be ignored here too (none in the fleet, 6 Dec 2026),
  * and fleet-report.mjs still reads such runs on main (row 1.266, .github 381).
  * Dependabot updater runs (`isUpdaterRun`) are dropped too, and counted by `updaterFailures` instead.
+ * A run whose every job was skipped replaces no other run of its workflow (plan row 1.785): a workflow that a label starts
+ * gets such a run from each other label, and it would hide the red, cancelled or running one before it.
  */
 export function ciState(runs, status = null) {
   const latest = new Map()
@@ -112,6 +117,10 @@ export function ciState(runs, status = null) {
     if (FOREIGN_HEAD_EVENTS.has(run.event) || isUpdaterRun(run)) continue
     const key = run.workflow_id ?? run.name ?? run.id
     const seen = latest.get(key)
+    if (seen && ranNothing(run) !== ranNothing(seen)) {
+      if (ranNothing(seen)) latest.set(key, run)
+      continue
+    }
     if (!seen || (run.run_number ?? 0) > (seen.run_number ?? 0) || ((run.run_number ?? 0) === (seen.run_number ?? 0) && (run.run_attempt ?? 1) > (seen.run_attempt ?? 1))) latest.set(key, run)
   }
   const statuses = Array.isArray(status?.statuses) ? status.statuses : []

@@ -513,6 +513,12 @@
       "claudeReview": true,
       "live": false,
       "requireChecksAfterLabel": true,
+      "labelStartedChecks": {
+        "workflow": "e2e.yml",
+        "checks": [
+          "e2e-success"
+        ]
+      },
       "expectedChecks": [
         "changes",
         "check",
@@ -524,7 +530,7 @@
         "api-postgres",
         "bundle-budget"
       ],
-      "note": "Check names confirmed against #396. heavy-runner-preflight is left out: a pool preflight that label re-runs duplicate; e2e-success proves the full tier ran, after the label (requireChecksAfterLabel). coveredChecks: e2e matrix, e2e-extra and e2e-visual sit behind e2e-success; mutation-canary shards behind mutation-canary-success; e2e-${{ is the e2e matrix cancelled or skipped before it expanded, which GitHub posts under the template name; prune-dist and deploy-check-alert are cleanup and alert jobs; rerun-full-browser-gates is the label re-run helper; review is the Claude reviewer (gate d reads its verdict); smoke is the dispatch-only runner-smoke.",
+      "note": "Check names confirmed against #396. heavy-runner-preflight is left out: a pool preflight that label re-runs duplicate; e2e-success proves the full tier ran, after the label (requireChecksAfterLabel). coveredChecks: e2e matrix, e2e-extra and e2e-visual sit behind e2e-success; mutation-canary shards behind mutation-canary-success; e2e-${{ is the e2e matrix cancelled or skipped before it expanded, which GitHub posts under the template name; prune-dist and deploy-check-alert are cleanup and alert jobs; rerun-full-browser-gates is the label re-run helper; review is the Claude reviewer (gate d reads its verdict); smoke is the dispatch-only runner-smoke. labelStartedChecks (plan row 1.785): once the browser tests move to e2e.yml, only the label starts e2e-success, and the other checks count from before it; until then every check must come after the label, as before. browser-, e2e-changed, e2e-dispatch and e2e-not-requested are that workflow's helper jobs.",
       "coveredChecks": [
         "e2e-chromium-",
         "e2e-firefox-",
@@ -533,6 +539,12 @@
         "e2e-visual",
         "mutation-canary",
         "e2e-${{",
+        "e2e-changed",
+        "e2e-dispatch",
+        "e2e-not-requested",
+        "browser-alert",
+        "browser-build",
+        "browser-scope",
         "prune-dist",
         "deploy-check-alert",
         "rerun-full-browser-gates",
