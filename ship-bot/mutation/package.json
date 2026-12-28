@@ -4,5 +4,9 @@
   "description": "Nightly mutation run on ship-bot (plan row 1.35). A report, never a gate.",
   "devDependencies": {
     "@stryker-mutator/core": "10.1.1"
+  },
+  "overrides": {
+    "minimatch": "11.0.10",
+    "qs": "6.16.1"
   }
 }

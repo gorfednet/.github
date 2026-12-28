@@ -20,3 +20,6 @@ or can't fail.
   every night. If its `>=` mutant isn't listed as surviving, the digest says the
   run itself is broken.
 - Stryker is pinned exactly in `package.json` and `package-lock.json`.
+- `overrides` in `package.json` hold minimatch and qs at patched versions, because Stryker's
+  own ranges refuse them and Dependabot can't move past those. Drop each one once Stryker
+  asks for a patched version itself.
