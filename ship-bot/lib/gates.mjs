@@ -305,6 +305,7 @@ export function awaitRerunSummaries(runs, reruns, now) {
  *   it, and those would pass for the labelled run the repository asks for;
  *   and every green expected check or status started at or after `labeledAt` too (one from before the label
  *   still blocks the head, so the rerun would be spent for nothing);
+ *   Where a label starts some checks (`labelStarted`, labelLayout) only those must have started after it;
  * - that run has at least 1 cancelled check run with an id, and the plan needs at most MAX_ANNOTATION_READS reads;
  * - the bot has asked for none of those runs before on this head (`asked`), and they and the earlier asks
  *   together stay within MAX_RERUNS_PER_HEAD.
@@ -312,7 +313,7 @@ export function awaitRerunSummaries(runs, reruns, now) {
  * moments later, a rerun in that gap would race the replacement, and a concurrency group could cancel it.
  * Only the newest run of a workflow is offered: once it is green, the older cancelled ones are superseded.
  */
-export function cancelledRunsToRerun({ runs, statuses, workflowRuns, sha, now, asked = [], expectedChecks = [], requireAfterLabel = false, labeledAt = undefined }) {
+export function cancelledRunsToRerun({ runs, statuses, workflowRuns, sha, now, asked = [], expectedChecks = [], requireAfterLabel = false, labeledAt = undefined, labelStarted = null }) {
   const none = { ids: [], settling: false, checks: {} }
   if (!Array.isArray(runs) || !Array.isArray(statuses) || !Array.isArray(workflowRuns) || !Array.isArray(asked) || !Array.isArray(expectedChecks) || !sha || !(now instanceof Date)) return none
   const dropped = dropSupersededCancels(runs, workflowRuns, sha)
@@ -323,12 +324,13 @@ export function cancelledRunsToRerun({ runs, statuses, workflowRuns, sha, now, a
   if (latestPerContext(statuses).some((s) => s.state !== 'success')) return none
   // A required check that is absent, or present and neither success nor cancelled (skipped, neutral), is a refusal a rerun of something else cannot lift.
   const contexts = new Set(latestPerContext(statuses).map((x) => x.context))
+  const layout = labelLayout({ runs, workflowRuns, sha, labelStarted: requireAfterLabel ? labelStarted : null })
   for (const name of expectedChecks) {
-    const named = latest.filter((r) => r.name === name)
-    if (named.length === 0 && !contexts.has(name)) return none
+    const named = (layout ? latestPerName(dropped.runs.filter(layout.pullRun)) : latest).filter((r) => r.name === name)
+    if (named.length === 0 && (layout || !contexts.has(name))) return none
     if (named.some((r) => r.conclusion !== 'success' && r.conclusion !== 'cancelled' && !summaries.includes(r))) return none
     // The same after-label test evaluateChecks applies: a green required check from before the label still blocks, and no rerun of another run lifts that.
-    if (requireAfterLabel && !NO_LABEL_RERUN_CHECKS.has(name)) {
+    if (requireAfterLabel && !NO_LABEL_RERUN_CHECKS.has(name) && !layout?.countsBeforeLabel(name)) {
       if (named.some((r) => r.conclusion === 'success' && !(labeledAt && r.started_at && r.started_at >= labeledAt))) return none
       if (latestPerContext(statuses).some((x) => x.context === name && !(labeledAt && x.created_at && x.created_at >= labeledAt))) return none
     }
@@ -342,8 +344,10 @@ export function cancelledRunsToRerun({ runs, statuses, workflowRuns, sha, now, a
     if (!own || own.head_sha !== sha || own.workflow_id === undefined || own.workflow_id === null || !own.event) return none
     const newest = workflowRuns
       .filter((w) => w.workflow_id === own.workflow_id && w.event === own.event && w.head_sha === sha && Number(w.id) >= Number(own.id))
+      // Another label starts a run of the label's workflow that only skips: it replaced nothing.
+      .filter((w) => !(layout?.isNew && layout.isLabelRun(w) && w.status === 'completed' && w.conclusion === 'skipped'))
       .sort((a, b) => Number(b.id) - Number(a.id))[0]
-    if (newest.status !== 'completed' || newest.conclusion !== 'cancelled') return none
+    if (!newest || newest.status !== 'completed' || newest.conclusion !== 'cancelled') return none
     if (!Number.isInteger(newest.run_attempt) || newest.run_attempt < 1 || newest.run_attempt >= MAX_RERUN_ATTEMPT) return none
     if (asked.map(Number).includes(Number(newest.id))) return none
     // A run from before the label is not the labelled run this repository requires, and a rerun would dress it as one.
@@ -390,7 +394,50 @@ export function latestPerContext(statuses) {
  */
 export const NO_LABEL_RERUN_CHECKS = new Set(['trailers / trailers'])
 
-export function evaluateChecks({ runs, statuses, expectedChecks, graceOver, labeledAt = undefined, requireAfterLabel = false, workflowRuns = undefined, sha = undefined }) {
+/**
+ * Where the ready label starts some required checks in a workflow of their own (the row's `labelStartedChecks`, plan row 1.785:
+ * BinderCurve's `e2e-success` in `e2e.yml`), the other required checks run before the label and never again. Which rule a head
+ * gets is read from the head, never configured, because pull requests of both kinds are open while the repository changes over:
+ *
+ *   every check run with a label-started name comes from   | rule
+ *   -------------------------------------------------------|----------------------------------------------------------
+ *   a `pull_request` run of that workflow (`isNew`)         | that check after the label; the others at any time
+ *   that workflow and another one (`mixed`)                 | all after the label. The others were run by the old workflow
+ *                                                           | files, whose run before the label may be a cheaper one
+ *   another workflow, nowhere, or the runs weren't read     | all after the label
+ *
+ * Only `pull_request` runs count for a required check of such a row, so a green dispatch on the branch hides no red one. That
+ * takes the event of each check's run: while the list is unread, or lacks one of them (`unlisted`), the head waits.
+ * Null when the row has no such checks: nothing here then changes a decision.
+ */
+export function labelLayout({ runs, workflowRuns, sha, labelStarted }) {
+  if (!labelStarted) return null
+  const byId = new Map((Array.isArray(workflowRuns) ? workflowRuns : []).map((w) => [Number(w.id), w]))
+  const names = new Set(labelStarted.checks)
+  const pullRun = (r) => {
+    const own = byId.get(workflowRunIdOf(r))
+    return own && own.event === 'pull_request' && own.head_sha === sha ? own : null
+  }
+  const isLabelRun = (w) => Boolean(w) && String(w.path).split('@')[0] === `.github/workflows/${labelStarted.workflow}`
+  const named = runs.filter((r) => names.has(r.name))
+  const isNew = labelStarted.checks.every((name) => named.some((r) => r.name === name)) && named.every((r) => isLabelRun(pullRun(r)))
+  return {
+    names,
+    isNew,
+    mixed: named.some((r) => isLabelRun(pullRun(r))) && named.some((r) => !isLabelRun(pullRun(r))),
+    isLabelRun,
+    pullRun,
+    countsBeforeLabel: (name) => isNew && !names.has(name),
+    // `waiting` is a run held for a person's approval. It can sit for weeks, so it is not on its way.
+    running: [...byId.values()].some((w) => w.event === 'pull_request' && w.head_sha === sha && w.status !== 'completed' && w.status !== 'waiting'),
+    read: Array.isArray(workflowRuns),
+    unlisted: (r) => workflowRunIdOf(r) !== null && !byId.has(workflowRunIdOf(r)),
+  }
+}
+
+const RELABEL = `Take \`${READY_LABEL}\` off and put it back: that starts a new run.`
+
+export function evaluateChecks({ runs, statuses, expectedChecks, graceOver, labeledAt = undefined, requireAfterLabel = false, workflowRuns = undefined, sha = undefined, labelStarted = null, labelGraceOver = false }) {
   const blocks = []
   if (!Array.isArray(runs) || !Array.isArray(statuses)) {
     return [{ key: 'checks-unreadable', kind: 'wait', reason: 'could not read the checks on this head' }]
@@ -419,25 +466,40 @@ export function evaluateChecks({ runs, statuses, expectedChecks, graceOver, labe
     blocks.push({ key: 'checks-pending', kind: 'wait', reason: `checks still running: ${pending.join(', ')}` })
   }
 
+  const layout = labelLayout({ runs, workflowRuns, sha, labelStarted: requireAfterLabel ? labelStarted : null })
+  if (layout && (!layout.read || runs.some((r) => expectedChecks.includes(r.name) && layout.unlisted(r)))) {
+    blocks.push({ key: 'workflow-runs-unread', kind: 'wait', reason: 'could not read the workflow run behind every required check on this head' })
+    return blocks
+  }
+  // With isNew the superseded cancels of the label's checks are judged too: one that nothing posted again must not uncover an older green one.
+  const judged = layout ? latestPerName(runs.filter((r) => layout.pullRun(r) && ((layout.isNew && layout.names.has(r.name)) || dropped.runs.includes(r)))) : others
+  const hidden = judged.filter((r) => layout && expectedChecks.includes(r.name) && !others.includes(r) && (r.status !== 'completed' || dropped.waiting.has(r)))
+  if (hidden.length > 0) {
+    blocks.push({ key: 'checks-pending', kind: 'wait', reason: `required checks still running: ${hidden.map((r) => r.name).join(', ')}` })
+  }
+  // A run that hasn't posted its checks yet may be the older workflow files' own, which would make this head a mixed one.
+  if (layout?.isNew && layout.running) blocks.push({ key: 'checks-pending', kind: 'wait', reason: 'a workflow run of this pull request is still going' })
+
   const missing = []
   const notSuccess = []
   const beforeLabel = []
   for (const name of expectedChecks) {
-    const matchedRuns = others.filter((r) => r.name === name)
-    const matchedStatuses = otherStatuses.filter((s) => s.context === name)
+    const matchedRuns = judged.filter((r) => r.name === name)
+    const matchedStatuses = layout ? [] : otherStatuses.filter((s) => s.context === name)
     if (matchedRuns.length + matchedStatuses.length === 0) {
       missing.push(name)
       continue
     }
     for (const r of matchedRuns) {
-      if (r.status === 'completed' && r.conclusion !== 'success' && !waitingCancels.includes(r)) notSuccess.push(`${name} (${r.conclusion ?? 'no conclusion'})`)
-      if (requireAfterLabel && !NO_LABEL_RERUN_CHECKS.has(name) && !(labeledAt && r.started_at && r.started_at >= labeledAt)) beforeLabel.push(name)
+      if (r.status === 'completed' && r.conclusion !== 'success' && !dropped.waiting.has(r)) notSuccess.push(`${name} (${r.conclusion ?? 'no conclusion'})`)
+      if (requireAfterLabel && !NO_LABEL_RERUN_CHECKS.has(name) && !layout?.countsBeforeLabel(name) && !(labeledAt && r.started_at && r.started_at >= labeledAt)) beforeLabel.push(name)
     }
     for (const s of matchedStatuses) {
       if (s.state !== 'pending' && s.state !== 'success') notSuccess.push(`${name} (${s.state})`)
       if (requireAfterLabel && !NO_LABEL_RERUN_CHECKS.has(name) && !(labeledAt && s.created_at && s.created_at >= labeledAt)) beforeLabel.push(name)
     }
   }
+  if (layout) return [...blocks, ...labelStartedBlocks({ layout, labeledAt, beforeLabel, notSuccess, missing, idle: pending.length + hidden.length === 0, labelGraceOver, graceOver })]
   if (requireAfterLabel && !labeledAt) {
     blocks.push({ key: 'label-time-unknown', kind: 'wait', reason: `could not tell when ${READY_LABEL} was added` })
   } else if (beforeLabel.length > 0) {
@@ -458,6 +520,51 @@ export function evaluateChecks({ runs, statuses, expectedChecks, graceOver, labe
       kind: pending.length > 0 || !graceOver ? 'wait' : 'fail',
       reason: `required checks never appeared on this head: ${missing.join(', ')}`,
     })
+  }
+  return blocks
+}
+
+/**
+ * The required-check blocks where a label starts some of them (labelLayout). A check that is absent, or only there from before
+ * the label, waits while something may still post it. Once nothing is running and the label and the head are both past the
+ * grace, nothing will: that is a refusal with its way out. The key carries the label's time, so the comment is made again when
+ * the way out was tried and the run is missing again.
+ */
+function labelStartedBlocks({ layout, labeledAt, beforeLabel, notSuccess, missing, idle, labelGraceOver, graceOver }) {
+  const blocks = []
+  const old = [...new Set(beforeLabel)]
+  const absent = missing.filter((name) => layout.names.has(name))
+  const others = missing.filter((name) => !layout.names.has(name))
+  const awaited = [...new Set([...old, ...absent])]
+  if (!labeledAt) {
+    blocks.push({ key: 'label-time-unknown', kind: 'wait', reason: `could not tell when ${READY_LABEL} was added` })
+  } else if (awaited.length > 0 && idle && !layout.running && labelGraceOver) {
+    const wayOut = layout.mixed ? 'This head was also checked by an older version of the workflows, so its other checks do not count. Merge the default branch into this branch and push.' : old.some((name) => !layout.names.has(name)) ? `${RELABEL} If this branch is older than a change to the workflows, merge the default branch into it and push instead.` : RELABEL
+    const label = awaited.filter((name) => layout.names.has(name))
+    const rest = awaited.filter((name) => !layout.names.has(name))
+    blocks.push({
+      key: `label-run-missing-${labeledAt.replace(/\D/g, '')}`,
+      kind: 'fail',
+      ...(layout.mixed ? {} : { noStall: true }), // only the label brings the run
+      reason: `stuck: no result since ${READY_LABEL} was added for ${(label.length > 0 ? label : rest).join(', ')}, and nothing is running that would post one. ${label.length > 0 && rest.length > 0 ? `Also from before the label: ${rest.join(', ')}. ` : ''}${wayOut}`,
+    })
+  } else if (awaited.length > 0) {
+    blocks.push({ key: 'checks-before-label', kind: 'wait', reason: `waiting for checks to run after ${READY_LABEL} was added: ${awaited.join(', ')}` })
+  }
+  // A result from before the label that has to come again is awaited above, not judged.
+  const bad = notSuccess.filter((x) => !old.includes(x.replace(/ \([^()]*\)$/, '')))
+  if (labeledAt && bad.length > 0) {
+    const relabel = bad.some((x) => [...layout.names].some((name) => ['cancelled', 'skipped', 'neutral'].some((c) => x === `${name} (${c})`)))
+    // Where only the label's workflow runs after the label, relabelling brings no other check back.
+    const rerun = layout.isNew && bad.some((x) => x.endsWith(' (cancelled)') && !layout.names.has(x.slice(0, -' (cancelled)'.length)))
+    blocks.push({
+      key: relabel ? `expected-not-success-${labeledAt.replace(/\D/g, '')}` : 'expected-not-success',
+      kind: 'fail',
+      reason: `required checks did not succeed: ${bad.join(', ')}${relabel ? `. ${RELABEL}` : ''}${rerun ? '. For a cancelled check the label does not start, rerun its workflow run or push.' : ''}`,
+    })
+  }
+  if (others.length > 0) {
+    blocks.push({ key: 'expected-missing', kind: !idle || layout.running || !graceOver ? 'wait' : 'fail', reason: `required checks never appeared on this head: ${others.join(', ')}` })
   }
   return blocks
 }
@@ -1084,9 +1191,12 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
       labeledAt = undefined
     }
   }
-  // Only a cancelled run can be superseded, so only then is the extra read made. Unreadable = null: the cancelled checks wait.
+  const labelStarted = requireAfterLabel ? (repo.labelStartedChecks ?? null) : null
+  const labelGraceOver = graceOver && Boolean(labeledAt) && minutesBetween(labeledAt, now) >= ctx.config.checksGraceMinutes
+  // Only a cancelled run can be superseded, so only then is the extra read made, and where a label starts some checks
+  // (labelLayout). Unreadable = null: the cancelled checks wait, and every required check must be from after the label.
   let workflowRuns
-  if (runs.some((r) => r.status === 'completed' && r.conclusion === 'cancelled') && ctx.github.listWorkflowRuns) {
+  if ((labelStarted || runs.some((r) => r.status === 'completed' && r.conclusion === 'cancelled')) && ctx.github.listWorkflowRuns) {
     try {
       workflowRuns = await ctx.github.listWorkflowRuns(repo.slug, sha)
     } catch (cause) {
@@ -1103,11 +1213,18 @@ export async function evaluatePull(ctx, repo, pr, { headState, fresh = false, dr
     graceOver,
     labeledAt,
     requireAfterLabel,
+    labelStarted,
+    labelGraceOver,
   })
+  // A lasting refusal of that read would hold every pull request of the row at debug level only: said once per head (every pass where no state is kept).
+  if (checkBlocks.some((b) => b.key === 'workflow-runs-unread') && !headState.runsUnreadSaid) {
+    headState.runsUnreadSaid = true
+    ctx.say?.('warn', `${repo.slug}#${pr.number}: could not read the workflow run behind every required check on ${sha.slice(0, 7)}; it waits until that read works`)
+  }
   seen.checks = checkBlocks.some((b) => b.kind === 'fail') ? 'failing' : checkBlocks.length > 0 ? 'pending' : 'passing'
   if (checkBlocks.length > 0) {
     // A cancelled run that alone blocks a labelled head (plan row 1.59): bot.mjs reruns `rerun` once. Never a pass.
-    const plan = draft ? { ids: [], settling: false, checks: {} } : cancelledRunsToRerun({ runs, statuses, workflowRuns, sha, now, asked: Object.keys(headState.reruns ?? {}).map(Number), expectedChecks: repo.expectedChecks, requireAfterLabel, labeledAt })
+    const plan = draft ? { ids: [], settling: false, checks: {} } : cancelledRunsToRerun({ runs, statuses, workflowRuns, sha, now, asked: Object.keys(headState.reruns ?? {}).map(Number), expectedChecks: repo.expectedChecks, requireAfterLabel, labeledAt, labelStarted })
     if (plan.settling) {
       // The bot will rerun it by itself once the cancel has settled, so this pass is a wait: no refusal comment, no stall clock.
       seen.checks = 'pending'

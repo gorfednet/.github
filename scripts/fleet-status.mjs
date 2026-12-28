@@ -109,7 +109,7 @@ const ranNothing = (run) => run.status === 'completed' && String(run.conclusion)
  * and fleet-report.mjs still reads such runs on main (row 1.266, .github 381).
  * Dependabot updater runs (`isUpdaterRun`) are dropped too, and counted by `updaterFailures` instead.
  * A run whose every job was skipped replaces no other run of its workflow (plan row 1.785): a workflow that a label starts
- * gets such a run from each other label, and it would hide the red or running one before it.
+ * gets such a run from each other label, and it would hide the red, cancelled or running one before it.
  */
 export function ciState(runs, status = null) {
   const latest = new Map()

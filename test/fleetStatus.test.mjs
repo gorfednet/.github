@@ -131,6 +131,7 @@ describe('helpers', () => {
     // Both orders: GitHub lists the newest run first.
     for (const list of [(a, b) => [a, b], (a, b) => [b, a]]) {
       assert.equal(ciState(list(done('failure'), skipOnly)), 'red')
+      assert.equal(ciState(list(done('cancelled'), skipOnly)), 'red')
       assert.equal(ciState(list({ workflow_id: 1, status: 'in_progress', conclusion: null, run_number: 1 }, skipOnly)), 'pending')
       assert.equal(ciState(list(done('success'), skipOnly)), 'green')
       // Near miss: a newer run that did something still replaces the red one, and another workflow's skip changes nothing.

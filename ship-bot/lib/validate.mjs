@@ -81,8 +81,8 @@ export async function validateExpectedChecks({ config, github, repoNames, select
         for (const name of gated) gatedOn.set(name, (gatedOn.get(name) ?? 0) + 1)
       }
       // Missing: an expected check that gated less than every sampled pull
-      // request: absent, or skipped or neutral, which the merge gate accepts
-      // as passing although it decided nothing.
+      // request: absent, or skipped or neutral, which decided nothing (the
+      // merge gate refuses a skipped required check).
       result.missing = repo.expectedChecks
         .filter((name) => (gatedOn.get(name) ?? 0) < pulls.length)
         .map((name) => {

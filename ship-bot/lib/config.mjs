@@ -55,7 +55,7 @@ const TOP_KEYS = new Set([
 ])
 const SCRIPT_KEYS = ['assertChecksStarted', 'reviewStatus', 'checkClosingKeywords']
 
-const COMMON_REPO_KEYS = ['slug', 'dir', 'mode', 'note', 'todo', 'live', 'claudeReview', 'expectedChecks', 'coveredChecks', 'requireChecksAfterLabel', 'draftReady', 'dependabotReady', 'toolWorktree']
+const COMMON_REPO_KEYS = ['slug', 'dir', 'mode', 'note', 'todo', 'live', 'claudeReview', 'expectedChecks', 'coveredChecks', 'requireChecksAfterLabel', 'labelStartedChecks', 'draftReady', 'dependabotReady', 'toolWorktree']
 const NTFY_KEYS = new Set(['url', 'topic', 'tokenFile'])
 const GITHUB_APP_KEYS = new Set(['appId', 'privateKeyFile', 'owner', 'installationId', 'slug'])
 const DEPLOY_REPO_KEYS = [
@@ -286,6 +286,17 @@ function validateRepo(repo, i, problems, seen) {
   if (repo.todo !== undefined && !isStringArray(repo.todo)) problems.push(`${label}.todo: must be an array of strings`)
   if (repo.requireChecksAfterLabel !== undefined && typeof repo.requireChecksAfterLabel !== 'boolean') {
     problems.push(`${label}.requireChecksAfterLabel: must be true or false`)
+  }
+  // {workflow, checks}: the required checks that only the ready label starts, and the workflow file that posts them (gates.mjs labelLayout).
+  const started = repo.labelStartedChecks
+  if (started !== undefined) {
+    const known = started !== null && typeof started === 'object' && Object.keys(started).every((k) => k === 'workflow' || k === 'checks')
+    if (!known || !/^[\w.-]+\.ya?ml$/.test(started.workflow ?? '') || !isStringArray(started.checks) || started.checks.length === 0) {
+      problems.push(`${label}.labelStartedChecks: must be {"workflow": "file.yml", "checks": ["name", ...]}`)
+    } else {
+      if (repo.requireChecksAfterLabel !== true) problems.push(`${label}.labelStartedChecks: needs requireChecksAfterLabel true`)
+      if (!started.checks.every((name) => isStringArray(repo.expectedChecks) && repo.expectedChecks.includes(name))) problems.push(`${label}.labelStartedChecks: every check must also be in expectedChecks`)
+    }
   }
   if (repo.live !== undefined && typeof repo.live !== 'boolean') problems.push(`${label}.live: must be true or false`)
   if (repo.draftReady !== undefined && typeof repo.draftReady !== 'boolean') problems.push(`${label}.draftReady: must be true or false`)
@@ -557,6 +568,7 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         expectedChecks: repo.expectedChecks ?? [],
         coveredChecks: repo.coveredChecks ?? [],
         requireChecksAfterLabel: repo.requireChecksAfterLabel ?? false,
+        labelStartedChecks: repo.labelStartedChecks ?? null,
         // false opts a repo out of marking its own drafts ready (lib/drafts.mjs).
         draftReady: repo.draftReady ?? true,
         // false opts a repo out of asking for reviews of, and labelling, green Dependabot bumps (plan row 1.492, lib/drafts.mjs).

@@ -289,8 +289,8 @@ repository's optional `coveredChecks`: exact names or name prefixes whose runs
 another listed check gates, for example `["browser-compat / compat ("]` for
 matrix children behind the `browser-compat / compat-success` aggregate. Both
 only quiet `--validate`. For a repository with `requireChecksAfterLabel`, `--validate` samples the last merged pull requests that carried `ready-to-merge`, since an unlabelled merge never ran the full tier. An expected check that was skipped or neutral on a
-sampled pull request shows as missing ("skipped or neutral on N"): the merge
-gate accepts a skipped run as passing, so that check gated nothing there. The
+sampled pull request shows as missing ("skipped or neutral on N"): that
+check gated nothing there, and the merge gate refuses it. The
 merge gate still requires every `expectedChecks` entry as before.
 
 To stop merges and deploys again, at once (from the next pass, within two
@@ -870,7 +870,9 @@ The rerun is narrow on purpose:
   on any of them, a read that fails or more than 10 to read means no rerun,
   and the log says `not rerunning cancelled workflow run <id>`;
 - where the repository has `requireChecksAfterLabel`, the run was created
-  after the label. A rerun of an older run would start new checks after the
+  after the label. Under `labelStartedChecks` (below) the other required
+  checks may be green from before the label, and a newer run of the label's
+  workflow that only skipped is passed over. A rerun of an older run would start new checks after the
   label and pass for the labelled run;
 - at most 2 reruns per head in all, counting ones GitHub refused.
 
@@ -889,6 +891,39 @@ run and head, and the pull request gets the usual comment. GitHub has no
 narrower permission: Actions write also lets the App's token cancel runs and
 dispatch workflows. The bot's client has one Actions write, the rerun, and
 `guardWrites` lists it.
+
+### Checks that only the label starts
+
+A row with `labelStartedChecks` (`{"workflow": "e2e.yml", "checks":
+["e2e-success"]}`, plan row 1.785) names required checks that only run
+with `ready-to-merge` on: adding it, or a push while it is on, starts them in a
+workflow of their own. It needs
+`requireChecksAfterLabel`. The bot reads which layout a head has from the head,
+so pull requests from before and after the change-over are both judged right:
+
+| Required check on a labelled head | Label's workflow posted every `e2e-success` | Any other head of the row |
+|---|---|---|
+| `e2e-success` green after the label | counts | counts |
+| `e2e-success` green, from before the newest label | waits for the new run | waits |
+| another check green, from before the label | counts | waits, then is stuck |
+| any of them red or cancelled | refused | refused |
+| any of them skipped or neutral | refused | refused; one from before the label waits, then is stuck |
+| `e2e-success` absent, or old, with a run still going | waits | waits |
+| the same with nothing running, `checksGraceMinutes` after the label | refused as stuck | refused as stuck |
+
+The stuck comment gives the way out: take `ready-to-merge` off and put it back.
+It is made once for each time the label was added. A head that both layouts
+checked, with another check from before the label, is told to merge the default
+branch in and push instead: that older check may be the cheaper one. Only checks
+from `pull_request` runs count, so a dispatch on the branch neither passes nor
+hides one. If the list of workflow runs can't be read or lacks one, the head
+waits. A cancelled `e2e-success` stands until a
+newer one is posted. A commit status never passes for a required check here. A red
+`e2e-dispatch` or `browser-*` check still holds the head, as any red check does.
+
+Once the label's workflow is in place, the bot doesn't mark drafts ready or
+label bumps on a head that never had the label: `e2e-success` isn't there yet,
+so those pull requests wait for a session.
 
 ## Where to look
 
