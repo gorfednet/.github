@@ -7,7 +7,8 @@
 # comment with a line that is exactly "claude review" (any case; other lines may explain): once at open, once more on the final head after a push that changed code someone
 # wrote, which keeps reviews inside the Max plan's limits. A head that already has a verdict is not
 # reviewed twice: the repeat request skips and says so in one comment, and a line "claude review force"
-# (or a new commit) reviews that head again.
+# (or a new commit) reviews that head again. A run that leaves no verdict on its head is red, and names
+# the tools it was refused (plan row 1.789).
 #
 # A pull request Dependabot opens is not reviewed on `pull_request` (7 November 2026): GitHub runs
 # that event for dependabot[bot] with read-only secrets, so the review job could not read
@@ -199,7 +200,7 @@ jobs:
       # a running review (it never cancels one, so a head's review is never lost). The head is
       # resolved here, when the job starts, so a queued run always reviews the newest head. If
       # the bot has already posted a verdict for exactly that head, this run is a duplicate and
-      # every later step skips. A different head has a different sha and is never skipped; a
+      # every later step but the last skips. A different head has a different sha and is never skipped; a
       # review that failed before its verdict comment leaves none, so a retry still runs (ops 188
       # took 11 reviewer runs for 3 lines). Two ways to review the same head again: a comment
       # line `claude review force` (a retarget, or a verdict that says it could not read everything),
@@ -217,21 +218,24 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [[ "${FORCE:-false}" == true ]]; then
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-            echo "forced: reviewing ${HEAD} again"
-            exit 0
-          fi
           encoded="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]") | [.html_url, (.body | @base64)] | @tsv')"
           skip=false
+          seen=0
           verdict_url=""
           while IFS=$'\t' read -r url one; do
             [[ -n "${one:-}" ]] || continue
             marker="$(base64 --decode <<<"$one" | grep -Eo '<!--[[:space:]]*claude-review[[:space:]]+head=[0-9a-f]{40}[[:space:]]+findings=[0-9]+([[:space:]]+blocking=[0-9]+)?[[:space:]]*-->' | sed -n 1p || true)"
             [[ -n "$marker" ]] || continue
-            if [[ "$(sed -E 's/.*head=([0-9a-f]{40}).*/\1/' <<<"$marker")" == "$HEAD" ]]; then skip=true; verdict_url="$url"; fi
+            if [[ "$(sed -E 's/.*head=([0-9a-f]{40}).*/\1/' <<<"$marker")" == "$HEAD" ]]; then skip=true; seen=$((seen + 1)); verdict_url="$url"; fi
           done <<<"$encoded"
+          # How many verdicts this head had before the review: the last step wants one more.
+          echo "seen=${seen}" >> "$GITHUB_OUTPUT"
+          if [[ "${FORCE:-false}" == true ]]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "forced: reviewing ${HEAD} again"
+            exit 0
+          fi
           echo "skip=${skip}" >> "$GITHUB_OUTPUT"
           if [[ "$skip" == true ]]; then
             echo "head ${HEAD} already has a review verdict: skipping this duplicate request"
@@ -411,6 +415,11 @@ jobs:
         if: steps.dup.outputs.skip != 'true'
         id: review
         uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        env:
+          # Subagents run in the foreground, so the session waits for them and then posts its verdict.
+          # In the background, the default, its turn ends first, and the action takes that first
+          # result and stops them all (plan row 1.789, a train with a 33,720-line own.diff).
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
         with:
           anthropic_api_key: ${{ steps.auth.outputs.kind == 'api' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           claude_code_oauth_token: ${{ steps.auth.outputs.kind == 'oauth' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
@@ -571,3 +580,82 @@ jobs:
             record([`claude-review-usage unread: ${reason}`])
           }
           JS
+
+      # The verdict is the gate, so a run that leaves none is red (plan row 1.789). On 28 December
+      # 2026 three reviews of one release train ended green with no verdict: the session had handed
+      # the diff to background subagents and ended its turn, and the action stops at the first result.
+      # The bot's own comments decide, each by its first marker, in the shape the duplicate step reads.
+      # A duplicate has its verdict already, so it passes; a forced review needs one more than there
+      # was. Unreadable comments fail. On red it names the refused tools and how often, from the
+      # execution file: names only, never an argument or a message, since these logs can be public.
+      - name: Require a verdict on this head
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD: ${{ steps.pr.outputs.head }}
+          SKIP: ${{ steps.dup.outputs.skip }}
+          SEEN: ${{ steps.dup.outputs.seen }}
+          REVIEW: ${{ steps.review.outcome }}
+          EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
+          RETRY_SECONDS: 5
+        run: |
+          set -euo pipefail
+          if [[ ! "$HEAD" =~ ^[0-9a-f]{40}$ || ! "$NUMBER" =~ ^[0-9]+$ || ! "$SEEN" =~ ^[0-9]+$ ]]; then
+            echo "::error::No review ran: an earlier step failed before the head and its verdicts were known."
+            exit 1
+          fi
+          if [[ "$SKIP" != true && "$REVIEW" != success && "$REVIEW" != failure ]]; then
+            echo "::error::No review of ${HEAD} ran: an earlier step failed."
+            exit 1
+          fi
+          want=$((SEEN + 1))
+          if [[ "$SKIP" == true ]]; then want=1; fi
+          # A comment can take a moment to show in the list, and a read can fail once: three tries.
+          state=unread
+          for try in 1 2 3; do
+            if [[ "$try" != 1 ]]; then sleep "$RETRY_SECONDS"; fi
+            encoded="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/comments" \
+              --jq '.[] | select(.user.login == "github-actions[bot]") | (.body | @base64)')" || { state=unread; continue; }
+            found=0
+            while IFS= read -r one; do
+              [[ -n "$one" ]] || continue
+              marker="$(base64 --decode <<<"$one" | grep -Eo '<!--[[:space:]]*claude-review[[:space:]]+head=[0-9a-f]{40}[[:space:]]+findings=[0-9]+([[:space:]]+blocking=[0-9]+)?[[:space:]]*-->' | sed -n 1p || true)"
+              [[ -n "$marker" ]] || continue
+              if [[ "$(sed -E 's/.*head=([0-9a-f]{40}).*/\1/' <<<"$marker")" == "$HEAD" ]]; then found=$((found + 1)); fi
+            done <<<"$encoded"
+            state=none
+            if (( found >= want )); then
+              echo "verdict present for ${HEAD}"
+              exit 0
+            fi
+          done
+          if [[ "$state" == unread ]]; then
+            echo "::error::Could not read the comments of pull request ${NUMBER}, so whether ${HEAD} has a verdict is unknown."
+          else
+            earlier=""
+            if [[ "$SKIP" != true ]] && (( SEEN > 0 )); then earlier=" The verdict this head had before still counts."; fi
+            echo "::error::The review of ${HEAD} ended without a new verdict comment.${earlier}"
+          fi
+          # A re-run, not a new comment: a comment's run reports on the default branch, so its verdict
+          # would leave this check red on the pull request, and ship-bot holds a head with a red check.
+          # A re-run keeps a force, and passes as a duplicate once the head has its verdict.
+          echo "To clear this check: gh run rerun ${GITHUB_RUN_ID} --failed --repo ${GITHUB_REPOSITORY}"
+          node --input-type=module - <<'JS' || echo "refused tools: unread"
+          import { readFileSync } from 'node:fs'
+          let names
+          try {
+            const messages = JSON.parse(readFileSync(process.env.EXECUTION_FILE, 'utf8'))
+            names = messages.findLast((m) => m?.type === 'result').permission_denials.map((d) => d.tool_name)
+          } catch {
+            console.log('refused tools: unread (no execution file, or no result in it)')
+            process.exit(0)
+          }
+          const counts = new Map()
+          for (const raw of names) {
+            const name = typeof raw === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,99}$/.test(raw) ? raw : 'unnamed'
+            counts.set(name, (counts.get(name) ?? 0) + 1)
+          }
+          console.log(`refused tools: ${[...counts].map(([name, n]) => `${name} x${n}`).join(', ') || 'none'}`)
+          JS
+          exit 1
