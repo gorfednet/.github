@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-28T00:46:47.456Z",
-  "renderedAt": "2026-12-28T00:46:47.456Z",
+  "generatedAt": "2026-12-28T02:33:20.878Z",
+  "renderedAt": "2026-12-28T02:33:20.878Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 6,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -622,7 +622,7 @@
       "idlePrs": [
         {
           "number": 382,
-          "idleDays": 20
+          "idleDays": 21
         }
       ],
       "duplicatePrs": [],
@@ -648,7 +648,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 26,
+      "openPrCount": 25,
       "lapsedBacklogCount": 2,
       "noPrCount": 59,
       "idlePrCount": 17,
@@ -696,7 +696,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 68
+        "unreleasedDays": 69
       }
     },
     {
@@ -937,7 +937,7 @@
       "mainRed": false,
       "openPrCount": 8,
       "lapsedBacklogCount": 0,
-      "noPrCount": 49,
+      "noPrCount": 51,
       "idlePrCount": 5,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
@@ -954,8 +954,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-27T02:32:23.823Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-28T02:33:20.878Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1105,11 +1105,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-28T00:46:47.456Z",
+    "measuredAt": "2026-12-28T02:33:20.878Z",
     "counts": {
       "pr": {
         "total": 53,
-        "orphans": 18
+        "orphans": 17
       },
       "session": null,
       "worktree": null,
@@ -1145,12 +1145,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 15,
+    "hiddenPrivate": 14,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "aiUseTags": {
-    "readAt": "2026-12-27T02:33:38.517Z",
+    "readAt": "2026-12-28T02:34:25.685Z",
     "read": 12,
     "gaps": [
       {
@@ -1169,7 +1169,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-28T00:47:52.765Z",
+    "measuredAt": "2026-12-28T02:35:34.402Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
