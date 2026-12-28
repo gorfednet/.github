@@ -125,6 +125,20 @@ describe('helpers', () => {
     // A re-run replaces the failed attempt of the same workflow.
     assert.equal(ciState([done('failure'), done('success', { run_number: 2 })]), 'green')
   })
+  it('ciState: a newer run that only skipped hides neither a red nor a running run of its workflow (row 1.785)', () => {
+    const done = (conclusion, extra = {}) => ({ workflow_id: 1, status: 'completed', conclusion, run_number: 1, ...extra })
+    const skipOnly = done('skipped', { run_number: 2 })
+    // Both orders: GitHub lists the newest run first.
+    for (const list of [(a, b) => [a, b], (a, b) => [b, a]]) {
+      assert.equal(ciState(list(done('failure'), skipOnly)), 'red')
+      assert.equal(ciState(list({ workflow_id: 1, status: 'in_progress', conclusion: null, run_number: 1 }, skipOnly)), 'pending')
+      assert.equal(ciState(list(done('success'), skipOnly)), 'green')
+      // Near miss: a newer run that did something still replaces the red one, and another workflow's skip changes nothing.
+      assert.equal(ciState(list(done('failure'), done('success', { run_number: 3 }))), 'green')
+      assert.equal(ciState(list(done('failure'), done('skipped', { workflow_id: 2, run_number: 2 }))), 'red')
+    }
+    assert.equal(ciState([skipOnly, done('failure'), done('success', { run_number: 3 })]), 'green')
+  })
   it('ciState ignores comment-triggered runs but not push or pull_request runs', () => {
     const done = (conclusion, extra = {}) => ({ workflow_id: 1, status: 'completed', conclusion, run_number: 1, ...extra })
     const cancelledReview = done('cancelled', { workflow_id: 9, event: 'issue_comment', run_number: 5 })
