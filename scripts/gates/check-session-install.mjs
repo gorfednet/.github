@@ -32,6 +32,7 @@ import { askGitHub, checkVersions, printable, sameName } from './known-malware-l
 
 export const MIN_AGE_DAYS = 7
 const DAY = 86_400_000
+const PIP_VALUES = new Set(['-r', '-c', '--platform', '--python-version', '--implementation', '--abi', '--uploaded-prior-to']) // the hook passes these on with their value
 
 const OURS = /^(https:\/\/([^@/]+@)?github\.com\/|(ssh:\/\/)?git@github\.com[:/])gorfednet\/[\w.-]+?(\.git)?\/?$/i
 
@@ -200,7 +201,7 @@ export async function checkAge(ecosystem, items, { published = publishedAt, now 
 
 /**
  * What an advisory lets through: `{ why }` when it doesn't cover this install, else the young packages it waives. By name,
- * it must name every young package asked for, and what they bring comes along. In a lockfile it waives what it names.
+ * it must name every package asked for, and what they bring comes along. In a lockfile it waives what it names.
  */
 async function waivedBy(id, young, { kind, specs, args }, ecosystem, ask = askGitHub) {
   const none = { why: 'this advisory names none of the packages that are too young' }
@@ -212,9 +213,11 @@ async function waivedBy(id, young, { kind, specs, args }, ecosystem, ask = askGi
   const fixes = young.filter((y) => named.has(plain(y.name)))
   if (fixes.length === 0) return none
   if (kind === 'lockfile') return { waives: fixes }
-  const asked = new Set((specs ?? args ?? []).map((s) => plain(/^(@[^/]+\/)?[\w.-]*/.exec(s)[0])))
-  const other = young.find((y) => asked.has(plain(y.name)) && !named.has(plain(y.name)))
-  return other ? { why: `this advisory doesn't name ${printable(other.name)}, which is too young. Install the fix by itself` } : { waives: young }
+  // Anything else on the command could bring young packages of its own, and they'd look the same as the fix's.
+  const rest = (specs ?? args ?? []).filter((a, i, all) => !a.startsWith('-') && !PIP_VALUES.has(all[i - 1]))
+  const other = args?.includes('-r') ? 'what the requirements file asks for'
+    : rest.map((s) => /^(@[^/]+\/)?[\w.-]*/.exec(s)[0]).find((name) => !named.has(plain(name)))
+  return other ? { why: `this advisory doesn't name ${printable(other)}. Install the fix by itself` } : { waives: young }
 }
 
 export async function checkInstall({ requests, securityFix = null }) {

@@ -1173,7 +1173,7 @@ class Reader:
             made = self.within(folder, self.trees)
         if not made and (new or not os.path.isdir(folder)):
             raise Refuse(NOT_THERE.format(folder=re.sub(rf"^{re.escape(FRESH)}-\d+", "the new temporary folder", folder)))
-        what = self.changed(folder, "tree", "manifest", *(["tool"] if how == "install" else []))
+        what = self.changed(folder, "tree", "manifest", *(["tool"] if how != "ci" else []))
         if what:
             raise Refuse(AFTER.format(what=what))
         if made:
@@ -1181,7 +1181,7 @@ class Reader:
             base = _top(repo) or repo
             on_disk = os.path.normpath(os.path.join(base, os.path.relpath(folder, made)))
             root = on_disk if request["exact"] or not os.path.isdir(on_disk) else _project(on_disk)  # a folder only that commit has
-            if how == "install":
+            if how != "ci":
                 raise Refuse(AFTER.format(what="the git command"))
             self.add({"kind": "lockfile", "dir": repo, "ref": ref, "path": os.path.relpath(root, base)})
             self.filled[os.path.normpath(os.path.join(made, os.path.relpath(root, base)))] = root
@@ -1189,10 +1189,10 @@ class Reader:
                 return
         root = folder if request["exact"] else _project(folder)
         self.filled[root] = root
-        if how == "install":
-            why = "--no-package-lock sets the lockfile aside" if request["unlocked"] and _lock_name(root) else _out_of_step(root)
+        if how != "ci":  # an uninstall too brings what package.json asks for and the lockfile doesn't hold
+            why = "--no-package-lock sets the lockfile aside" if request.get("unlocked") and _lock_name(root) else _out_of_step(root)
             if why:
-                raise Refuse(_lock_first("npm install", why, " <names>" if named else ""))
+                raise Refuse(_lock_first("npm install" if how == "install" else "npm uninstall", why, " <names>" if named else ""))
         if subshell and root != self.start and _lock_name(self.start):
             self.add({"kind": "lockfile", "dir": self.start})  # a closed subshell may have put us back there
         if _lock_name(root):  # without one `npm ci` stops, and there is nothing to install
