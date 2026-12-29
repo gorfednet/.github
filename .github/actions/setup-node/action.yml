@@ -24,7 +24,12 @@ runs:
       env:
         GITHUB_TOKEN: ${{ github.token }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
-      run: node "$GITHUB_ACTION_PATH/../../../scripts/gates/check-new-packages.mjs" --lockfile "$WORKING_DIRECTORY/package-lock.json"
+      run: |
+        set -euo pipefail
+        files=(--lockfile "$WORKING_DIRECTORY/package-lock.json")
+        # npm ci reads a shrinkwrap first when there is one.
+        if [[ -f "$WORKING_DIRECTORY/npm-shrinkwrap.json" ]]; then files+=(--lockfile "$WORKING_DIRECTORY/npm-shrinkwrap.json"); fi
+        node "$GITHUB_ACTION_PATH/../../../scripts/gates/check-new-packages.mjs" "${files[@]}"
     - name: Install dependencies
       shell: bash
       working-directory: ${{ inputs.working-directory }}

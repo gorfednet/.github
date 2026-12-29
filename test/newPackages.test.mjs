@@ -5,10 +5,10 @@ import '../scripts/lib/tempDir.mjs'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { CONTROLS, checkVersions, planRequests, readResponse } from '../scripts/gates/known-malware-lib.mjs'
+import { QUESTIONS, checkVersions, planRequests, readResponse } from '../scripts/gates/known-malware-lib.mjs'
 import { checkPip, lockedPackages } from '../scripts/gates/check-new-packages.mjs'
 import { evaluateAuditFindings, loadAllowlist, parseAuditReport } from '../scripts/npm-audit-gate-lib.mjs'
 
@@ -17,18 +17,25 @@ const MALWARE = {
   npm: { 'axios@1.14.1': 'GHSA-fw8c-xr5c-95f9', 'axios@0.30.4': 'GHSA-fw8c-xr5c-95f9', 'chalk@5.6.1': 'GHSA-2v46-p5h4-248w', 'debug@4.4.2': 'GHSA-8mgj-vmr8-frr6' },
   pip: { 'litellm@1.82.7': 'GHSA-92x9-889m-jgmw', 'num2words@0.5.15': 'GHSA-jxr6-qrxx-2ph2', 'MRCL2@1.0.5': 'GHSA-f3g9-pmww-pww3' },
 }
+// Hijacked releases GitHub files as ordinary reviewed advisories with CWE-506: the malware question never finds them.
+const HIJACKED = {
+  npm: { 'coa@2.0.3': 'GHSA-73qr-pfmq-6rp8', 'ua-parser-js@0.7.29': 'GHSA-pjwm-rvh2-c87w', 'event-stream@3.3.6': 'GHSA-mh6f-8j2x-4483' },
+  pip: { 'mistralai@2.4.6': 'GHSA-wx9m-wx4f-4cmg', 'guardrails-ai@0.10.1': 'GHSA-xmpw-2vmm-p4p6' },
+}
 const answer = (path) => {
   const q = new URL(`https://x/${path}`).searchParams
   const eco = q.get('ecosystem')
+  const known = (q.get('type') === 'malware' ? MALWARE : q.get('cwes') === '506' ? HIJACKED : {})[eco]
   const ids = new Map()
   for (const v of q.get('affects').split(',')) {
-    if (MALWARE[eco][v]) ids.set(MALWARE[eco][v], { ghsa_id: MALWARE[eco][v], vulnerabilities: [{ package: { name: v.slice(0, v.lastIndexOf('@')) } }] })
+    if (known?.[v]) ids.set(known[v], { ghsa_id: known[v], vulnerabilities: [{ package: { name: v.slice(0, v.lastIndexOf('@')) } }] })
   }
   return [...ids.values()]
 }
 const ask = async (path) => answer(path)
 const quick = { pauses: [0, 0] }
 const v = (name, version = '1.0.0') => ({ name, version })
+const controlsOf = (eco) => QUESTIONS[eco].flatMap((q) => q.controls)
 
 describe('the malware lookup', () => {
   it('names a known-bad version and passes a clean one beside it', async () => {
@@ -39,27 +46,56 @@ describe('the malware lookup', () => {
 
   it('finds each control when it is itself what was asked about, both at once included', async () => {
     for (const eco of ['npm', 'pip']) {
-      const r = await checkVersions(eco, CONTROLS[eco], { ask })
-      assert.deepEqual(r.malware.map((m) => m.name).sort(), CONTROLS[eco].map((c) => c.name).sort())
+      const r = await checkVersions(eco, controlsOf(eco), { ask })
+      assert.deepEqual(r.malware.map((m) => m.name).sort(), controlsOf(eco).map((c) => c.name).sort())
+      assert.deepEqual([r.unknown, r.checked], [[], 4])
     }
     const r = await checkVersions('npm', [v('axios', '1.7.0'), v('axios', '0.30.4')], { ask })
     assert.deepEqual([r.malware.map((m) => m.version), r.unknown], [['0.30.4'], []], 'two versions of one package are told apart')
   })
 
+  it('finds a hijacked release that GitHub does not file as malware, and passes the release after it', async () => {
+    const r = await checkVersions('npm', [v('event-stream', '3.3.6'), v('ua-parser-js', '1.0.37')], { ask })
+    assert.deepEqual([r.malware.map((m) => m.id), r.unknown], [['GHSA-mh6f-8j2x-4483'], []])
+  })
+
+  it('needs both questions answered: either one failing leaves the version unknown', async () => {
+    for (const failing of ['type=malware', 'cwes=506']) {
+      const r = await checkVersions('npm', [v('lodash')], { ask: async (p) => (p.includes(failing) ? [] : answer(p)), ...quick })
+      assert.deepEqual([r.checked, r.unknown.length], [0, 1], failing)
+    }
+  })
+
+  it('still names malware that one question found while the other failed', async () => {
+    const r = await checkVersions('npm', [v('debug', '4.4.2')], { ask: async (p) => (p.includes('cwes=506') ? [] : answer(p)), ...quick })
+    assert.deepEqual([r.malware.length, r.unknown], [1, []])
+  })
+
+  it('tries the other control when GitHub has withdrawn the first', async () => {
+    const gone = [QUESTIONS.npm[0].controls[0].id, QUESTIONS.npm[1].controls[0].id]
+    const r = await checkVersions('npm', [v('lodash')], { ask: async (p) => answer(p).filter((a) => !gone.includes(a.ghsa_id)), ...quick })
+    assert.deepEqual([r.checked, r.unknown], [1, []])
+  })
+
+  it('asks about 0.0.0 too for a 0.0.0-x version, which `>= 0` leaves out', async () => {
+    const paths = []
+    await checkVersions('npm', [v('x', '0.0.0-a'), v('y')], { ask: async (p) => { paths.push(decodeURIComponent(p)); return answer(p) } })
+    assert.match(paths[0], /x@0\.0\.0-a,x@0\.0\.0,y@1\.0\.0$/)
+  })
+
   it('says unknown, never clean, when the control does not come back', async () => {
     const r = await checkVersions('npm', [v('lodash')], { ask: async () => [], ...quick })
     assert.equal(r.checked, 0)
-    assert.match(r.unknown[0].why, /control axios@1\.14\.1 did not come back/)
+    assert.match(r.unknown[0].why, /control \S+@\S+ did not come back/)
   })
 
   it('says unknown for a failed read, a reply that is no list, a full page and a stray advisory', async () => {
-    const control = { ghsa_id: CONTROLS.npm[0].id, vulnerabilities: [{ package: { name: 'axios' } }] }
     const other = { ghsa_id: 'GHSA-x', vulnerabilities: [{ package: { name: 'other' } }] }
     const replies = [
       async () => { throw new Error('HTTP 503') },
       async () => ({ message: 'rate limit' }),
-      async () => Array(100).fill(control),
-      async () => [control, other],
+      async (p) => Array(100).fill(answer(p)[0]),
+      async (p) => [...answer(p), other],
     ]
     for (const reply of replies) {
       const r = await checkVersions('npm', [v('lodash')], { ask: reply, ...quick })
@@ -69,7 +105,7 @@ describe('the malware lookup', () => {
 
   it('tries again after a fault, and keeps the answer that worked', async () => {
     let n = 0
-    const r = await checkVersions('npm', [v('lodash')], { ask: async (p) => { if (n++ < 2) throw new Error('HTTP 502'); return answer(p) }, ...quick })
+    const r = await checkVersions('npm', [v('lodash')], { ask: async (p) => { if (p.includes('type=malware') && n++ < 2) throw new Error('HTTP 502'); return answer(p) }, ...quick })
     assert.deepEqual([n, r.checked, r.unknown], [3, 1, []])
   })
 
@@ -82,18 +118,17 @@ describe('the malware lookup', () => {
 
   it('puts every version in exactly one request, under the limit, with no package twice', () => {
     const items = [...Array.from({ length: 200 }, (_, i) => v(`p${i}`)), v('p1', '2.0.0'), v('axios'), v('chalk')]
-    const plan = planRequests('npm', items)
+    const plan = planRequests('npm', items, QUESTIONS.npm[0].controls)
     assert.deepEqual(plan.flatMap((r) => r.items).sort((a, b) => items.indexOf(a) - items.indexOf(b)), items)
-    for (const { items: asked, control } of plan) {
+    for (const { items: asked, controls: [control] } of plan) {
       assert.ok(asked.length > 0 && asked.length <= 79)
       assert.equal(new Set([control.name, ...asked.map((i) => i.name)]).size, asked.length + 1)
     }
   })
 
   it('reads an advisory for one version as being about that version only', () => {
-    const [request] = planRequests('npm', [v('debug', '4.4.2'), v('lodash')])
-    const r = readResponse('npm', request, answer(`a?ecosystem=npm&affects=axios@1.14.1,debug@4.4.2`))
-    assert.deepEqual([r.malware.map((m) => m.name), r.unknown], [['debug'], []])
+    const r = readResponse('npm', [v('debug', '4.4.2'), v('lodash')], QUESTIONS.npm[0].controls[0], answer('a?type=malware&ecosystem=npm&affects=axios@1.14.1,debug@4.4.2'))
+    assert.deepEqual([r.malware.map((m) => m.item.name), r.unknown], [['debug'], []])
   })
 
   it('asks for a pip name as PyPI spells it, and says unknown when PyPI can not confirm it', async () => {
@@ -101,7 +136,8 @@ describe('the malware lookup', () => {
     const r = await checkPip([v('mrcl2', '1.0.5')], { ask, spelling })
     assert.deepEqual(r.malware.map((m) => m.name), ['MRCL2'])
     const gone = await checkPip([v('mrcl2', '1.0.5')], { ask, spelling: async () => { throw new Error('HTTP 404') } })
-    assert.deepEqual([gone.malware, gone.unknown.length], [[], 1])
+    assert.deepEqual([gone.malware, gone.unknown.length, gone.checked], [[], 1, 0])
+    assert.equal((await checkPip([v('mrcl2', '9.0')], { ask, spelling })).checked, 1, 'one package under two spellings is one')
   })
 })
 
@@ -126,6 +162,7 @@ describe('what a lockfile would install', () => {
     assert.match(from(tarball('evil', '4.17.21')), /says lodash@4\.17\.21 but downloads/)
     assert.match(from(tarball('lodash', '4.17.20')), /but downloads/)
     assert.equal(from(tarball('lodash', '4.17.21')), undefined)
+    assert.equal(read({ 'node_modules/x': { version: '1.0.0+b1', resolved: tarball('x', '1.0.0') } })[0].why, undefined, 'npm leaves build metadata out of the file name')
   })
 
   it('throws on a lockfile with no package list, never reads it as empty', () => {
@@ -144,7 +181,7 @@ describe('on a pull request', { concurrency: 4 }, () => {
     return r.stdout.trim()
   }
   /** A pull request from `head` files over `base` files, checked out as Actions does: the merge commit. */
-  async function pullRequest({ base, head, main = {}, network = 'up', event = 'pull_request', args = ['--all-lockfiles'], shallow = false }) {
+  async function pullRequest({ base, head, main = {}, checkout = null, network = 'up', event = 'pull_request', args = ['--all-lockfiles'], shallow = false }) {
     const dir = mkdtempSync(join(tmpdir(), 'new-packages-'))
     const put = async (files) => {
       for (const [f, text] of Object.entries(files)) {
@@ -162,16 +199,19 @@ describe('on a pull request', { concurrency: 4 }, () => {
     await git(dir, 'checkout', '-q', 'main')
     await put(main)
     await git(dir, 'merge', '-q', '--no-ff', '-m', 'merge', 'pr')
+    // The tip of main when the run began, not where the branch left it.
+    const baseTip = await git(dir, 'rev-parse', 'HEAD^1')
+    if (checkout) await git(dir, 'checkout', '-q', checkout)
     let cwd = dir
     if (shallow) {
       cwd = mkdtempSync(join(tmpdir(), 'new-packages-shallow-'))
       await git(cwd, 'clone', '-q', '--depth', '1', `file://${dir}`, '.')
     }
-    writeFileSync(join(dir, 'event.json'), JSON.stringify({ pull_request: { base: { sha: baseSha }, head: { sha: headSha } } }))
+    writeFileSync(join(dir, 'event.json'), JSON.stringify({ pull_request: { base: { sha: checkout ? baseTip : baseSha }, head: { sha: headSha } } }))
     // The stand-in for api.github.com: the advisory list, and the base's copy of a file for a shallow clone.
     writeFileSync(join(dir, 'net.mjs'), `
       import { appendFileSync } from 'node:fs'
-      const answer = ${answer}; const MALWARE = ${JSON.stringify(MALWARE)}; const base = ${JSON.stringify(base)}
+      const answer = ${answer}; const MALWARE = ${JSON.stringify(MALWARE)}; const HIJACKED = ${JSON.stringify(HIJACKED)}; const base = ${JSON.stringify(base)}
       globalThis.fetch = async (url) => {
         appendFileSync(${JSON.stringify(join(dir, 'asked.txt'))}, url + '\\n')
         if (${JSON.stringify(network)} === 'down') throw new Error('getaddrinfo ENOTFOUND')
@@ -227,6 +267,21 @@ describe('on a pull request', { concurrency: 4 }, () => {
     assert.deepEqual([moved.status, moved.asked], [0, ''], moved.out)
   })
 
+  it('measures a job that checked out the head itself from where the branch left main', async () => {
+    const r = await pullRequest({ base: { [L]: lock(bad) }, head: { 'a.txt': 'x' }, main: { [L]: lock(clean) }, checkout: 'pr' })
+    assert.deepEqual([r.status, r.asked], [0, ''], r.out)
+  })
+
+  it('counts everything as added when the base\'s lockfile is broken, so a pull request can repair it', async () => {
+    const r = await pullRequest({ base: { [L]: '{"lockfileVersion":1}' }, head: { [L]: lock(clean) } })
+    assert.equal(r.status, 0, r.out)
+    assert.match(r.out, /can't be read, so every version counts as added[\s\S]*1 checked/)
+  })
+
+  it('says so when there is no lockfile to read', async () => {
+    assert.match((await pullRequest({ base: {}, head: { 'requirements.txt': 'x==1' } })).out, /NOT CHECKED: git tracks no lockfile/)
+  })
+
   it('reads the same name and version again when what it downloads changed', async () => {
     const swapped = { 'node_modules/lodash': { version: '4.17.21', resolved: tarball('lodash', '4.17.21'), integrity: 'sha512-other' } }
     const r = await pullRequest({ base: { [L]: lock(clean) }, head: { [L]: lock(swapped) } })
@@ -272,14 +327,26 @@ describe('on a pull request', { concurrency: 4 }, () => {
 describe('where the check runs', () => {
   const read = (f) => readFileSync(`.github/${f}`, 'utf8')
 
-  it('comes before every npm ci in the shared action and workflows', () => {
-    for (const [f, installs] of [['actions/setup-node/action.yml', 1], ['workflows/pr-check-fullstack.yml', 1], ['workflows/pr-check-static-verify.yml', 1]]) {
-      const lines = read(f).split('\n')
-      const at = lines.flatMap((l, i) => (/^\s*(run: )?npm ci\s*$/.test(l) ? [i] : []))
-      assert.equal(at.length, installs, `${f}: count of npm ci`)
-      const check = lines.findIndex((l) => /check-new-packages(\.mjs|@main)/.test(l))
-      assert.ok(check > 0 && check < at[0], `${f}: the check is not before npm ci`)
+  /** Every step of a file: its text and its `if:`. */
+  const steps = (f) => read(f).split(/\n(?= +- (?:name|uses|run|if|id):)/).map((text) => ({ text, when: /^\s+(?:- )?if: (.*)$/m.exec(text)?.[1] ?? '' }))
+  const files = ['workflows', 'actions'].flatMap((d) => readdirSync(`.github/${d}`, { recursive: true }).filter((f) => /\.ya?ml$/.test(f)).map((f) => `${d}/${f}`))
+  // Installs a lockfile doesn't cover: one package by name at an exact version, for this repository's own tests.
+  const NAMED = /npm install --no-audit --no-fund playwright-core@\d+\.\d+\.\d+$/m
+
+  it('comes before every npm install in every workflow and action here, on the same condition', () => {
+    const guarded = []
+    for (const f of files) {
+      const all = steps(f)
+      all.forEach((step, i) => {
+        const code = step.text.split('\n').filter((l) => !/^\s*#|description:|echo /.test(l)).join('\n')
+        if (!/\bnpm (?:ci|i|install)\b/.test(code) || NAMED.test(code)) return
+        const check = all[i - 1]
+        assert.match(check?.text ?? '', /check-new-packages(\.mjs|@main)/, `${f}: an install with no check in the step before it`)
+        assert.equal(check.when, step.when, `${f}: the check and the install run on different conditions`)
+        guarded.push(f)
+      })
     }
+    assert.deepEqual(guarded.sort(), ['actions/setup-node/action.yml', 'workflows/pr-check-fullstack.yml', 'workflows/pr-check-static-verify.yml'])
   })
 
   it('runs in the workflow every repository calls, whatever an earlier step did', () => {
@@ -310,5 +377,27 @@ describe('the npm audit gate', () => {
     const prod = finding(['CWE-79'], 'production')
     assert.equal(evaluateAuditFindings({ prodFindings: prod, allFindings: prod, allowlist: none }).failures.length, 1)
     assert.equal(evaluateAuditFindings({ prodFindings: prod, allFindings: prod, allowlist }).failures.length, 0)
+  })
+
+  /** The gate over a folder of lockfiles, with an npm that prints what is given. */
+  const gate = (reply, args = []) => new Promise((done) => {
+    const dir = mkdtempSync(join(tmpdir(), 'audit-gate-'))
+    mkdirSync(join(dir, 'server'))
+    for (const f of ['package-lock.json', 'server/package-lock.json', 'npm']) writeFileSync(join(dir, f), f === 'npm' ? `#!/bin/sh\ncat <<'E'\n${JSON.stringify(reply)}\nE\n` : '{}')
+    chmodSync(join(dir, 'npm'), 0o755)
+    execFile(process.execPath, [resolve('scripts/npm-audit-gate.mjs'), ...args], { env: { PATH: `${dir}:${process.env.PATH}`, NPM_AUDIT_GATE_ROOT: dir }, encoding: 'utf8' },
+      (err, stdout, stderr) => done({ status: err ? err.code : 0, out: stdout + stderr }))
+  })
+
+  it('reads the root lockfile when a server folder is named too', async () => {
+    const r = await gate({ vulnerabilities: {} }, ['--workspace=server:server'])
+    assert.equal(r.status, 0, r.out)
+    assert.match(r.out, /root \(\.\)[\s\S]*server \(server\)/)
+  })
+
+  it('fails when npm audit has no result, which used to read as no findings', async () => {
+    const r = await gate({ message: 'request failed', error: { summary: '' } })
+    assert.notEqual(r.status, 0)
+    assert.match(r.out, /gave no result/)
   })
 })

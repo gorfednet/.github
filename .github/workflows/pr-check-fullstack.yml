@@ -296,6 +296,7 @@ jobs:
           if [[ -f package-lock.json ]]; then
             npm ci
           else
+            echo "::warning title=Packages not checked::the server folder has no package-lock.json, so npm install picks versions nothing has checked. Commit one."
             npm install
           fi
       - name: Server tests

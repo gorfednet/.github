@@ -116,4 +116,8 @@ jobs:
           set -euo pipefail
           gate=.ai-use-gate/scripts/gates
           if [ "$GITHUB_REPOSITORY" = "gorfednet/.github" ]; then gate=scripts/gates; fi
+          if [ ! -f "$gate/check-new-packages.mjs" ]; then
+            echo "::error::gate-ref names a version of gorfednet/.github without check-new-packages.mjs. Move gate-ref forward, or leave it at main."
+            exit 1
+          fi
           node "$gate/check-new-packages.mjs" --all-lockfiles

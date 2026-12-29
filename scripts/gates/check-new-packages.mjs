@@ -11,12 +11,13 @@
  * Exit 2: could not be checked. Never printed as clean, and it fails the job.
  *
  * Why a network fault may fail a pull request here, when a check should fail only on what the pull request can
- * change: the network is asked only when the pull request adds a version. One that adds none asks nothing and
- * can't go red. One that does is about to download that version anyway, and "we could not tell" must not run it.
+ * change: advisories are asked for only when the pull request adds a version, which it is about to download, and "we
+ * could not tell" must not run it. One that adds none needs only the base's lockfile. With full history that is read
+ * from git. In a shallow clone it is one GitHub request, tried 3 times, in a job that has just checked out from GitHub.
  *
  * "Added" is name, version, tarball address and integrity, against the base: the merge commit's first parent when
- * the merge ref is checked out, else the event's base commit. A version already on the base is not this pull
- * request's doing and isn't read; `npm-audit-gate` fails on malware already locked.
+ * the merge ref is checked out, else where the branch left it. A version already on the base is not this pull
+ * request's doing and isn't read here; `npm-audit-gate` fails on it, in the repositories that run that gate.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
@@ -49,7 +50,7 @@ function readTarball(resolved, declared) {
   const m = /^https:\/\/registry\.npmjs\.org\/((?:@[^/]+\/)?([^/@]+))\/-\/(?:@[^/]+\/)?([^/]+)\.tgz$/.exec(resolved)
   if (!m) return { why: `not from the npm registry: ${printable(resolved)}` }
   const [, name, base, file] = m
-  if (name !== declared.name || file !== `${base}-${declared.version}`) {
+  if (name !== declared.name || file !== `${base}-${declared.version.split('+')[0]}`) {
     return { why: `the lockfile says ${printable(`${declared.name}@${declared.version}`)} but downloads ${printable(resolved)}` }
   }
   return {}
@@ -67,7 +68,8 @@ export function baseOf(event, cwd) {
   // Read from the commit itself: a shallow clone hides the parents from `git log`, not from here.
   const header = (git(['cat-file', 'commit', 'HEAD'], cwd) ?? '').split('\n\n')[0]
   const parents = [...header.matchAll(/^parent ([0-9a-f]{40})$/gm)].map((m) => m[1])
-  return parents.length === 2 && parents[1] === pr.head.sha ? parents[0] : pr.base.sha
+  if (parents.length === 2 && parents[1] === pr.head.sha) return parents[0]
+  return git(['merge-base', 'HEAD', pr.base.sha], cwd)?.trim() || pr.base.sha
 }
 
 /** The base's copy of a file, or null when the base has none. Any other failure throws. */
@@ -116,7 +118,12 @@ async function addedVersions(lockfiles, base) {
       unknown.push({ name: path, version: '', why: 'this kind of lockfile is not read yet' })
       continue
     }
-    const had = before === null ? new Map() : lockedPackages(before)
+    let had = new Map()
+    try {
+      if (before !== null) had = lockedPackages(before)
+    } catch {
+      console.log(`[new-packages] the base's ${printable(path)} can't be read, so every version counts as added`)
+    }
     for (const [key, item] of lockedPackages(now)) {
       if (had.has(key)) continue
       if (item.why) unknown.push(item)
@@ -150,7 +157,9 @@ export async function checkPip(items, { spelling = pypiSpelling, ...options } = 
   }
   const read = await checkVersions('pip', asked, options)
   const bad = new Set(read.malware.map((m) => m.name.toLowerCase()))
-  return { ...read, unknown: [...read.unknown, ...unknown.filter((u) => !bad.has(u.name.toLowerCase()))] }
+  const unread = [...read.unknown, ...unknown.filter((u) => !bad.has(u.name.toLowerCase()))]
+  const names = new Set(unread.map((u) => u.name.toLowerCase()))
+  return { ...read, unknown: unread, checked: items.filter((i) => !names.has(i.name.toLowerCase())).length }
 }
 
 function report({ malware, unknown, checked, requests }, what) {
@@ -165,7 +174,7 @@ function report({ malware, unknown, checked, requests }, what) {
   }
   const tally = `${checked} checked, ${malware.length} known malware, ${unknown.length} not checked`
   if (malware.length > 0) console.log(`[new-packages] REFUSED: ${what}: ${tally}. Do not install.`)
-  else if (unknown.length > 0) console.log(`[new-packages] UNKNOWN: ${what}: ${tally}. Rerun if GitHub or PyPI was down.`)
+  else if (unknown.length > 0) console.log(`[new-packages] UNKNOWN: ${what}: ${tally}. Rerun if a site was down; for anything else the line above says what to change.`)
   else if (checked === 0) console.log(`[new-packages] ${what}: no version added, nothing to check`)
   else console.log(`[new-packages] ${what}: ${tally}. The control came back in all ${requests} request(s).`)
   return malware.length > 0 ? 1 : unknown.length > 0 ? 2 : 0
@@ -208,7 +217,7 @@ async function main(argv) {
     const known = [...NPM_LOCKFILES, ...OTHER_LOCKFILES]
     lockfiles.push(...tracked.split('\0').filter((f) => f && known.includes(basename(f)) && existsSync(f)))
     if (lockfiles.length === 0) {
-      console.log('[new-packages] git tracks no lockfile here, so there is nothing to check')
+      console.log('[new-packages] NOT CHECKED: git tracks no lockfile here. Packages installed by name, and pip requirements, are not read.')
       return 0
     }
   } else if (lockfiles.length === 0) throw new Error('name a lockfile, or pass --all-lockfiles')
