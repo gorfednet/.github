@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-29T00:54:33.066Z",
-  "renderedAt": "2026-12-29T00:54:33.066Z",
+  "generatedAt": "2026-12-29T02:43:56.747Z",
+  "renderedAt": "2026-12-29T02:43:56.747Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 10,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -622,7 +622,7 @@
       "idlePrs": [
         {
           "number": 382,
-          "idleDays": 21
+          "idleDays": 22
         }
       ],
       "duplicatePrs": [],
@@ -650,7 +650,7 @@
       "mainRed": false,
       "openPrCount": 32,
       "lapsedBacklogCount": 2,
-      "noPrCount": 59,
+      "noPrCount": 60,
       "idlePrCount": 14,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
@@ -696,7 +696,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 69
+        "unreleasedDays": 70
       }
     },
     {
@@ -840,15 +840,14 @@
       "kitPin": {
         "none": true
       },
-      "alertsOverdue": null,
+      "alertsOverdue": 0,
       "face": {
         "description": true,
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
         "unreleasedDays": 30
-      },
-      "alertsUnread": "alerts-off"
+      }
     },
     {
       "slug": "gorfednet/gorfednet",
@@ -904,15 +903,14 @@
       "kitPin": {
         "none": true
       },
-      "alertsOverdue": null,
+      "alertsOverdue": 0,
       "face": {
         "description": true,
         "homepage": false,
         "topics": 9,
         "release": null,
         "unreleasedDays": null
-      },
-      "alertsUnread": "alerts-off"
+      }
     },
     {
       "slug": "gorfednet/assess",
@@ -954,8 +952,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-28T02:33:20.878Z",
-  "carried": true,
+  "branchesReadAt": "2026-12-29T02:43:56.747Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1097,11 +1095,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-29T00:54:33.066Z",
+    "measuredAt": "2026-12-29T02:43:56.747Z",
     "counts": {
       "pr": {
-        "total": 62,
-        "orphans": 16
+        "total": 63,
+        "orphans": 17
       },
       "session": null,
       "worktree": null,
@@ -1137,12 +1135,12 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 13,
+    "hiddenPrivate": 14,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "aiUseTags": {
-    "readAt": "2026-12-28T02:34:25.685Z",
+    "readAt": "2026-12-29T02:44:58.131Z",
     "read": 12,
     "gaps": [
       {
@@ -1161,7 +1159,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-29T00:55:23.801Z",
+    "measuredAt": "2026-12-29T02:46:00.911Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
