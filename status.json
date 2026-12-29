@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-29T14:31:42.274Z",
-  "renderedAt": "2026-12-29T14:31:42.274Z",
+  "generatedAt": "2026-12-29T16:32:01.311Z",
+  "renderedAt": "2026-12-29T16:32:01.311Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": true,
-      "openPrCount": 5,
+      "openPrCount": 6,
       "lapsedBacklogCount": 4,
       "noPrCount": 48,
       "idlePrCount": 4,
@@ -143,7 +143,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 26,
       "idlePrCount": 0,
@@ -195,6 +195,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 505,
+          "title": "Known malware never reaches npm ci: check the versions a pull request adds (row 1.790, part 1)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": true,
+          "review": "not-run",
+          "headSha": "1a99ae9c70c69555ebd0a46aa054bd02b4402525",
+          "ci": "red",
+          "next": "Read the temporary proof run, then remove its commit's files",
+          "author": "gorfednet"
+        },
         {
           "number": 500,
           "title": ".github: D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
@@ -737,7 +749,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 1,
       "noPrCount": 12,
       "idlePrCount": 0,
@@ -818,7 +830,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 24
+        "unreleasedDays": 25
       }
     },
     {
@@ -857,7 +869,7 @@
         {
           "number": 13,
           "title": "Row 1.403c: regenerate RESUME.md",
-          "ageDays": 16,
+          "ageDays": 17,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -890,7 +902,7 @@
       "idlePrs": [
         {
           "number": 13,
-          "idleDays": 16
+          "idleDays": 17
         }
       ],
       "duplicatePrs": [],
@@ -933,7 +945,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 9,
       "lapsedBacklogCount": 0,
       "noPrCount": 51,
       "idlePrCount": 5,
@@ -1017,7 +1029,7 @@
         "title": null,
         "label": "affiliate-terms",
         "problem": null,
-        "ageDays": 9
+        "ageDays": 10
       },
       {
         "slug": null,
@@ -1065,7 +1077,7 @@
         "title": null,
         "label": "rules-freshness",
         "problem": null,
-        "ageDays": 119
+        "ageDays": 120
       },
       {
         "slug": null,
@@ -1095,11 +1107,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-29T14:31:42.274Z",
+    "measuredAt": "2026-12-29T16:32:01.311Z",
     "counts": {
       "pr": {
-        "total": 61,
-        "orphans": 16
+        "total": 66,
+        "orphans": 20
       },
       "session": null,
       "worktree": null,
@@ -1110,6 +1122,14 @@
       }
     },
     "orphans": [
+      {
+        "kind": "pr",
+        "repo": "gorfednet/.github",
+        "ref": "#505",
+        "label": "Known malware never reaches npm ci: check the versions a pull request adds (row 1.790, part 1)",
+        "private": false,
+        "lapsed": false
+      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1135,7 +1155,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 13,
+    "hiddenPrivate": 16,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1159,8 +1179,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-29T14:32:41.495Z",
-    "branches": 59,
+    "measuredAt": "2026-12-29T16:32:52.838Z",
+    "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
