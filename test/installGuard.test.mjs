@@ -8,6 +8,7 @@ import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
+import { reason } from '../scripts/gates/check-session-install.mjs'
 
 const HOOKS = resolve('scripts/claude-hooks')
 const PYTHON = execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim()
@@ -208,7 +209,7 @@ const REFUSED = [
   ['pip install --only-binary=:all: git+https://x.test/y', /runs the setup\.py/],
   ['pip install --only-binary=:all: x@git+https://x.test/y', /runs the setup\.py/],
   ['pip install --only-binary=:all: .', /runs the setup\.py/],
-  ['pip install -e .', /--no-build-isolation/],
+  ['pip install -e .', /'pip>=21\.3' setuptools wheel.*--no-build-isolation -e/], // a new venv here has pip 21.2, which can't
   ['pip install --dry-run a==1.0', /setup\.py/],
   ['pip install --only-binary=:all: -rgit.txt', /not a release on PyPI: x @ git/],
   ['pip install --only-binary=:all: -r nested.txt', /not a release on PyPI/],
@@ -314,6 +315,13 @@ describe('install-guard', { concurrency: 6 }, () => {
     const seconds = Number(/^CHECK_SECONDS = (\d+)/m.exec(readFileSync(join(HOOKS, 'install-guard.py'), 'utf8'))[1])
     const entry = JSON.parse(readFileSync(join(HOOKS, 'install-guard.settings.json'), 'utf8')).hooks.PreToolUse[0].hooks[0]
     assert.ok(seconds + 5 <= entry.timeout, `${seconds} ${entry.timeout}`)
+  })
+
+  it('gives the reason, not the first line that says error', () => {
+    assert.equal(reason('ERROR: Ignored the following yanked versions: 2.32.0\nERROR: Could not find a version that satisfies the requirement x>=2 (from versions: 1.0, 1.1)\n'),
+      'ERROR: Could not find a version that satisfies the requirement x>=2')
+    assert.equal(reason('npm error code ETARGET\nnpm error notarget No matching version found for x@9.\n'), 'npm error notarget No matching version found for x@9.')
+    assert.equal(reason(''), 'no reason given')
   })
 
   it('answers at once when a program it needs cannot start', () => {

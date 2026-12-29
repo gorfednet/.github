@@ -60,14 +60,18 @@ async function inTempDir(work) {
   }
 }
 
-const lastLine = (text) => printable(text.trim().split('\n').filter((l) => /error|ERR/i.test(l))[0] ?? 'no reason given')
+/** The error that says why: pip lists what it ignored first, and npm a bare code. */
+export function reason(text) {
+  const errors = text.trim().split('\n').filter((l) => /error/i.test(l) && !/Ignored the following|npm error code|A complete log/.test(l))
+  return printable((errors[0] ?? 'no reason given').replace(/ \(from versions:.*/, ''))
+}
 
 /** Every version `npm install <specs>` would bring, dependencies included. */
 const resolveNpm = ({ specs, before, flags = [] }) => inTempDir(async (dir) => {
   writeFileSync(join(dir, 'package.json'), '{}')
   const args = ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', ...flags, ...(before ? [`--before=${before}`] : []), '--', ...specs]
   const r = await run('npm', args, dir)
-  if (r.status !== 0) throw new Error(`npm could not resolve ${specs.map(printable).join(' ')}: ${lastLine(r.err)}`)
+  if (r.status !== 0) throw new Error(`npm could not resolve ${specs.map(printable).join(' ')}: ${reason(r.err)}`)
   return [...lockedPackages(readFileSync(join(dir, 'package-lock.json'), 'utf8')).values()]
 })
 
@@ -122,7 +126,7 @@ const resolvePip = ({ args, python }) => inTempDir(async (tmp) => {
   const report = join(tmp, 'report.json')
   const r = await run('python3', ['-m', 'pip', '--python', python, 'install', '--dry-run', '--ignore-installed', '--only-binary=:all:', '--quiet',
     '--disable-pip-version-check', '--report', report, ...args], tmp)
-  if (r.status !== 0) throw new Error(`pip could not resolve ${args.map(printable).join(' ')} from wheels alone: ${lastLine(r.err)}`)
+  if (r.status !== 0) throw new Error(`pip finds no wheels for this Python: ${reason(r.err)}`)
   return JSON.parse(readFileSync(report, 'utf8')).install.map(({ metadata, download_info: from }) => {
     const item = { name: metadata.name, version: metadata.version }
     return from.url.startsWith('https://files.pythonhosted.org/') ? item : { ...item, why: `not from PyPI: ${printable(from.url)}` }

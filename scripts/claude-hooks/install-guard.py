@@ -113,7 +113,8 @@ AFTER = "`{what}` before it on this line may change what it installs, and the ch
 WHEELS = ("without `--only-binary=:all:` pip may pick a release that has no wheel and run its setup.py, which nobody has read. "
           "Add `--only-binary=:all:` to the command")
 DIRECT = ("pip runs the setup.py of a folder, an archive or a git address just to see what it needs. Install the PyPI release by name; "
-          "for your own project, install its dependencies by name, then `pip install --no-deps --no-build-isolation -e <folder>`")
+          "for your own project, first `pip install --only-binary=:all: 'pip>=21.3' setuptools wheel <its dependencies>` "
+          "(or `-r <requirements file>`), then `pip install --no-deps --no-build-isolation -e <folder>`")
 UNREAD = "{what} comes from `$(...)` or a variable, so the hook can't read it. Write it on the line"
 ELSEWHERE = "it installs from somewhere other than {where}, which this hook can't check"
 
