@@ -286,6 +286,9 @@ jobs:
           node-version: ${{ inputs.node-version }}
           cache: npm
           cache-dependency-path: package-lock.json
+      - name: No known malware among the versions this pull request adds
+        if: inputs.run-audit-gate && inputs.node-verify-command == '' && inputs.build-command == ''
+        uses: gorfednet/.github/.github/actions/check-new-packages@main
       - name: npm ci (audit only)
         if: inputs.run-audit-gate && inputs.node-verify-command == '' && inputs.build-command == ''
         run: npm ci

@@ -288,6 +288,8 @@ jobs:
             echo "::error::The build changed tracked files (diff above). Commit the regenerated output or make the build write nowhere tracked."
             exit 1
           fi
+      - name: No known malware among the versions this pull request adds
+        uses: gorfednet/.github/.github/actions/check-new-packages@main
       - name: Install server dependencies
         working-directory: ${{ inputs.server-directory }}
         run: |

@@ -4,6 +4,7 @@
  *
  * Policy:
  * - Production/runtime (npm audit --omit=dev): fail on high/critical.
+ * - Full tree: fail on malware (CWE-506), dev packages included, whatever the allowlist says.
  * - Full tree: warn on moderate/low production and dev-only findings.
  *
  * Usage:

@@ -1,0 +1,10 @@
+name: Check new packages
+description: Fail on known malware among the package versions this pull request adds. Goes before `npm ci`; needs a checkout and Node.
+runs:
+  using: composite
+  steps:
+    - name: No known malware among the versions this pull request adds
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: node "$GITHUB_ACTION_PATH/../../../scripts/gates/check-new-packages.mjs" --all-lockfiles

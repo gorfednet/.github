@@ -8,7 +8,7 @@ const WARN_SEVERITIES = new Set(['moderate', 'low', 'info'])
 
 /**
  * @param {unknown} entry
- * @returns {Array<{ id: string; severity: string; title: string; url: string }>}
+ * @returns {Array<{ id: string; severity: string; title: string; url: string; malware?: boolean }>}
  */
 export function extractAdvisories(entry) {
   const out = []
@@ -21,6 +21,8 @@ export function extractAdvisories(entry) {
         severity: String(via.severity ?? entry.severity ?? 'unknown').toLowerCase(),
         title: String(via.title ?? entry.name ?? 'unknown advisory'),
         url,
+        // CWE-506, embedded malicious code: how npm marks an advisory for a package that is itself the attack.
+        malware: Array.isArray(via.cwe) && via.cwe.includes('CWE-506'),
       })
     }
   }
@@ -49,6 +51,7 @@ export function parseAuditReport(report, ctx) {
    *   advisoryId: string;
    *   title: string;
    *   url: string;
+   *   malware: boolean;
    *   fixAvailable: boolean;
    *   range: string;
    * }>} */
@@ -65,6 +68,7 @@ export function parseAuditReport(report, ctx) {
         advisoryId: advisory.id,
         title: advisory.title,
         url: advisory.url,
+        malware: advisory.malware === true,
         fixAvailable: Boolean(entry.fixAvailable),
         range: String(entry.range ?? ''),
       })
@@ -151,7 +155,13 @@ export function evaluateAuditFindings({ prodFindings, allFindings, allowlist }) 
   /** @type {Array<ReturnType<typeof parseAuditReport>[number] & { kind: string }>} */
   const warnings = []
 
+  // Malware runs on whatever installs it, a dev package as much as a production one, and no allowlist lifts it
+  // (plan row 1.790).
+  const malware = new Map([...prodFindings, ...allFindings].filter((f) => f.malware).map((f) => [findingKey(f), f]))
+  for (const finding of malware.values()) failures.push({ ...finding, kind: 'malware' })
+
   for (const finding of prodFindings) {
+    if (finding.malware) continue
     if (FAIL_SEVERITIES.has(finding.severity)) {
       if (!isAllowlisted(finding, allowlist)) {
         failures.push({ ...finding, kind: 'production' })
@@ -164,7 +174,7 @@ export function evaluateAuditFindings({ prodFindings, allFindings, allowlist }) 
   }
 
   for (const finding of allFindings) {
-    if (prodKeys.has(findingKey(finding))) continue
+    if (finding.malware || prodKeys.has(findingKey(finding))) continue
     warnings.push({ ...finding, kind: 'dev-only' })
   }
 
@@ -176,7 +186,7 @@ export function evaluateAuditFindings({ prodFindings, allFindings, allowlist }) 
  */
 export function formatFindingLines(findings) {
   return findings.map((finding) => {
-    const scope = finding.kind === 'dev-only' ? 'dev-only' : 'production'
+    const scope = finding.kind === 'dev-only' || finding.kind === 'malware' ? finding.kind : 'production'
     const fix =
       finding.fixAvailable === true
         ? 'fix: npm audit fix (workspace lockfile) or upgrade parent dependency'
@@ -202,10 +212,10 @@ export function formatGateSummary({ failures, warnings, allowlistPath }) {
   if (allowlistPath) {
     lines.push(`  allowlist: ${allowlistPath}`)
   }
-  lines.push(`  production failures (high/critical): ${failures.length}`)
+  lines.push(`  failures (production high/critical, malware anywhere): ${failures.length}`)
   lines.push(`  warnings (moderate/dev-only): ${warnings.length}`)
   if (failures.length > 0) {
-    lines.push('', '[npm-audit-gate] FAIL — unallowlisted production high/critical:')
+    lines.push('', '[npm-audit-gate] FAIL: unallowlisted production high/critical, or malware:')
     lines.push(...formatFindingLines(failures))
   }
   if (warnings.length > 0) {
