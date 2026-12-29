@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-29T16:32:01.311Z",
-  "renderedAt": "2026-12-29T16:32:01.311Z",
+  "generatedAt": "2026-12-29T18:33:47.348Z",
+  "renderedAt": "2026-12-29T18:33:47.348Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -23,11 +23,11 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 6,
+      "mainRed": false,
+      "openPrCount": 4,
       "lapsedBacklogCount": 4,
       "noPrCount": 48,
-      "idlePrCount": 4,
+      "idlePrCount": 3,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -143,7 +143,7 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 26,
       "idlePrCount": 0,
@@ -154,7 +154,7 @@
       "kitPin": {
         "ref": "main"
       },
-      "alertsOverdue": 3
+      "alertsOverdue": 1
     },
     {
       "slug": "gorfednet/rowanmcarthur.com",
@@ -196,15 +196,15 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 505,
-          "title": "Known malware never reaches npm ci: check the versions a pull request adds (row 1.790, part 1)",
+          "number": 506,
+          "title": "install-guard: nothing new is installed in a session before it is checked (row 1.790-b)",
           "ageDays": 0,
           "labels": [],
           "draft": true,
           "review": "not-run",
-          "headSha": "1a99ae9c70c69555ebd0a46aa054bd02b4402525",
-          "ci": "red",
-          "next": "Read the temporary proof run, then remove its commit's files",
+          "headSha": "8a8e1af8c0e07347347f4ec0ae50601fe4f149e4",
+          "ci": "green",
+          "next": "Wait for #505, then merge main",
           "author": "gorfednet"
         },
         {
@@ -639,7 +639,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "789d3bf515ce5497d74768f159084352d0115b5e",
+      "mainSha": "282ac30890c7fab703abdb93bf9a2a7399583b84",
       "incidents7d": 8,
       "dependabotRed": 0,
       "updaterFailed": 1,
@@ -749,7 +749,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 1,
       "noPrCount": 12,
       "idlePrCount": 0,
@@ -1107,11 +1107,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-29T16:32:01.311Z",
+    "measuredAt": "2026-12-29T18:33:47.348Z",
     "counts": {
       "pr": {
-        "total": 66,
-        "orphans": 20
+        "total": 62,
+        "orphans": 17
       },
       "session": null,
       "worktree": null,
@@ -1125,8 +1125,8 @@
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
-        "ref": "#505",
-        "label": "Known malware never reaches npm ci: check the versions a pull request adds (row 1.790, part 1)",
+        "ref": "#506",
+        "label": "install-guard: nothing new is installed in a session before it is checked (row 1.790-b)",
         "private": false,
         "lapsed": false
       },
@@ -1155,7 +1155,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 16,
+    "hiddenPrivate": 13,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1179,7 +1179,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-29T16:32:52.838Z",
+    "measuredAt": "2026-12-29T18:34:46.572Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
