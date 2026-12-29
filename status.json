@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-29T12:34:27.017Z",
-  "renderedAt": "2026-12-29T12:34:27.017Z",
+  "generatedAt": "2026-12-29T14:31:42.274Z",
+  "renderedAt": "2026-12-29T14:31:42.274Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -648,7 +648,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 32,
+      "openPrCount": 31,
       "lapsedBacklogCount": 2,
       "noPrCount": 60,
       "idlePrCount": 12,
@@ -846,7 +846,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 30
+        "unreleasedDays": 31
       }
     },
     {
@@ -1041,7 +1041,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 18
+        "ageDays": 19
       },
       {
         "slug": null,
@@ -1057,7 +1057,7 @@
         "title": null,
         "label": "kit-drift",
         "problem": null,
-        "ageDays": 0
+        "ageDays": 1
       },
       {
         "slug": null,
@@ -1081,7 +1081,7 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 35
+        "ageDays": 36
       },
       {
         "slug": null,
@@ -1095,10 +1095,10 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-29T12:34:27.017Z",
+    "measuredAt": "2026-12-29T14:31:42.274Z",
     "counts": {
       "pr": {
-        "total": 62,
+        "total": 61,
         "orphans": 16
       },
       "session": null,
@@ -1159,7 +1159,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-29T12:35:15.607Z",
+    "measuredAt": "2026-12-29T14:32:41.495Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
