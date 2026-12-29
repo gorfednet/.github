@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-29T18:33:47.348Z",
-  "renderedAt": "2026-12-29T18:33:47.348Z",
+  "generatedAt": "2026-12-29T20:31:57.253Z",
+  "renderedAt": "2026-12-29T20:31:57.253Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -197,14 +197,14 @@
       "openPrs": [
         {
           "number": 506,
-          "title": "install-guard: nothing new is installed in a session before it is checked (row 1.790-b)",
+          "title": "install-guard: nothing new is installed in a session before it is checked (row 1.790, part 2 of 3)",
           "ageDays": 0,
           "labels": [],
-          "draft": true,
+          "draft": false,
           "review": "not-run",
-          "headSha": "8a8e1af8c0e07347347f4ec0ae50601fe4f149e4",
-          "ci": "green",
-          "next": "Wait for #505, then merge main",
+          "headSha": "3364edf50e6834029cdfb2d94565c9468ce38c86",
+          "ci": "pending",
+          "next": "A clean review, then label",
           "author": "gorfednet"
         },
         {
@@ -1107,11 +1107,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-29T18:33:47.348Z",
+    "measuredAt": "2026-12-29T20:31:57.253Z",
     "counts": {
       "pr": {
         "total": 62,
-        "orphans": 17
+        "orphans": 16
       },
       "session": null,
       "worktree": null,
@@ -1122,14 +1122,6 @@
       }
     },
     "orphans": [
-      {
-        "kind": "pr",
-        "repo": "gorfednet/.github",
-        "ref": "#506",
-        "label": "install-guard: nothing new is installed in a session before it is checked (row 1.790-b)",
-        "private": false,
-        "lapsed": false
-      },
       {
         "kind": "pr",
         "repo": "gorfednet/.github",
@@ -1179,7 +1171,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-29T18:34:46.572Z",
+    "measuredAt": "2026-12-29T20:33:15.539Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
