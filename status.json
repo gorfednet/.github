@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-29T02:43:56.747Z",
-  "renderedAt": "2026-12-29T02:43:56.747Z",
+  "generatedAt": "2026-12-29T04:41:29.916Z",
+  "renderedAt": "2026-12-29T04:41:29.916Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 9,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
       "idlePrCount": 0,
@@ -210,7 +210,7 @@
         {
           "number": 499,
           "title": ".github: D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
-          "ageDays": 1,
+          "ageDays": 2,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -953,7 +953,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-29T02:43:56.747Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1095,11 +1095,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-29T02:43:56.747Z",
+    "measuredAt": "2026-12-29T04:41:29.916Z",
     "counts": {
       "pr": {
-        "total": 63,
-        "orphans": 17
+        "total": 62,
+        "orphans": 16
       },
       "session": null,
       "worktree": null,
@@ -1135,7 +1135,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 14,
+    "hiddenPrivate": 13,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1159,7 +1159,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-29T02:46:00.911Z",
+    "measuredAt": "2026-12-29T04:42:17.690Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
