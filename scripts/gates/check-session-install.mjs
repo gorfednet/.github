@@ -33,7 +33,7 @@ import { askGitHub, checkVersions, printable, sameName } from './known-malware-l
 export const MIN_AGE_DAYS = 7
 const DAY = 86_400_000
 
-const OURS = /^(https:\/\/([^@/]+@)?github\.com\/|(ssh:\/\/)?git@github\.com[:/])gorfednet\//i
+const OURS = /^(https:\/\/([^@/]+@)?github\.com\/|(ssh:\/\/)?git@github\.com[:/])gorfednet\/[\w.-]+?(\.git)?\/?$/i
 
 const open = { children: new Set(), dirs: new Set() } // what to clear away when the time is up
 
