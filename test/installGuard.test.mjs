@@ -39,7 +39,7 @@ globalThis.fetch = async (url) => {
   if (u.pathname === '/advisories') {
     const list = u.searchParams.get('type') === 'malware' ? MALWARE : HIJACKED
     const hits = u.searchParams.get('affects').split(',').filter((v) => list[v])
-    return json(hits.map((v) => ({ ghsa_id: list[v], vulnerabilities: [{ package: { name: v.slice(0, v.lastIndexOf('@')) } }] })))
+    return json(hits.map((v) => ({ ghsa_id: list[v], vulnerabilities: [{ package: { ecosystem: u.searchParams.get('ecosystem'), name: v.slice(0, v.lastIndexOf('@')) } }] })))
   }
   if (u.pathname.startsWith('/advisories/')) return json({ type: 'reviewed', vulnerabilities: [{ package: { ecosystem: 'npm', name: 'vulnfix' } }] })
   if (u.host === 'registry.npmjs.org') {

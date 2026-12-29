@@ -12,18 +12,18 @@
  *
  * Why a network fault may fail a pull request here, when a check should fail only on what the pull request can
  * change: advisories are asked for only when the pull request adds a version, which it is about to download, and "we
- * could not tell" must not run it. One that adds none needs only the base's lockfile. With full history that is read
- * from git. In a shallow clone it is one GitHub request, tried 3 times, in a job that has just checked out from GitHub.
+ * could not tell" must not run it. One that adds none needs only the base's lockfile, which git has when the checkout
+ * is 2 commits deep, as every shared workflow's is. A job with a 1-deep checkout of its own fetches the base first.
  *
  * "Added" is name, version, tarball address and integrity, against the base: the merge commit's first parent when
- * the merge ref is checked out, else where the branch left it. A version already on the base is not this pull
+ * the merge ref is checked out, else where the branch left it if the history says, else the base's tip. A version already on the base is not this pull
  * request's doing and isn't read here; `npm-audit-gate` fails on it, in the repositories that run that gate.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkVersions, printable } from './known-malware-lib.mjs'
+import { checkVersions, printable, sameName } from './known-malware-lib.mjs'
 
 const NPM_LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json']
 const OTHER_LOCKFILES = ['yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb', 'uv.lock', 'poetry.lock', 'Pipfile.lock']
@@ -56,8 +56,8 @@ function readTarball(resolved, declared) {
   return {}
 }
 
-const git = (args, cwd) => {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+const git = (args, cwd, timeout) => {
+  const r = spawnSync('git', args, { cwd, timeout, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } })
   return r.status === 0 ? r.stdout : null
 }
 
@@ -74,7 +74,12 @@ export function baseOf(event, cwd) {
 
 /** The base's copy of a file, or null when the base has none. Any other failure throws. */
 async function baseCopy(sha, path, cwd) {
-  if (git(['cat-file', '-e', `${sha}^{commit}`], cwd) !== null) {
+  const here = () => git(['cat-file', '-e', `${sha}^{commit}`], cwd) !== null
+  // Only in a clone that is already shallow: a 1-deep fetch would cut the history of a full one.
+  if (!here() && git(['rev-parse', '--is-shallow-repository'], cwd)?.trim() === 'true') {
+    git(['fetch', '-q', '--no-tags', '--depth=1', 'origin', sha], cwd, 60_000)
+  }
+  if (here()) {
     const listed = git(['ls-tree', '--full-tree', sha, '--', path], cwd)
     if (listed === null) throw new Error(`could not list ${path} at the base commit`)
     if (listed === '') return null
@@ -92,7 +97,10 @@ async function baseCopy(sha, path, cwd) {
         signal: AbortSignal.timeout(20_000),
       })
       // No such file at the base, or a token that can't see it: either way every version counts as added.
-      if (res.status === 404) return null
+      if (res.status === 404) {
+        console.log(`[new-packages] the base has no ${printable(path)} this token can see, so every version in it counts as added`)
+        return null
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       return await res.text()
     } catch (err) {
@@ -156,16 +164,17 @@ export async function checkPip(items, { spelling = pypiSpelling, ...options } = 
     }
   }
   const read = await checkVersions('pip', asked, options)
-  const bad = new Set(read.malware.map((m) => m.name.toLowerCase()))
-  const unread = [...read.unknown, ...unknown.filter((u) => !bad.has(u.name.toLowerCase()))]
-  const names = new Set(unread.map((u) => u.name.toLowerCase()))
-  return { ...read, unknown: unread, checked: items.filter((i) => !names.has(i.name.toLowerCase())).length }
+  const key = (i) => sameName('pip', i.name)
+  const bad = new Set(read.malware.map(key))
+  const unread = [...read.unknown, ...unknown.filter((u) => !bad.has(key(u)))]
+  const names = new Set(unread.map(key))
+  return { ...read, unknown: unread, checked: items.filter((i) => !names.has(key(i))).length }
 }
 
 function report({ malware, unknown, checked, requests }, what) {
   const annotate = process.env.GITHUB_ACTIONS === 'true'
   for (const m of malware) {
-    const line = `${printable(m.name)}@${printable(m.version)} is known malware: https://github.com/advisories/${m.id}`
+    const line = `${printable(m.name)}@${printable(m.version)} has a malicious-code advisory: https://github.com/advisories/${m.id}`
     console.log(annotate ? `::error title=Known malware::${line}` : `MALWARE ${line}`)
   }
   for (const u of unknown) {

@@ -264,6 +264,8 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # the merge commit and its base: check-new-packages reads the base's lockfile from git (row 1.790)
       - name: No legacy share-mount deploy paths
         uses: gorfednet/.github/.github/actions/no-smb-guard@main
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
