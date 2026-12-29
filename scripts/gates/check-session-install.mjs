@@ -3,26 +3,28 @@
  * What would this install put on the Mac, and is all of it checked? (plan row 1.790)
  *
  * Read by scripts/claude-hooks/install-guard.py, which works out what a command installs and hands it over as JSON
- * on stdin: { requests: [...], securityFix: "GHSA-..." | null }. A request is one of
- *   { kind: 'npm', specs: ['x@1'], before: '2026-12-22' | null }   resolved to every version it would bring
+ * on stdin: { requests: [...], securityFix: "GHSA-..." | null, seconds: 47 }. A request is one of
+ *   { kind: 'npm', specs: ['x@1'], before: '2026-12-22' | null, flags: ['--tag=next'] }   resolved to every version it would bring
  *   { kind: 'lockfile', dir, ref?, path? }                         what the lockfile adds to origin's default branch
  *                                                                  (at a ref, for a worktree not made yet)
- *   { kind: 'pip', args: [...], dir }                              resolved the same way, by pip's own dry run
+ *   { kind: 'pip', args: [...], python }                           resolved by pip's own dry run, for that Python
  *
  * Every version is held to two tests: it is not known malware, and it was published at least 7 days ago, since
  * most malware is found and pulled within days and has no advisory before that. A lockfile that is already
  * committed is held to the first only. Exit 0 passes; 1 is malware, 2 could not be checked, 3 is too young.
  *
- * Resolving runs no package code: npm writes a lockfile in an empty folder with scripts off, and pip's dry run is
- * held to wheels, because an sdist runs its own setup.py to say what it needs.
+ * Resolving runs no package code: npm writes a lockfile in an empty folder with scripts off. pip's dry run is held
+ * to wheels, because an sdist runs its own setup.py to say what it needs, and starts in an empty folder. That option
+ * doesn't reach a git address, a URL or a folder, so the hook refuses those and a requirements file is read for them
+ * before pip sees it.
  *
- * `securityFix` waives the age, never the malware test, and only when that advisory names a package that is too
- * young. The hook logs each use.
+ * `securityFix` waives the age, never the malware test, and only for an install whose young packages that advisory
+ * names, with what they bring. The hook logs each use.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkPip, lockedPackages } from './check-new-packages.mjs'
 import { askGitHub, checkVersions, printable, sameName } from './known-malware-lib.mjs'
@@ -30,22 +32,30 @@ import { askGitHub, checkVersions, printable, sameName } from './known-malware-l
 export const MIN_AGE_DAYS = 7
 const DAY = 86_400_000
 
+const open = { children: new Set(), dirs: new Set() } // what to clear away when the time is up
+
 function run(cmd, args, cwd, timeout = 30_000) {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], timeout })
+    open.children.add(child)
     let [out, err] = ['', '']
     child.stdout.on('data', (d) => (out += d))
     child.stderr.on('data', (d) => (err += d))
     child.on('error', (e) => resolve({ status: -1, out, err: e.message }))
-    child.on('close', (status) => resolve({ status, out, err }))
+    child.on('close', (status) => {
+      open.children.delete(child)
+      resolve({ status, out, err })
+    })
   })
 }
 
 async function inTempDir(work) {
   const dir = mkdtempSync(join(tmpdir(), 'check-install-'))
+  open.dirs.add(dir)
   try {
     return await work(dir)
   } finally {
+    open.dirs.delete(dir)
     rmSync(dir, { recursive: true, force: true })
   }
 }
@@ -53,9 +63,9 @@ async function inTempDir(work) {
 const lastLine = (text) => printable(text.trim().split('\n').filter((l) => /error|ERR/i.test(l))[0] ?? 'no reason given')
 
 /** Every version `npm install <specs>` would bring, dependencies included. */
-const resolveNpm = ({ specs, before }) => inTempDir(async (dir) => {
+const resolveNpm = ({ specs, before, flags = [] }) => inTempDir(async (dir) => {
   writeFileSync(join(dir, 'package.json'), '{}')
-  const args = ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', ...(before ? [`--before=${before}`] : []), '--', ...specs]
+  const args = ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', ...flags, ...(before ? [`--before=${before}`] : []), '--', ...specs]
   const r = await run('npm', args, dir)
   if (r.status !== 0) throw new Error(`npm could not resolve ${specs.map(printable).join(' ')}: ${lastLine(r.err)}`)
   return [...lockedPackages(readFileSync(join(dir, 'package-lock.json'), 'utf8')).values()]
@@ -91,17 +101,32 @@ async function readLockfile({ dir, ref = null, path = '.' }) {
   return { items: [...now].filter(([key]) => !had.has(key)).map(([, item]) => item), committed }
 }
 
-/** Every version `pip install <args>` would bring. */
-const resolvePip = ({ args, dir }) => inTempDir(async (tmp) => {
+/** Refuses a requirements file that names anything but releases on PyPI: pip would run its setup.py to see what it needs. */
+export function readRequirements(file, seen = new Set()) {
+  if (seen.has(file)) return
+  seen.add(file)
+  for (const raw of readFileSync(file, 'utf8').replace(/\\\r?\n/g, ' ').split(/\r?\n/)) {
+    const line = raw.replace(/(^|\s)#.*$/, '').trim()
+    const nested = /^(?:-r|--requirement|-c|--constraint)[\s=]*(\S+)$/.exec(line)
+    if (nested) readRequirements(join(dirname(file), nested[1]), seen)
+    else if (line && !/^(--only-binary[\s=]:all:|--prefer-binary|--require-hashes|--pre)$/.test(line) &&
+      (!/^[A-Za-z0-9][\w.-]*\s*(\[[^\]]*\])?\s*([<>=!~(;]|--hash=|$)/.test(line) || /^\S+\.(whl|zip|tar|tgz|tbz|tar\.\w+)$/i.test(line))) {
+      throw new Error(`${printable(file)} asks for something that is not a release on PyPI: ${printable(line)}`)
+    }
+  }
+}
+
+/** Every version `pip install <args>` would bring to that Python. This pip does the asking, since a venv's own may be too old to. */
+const resolvePip = ({ args, python }) => inTempDir(async (tmp) => {
+  args.forEach((a, i) => (a === '-r' || a === '-c') && readRequirements(args[i + 1]))
   const report = join(tmp, 'report.json')
-  const r = await run('python3', ['-m', 'pip', 'install', '--dry-run', '--ignore-installed', '--only-binary=:all:', '--quiet',
-    '--disable-pip-version-check', '--report', report, ...args], dir)
+  const r = await run('python3', ['-m', 'pip', '--python', python, 'install', '--dry-run', '--ignore-installed', '--only-binary=:all:', '--quiet',
+    '--disable-pip-version-check', '--report', report, ...args], tmp)
   if (r.status !== 0) throw new Error(`pip could not resolve ${args.map(printable).join(' ')} from wheels alone: ${lastLine(r.err)}`)
   return JSON.parse(readFileSync(report, 'utf8')).install.map(({ metadata, download_info: from }) => {
     const item = { name: metadata.name, version: metadata.version }
-    if (from.dir_info) return null // the project in this folder
     return from.url.startsWith('https://files.pythonhosted.org/') ? item : { ...item, why: `not from PyPI: ${printable(from.url)}` }
-  }).filter(Boolean)
+  })
 })
 
 async function getJson(url) {
@@ -146,17 +171,22 @@ export async function checkAge(ecosystem, items, { published = publishedAt, now 
   return { young, unknown }
 }
 
-/** Whether an advisory names a package in the list, so the fix it asks for is what is being installed. */
-async function advisoryNames(id, young, ask = askGitHub) {
-  if (!/^GHSA(-[a-z0-9]{4}){3}$/.test(id)) return false
+/** Why an advisory doesn't cover this install, or null: it names every young package asked for by name, or one a lockfile brings. */
+async function notTheFix(id, young, { specs, args }, ecosystem, ask = askGitHub) {
+  const none = 'this advisory names none of the packages that are too young'
+  if (!/^GHSA(-[a-z0-9]{4}){3}$/.test(id)) return none
   const advisory = await ask(`advisories/${id}`)
-  if (advisory.type === 'malware' || advisory.withdrawn_at) return false
-  return (advisory.vulnerabilities ?? []).some((v) =>
-    young.some((y) => v.package?.ecosystem === y.ecosystem && sameName(y.ecosystem, v.package.name) === sameName(y.ecosystem, y.name)))
+  if (advisory.type === 'malware' || advisory.withdrawn_at) return none
+  const plain = (name) => sameName(ecosystem, name)
+  const named = new Set((advisory.vulnerabilities ?? []).filter((v) => v.package?.ecosystem === ecosystem).map((v) => plain(v.package.name)))
+  if (!young.some((y) => named.has(plain(y.name)))) return none
+  const asked = new Set((specs ?? args ?? []).map((s) => plain(/^(@[^/]+\/)?[\w.-]*/.exec(s)[0])))
+  const other = young.find((y) => asked.has(plain(y.name)) && !named.has(plain(y.name)))
+  return other ? `this advisory doesn't name ${printable(other.name)}, which is too young. Install the fix by itself` : null
 }
 
 export async function checkInstall({ requests, securityFix = null }) {
-  const [malware, unknown, young] = [[], [], []]
+  const [malware, unknown, young, waived] = [[], [], [], []]
   let count = 0
   for (const request of requests) {
     const ecosystem = request.kind === 'pip' ? 'pip' : 'npm'
@@ -183,16 +213,13 @@ export async function checkInstall({ requests, securityFix = null }) {
     ])
     malware.push(...known.malware)
     unknown.push(...known.unknown, ...age.unknown)
-    young.push(...age.young.map((y) => ({ ...y, ecosystem })))
-  }
-  let waived = []
-  if (securityFix && young.length > 0) {
-    try {
-      if (await advisoryNames(securityFix, young)) waived = young.splice(0)
-      else unknown.push({ name: securityFix, version: '', why: 'this advisory names none of the packages that are too young' })
-    } catch (err) {
-      unknown.push({ name: securityFix, version: '', why: `the advisory could not be read: ${printable(err.message)}` })
+    if (!securityFix || age.young.length === 0) {
+      young.push(...age.young)
+      continue
     }
+    const why = await notTheFix(securityFix, age.young, request, ecosystem).catch((err) => `the advisory could not be read: ${printable(err.message)}`)
+    if (why) unknown.push({ name: securityFix, version: '', why })
+    else waived.push(...age.young)
   }
   const lines = [
     ...malware.map((m) => `${printable(m.name)}@${printable(m.version)} is known malware (${m.id})`),
@@ -206,10 +233,17 @@ export async function checkInstall({ requests, securityFix = null }) {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   let result
   try {
-    result = await checkInstall(JSON.parse(readFileSync(0, 'utf8')))
+    const asked = JSON.parse(readFileSync(0, 'utf8'))
+    setTimeout(() => {
+      for (const child of open.children) child.kill('SIGKILL')
+      for (const dir of open.dirs) rmSync(dir, { recursive: true, force: true })
+      console.log(JSON.stringify({ code: 2, count: 0, lines: [`the check took over ${Math.round(asked.seconds)} seconds. Install fewer packages at once, or try again`], waived: [] }))
+      process.exit(2)
+    }, (asked.seconds ?? 45) * 1000).unref()
+    result = await checkInstall(asked)
   } catch (err) {
     result = { code: 2, count: 0, lines: [`the check failed: ${printable(err.message)}`], waived: [] }
   }
-  console.log(JSON.stringify(result))
-  process.exitCode = result.code
+  // Out at once: a program that never started leaves its 30-second timer behind.
+  process.stdout.write(`${JSON.stringify(result)}\n`, () => process.exit(result.code))
 }
