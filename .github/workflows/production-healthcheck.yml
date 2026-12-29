@@ -189,6 +189,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # the merge commit and its base: check-new-packages reads the base's lockfile from git (row 1.790)
       # A status code tells you a server answered. It does not tell you the
       # site is there: a parking page, a CDN error page, an empty 200 and a
       # redirect to somebody else's domain all satisfy `code < 400`. Each path
