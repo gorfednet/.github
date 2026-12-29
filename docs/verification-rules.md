@@ -1326,8 +1326,6 @@ Decided 2026-10-03. The rule it applies everywhere: **a pull request check
 fails only on something that pull request can change.** Time, network, other
 repositories and upstream releases are reported on a schedule
 (`fleet-audit.yml`), not enforced on a pull request that cannot move them.
-One exception, since 2026-12-29: the malware check on added package versions.
-`REVIEW.md` has its limits.
 
 Three things made this necessary. The kit was copied into every consumer, and a
 drift check failed any consumer more than one minor version behind, so two kit
