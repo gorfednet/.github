@@ -521,7 +521,7 @@ def _npm_request(specs: list[str], options: dict, project: str | None = None) ->
             pass  # there is none
     flags = [o for o in _NPM_KEPT if _on(options, o)] + ([f"--tag={options['--tag'][-1]}"] if "--tag" in options else [])
     before = next((options[o][-1] for o in ("--before", "--enjoy-by") if o in options), None)
-    return {"kind": "npm", "specs": specs, "before": before, "flags": flags}
+    return {"kind": "npm", "specs": specs, "before": before, "flags": flags, "project": project, "overrides": False}
 
 
 def _npm(args: list[str], cwd: str) -> list[dict]:
@@ -563,7 +563,7 @@ def _npm(args: list[str], cwd: str) -> list[dict]:
     if any(_is_local(w) for w in rest) or (everywhere and not rest and sub not in ("link", "ln")):
         raise Refuse(LOCAL)
     unlocked = any(options.get(o, [""])[-1] == "false" for o in ("--package-lock", "--shrinkwrap")) or "--no-package-lock" in options or "--no-shrinkwrap" in options
-    specs = [_npm_request(rest, options, None if everywhere else folder if named else _project(folder))] if rest else []
+    specs = [_npm_request(rest, options, None if everywhere else folder if named else _project(folder)) | {"overrides": not everywhere}] if rest else []
     return specs if everywhere else specs + [here | {"named": bool(rest), "unlocked": unlocked}]
 
 
@@ -1124,9 +1124,17 @@ class Reader:
         return None if self.guard.DYN in folder else _top(folder)
 
     def changed(self, path: str, *kinds: str) -> str | None:
-        """The command on this line that may have changed what is installed at this path. A manifest under it counts: a workspace has its own."""
-        return next((what for where, what, kind in self.changes if kind in kinds and
-                     (where is None or self.within(path, [where]) or kind == "manifest" and self.within(where, [path]))), None)
+        """The command on this line that may have changed what is installed at this path."""
+        # A manifest counts anywhere in the project, whose workspaces have their own. One above it is another project's.
+        root = path if self.within(path, self.fresh) else _project(path)
+        alone = not os.path.exists(os.path.join(root, "package.json"))
+
+        def reaches(where: str, kind: str) -> bool:
+            if kind == "manifest" and (self.within(where, [root]) or not alone):
+                return self.within(where, [root]) is not None
+            return self.within(path, [where]) is not None
+
+        return next((what for where, what, kind in self.changes if kind in kinds and (where is None or reaches(where, kind))), None)
 
     def python(self, words: list[str], name: str, cwd: str) -> str:
         """The interpreter a pip command installs into, since each Python gets its own versions."""

@@ -4,7 +4,9 @@
  *
  * Read by scripts/claude-hooks/install-guard.py, which works out what a command installs and hands it over as JSON
  * on stdin: { requests: [...], securityFix: "GHSA-..." | null, seconds: 47 }. A request is one of
- *   { kind: 'npm', specs: ['x@1'], before: '2026-12-22' | null, flags: ['--tag=next'] }   resolved to every version it would bring
+ *   { kind: 'npm', specs: ['x@1'], before: '2026-12-22' | null, flags: ['--tag=next'], project, overrides }
+ *                                                                  resolved to every version it would bring, as that
+ *                                                                  project's .npmrc and (overrides: true) overrides pick
  *   { kind: 'lockfile', dir, ref?, path? }                         what the lockfile adds to origin's default branch
  *                                                                  (at a ref, for a worktree not made yet)
  *   { kind: 'pip', args: [...], python }                           resolved by pip's own dry run, for that Python
@@ -84,9 +86,29 @@ export function reason(text) {
   return printable((errors[0] ?? 'no reason given').replace(/ \(from versions:.*/, ''))
 }
 
+/** What a project's own files make npm pick: its overrides, `$name` written out, and these lines of its .npmrc. No other line is copied: some hold tokens. */
+export function projectPicks(project, withOverrides) {
+  const read = (file) => {
+    try {
+      return readFileSync(join(project, file), 'utf8')
+    } catch {
+      return null
+    }
+  }
+  if (!project) return { manifest: {}, npmrc: '' }
+  const npmrc = (read('.npmrc') ?? '').split(/\r?\n/)
+    .filter((l) => /^\s*(tag|before|legacy-peer-deps|strict-peer-deps|force|omit(\[\])?|include(\[\])?|optional|min-release-age|engine-strict|prefer-dedupe|install-strategy)\s*(=|$)/.test(l)).join('\n')
+  const own = withOverrides ? JSON.parse(read('package.json') ?? '{}') : {}
+  const asks = { ...own.peerDependencies, ...own.optionalDependencies, ...own.devDependencies, ...own.dependencies }
+  const overrides = JSON.parse(JSON.stringify(own.overrides ?? {}), (_, v) => (typeof v === 'string' && v.startsWith('$') ? asks[v.slice(1)] ?? v : v))
+  return { manifest: { overrides }, npmrc: `${npmrc}\n` }
+}
+
 /** Every version `npm install <specs>` would bring, dependencies included. */
-const resolveNpm = ({ specs, before, flags = [] }) => inTempDir(async (dir) => {
-  writeFileSync(join(dir, 'package.json'), '{}')
+const resolveNpm = ({ specs, before, flags = [], project = null, overrides = false }) => inTempDir(async (dir) => {
+  const picks = projectPicks(project, overrides)
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(picks.manifest))
+  writeFileSync(join(dir, '.npmrc'), picks.npmrc)
   const args = ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', ...flags, ...(before ? [`--before=${before}`] : []), '--', ...specs]
   const r = await run('npm', args, dir)
   if (r.status !== 0) throw new Error(`npm could not resolve ${specs.map(printable).join(' ')}: ${reason(r.err)}`)
