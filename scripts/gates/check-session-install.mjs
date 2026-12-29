@@ -10,16 +10,17 @@
  *   { kind: 'pip', args: [...], python }                           resolved by pip's own dry run, for that Python
  *
  * Every version is held to two tests: it is not known malware, and it was published at least 7 days ago, since
- * most malware is found and pulled within days and has no advisory before that. A lockfile that is already
- * committed is held to the first only. Exit 0 passes; 1 is malware, 2 could not be checked, 3 is too young.
+ * most malware is found and pulled within days and has no advisory before that. Only our own repositories have a
+ * base to measure from: in any other, a clone's own origin included, every version in the lockfile is new. A
+ * lockfile commit of ours that is pushed is held to the first test only; one that is only local gets both. Exit 0 passes; 1 is malware, 2 could not be checked, 3 is too young.
  *
  * Resolving runs no package code: npm writes a lockfile in an empty folder with scripts off. pip's dry run is held
  * to wheels, because an sdist runs its own setup.py to say what it needs, and starts in an empty folder. That option
  * doesn't reach a git address, a URL or a folder, so the hook refuses those and a requirements file is read for them
  * before pip sees it.
  *
- * `securityFix` waives the age, never the malware test, and only for an install whose young packages that advisory
- * names, with what they bring. The hook logs each use.
+ * `securityFix` waives the age, never the malware test. For an install by name: the packages that advisory names, with
+ * what they bring. For a lockfile: the packages it names and no other. The hook logs each use.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -32,17 +33,33 @@ import { askGitHub, checkVersions, printable, sameName } from './known-malware-l
 export const MIN_AGE_DAYS = 7
 const DAY = 86_400_000
 
+const OURS = /^(https:\/\/([^@/]+@)?github\.com\/|(ssh:\/\/)?git@github\.com[:/])gorfednet\//i
+
 const open = { children: new Set(), dirs: new Set() } // what to clear away when the time is up
+
+/** Ends a program and all it started: pip's `--python` runs a second pip. */
+function end(child) {
+  try {
+    process.kill(-child.pid, 'SIGKILL')
+  } catch {
+    child.kill('SIGKILL') // it never started, or is gone
+  }
+}
 
 function run(cmd, args, cwd, timeout = 30_000) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], timeout })
+    const child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } })
     open.children.add(child)
+    const late = setTimeout(end, timeout, child)
     let [out, err] = ['', '']
     child.stdout.on('data', (d) => (out += d))
     child.stderr.on('data', (d) => (err += d))
-    child.on('error', (e) => resolve({ status: -1, out, err: e.message }))
+    child.on('error', (e) => {
+      clearTimeout(late)
+      resolve({ status: -1, out, err: e.message })
+    })
     child.on('close', (status) => {
+      clearTimeout(late)
       open.children.delete(child)
       resolve({ status, out, err })
     })
@@ -75,9 +92,9 @@ const resolveNpm = ({ specs, before, flags = [] }) => inTempDir(async (dir) => {
   return [...lockedPackages(readFileSync(join(dir, 'package-lock.json'), 'utf8')).values()]
 })
 
-/** The versions a folder's lockfile adds to origin's default branch, and whether that lockfile is committed. */
+/** The versions a folder's lockfile adds to origin's default branch, and whether that lockfile is a commit of ours on the remote. */
 async function readLockfile({ dir, ref = null, path = '.' }) {
-  const git = (...args) => run('git', args, dir)
+  const git = (...args) => run('git', ['-c', 'core.fsmonitor=false', ...args], dir) // a clone's own config could name a program there
   // Relative to the repository's top: a worktree is a whole checkout, wherever the command that makes it stands.
   const at = (commit, file) => git('show', ref ? `${commit}:${join(path, file)}` : `${commit}:./${file}`)
   let file
@@ -92,14 +109,17 @@ async function readLockfile({ dir, ref = null, path = '.' }) {
   if (text === undefined) throw new Error(`${printable(join(ref ?? dir, path))} has no package-lock.json to read`)
   const now = lockedPackages(text)
   if ((await git('rev-parse', '--git-dir')).status !== 0) return { items: [...now.values()], committed: false }
-  const committed = ref !== null ||
-    ((await git('ls-files', '--error-unmatch', file)).status === 0 && (await git('diff', '--quiet', 'HEAD', '--', file)).status === 0)
+  // A clone of someone else's repository has their lockfile at its own origin: measured from there, nothing is ever added.
+  if (!OURS.test((await git('remote', 'get-url', 'origin')).out.trim())) return { items: [...now.values()], committed: false }
+  const clean = ref !== null ||
+    ((await git('ls-files', '--error-unmatch', file)).status === 0 && (await git('diff', '--no-ext-diff', '--quiet', 'HEAD', '--', file)).status === 0)
+  const last = clean ? (await git('log', '-1', '--format=%H', ref ?? 'HEAD', '--', ref ? `:/${join(path, file)}` : file)).out.trim() : ''
+  const committed = last !== '' && (await git('for-each-ref', '--count=1', `--contains=${last}`, 'refs/remotes/origin')).out.trim() !== ''
   let base = null
   for (const main of ['refs/remotes/origin/HEAD', 'refs/remotes/origin/main']) {
     const fork = base ? null : await git('merge-base', ref ?? 'HEAD', main)
     if (fork?.status === 0) base = fork.out.trim()
   }
-  if (!base && !committed) base = 'HEAD'
   const before = base ? await at(base, file) : { status: 1 }
   const had = before.status === 0 ? lockedPackages(before.out) : new Map()
   return { items: [...now].filter(([key]) => !had.has(key)).map(([, item]) => item), committed }
@@ -126,7 +146,10 @@ const resolvePip = ({ args, python }) => inTempDir(async (tmp) => {
   const report = join(tmp, 'report.json')
   const r = await run('python3', ['-m', 'pip', '--python', python, 'install', '--dry-run', '--ignore-installed', '--only-binary=:all:', '--quiet',
     '--disable-pip-version-check', '--report', report, ...args], tmp)
-  if (r.status !== 0) throw new Error(`pip finds no wheels for this Python: ${reason(r.err)}`)
+  if (r.status !== 0) {
+    const why = reason(r.err)
+    throw new Error(`${/no matching distribution|could not find a version/i.test(why) ? 'pip finds no wheels for this Python' : 'pip could not resolve it'}: ${why}`)
+  }
   return JSON.parse(readFileSync(report, 'utf8')).install.map(({ metadata, download_info: from }) => {
     const item = { name: metadata.name, version: metadata.version }
     return from.url.startsWith('https://files.pythonhosted.org/') ? item : { ...item, why: `not from PyPI: ${printable(from.url)}` }
@@ -175,18 +198,23 @@ export async function checkAge(ecosystem, items, { published = publishedAt, now 
   return { young, unknown }
 }
 
-/** Why an advisory doesn't cover this install, or null: it names every young package asked for by name, or one a lockfile brings. */
-async function notTheFix(id, young, { specs, args }, ecosystem, ask = askGitHub) {
-  const none = 'this advisory names none of the packages that are too young'
+/**
+ * What an advisory lets through: `{ why }` when it doesn't cover this install, else the young packages it waives. By name,
+ * it must name every young package asked for, and what they bring comes along. In a lockfile it waives what it names.
+ */
+async function waivedBy(id, young, { kind, specs, args }, ecosystem, ask = askGitHub) {
+  const none = { why: 'this advisory names none of the packages that are too young' }
   if (!/^GHSA(-[a-z0-9]{4}){3}$/.test(id)) return none
   const advisory = await ask(`advisories/${id}`)
   if (advisory.type === 'malware' || advisory.withdrawn_at) return none
   const plain = (name) => sameName(ecosystem, name)
   const named = new Set((advisory.vulnerabilities ?? []).filter((v) => v.package?.ecosystem === ecosystem).map((v) => plain(v.package.name)))
-  if (!young.some((y) => named.has(plain(y.name)))) return none
+  const fixes = young.filter((y) => named.has(plain(y.name)))
+  if (fixes.length === 0) return none
+  if (kind === 'lockfile') return { waives: fixes }
   const asked = new Set((specs ?? args ?? []).map((s) => plain(/^(@[^/]+\/)?[\w.-]*/.exec(s)[0])))
   const other = young.find((y) => asked.has(plain(y.name)) && !named.has(plain(y.name)))
-  return other ? `this advisory doesn't name ${printable(other.name)}, which is too young. Install the fix by itself` : null
+  return other ? { why: `this advisory doesn't name ${printable(other.name)}, which is too young. Install the fix by itself` } : { waives: young }
 }
 
 export async function checkInstall({ requests, securityFix = null }) {
@@ -221,14 +249,16 @@ export async function checkInstall({ requests, securityFix = null }) {
       young.push(...age.young)
       continue
     }
-    const why = await notTheFix(securityFix, age.young, request, ecosystem).catch((err) => `the advisory could not be read: ${printable(err.message)}`)
+    const { why, waives = [] } = await waivedBy(securityFix, age.young, request, ecosystem)
+      .catch((err) => ({ why: `the advisory could not be read: ${printable(err.message)}` }))
     if (why) unknown.push({ name: securityFix, version: '', why })
-    else waived.push(...age.young)
+    waived.push(...waives)
+    if (!why) young.push(...age.young.filter((y) => !waives.includes(y)).map((y) => ({ ...y, but: `, and ${securityFix} doesn't name it` })))
   }
   const lines = [
     ...malware.map((m) => `${printable(m.name)}@${printable(m.version)} is known malware (${m.id})`),
     ...unknown.map((u) => `${printable(u.name)}${u.version ? `@${printable(u.version)}` : ''} could not be checked: ${u.why}`),
-    ...young.map((y) => `${printable(y.name)}@${printable(y.version)} was published ${y.days} day(s) ago, under ${MIN_AGE_DAYS}`),
+    ...young.map((y) => `${printable(y.name)}@${printable(y.version)} was published ${y.days} day(s) ago, under ${MIN_AGE_DAYS}${y.but ?? ''}`),
   ]
   const code = malware.length > 0 ? 1 : unknown.length > 0 ? 2 : young.length > 0 ? 3 : 0
   return { code, count, lines, waived: waived.map((w) => `${w.name}@${w.version}`) }
@@ -239,7 +269,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   try {
     const asked = JSON.parse(readFileSync(0, 'utf8'))
     setTimeout(() => {
-      for (const child of open.children) child.kill('SIGKILL')
+      for (const child of open.children) end(child)
       for (const dir of open.dirs) rmSync(dir, { recursive: true, force: true })
       console.log(JSON.stringify({ code: 2, count: 0, lines: [`the check took over ${Math.round(asked.seconds)} seconds. Install fewer packages at once, or try again`], waived: [] }))
       process.exit(2)

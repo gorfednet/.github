@@ -8,7 +8,8 @@ It finds the commands that bring in a package and hands them to check-session-in
 they would install, dependencies included, and passes when none is known malware and all are at least 7 days old.
 
   npm install <name>, npx <name>, npm exec, npm init <name>    resolved and checked, then allowed as typed
-  npm ci, npm install, npm uninstall                           what the lockfile adds to origin's default branch
+  npm ci, npm install, npm uninstall                           what the lockfile adds to origin's default branch, in our
+                                                               own repositories; in any other, everything it holds
   pip install --only-binary=:all: <name>                       resolved from wheels, for the Python it installs into
   curl ... | sh, sh -c "$(curl ...)", sh <(curl ...)           refused: save it, read it, then run the file
   npm update, npm audit fix, npm dedupe                        refused: write the lockfile first, then npm ci
@@ -31,8 +32,10 @@ Not covered: see the README, "install-guard.py".
 from __future__ import annotations
 
 import datetime
+import fnmatch
 import glob
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -40,6 +43,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -67,6 +71,7 @@ _NPM_VALUES = {"--" + name for name in """_auth access allow-directory allow-fil
     provenance-file proxy reg registry replace-registry-host save-prefix sbom-format sbom-type scope scopes script-shell searchexclude searchlimit
     searchopts searchstaleness shell tag tag-version-prefix token-description umask user-agent userconfig viewer which workspace""".split()}
 _NPM_VALUES |= {"-C", "-c", "-L", "-m", "-w"}
+_NPM_OTHER = {"c", "s"}  # npm config and npm search: whole commands, not the start of `ci` or `sit`
 _NPM_SHORT = {"-d", "-dd", "-ddd", "-ws"}  # not several one-letter options in one word
 _NPM_KEPT = {"--legacy-peer-deps", "--strict-peer-deps", "--force", "-f"}  # these change what npm picks
 _NPM_REGISTRY = "https://registry.npmjs.org"
@@ -82,24 +87,37 @@ _PIP_ELSEWHERE = {"-i", "--index-url", "--pypi-url", "--extra-index-url", "-f", 
 
 # Package managers nothing here can check, and the words that make each install something.
 _ANY = {"add", "install", "i", "ci", "dlx", "x", "create", "update", "up", "upgrade", "a", "dedupe", "import"}
+_RUNS = {"dlx", "x", "create", "run"}  # what follows the package's name is for the program it brings
 _UNCHECKED = {
-    "pnpm": _ANY, "yarn": _ANY, "bun": _ANY, "poetry": _ANY | {"sync"}, "pipenv": _ANY | {"sync", "lock"}, "conda": _ANY,
-    "uv": {"add", "install", "sync", "lock", "run", "upgrade"}, "pipx": {"install", "inject", "run", "upgrade", "upgrade-all", "reinstall", "reinstall-all", "install-all"},
+    "pnpm": _ANY | {"fetch", "install-test", "it"}, "yarn": _ANY | {"focus"}, "bun": _ANY, "poetry": _ANY | {"sync"}, "pipenv": _ANY | {"sync", "lock"}, "conda": _ANY,
+    "uv": {"add", "install", "sync", "lock", "run", "upgrade", "build"}, "pipx": {"install", "inject", "run", "upgrade", "upgrade-all", "reinstall", "reinstall-all", "install-all"},
     "brew": {"install", "reinstall", "upgrade", "bundle"},
 }
-_PASS_THROUGH = {"workspace", "workspaces", "foreach", "global", "pip", "tool", "python", "self"}  # the verb comes after these
+_PASS_THROUGH = {"workspace", "workspaces", "foreach", "global", "pip", "tool", "python", "self", "env"}  # the verb comes after these
 
-_SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
-_RUNTIME = re.compile(r"python[\d.]*|node|perl|ruby")
-_INTERPRETER = r"(?:bash|sh|zsh|dash|ksh|eval|source|\.|python[\d.]*|node|perl|ruby)"
+_SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
+_RUNTIME = re.compile(r"python[\d.]*|node|perl|ruby|php|osascript|deno")
+_INTERPRETER = r"(?:bash|sh|zsh|dash|ksh|fish|eval|source|\.|python[\d.]*|node|perl|ruby|php|osascript|deno)"
 _FETCHED_SCRIPT = re.compile(rf"(?:^|[\s;|&(/]){_INTERPRETER}(?:\s+-\S+)*\s+(?:<<<\s*)?[\"']?(?:\$\(|`|<\()\s*(?:curl|wget)\b")
 _FETCHED_VALUE = re.compile(r"(?:^|[\s;|&(])([A-Za-z_]\w*)=[\"']?(?:\$\(|`)\s*(?:curl|wget)\b[^|]*?(?:\)|`)")
 _HEREDOC_SCRIPT = re.compile(r"\|\s*(?:python[\d.]*|node|perl|ruby)\s+(?:-\s*)?<<")  # the heredoc is the script and the pipe is lost
 
 _MANIFESTS = {"package.json", "package-lock.json", "npm-shrinkwrap.json"}
+_DECIDES = _MANIFESTS | {".npmrc"}
 _READERS = {"cat", "ls", "grep", "egrep", "rg", "jq", "head", "tail", "test", "[", "[[", "wc", "diff", "cmp", "echo", "printf", "shasum", "md5", "stat",
             "file", "less", "cut", "sort", "uniq", "find", "gh", "npm", "npx", "git", "open", "code", "prettier", "eslint", "for", "awk", "sed", "perl"}
-_WRITES_FILE = re.compile(r"package(?:-lock)?\.json[\s\S]*(?:writeFile|\.write\(|json\.dump|write_text)")
+_WRITES_FILE = re.compile(r"package(?:-lock)?\.json[\s\S]*(?:writeFile|(?<!stdout)(?<!stderr)\.write\(|json\.dump\(|write_text)"
+                          r"|writeFile\w*\([^,)]*package(?:-lock)?\.json|open\([^)]*package(?:-lock)?\.json[\"']\s*,\s*[\"'][wax]")
+# Commands that write nothing, or whose writes note_writes records. Any other may have put a lockfile in a new folder.
+_CALM = {"cp", "mv", "rsync", "ditto", "scp", "tee", "rm", "ln", "tar", "unzip", "degit", "sed", "touch", "chmod", "gh", "cd",
+         "cat", "ls", "grep", "egrep", "rg", "jq", "head", "tail", "test", "[", "[[", "wc", "diff", "cmp", "echo", "printf", "shasum", "md5", "stat", "file",
+         "less", "cut", "sort", "uniq", "date", "pwd", "true", "false", ":", "set", "unset", "sleep", "which", "type", "export", "local", "declare",
+         "readonly", "typeset", "for", "mkdir", "trap", "exit", "return", "read", "pip", "deactivate", "eval", "xargs", "dirname", "basename"}
+_CALM_GIT = {"init", "status", "log", "rev-parse", "diff", "show", "branch", "config", "add", "commit", "push", "fetch", "ls-files", "remote", "rev-list", "merge-base", "ls-remote",
+             "clone", "worktree", "pull", "am", "apply", "stash", "checkout", "switch", "merge", "rebase", "reset", "restore", "cherry-pick", "revert"}
+_CALM_NPM = {"view", "v", "info", "config", "c", "get", "ls", "list", "outdated", "root", "prefix", "ping", "whoami", "search", "s", "help", ""}
+_CHECKERS = {"vitest", "playwright", "playwright-core", "jest", "mocha", "tsc", "vue-tsc", "svelte-check", "eslint", "oxlint", "biome", "prettier", "stylelint",
+             "markdownlint", "cspell", "knip", "actionlint", "@action-validator/cli", "vite", "serve", "http-server", "wait-on"}  # `npx` tools that leave package.json alone
 # Settings that send npm or pip somewhere else than the public registry the check asks.
 _ELSEWHERE = re.compile(r"(?i)(npm_config_(registry|userconfig|globalconfig|tag|@.*registry)|pip_(index_url|extra_index_url|find_links|no_index|config_file|pre|no_binary))$")
 
@@ -115,6 +133,10 @@ WHEELS = ("without `--only-binary=:all:` pip may pick a release that has no whee
 DIRECT = ("pip runs the setup.py of a folder, an archive or a git address just to see what it needs. Install the PyPI release by name; "
           "for your own project, first `pip install --only-binary=:all: 'pip>=21.3' setuptools wheel <its dependencies>` "
           "(or `-r <requirements file>`), then `pip install --no-deps --no-build-isolation -e <folder>`")
+LOCAL = ("a local folder or tarball brings dependencies this hook can't list. Unpack a tarball first. Add the folder to a package.json as `file:<folder>`, "
+         "write the lockfile with `npm install --package-lock-only --ignore-scripts`, then run `npm ci` as a command of its own")
+CLONED = ("npm would fetch `{spec}` from a git address or a URL, which no registry or advisory covers. Install the release by its name on the npm registry")
+NOT_THERE = "{folder} isn't there yet, so its lockfile can't be read. Run the install as a command of its own once it is"
 UNREAD = "{what} comes from `$(...)` or a variable, so the hook can't read it. Write it on the line"
 ELSEWHERE = "it installs from somewhere other than {where}, which this hook can't check"
 
@@ -128,6 +150,96 @@ def _argv_guard():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+SUBSHELL, VALUE, END, SCRIPT = "\x02(", "\x02$", "\x02)", "\x02<"  # words _marked puts in a line
+
+
+def _marked(g, text: str) -> str:
+    """The line with a word at each end of every `( )`, `$( )` and `<( )`, and one on each command that has a heredoc.
+
+    argv-guard's parser flattens those. A `cd` inside them ends with them, and a script in a heredoc isn't read from a pipe.
+    """
+    out: list[str] = []
+    heredocs: list[tuple[str, bool]] = []
+    i, n = 0, len(text)
+
+    def inside(start: int, kind: str) -> int:
+        end = g._close_paren(text, start)
+        body = text[start:end]
+        if len(re.findall(r"\bcase\b", body)) != len(re.findall(r"\besac\b", body)):
+            raise g.Unparsed  # the `)` of a pattern was taken for the end
+        out.append(f"'{kind}';" + _marked(g, body) + f"\n'{END}'\n)")
+        return end + 1
+
+    while i < n:
+        c = text[i]
+        if c == "\\":
+            step = i + 2
+        elif c == "'":
+            step = text.find("'", i + 1) + 1
+            if not step:
+                raise g.Unparsed
+        elif text.startswith("$'", i):
+            step = g._close_ansi(text, i + 2) + 1
+        elif c == '"':
+            end = g._close_dquote(text, i + 1)
+            while i < end:
+                if text[i] == "\\":
+                    out.append(text[i : i + 2])
+                    i += 2
+                elif text.startswith("$(", i) and not (text.startswith("$((", i) and g._arith_end(text, i + 3)):
+                    out.append("$(")
+                    i = inside(i + 2, VALUE)
+                elif text[i] == "`" or text.startswith(("$(", "${"), i):
+                    step = g._close_tick(text, i + 1) + 1 if text[i] == "`" else g._close_dollar(text, i) if text[i + 1] == "(" else g._brace_end(text, i + 2, True) or i + 2
+                    out.append(text[i:step])
+                    i = step
+                else:
+                    out.append(text[i])
+                    i += 1
+            step = end + 1
+        elif c == "`":
+            step = g._close_tick(text, i + 1) + 1
+        elif text.startswith("${", i):
+            step = g._brace_end(text, i + 2) or i + 2
+        elif text.startswith("$((", i) and g._arith_end(text, i + 3):
+            step = g._arith_end(text, i + 3)
+        elif text.startswith("$(", i) or text.startswith("<(", i) or text.startswith(">(", i):
+            out.append(text[i : i + 2])
+            i = inside(i + 2, VALUE)
+            continue
+        elif text.startswith("((", i) and g._arith_end(text, i + 2):
+            step = g._arith_end(text, i + 2)
+        elif c == "(" and text[i - 1 : i] != "=" and not re.match(r"\(\s*\)", text[i:]):  # not a list, not a function's `()`
+            out.append("(")
+            i = inside(i + 1, SUBSHELL)
+            continue
+        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|("):
+            step = text.find("\n", i)
+            step = n if step < 0 else step
+        elif text.startswith("<<<", i):
+            step = i + 3
+        elif text.startswith("<<", i) and (m := g._HEREDOC.match(text, i)):
+            heredocs.append((m[2] or m[3] or m[5] or "", m[1] == "-"))
+            out.append(f" '{SCRIPT}' ")
+            step = m.end()
+        elif c == "\n" and heredocs:
+            out.append("\n")
+            i += 1
+            for delim, tabs in heredocs:  # the bodies as they are
+                body = re.compile(rf"^{chr(9) + '*' if tabs else ''}{re.escape(delim)}$", re.M).search(text, i)
+                if not body:
+                    raise g.Unparsed
+                out.append(text[i : body.end()] + "\n")
+                i = body.end() + 1
+            heredocs = []
+            continue
+        else:
+            step = i + 1
+        out.append(text[i:step])
+        i = step
+    return "".join(out)
 
 
 def _week_ago() -> str:
@@ -169,9 +281,9 @@ def _options(args: list[str], values: set[str], attached: bool = False) -> tuple
     return options, words
 
 
-def _npm_options(args: list[str], first: bool = False, npx: bool = False) -> tuple[dict[str, list[str]], list[str]]:
+def _npm_options(args: list[str], first: bool = False, more: frozenset = frozenset()) -> tuple[dict[str, list[str]], list[str]]:
     """The same, as npm reads them. `first`: everything after the first word is left unread, as npx and `npm <command>` need."""
-    values = _NPM_VALUES | ({"-p"} if npx else set())
+    values = _NPM_VALUES | more
     options: dict[str, list[str]] = {}
     words: list[str] = []
     i = 0
@@ -202,6 +314,42 @@ def _on(options: dict, *names: str) -> bool:
 
 def _is_local(spec: str) -> bool:
     return spec.startswith((".", "/", "~", "file:"))
+
+
+def _need_registry(spec: str) -> None:
+    """Refuses what npm takes from a file, a git address or a URL: `user/repo`, `x@git+https://...`, `./x.tgz`."""
+    asked = re.sub(r"^(@[^/@:]+/)?[^/@:]+@", "", spec, count=1)
+    if asked != spec and asked.startswith("npm:"):  # another name for a release
+        return _need_registry(asked[4:])
+    if _is_local(asked) or re.search(r"\.(tgz|tar|tar\.gz)$", asked, re.I) and ":" not in asked:
+        raise Refuse(LOCAL)
+    if ":" in asked or "/" in asked and not (asked == spec and re.fullmatch(r"@[^/@:]+/[^/@:]+", spec)):
+        raise Refuse(CLONED.format(spec=spec[:120]))
+    return None
+
+
+def _npm_verb(word: str) -> str:
+    """The command npm runs for this word: it takes any start of a name that fits only one (`npm upd`), and `cleanInstall`."""
+    word = re.sub(r"[A-Z]", lambda m: "-" + m[0].lower(), word)
+    known = (_NPM_INSTALL, _NPM_CI, _NPM_REMOVE, _NPM_UPDATE, _NPM_EXEC, _NPM_INIT, {"audit"})
+    if not word or word in _NPM_OTHER or any(word in names for names in known):
+        return word
+    return next((name for names in known for name in sorted(names) if name.startswith(word)), word)
+
+
+def _satisfies(version: str, asked: str) -> bool:
+    """Does an installed version fit `1.2.3`, `1`, `1.2`, `1.x`, `^1.2` or `~1.2`? Anything else is no: npm would look it up."""
+    m = re.fullmatch(r"([\^~]?)v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?", asked)
+    if version == asked:
+        return True
+    if not m or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        return False
+    have, low = [int(p) for p in version.split(".")], [int(p) for p in m.groups()[1:] if p and p.isdigit()]
+    if m[1] == "^":
+        fixed = next((i + 1 for i, p in enumerate(low) if p), len(low))
+    else:
+        fixed = min(2, len(low)) if m[1] == "~" else len(low)
+    return have[:fixed] == low[:fixed] and have[: len(low)] >= low
 
 
 def _read_json(path: str) -> dict | None:
@@ -284,7 +432,8 @@ def _out_of_step(root: str) -> str | None:
             have = {k: v for k, v in (held.get(w) or {}).items() if w == "optionalDependencies" or k not in optional}
             if want != have:
                 return f"{os.path.join(at, 'package.json')} asks for something the lockfile doesn't hold"
-    committed = subprocess.run(["git", "show", "HEAD:./package.json"], cwd=root, capture_output=True, timeout=min(5, _seconds_left()))
+    committed = subprocess.run(["git", "-c", "core.fsmonitor=false", "show", "HEAD:./package.json"], cwd=root, capture_output=True,
+                               timeout=min(5, _seconds_left()), env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
     if committed.returncode == 0 and json.loads(committed.stdout).get("overrides") != manifest.get("overrides"):
         return "its overrides changed"
     return None
@@ -299,9 +448,9 @@ def _installed(spec: str, cwd: str) -> bool:
     for here in _above(cwd):
         modules = os.path.join(here, "node_modules")
         there = _read_json(os.path.join(modules, name, "package.json"))
-        if there and version in (None, there.get("version")):
+        if there and (version is None or _satisfies(str(there.get("version")), version)):
             return True
-        if version is None and os.path.lexists(os.path.join(modules, ".bin", name.rsplit("/", 1)[-1])):
+        if version is None and "/" not in name and os.path.lexists(os.path.join(modules, ".bin", name)):  # `@other/eslint` is another package's eslint
             return True
     return False
 
@@ -314,10 +463,20 @@ def _npm_from(options: dict, cwd: str) -> tuple[str, bool]:
     return cwd, False
 
 
-def _npm_request(specs: list[str], options: dict) -> dict:
+def _npm_request(specs: list[str], options: dict, project: str | None = None) -> dict:
+    """`project`: the folder whose .npmrc npm reads, None for a global install."""
+    for spec in specs:
+        _need_registry(spec)
     registry = next((options[o][-1] for o in ("--registry", "--reg") if o in options), _NPM_REGISTRY)
     if registry.rstrip("/") != _NPM_REGISTRY or any(o.endswith(":registry") or o in ("--userconfig", "--globalconfig") for o in options):
         raise Refuse(ELSEWHERE.format(where="the npm registry"))
+    if project:
+        try:
+            with open(os.path.join(project, ".npmrc"), encoding="utf-8", errors="replace") as f:
+                if re.search(rf"^\s*(\S+:)?registry\s*=\s*(?!{re.escape(_NPM_REGISTRY)}/?\s*$)", f.read(), re.M):
+                    raise Refuse(ELSEWHERE.format(where="the npm registry (its .npmrc says so)"))
+        except (OSError, ValueError):
+            pass  # there is none
     flags = [o for o in _NPM_KEPT if _on(options, o)] + ([f"--tag={options['--tag'][-1]}"] if "--tag" in options else [])
     before = next((options[o][-1] for o in ("--before", "--enjoy-by") if o in options), None)
     return {"kind": "npm", "specs": specs, "before": before, "flags": flags}
@@ -325,9 +484,9 @@ def _npm_request(specs: list[str], options: dict) -> dict:
 
 def _npm(args: list[str], cwd: str) -> list[dict]:
     options, words = _npm_options(args, first=True)
-    sub, rest = (words[0], words[1:]) if words else ("", [])
+    sub, rest = (_npm_verb(words[0]), words[1:]) if words else ("", [])
     if sub in _NPM_EXEC:
-        return _npx(rest, _npm_from(options, cwd)[0])
+        return _npx(rest, cwd, options)
     more, rest = _npm_options(rest)
     for name, values in more.items():
         options.setdefault(name, []).extend(values)
@@ -344,8 +503,10 @@ def _npm(args: list[str], cwd: str) -> list[dict]:
     if sub == "pkg" and rest[:1] in (["set"], ["delete"], ["fix"]):
         return [{"kind": "changes", "what": f"npm pkg {rest[0]}"}]
     if sub in _NPM_INIT:
+        for w in rest[:1]:
+            _need_registry(re.sub(r"^@[^/@]+(@[^/]*)?$", "x", w))  # `npm init @scope` is a name; `npm init user/repo` is a git address
         made = [w if w.startswith("@") and "/" not in w else re.sub(r"^(@[^/]+/)?", r"\1create-", w, count=1) for w in rest[:1]]
-        return [_npm_request([re.sub(r"^(@[^/@]+)(@.*)?$", r"\1/create\2", m) for m in made], options)] if made else []
+        return [_npm_request([re.sub(r"^(@[^/@]+)(@.*)?$", r"\1/create\2", m) for m in made], options, _project(_npm_from(options, cwd)[0]))] if made else []
     if sub not in _NPM_CI | _NPM_INSTALL | _NPM_REMOVE:
         return []
     if lock_only:
@@ -358,21 +519,26 @@ def _npm(args: list[str], cwd: str) -> list[dict]:
     if sub in _NPM_REMOVE:
         return [] if everywhere else [here | {"how": "remove"}]
     if any(_is_local(w) for w in rest) or (everywhere and not rest and sub not in ("link", "ln")):
-        raise Refuse("a local folder or tarball brings dependencies this hook can't list. Add it to a package.json, write the lockfile with "
-                     "`npm install --package-lock-only --ignore-scripts`, then run `npm ci` as a command of its own")
+        raise Refuse(LOCAL)
     unlocked = any(options.get(o, [""])[-1] == "false" for o in ("--package-lock", "--shrinkwrap")) or "--no-package-lock" in options or "--no-shrinkwrap" in options
-    specs = [_npm_request(rest, options)] if rest else []
+    specs = [_npm_request(rest, options, None if everywhere else folder if named else _project(folder))] if rest else []
     return specs if everywhere else specs + [here | {"named": bool(rest), "unlocked": unlocked}]
 
 
-def _npx(args: list[str], cwd: str) -> list[dict]:
-    options, words = _npm_options(args, first=True, npx=True)
-    if _on(options, "--no", "--no-install", "--no-yes", "-n", "--help", "-h", "--version", "-v"):
+def _npx(args: list[str], cwd: str, before: dict | None = None) -> list[dict]:
+    """`before`: the options of `npm <options> exec`, None for npx."""
+    # npx dropped its -n, and still eats the word after it. In `npm exec` it means no.
+    options, words = _npm_options(args, first=True, more=frozenset({"-p"} if before is not None else {"-p", "-n", "--npm", "--node-arg"}))
+    if before is not None:
+        for name, values in before.items():
+            options[name] = values + options.get(name, [])
+    no = _on(options, "--no", "--no-install", "--no-yes", *(["-n"] if before is not None else [])) or options.get("--yes", [""])[-1] == "false"
+    if no and not _on(options, "-y", "--yes") or _on(options, "--help", "-h", "--version", "-v"):
         return []
     cwd = _npm_from(options, cwd)[0]
     named = options.get("-p", []) + options.get("--package", [])
     specs = [s for s in named or words[:1] if not _is_local(s) and not _installed(s, cwd)]
-    out = [_npm_request(specs, options)] if specs else []
+    out = [_npm_request(specs, options, _project(cwd))] if specs else []
     inner = re.sub(r"(?<=.)@.*$", "", words[0]) if words else ""
     return out + (_simple(inner, words[1:], cwd) if inner in ("npm", "npx", "pnpm", "yarn", "bun") else [])  # npx npm@11 install <name>
 
@@ -402,13 +568,15 @@ def _pip(args: list[str], cwd: str) -> list[dict]:
 
 def _refuse_unchecked(name: str, args: list[str]) -> None:
     """pnpm, yarn, bun, uv, pipx, poetry, pipenv, conda and brew: refused when they install, let through when they don't."""
-    flags = {a for a in args if a.startswith("-")}
-    if flags & {"--help", "-h", "--version", "-v", "-V", "--dry-run"}:
-        return
     skip = False
     for i, a in enumerate(args):
         if a in _UNCHECKED[name]:
             if name == "brew" and a == "bundle" and args[i + 1 : i + 2] and args[i + 1] in ("check", "dump", "list", "cleanup"):
+                return
+            after = args[i + 1 :]
+            if a in _RUNS:
+                after = after[: next((n for n, w in enumerate(after) if not w.startswith("-")), len(after))]
+            if {"--help", "--version", "--dry-run"} & {*args[:i], *after}:  # not -v: with a verb it is brew's and uv's --verbose
                 return
             raise Refuse(NO_CHECK.format(tool=name))
         after_option = i > 0 and args[i - 1].startswith("-") and "=" not in args[i - 1]
@@ -416,7 +584,7 @@ def _refuse_unchecked(name: str, args: list[str]) -> None:
             skip = a == "workspace"
             continue
         return  # a script or a command that installs nothing: `pnpm run`, `yarn playwright install`
-    if name == "yarn":  # on its own it installs
+    if name == "yarn" and not {"--help", "-h", "--version", "-v"} & set(args):  # on its own it installs
         raise Refuse(NO_CHECK.format(tool=name))
 
 
@@ -453,7 +621,10 @@ def _locked(folder: str) -> set[str]:
 
 def _runs_stdin(name: str, args: list[str]) -> bool:
     """Does this shell or interpreter take its script from the pipe?"""
+    if name == "deno":
+        return "-" in args
     if name in _SHELLS:
+        args = [a for i, a in enumerate(args) if not i or not re.match(r"^[-+]\w*[oO]$|^--(rcfile|init-file)$", args[i - 1])]  # `-o pipefail`
         return "-s" in args or not any(re.match(r"^-\w*c", a) or not a.startswith("-") and a != "/dev/stdin" for a in args)
     for a in args:
         if a in ("-", "/dev/stdin"):
@@ -466,8 +637,8 @@ def _runs_stdin(name: str, args: list[str]) -> bool:
 class Reader:
     """Walks every command a line runs, through the wrappers argv-guard reads.
 
-    `cwds` is every folder a command may run in: a loop over plain names gives one each. argv-guard's parser doesn't
-    say where a subshell ends, so a relative `cd` that leads nowhere is tried from the line's own folder too.
+    `cwds` is every folder a command may run in: a loop over plain names gives one each. A `cd` inside `( )` or `$( )`
+    ends with it. Where _marked can't tell (a `case` in one), a `cd` that leads nowhere is tried from the line's own folder too.
     """
 
     def __init__(self, guard, start: str):
@@ -480,10 +651,12 @@ class Reader:
         self.elsewhere: str | None = None  # a registry set in the environment on this line
         self.trees: dict[str, tuple[str, str]] = {}  # folders this line gives another commit's files: folder -> (repository, ref)
         self.filled: dict[str, str] = {}  # folders whose node_modules an earlier command on this line fills -> where that lockfile can be read
-        self.fresh: set[str] = {FRESH}  # folders this line makes, with nothing in them
+        self.fresh: dict[str, bool] = {}  # folders this line makes -> are they still empty?
+        self.gone: set[str] = set()  # what this line removes
         self.written: set[str] = set()  # names of files this line writes
-        self.changes: list[tuple[str | None, str]] = []  # what on this line may have changed a lockfile or manifest: (repository, or None for anywhere; the command)
-        self.unpacks = False  # this line fills a folder that isn't there yet
+        self.changes: list[tuple[str | None, str, str]] = []  # what on this line may have changed what an install reads: (folder, or None for anywhere; the command; tree, manifest or tool)
+        self.busy = False  # something before this may have made a folder that isn't there yet
+        self.marked = True  # the line's subshells are known
         self.venvs: dict[str, str] = {}  # made on this line: folder -> the python that makes it
         self.active: str | None = None  # the venv this line activates
         self.before: list[str] = [start]  # where `cd -` goes
@@ -508,33 +681,70 @@ class Reader:
                     continue
                 path = os.path.normpath(os.path.join(cwd, os.path.expanduser(value)))
                 other = os.path.normpath(os.path.join(self.start, os.path.expanduser(value)))
-                out.append(other if not os.path.isdir(path) and os.path.isdir(other) and not self.within(path, self.trees) and not self.within(path, self.fresh) else path)
+                out.append(other if not self.marked and not os.path.isdir(path) and os.path.isdir(other) and not self.within(path, self.trees) and not self.within(path, self.fresh) else path)
         return list(dict.fromkeys(out))
 
     @staticmethod
     def within(folder: str, those) -> str | None:
         return next((t for t in those if folder == t or folder.startswith(t + os.sep)), None)
 
-    def text(self, text: str, cwds: list[str], depth: int = 0) -> None:
+    def text(self, text: str, cwds: list[str], depth: int = 0) -> list[str]:
+        """Reads a line; returns the folders it ends in."""
         g = self.guard
         commands: list = []
-        g.parse(text, commands, depth)
-        downloads = False  # this pipeline began with curl or wget
+        outside, self.marked = self.marked, True
+        try:
+            g.parse(_marked(g, text), commands, depth)
+        except g.Unparsed:
+            commands, self.marked = [], False
+            g.parse(text, commands, depth)
+        downloads = got = False  # this pipeline, and anything in this subshell, began with curl or wget
         fetches = any(g._head(c) in ("curl", "wget") for c in commands)
         if fetches:
             self.fetched |= set(_FETCHED_VALUE.findall(text))
+        frames: list[tuple] = []  # the subshells and substitutions we are in
+        others: dict[int, list[str]] = {}  # where the commands of a backtick or a heredoc stand
+        group, carry = None, False
         for words in commands:
+            if words[0] in (SUBSHELL, VALUE):
+                frames.append((words[0], cwds, group, downloads, got, dict(self.variables), self.active, self.before, list(self.stack)))
+                group = words.group
+                carry, downloads, got = words.piped, words.piped and downloads, False
+                continue
+            if words[0] == END and frames:
+                kind, cwds, group, before, had, self.variables, self.active, self.before, self.stack = frames.pop()
+                downloads = downloads or got if kind == SUBSHELL else before
+                got = had or got and kind == SUBSHELL
+                continue
+            scripted = SCRIPT in words if self.marked else bool(_HEREDOC_SCRIPT.search(text))
+            words[:] = [w for w in words if w != SCRIPT]
             name, args = g._split_head(words)
-            piped = getattr(words, "piped", False)
+            piped, carry = words.piped or carry, False
             runs = name in _SHELLS or bool(_RUNTIME.fullmatch(name))
-            if runs and piped and downloads and _runs_stdin(name, args) and not _HEREDOC_SCRIPT.search(text):
+            if runs and piped and downloads and _runs_stdin(name, args) and not scripted:
                 raise Refuse(PIPED)
             downloads = name in ("curl", "wget") or (piped and downloads)
+            got = got or downloads
             if fetches and (runs or name in ("eval", "source", ".")) and _FETCHED_SCRIPT.search(text) and (not args or any(g.DYN in a or a.startswith("-") for a in args)):
                 raise Refuse(PIPED)
             if (name == "eval" or runs and any(re.match(r"^-\w*[ce]", a) for a in args)) and any(a[1:] in self.fetched for a in args if a.startswith("$")):
                 raise Refuse(PIPED)
-            cwds = self.words(words, cwds, depth, subshell="(" in text, text=text)
+            subshell = not self.marked and "(" in text
+            if words.group is group or not self.marked:
+                cwds = self.words(words, cwds, depth, subshell=subshell, text=text)
+            else:
+                others[id(words.group)] = self.words(words, others.get(id(words.group), cwds), depth, text=text)
+        self.marked = outside
+        return cwds
+
+    def nested(self, script: str, cwds: list[str], depth: int) -> list[str]:
+        """A script inside a command. One that can't be parsed leaves the rest of the line to be read."""
+        marked = self.marked
+        try:
+            return self.text(script, cwds, depth + 1)
+        except self.guard.Unparsed:
+            self.marked = marked
+            return cwds
 
     def set_variable(self, word: str, cwds: list[str]) -> None:
         m = re.match(r"^([A-Za-z_]\w*)=(.*)$", word, re.S)
@@ -553,6 +763,8 @@ class Reader:
         if depth > g.MAX_DEPTH:
             return cwds
         name, args = g._split_head(words)
+        for made in re.findall(rf"{re.escape(FRESH)}-\d+", " ".join(words)):
+            self.fresh.setdefault(made, True)
         for w in words[: len(words) - len(args)]:
             if w.startswith("SECURITY_FIX="):
                 self.fix = w.partition("=")[2]
@@ -573,23 +785,26 @@ class Reader:
             there = self.stack.pop() if name == "popd" and self.stack else self.before if name == "popd" or to[:1] == ["-"] else self.folders(to[0] if to else "~", cwds)
             self.before = cwds
             return there
-        elif name in g._SHELLS:
+        elif name in _SHELLS:
             script = g._shell_script(args)
             if script:
-                self.text(script, cwds, depth + 1)
+                self.nested(script, cwds, depth)
         elif name == "eval":
-            self.text(" ".join(args), cwds, depth + 1)
+            return self.nested(" ".join(args), cwds, depth)
         elif name in ("source", "."):
             if args and args[0].endswith("/bin/activate"):
-                self.active = self.folders(args[0], cwds)[0][: -len("/bin/activate")]
+                self.active = next(iter(self.folders(args[0], cwds)))
+                self.active = g.DYN if g.DYN in self.active else self.active[: -len("/bin/activate")]
+        elif name == "deactivate":
+            self.active = None
         elif name in ("hc", "gate-run"):
             if name == "hc" and "--" not in args:
                 return cwds
             options, inner = (args[: args.index("--")], args[args.index("--") + 1 :]) if name == "hc" else (args[:1], args[1:])
-            given = options[options.index("--cwd") + 1 :][:1] if "--cwd" in options else options if name == "gate-run" else []
+            given = options[options.index("--cwd") + 1 :][:1] if "--cwd" in options else options if name == "gate-run" else [o[6:] for o in options if o.startswith("--cwd=")]
             there = self.folders(given[0], cwds) if given else cwds
             if len(inner) == 1:
-                self.text(inner[0], there, depth + 1)
+                self.nested(inner[0], there, depth)
             elif inner:
                 self.words(inner, there, depth + 1)
         elif name == "xargs":
@@ -597,18 +812,22 @@ class Reader:
             inner = self.xargs(args)
             put = options.get("-I", options.get("-J", [None]))[-1]
             if inner:
-                self.words([g.DYN if put and put in w else w for w in inner] if put else inner + [g.DYN], cwds, depth + 1)
+                self.words([w.replace(put, g.DYN) for w in inner] if put else inner + [g.DYN], cwds, depth + 1, text=text)
         elif name == "link-modules":
             self.filled.update({c: c for c in cwds})
         elif name == "mkdir":
-            self.fresh |= {f for a in args if not a.startswith("-") for f in self.folders(a, cwds) if not os.path.exists(f)}
+            for folder in (f for a in args if not a.startswith("-") for b in _braces(a) for f in self.folders(b, cwds)):
+                if (not os.path.exists(folder) or self.within(folder, self.gone)) and not self.changed(folder, "tree"):
+                    self.fresh.setdefault(folder, True)
         elif name == "git":
             self.git(args, cwds)
         elif name == "gh" and args[:2] == ["pr", "checkout"]:
-            self.changes += [(self.top(c), "gh pr checkout") for c in cwds]
+            self.changes += [(self.top(c), "gh pr checkout", "tree") for c in cwds]
+        elif name == "gh" and args[:2] == ["repo", "clone"] and len(args) > 2:
+            self.fill("gh repo clone", args[3] if len(args) > 3 and not args[3].startswith("-") else args[2].rsplit("/", 1)[-1], cwds)
         else:
             self.install(words, name, args, cwds, subshell)
-        self.note_writes(words, name, args, text)
+        self.note_writes(words, name, args, text, cwds)
         return cwds
 
     @staticmethod
@@ -621,7 +840,7 @@ class Reader:
     def listed(self, word: str, cwds: list[str]) -> list[str]:
         """The values a word gives a loop, with `packages/*` read from the disk."""
         out = []
-        for value in self.known(word, cwds):
+        for value in (b for v in self.known(word, cwds) for b in _braces(v)):
             if "*" not in value:
                 out.append(value)
             elif len(cwds) == 1 and self.guard.DYN not in cwds[0]:
@@ -630,19 +849,76 @@ class Reader:
                 out.append(self.guard.DYN)
         return out
 
-    def note_writes(self, words: list[str], name: str, args: list[str], text: str) -> None:
+    def fill(self, what: str, dest: str, cwds: list[str]) -> None:
+        """A command puts files this hook can't list in a folder."""
+        for folder in self.folders(dest, cwds):
+            self.changes.append((None if self.guard.DYN in folder else folder, what, "tree"))
+
+    def wrote(self, what: str, files: list[str], cwds: list[str], loose: bool = False) -> None:
+        """A command writes, moves or removes these files: does one decide what an install brings?"""
+        self.written |= {os.path.basename(f) for f in files}
+        for f in files:
+            if _is_manifest(f, loose):
+                for folder in self.folders(os.path.dirname(f) or ".", cwds):
+                    self.changes.append((None if self.guard.DYN in folder else folder, what, "manifest"))
+
+    def note_writes(self, words: list[str], name: str, args: list[str], text: str, cwds: list[str]) -> None:
         """Remembers what an install later on this line would find changed."""
-        self.written |= {os.path.basename(f) for f in getattr(words, "writes", ())}
-        files = [a for a in args if not a.startswith("-")]
-        if name == "cp" and files and not (files[-1].endswith("/") or files[-1] == "." or os.path.isdir(os.path.join(self.start, files[-1]))):
-            files = files[-1:]  # what it copies from stays as it is
-        if name in ("cp", "mv", "tee", "rm") or name in ("sed", "perl") and any(re.match(r"-\w*i", a) for a in args):
-            self.written |= {os.path.basename(f) for f in files}
-        elif name not in _READERS and {os.path.basename(f) for f in files} & _MANIFESTS:
-            self.changes.append((None, name))
-        if self.written & _MANIFESTS or (_RUNTIME.fullmatch(name) and _WRITES_FILE.search(text)):
-            self.changes.append((None, name or "a redirect"))
-        self.unpacks = self.unpacks or name in ("tar", "unzip", "rsync", "ditto", "degit") or name == "cp" and any(re.match(r"-\w*[Rra]", a) for a in args)
+        writes = list(getattr(words, "writes", ()))
+        self.wrote(name or "a redirect", writes, cwds)
+        files = [a.partition("=")[2] if re.match(r"--[\w-]+=", a) else a for a in args if not a.startswith("-") or re.match(r"--[\w-]+=", a)]
+        if name in ("cp", "mv", "rsync", "ditto", "scp") and len(files) > 1:
+            *sources, dest = files
+            if name in ("rsync", "scp") and re.match(r"[^/]+:", dest):
+                sources = []  # to another host
+            into = len(sources) > 1 or dest.endswith("/") or os.path.basename(dest) in (".", "..") or any(os.path.isdir(f) or f in self.fresh for f in self.folders(dest, cwds))
+            put = [os.path.join(dest, os.path.basename(s.rpartition(":")[2] if name == "scp" else s)) if into else dest for s in sources]
+            self.wrote(name, put, cwds, loose=True)
+            if name == "mv":
+                self.wrote(name, sources, cwds, loose=True)
+            if name not in ("cp", "scp") or any(re.match(r"-\w*[Rra]|--(recursive|archive)$", a) for a in args):
+                for source, there in zip(sources, put):
+                    self.fill(name, dest if name == "ditto" or os.path.basename(source) in ("", ".") else there, cwds)
+        elif name in ("tee", "rm", "ln") or name in ("sed", "perl") and any(re.match(r"-\w*i", a) for a in args):
+            self.wrote(name, files, cwds, loose=True)
+            if name == "rm":
+                self.gone |= {f for a in files for f in self.folders(a, cwds) if self.guard.DYN not in f}
+        elif name == "tar" and any(re.match(r"-[A-Za-z]*x|--(extract|get)$", a) for a in args) or name == "tar" and re.match(r"[A-Za-z]*x", args[0] if args else ""):
+            self.fill(name, _value(args, "-C", "--directory") or ".", cwds)
+        elif name == "unzip" and not any(re.match(r"-\w*[lptvzZ]", a) for a in args):
+            self.fill(name, _value(args, "-d") or ".", cwds)
+        elif name == "gh" and args[1:2] == ["download"]:
+            self.fill(f"gh {args[0]} download", _value(args, "-D", "--dir") or ".", cwds)
+        elif name == "degit" and files:
+            self.fill(name, files[1] if len(files) > 1 else ".", cwds)
+        elif name in ("ncu", "npm-check-updates") and any(re.match(r"-\w*u|--upgrade$", a) for a in args):
+            self.changes.append((None, name, "manifest"))
+        elif name not in _READERS and name not in ("tar", "zip"):
+            self.wrote(name, [f for f in files if _is_manifest(f)], cwds)
+        if _RUNTIME.fullmatch(name) and _WRITES_FILE.search(text):
+            self.changes.append((None, name, "manifest"))
+        if any(_may_be_manifest(f) and not _is_manifest(f) for f in writes) or not self.calm(name, args):
+            self.busy = True
+            self.fresh = dict.fromkeys(self.fresh, False)
+
+    def calm(self, name: str, args: list[str]) -> bool:
+        """Is what this does to a new folder known? An install of a name is: that name is checked."""
+        verb = next((a for a in args if not a.startswith("-")), "")
+        if name == "git":
+            return verb in _CALM_GIT
+        if name in ("curl", "wget"):
+            out = next((args[i + 1] for i, a in enumerate(args[:-1]) if re.match(r"-\w*o$|--output$" if name == "curl" else r"-\w*O$|--output-document$", a)), None)
+            named = [out] if out else [a for a in args if not a.startswith("-")] if name == "wget" or any(re.match(r"-\w*O|--remote-name", a) for a in args) else []
+            return not any(_may_be_manifest(f) and not _is_manifest(f) for f in named)
+        if name in ("source", "."):
+            return bool(args) and args[0].endswith("/bin/activate")
+        if name == "npm":
+            options, words = _npm_options(args)
+            verb = _npm_verb(words[0]) if words else ""
+            return verb in _CALM_NPM | _NPM_INSTALL | _NPM_CI | _NPM_REMOVE or verb in _NPM_INIT and len(words) == 1
+        if name in ("python", "python3") or re.fullmatch(r"python[\d.]*", name):
+            return args[:1] == ["-m"] and args[1:2] in (["venv"], ["pip"])
+        return not name or name in _CALM or name in _SHELLS and bool(self.guard._shell_script(args)) or bool(re.fullmatch(r"pip[\d.]*", name)) or args in (["--version"], ["-v"])
 
     def git(self, args: list[str], cwds: list[str]) -> None:
         """What git puts in a folder: `worktree add`, or a branch, merge or reset that names its commit, can be read before it runs."""
@@ -653,24 +929,37 @@ class Reader:
             i += 2 if args[i] in ("-C", "-c", "--git-dir", "--work-tree") else 1
         verb = args[i] if i < len(args) else ""
         options, rest = _options(args[i + 1 :], {"-b", "-B", "-c", "-C", "--reason", "--orphan", "-m", "-X", "-s", "--strategy"})
-        self.unpacks = self.unpacks or verb in ("clone", "init", "archive")
-        if verb == "worktree" and rest[:1] == ["add"] and len(rest) > 1:
+        if verb == "clone":
+            _, rest = _options(args[i + 1 :], _CLONE_VALUES)
+            if rest:
+                self.fill("git clone", rest[1] if len(rest) > 1 else re.sub(r"(/?\.git)?/*$", "", rest[0]).rsplit("/", 1)[-1].rsplit(":", 1)[-1] or ".", home)
+        elif verb == "worktree" and rest[:1] == ["add"] and len(rest) > 1:
             for repo in home:
                 for folder in self.folders(rest[1], [repo]):
                     self.trees[folder] = (repo, rest[2] if len(rest) > 2 else "HEAD")
         elif verb in ("pull", "am", "apply", "stash", "submodule") and rest[:1] not in (["list"], ["show"], ["push"], ["save"]):
-            self.changes += [(self.top(r), f"git {verb}") for r in home]
+            self.changes += [(self.top(r), f"git {verb}", "tree") for r in home]
         elif verb in ("checkout", "switch", "merge", "rebase", "reset", "restore", "cherry-pick", "revert"):
-            if "--" in args or "--abort" in options or "--continue" in options or verb == "restore":
-                if not rest or any(os.path.basename(p) in _MANIFESTS or p in (".", ":/") for p in rest):
-                    self.changes += [(self.top(r), f"git {verb}") for r in home]
+            moves = verb in ("merge", "rebase", "cherry-pick", "revert")  # these take commits and never a file
+            if "--" in args or {"--abort", "--continue", "--skip", "--quit"} & set(options) or verb == "restore" or moves and not rest:
+                for repo in home:
+                    self.restored(verb, rest, repo)
                 return
             for repo in home:
-                refs = [r for r in rest if self.guard.DYN not in repo and not os.path.exists(os.path.join(repo, r))]
-                if len(refs) < len(rest) and any(os.path.basename(r) in _MANIFESTS or r in (".", ":/") for r in rest):
-                    self.changes.append((self.top(repo), f"git {verb}"))
+                refs = ["@{-1}" if r == "-" else r for r in rest if moves or verb == "switch" or self.guard.DYN not in repo and not os.path.exists(os.path.join(repo, r))]
+                if len(refs) < len(rest):
+                    self.restored(verb, rest, repo)
                 if refs and _top(repo):
                     self.trees[_top(repo)] = (repo, refs[0])
+
+    def restored(self, verb: str, paths: list[str], repo: str) -> None:
+        """Files git puts back from another commit, by name; with no name, all of them."""
+        if not paths or any(p in (".", ":/") for p in paths):
+            self.changes.append((self.top(repo), f"git {verb}", "tree"))
+        self.wrote(f"git {verb}", [p for p in paths if self.guard.DYN not in p], [repo], loose=True)
+        for p in paths:
+            if self.guard.DYN not in repo + p and os.path.isdir(os.path.join(repo, p)):
+                self.changes.append((os.path.normpath(os.path.join(repo, p)), f"git {verb}", "tree"))
 
     def install(self, words: list[str], name: str, args: list[str], cwds: list[str], subshell: bool) -> None:
         g = self.guard
@@ -686,7 +975,7 @@ class Reader:
             for cwd in cwds:
                 for request in _simple(name, line, cwd):
                     if request["kind"] == "changes":
-                        self.changes.append((None, request["what"]))
+                        self.changes.append((None, request["what"], "manifest"))
                         continue
                     if self.elsewhere:
                         raise Refuse(ELSEWHERE.format(where=f"the public registry ({self.elsewhere} is set)"))
@@ -697,21 +986,39 @@ class Reader:
                         raise Refuse(UNREAD.format(what="a name, version or file"))
                     if request["kind"] == "pip":
                         files = [os.path.join(cwd, f) for f in request.pop("files")]
-                        moved = next((what for f in files for what in [self.changed(f)] if what and what.startswith(("git", "gh"))), None)
+                        moved = next((what for f in files for what in [self.changed(f, "tree")] if what), None)
                         if moved or any(os.path.basename(f) in self.written for f in files):
                             raise Refuse(AFTER.format(what=moved or "what writes its requirements file"))
                         request["python"] = self.python([request["python"]] if request["python"] else words, name, cwd)
                     elif name == "npx" and any(set(request["specs"]) <= _locked(at) for d, at in self.filled.items() if self.within(cwd, [d])):
                         continue  # an `npm ci` before it on this line puts it there
-                    if request not in self.requests:
-                        self.requests.append(request)
+                    self.add(request)
+                self.ran(name, line, cwd)
+
+    def ran(self, name: str, args: list[str], cwd: str) -> None:
+        """A program npx or `npm create` runs may write a package.json. Linters and test runners don't."""
+        what = "npx"
+        if name == "npm":
+            _, words = _npm_options(args)
+            verb, args = (_npm_verb(words[0]), words[1:]) if words else ("", [])
+            if verb not in _NPM_EXEC and not (verb in _NPM_INIT and args):
+                return
+            what = "npm exec" if verb in _NPM_EXEC else "npm create"
+        elif name != "npx":
+            return
+        _, words = _npm_options(args, first=True, more=frozenset({"-p"}))
+        tool = re.sub(r"(?<=.)@.*$", "", words[0]) if words else ""
+        if tool and tool not in _CHECKERS | {"npm", "npx"}:
+            where = None if self.guard.DYN in cwd else _top(cwd) or cwd
+            self.changes.append((where, f"{what} {tool}", "manifest" if what == "npm create" else "tool"))
 
     def top(self, folder: str) -> str | None:
         return None if self.guard.DYN in folder else _top(folder)
 
-    def changed(self, path: str) -> str | None:
-        """The command on this line that may have changed what is installed at this path."""
-        return next((what for where, what in self.changes if where is None or self.within(path, [where])), None)
+    def changed(self, path: str, *kinds: str) -> str | None:
+        """The command on this line that may have changed what is installed at this path. A manifest under it counts: a workspace has its own."""
+        return next((what for where, what, kind in self.changes if kind in kinds and
+                     (where is None or self.within(path, [where]) or kind == "manifest" and self.within(where, [path]))), None)
 
     def python(self, words: list[str], name: str, cwd: str) -> str:
         """The interpreter a pip command installs into, since each Python gets its own versions."""
@@ -721,7 +1028,9 @@ class Reader:
             raise Refuse(UNREAD.format(what="the Python it installs into"))
         if "/" in path:
             path = os.path.normpath(os.path.join(cwd, os.path.expanduser(path)))
-        elif self.active and not self.guard.DYN in self.active:
+        elif self.active and self.guard.DYN in self.active:
+            raise Refuse(UNREAD.format(what="the venv it activates"))
+        elif self.active:
             path = os.path.join(self.active, "bin", path)
         else:
             path = shutil.which(path) or path
@@ -743,36 +1052,32 @@ class Reader:
         folder, how, named = request["dir"], request["how"], request.get("named")
         if self.guard.DYN in folder:
             raise Refuse(UNREAD.format(what="the folder") + ", since its lockfile decides what is installed")
-        if self.changed(folder):
-            raise Refuse(AFTER.format(what=self.changed(folder)))
-        new = self.within(folder, self.fresh) or named and request["exact"] and not os.path.exists(folder)  # npm makes the folder --prefix names
-        if new and not self.unpacks and not self.within(folder, self.trees):
+        made, new = self.within(folder, self.trees), self.within(folder, self.fresh)
+        still = self.fresh[new] if new else named and request["exact"] and not os.path.exists(folder) and not self.busy  # npm makes the folder --prefix names
+        if not made and still and not self.changed(folder, "tree", "manifest"):
             return  # an empty folder: a name to install is checked by itself, and `npm ci` finds nothing to do
-        made = self.within(folder, self.trees)
+        if not made and (new or not os.path.isdir(folder)):
+            raise Refuse(NOT_THERE.format(folder=re.sub(rf"^{re.escape(FRESH)}-\d+", "the new temporary folder", folder)))
+        what = self.changed(folder, "tree", "manifest", *(["tool"] if how == "install" else []))
+        if what:
+            raise Refuse(AFTER.format(what=what))
         if made:
             repo, ref = self.trees[made]
             base = _top(repo) or repo
             on_disk = os.path.normpath(os.path.join(base, os.path.relpath(folder, made)))
-            root = on_disk if request["exact"] else _project(on_disk)
+            root = on_disk if request["exact"] or not os.path.isdir(on_disk) else _project(on_disk)  # a folder only that commit has
             if how == "install":
                 raise Refuse(AFTER.format(what="the git command"))
             self.add({"kind": "lockfile", "dir": repo, "ref": ref, "path": os.path.relpath(root, base)})
             self.filled[os.path.normpath(os.path.join(made, os.path.relpath(root, base)))] = root
             if not os.path.isdir(folder):
                 return
-        elif not os.path.isdir(folder):
-            raise Refuse(f"{folder} isn't there yet, so its lockfile can't be read. Run the install as a command of its own once it is")
         root = folder if request["exact"] else _project(folder)
         self.filled[root] = root
         if how == "install":
             why = "--no-package-lock sets the lockfile aside" if request["unlocked"] and _lock_name(root) else _out_of_step(root)
             if why:
                 raise Refuse(_lock_first("npm install", why, " <names>" if named else ""))
-            npmrc = os.path.join(root, ".npmrc")
-            if named and os.path.exists(npmrc):
-                with open(npmrc, encoding="utf-8", errors="replace") as f:
-                    if re.search(rf"^\s*(\S+:)?registry\s*=\s*(?!{re.escape(_NPM_REGISTRY)}/?\s*$)", f.read(), re.M):
-                        raise Refuse(ELSEWHERE.format(where="the npm registry (its .npmrc says so)"))
         if subshell and root != self.start and _lock_name(self.start):
             self.add({"kind": "lockfile", "dir": self.start})  # a closed subshell may have put us back there
         if _lock_name(root):  # without one `npm ci` stops, and there is nothing to install
@@ -783,15 +1088,49 @@ class Reader:
             self.requests.append(request)
 
 
+def _is_manifest(path: str, loose: bool = False) -> bool:
+    """Is this a package.json or a lockfile, or a pattern that takes one in? `loose`: `*` and `*.json` count too."""
+    name = os.path.basename(path)
+    if name in _DECIDES or re.search(r"[\s()|;]", name):  # the second is a sed script
+        return name in _DECIDES
+    try:
+        return (loose or name.startswith(("package", "npm-"))) and any(fnmatch.fnmatchcase(m, b) for b in _braces(name) for m in _DECIDES)
+    except re.error:
+        return False
+
+
+def _may_be_manifest(path: str) -> bool:
+    """The same for a name with a part only the shell knows: `$f` may be, `$f.md` can't."""
+    return _is_manifest(re.sub(r"\x00\x01?|\$\w+", "*", path), loose=True)
+
+
+def _braces(word: str) -> list[str]:
+    """`packages/{a,b}` as the shell writes it out."""
+    m = re.match(r"^(.*?)(?<!\$)\{([^{}]*,[^{}]*)\}(.*)$", word, re.S)
+    return [w for part in m[2].split(",") for w in _braces(m[1] + part + m[3])] if m else [word]
+
+
+def _value(args: list[str], *names: str) -> str | None:
+    """What an option is given, as `-C dir` or `--directory=dir`."""
+    for i, a in enumerate(args):
+        if a in names:
+            return args[i + 1] if i + 1 < len(args) else None
+        if a.partition("=")[0] in names:
+            return a.partition("=")[2]
+    return None
+
+
+_CLONE_VALUES = {"-b", "--branch", "--depth", "-o", "--origin", "-c", "--config", "--reference", "--filter", "-j", "--jobs", "-u", "--upload-pack", "--template", "--separate-git-dir", "--shallow-since", "--shallow-exclude"}
 _XARGS_VALUES = {"-n", "-P", "-I", "-L", "-s", "-E", "-d", "-a", "-J", "-R", "-S"}
-FRESH = "/.new-temporary-folder"  # stands for `$(mktemp -d)`
+FRESH = "/.new-temporary-folder"  # with a number, stands for one `$(mktemp -d)`
 
 
 def _plain(text: str, start: str) -> str:
     """The line with what can be read ahead written out: `${X}`, `$(pwd)`, `$(mktemp -d)`, the repository's top."""
     text = re.sub(r"\$\{([A-Za-z_]\w*)\}(?!\w)", r"$\1", text)
     text = text.replace("$(pwd)", "$PWD")
-    text = re.sub(r"\$\(mktemp -d[^()$`]*\)", FRESH, text)
+    count = itertools.count(1)
+    text = re.sub(r"\$\(mktemp -d[^()$`]*\)", lambda _: f"{FRESH}-{next(count)}", text)
     top = _top(start)
     call = "$(git rev-parse --show-toplevel)"
     if top and call in text and not re.search(r"\b(cd|pushd)\s+[\"']?[^\s\"'$]", text[: text.rindex(call)]):
@@ -807,7 +1146,9 @@ def _check(requests: list[dict], fix: str | None) -> dict:
     if not script or not os.path.exists(node):
         return {"code": 2, "lines": ["the checker or node is missing, so nothing was checked"]}
     left = _seconds_left()
-    p = subprocess.Popen([node, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+    space = tempfile.mkdtemp(prefix="check-install-")  # everything the checker writes: gone with it, killed or not
+    p = subprocess.Popen([node, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True,
+                         env={**os.environ, "TMPDIR": space})
     try:
         # The checker gives up first and clears its folders; the kill is for one that hangs, npm and pip included.
         out, _ = p.communicate(json.dumps({"requests": requests, "securityFix": fix, "seconds": max(1, left - 3)}), timeout=left)
@@ -820,6 +1161,8 @@ def _check(requests: list[dict], fix: str | None) -> dict:
         return {"code": 2, "lines": [f"the check took over {CHECK_SECONDS} seconds. Install fewer packages at once, or try again"]}
     except (ValueError, KeyError, TypeError, OSError):
         return {"code": 2, "lines": ["the checker gave no answer, so nothing was checked"]}
+    finally:
+        shutil.rmtree(space, ignore_errors=True)
 
 
 def _log(fix: str, waived: list[str], command: str, cwd: str) -> None:
