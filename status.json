@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-29T04:41:29.916Z",
-  "renderedAt": "2026-12-29T04:41:29.916Z",
+  "generatedAt": "2026-12-29T06:39:19.350Z",
+  "renderedAt": "2026-12-29T06:39:19.350Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -1009,7 +1009,7 @@
         "title": null,
         "label": null,
         "problem": "unknown label",
-        "ageDays": 5
+        "ageDays": 6
       },
       {
         "slug": null,
@@ -1090,12 +1090,20 @@
         "label": "weekly-report",
         "problem": null,
         "ageDays": 35
+      },
+      {
+        "slug": null,
+        "number": null,
+        "title": null,
+        "label": "worker-health",
+        "problem": null,
+        "ageDays": 0
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-29T04:41:29.916Z",
+    "measuredAt": "2026-12-29T06:39:19.350Z",
     "counts": {
       "pr": {
         "total": 62,
@@ -1159,7 +1167,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-29T04:42:17.690Z",
+    "measuredAt": "2026-12-29T06:40:17.300Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 52,
