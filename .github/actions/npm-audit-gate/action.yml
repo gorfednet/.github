@@ -1,5 +1,5 @@
 name: npm audit gate
-description: Fail on unallowlisted high/critical production npm audit findings
+description: Fail on unallowlisted high/critical production npm audit findings, and on malware in any package
 inputs:
   extra-workspaces:
     description: Comma-separated workspace:dir pairs (e.g. server:server)

@@ -12,8 +12,8 @@
 # `gate-ref` (default `main`), which a caller pinned to a tag can set to the same tag. The rules can
 # change on `main`, so a caller on the default reads a moving gate (a decision of the fleet, not a data
 # read: the script runs nothing from the PR).
-# It reads no secret and runs nothing from the caller's checkout: the caller's history is only read
-# with `git log`.
+# It reads no secret but the run's own read-only token, and runs nothing from the caller's checkout (this
+# repository's own pull requests aside, for the malware step): the caller's history and lockfiles are only read.
 #
 # Runs on the caller's pool like the other shared workflows (the optional `runs-on` input as JSON, else
 # the caller's HEAVY_RUNS_ON variable). A public caller runs GitHub-hosted; a private one with neither
@@ -103,3 +103,21 @@ jobs:
           if [ "$EXEMPT" = "true" ]; then args+=(--exempt); fi
           if [ -n "$SINCE" ]; then args+=(--since "$SINCE"); fi
           node .ai-use-gate/scripts/gates/check-ai-use-trailers.mjs "${args[@]}"
+
+      # Plan row 1.790. Here because every repository with a lockfile calls this workflow on each pull request, and
+      # many run `npm ci` in a job of their own that no shared action sees. It blocks the merge; it does not come
+      # before those jobs' installs. A job that wants it first adds the check-new-packages action above its `npm ci`.
+      # This repository judges a change to the script by the changed script; every other caller reads it at gate-ref.
+      - name: No known malware among the versions this pull request adds
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gate=.ai-use-gate/scripts/gates
+          if [ "$GITHUB_REPOSITORY" = "gorfednet/.github" ]; then gate=scripts/gates; fi
+          if [ ! -f "$gate/check-new-packages.mjs" ]; then
+            echo "::error::gate-ref names a version of gorfednet/.github without check-new-packages.mjs. Move gate-ref forward, or leave it at main."
+            exit 1
+          fi
+          node "$gate/check-new-packages.mjs" --all-lockfiles

@@ -18,6 +18,18 @@ runs:
         node-version: ${{ inputs.node-version }}
         cache: npm
         cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+    # Before npm ci, which runs the packages' own setup scripts (plan row 1.790). The script comes with this action.
+    - name: No known malware among the versions this pull request adds
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        files=(--lockfile "$WORKING_DIRECTORY/package-lock.json")
+        # npm ci reads a shrinkwrap first when there is one.
+        if [[ -f "$WORKING_DIRECTORY/npm-shrinkwrap.json" ]]; then files+=(--lockfile "$WORKING_DIRECTORY/npm-shrinkwrap.json"); fi
+        node "$GITHUB_ACTION_PATH/../../../scripts/gates/check-new-packages.mjs" "${files[@]}"
     - name: Install dependencies
       shell: bash
       working-directory: ${{ inputs.working-directory }}

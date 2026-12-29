@@ -270,6 +270,8 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # the merge commit and its base: check-new-packages reads the base's lockfile from git (row 1.790)
       - uses: gorfednet/.github/.github/actions/setup-node@main
         with:
           node-version: ${{ inputs.node-version }}
@@ -288,12 +290,15 @@ jobs:
             echo "::error::The build changed tracked files (diff above). Commit the regenerated output or make the build write nowhere tracked."
             exit 1
           fi
+      - name: No known malware among the versions this pull request adds
+        uses: gorfednet/.github/.github/actions/check-new-packages@main
       - name: Install server dependencies
         working-directory: ${{ inputs.server-directory }}
         run: |
           if [[ -f package-lock.json ]]; then
             npm ci
           else
+            echo "::warning title=Packages not checked::the server folder has no package-lock.json, so npm install picks versions nothing has checked. Commit one."
             npm install
           fi
       - name: Server tests

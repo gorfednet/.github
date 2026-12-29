@@ -4,6 +4,7 @@
  *
  * Policy:
  * - Production/runtime (npm audit --omit=dev): fail on high/critical.
+ * - Full tree: fail on malware (CWE-506), dev packages included, whatever the allowlist says.
  * - Full tree: warn on moderate/low production and dev-only findings.
  *
  * Usage:
@@ -41,8 +42,9 @@ function parseArgs(argv) {
       workspaces.push({ id: id || 'root', label: id || 'root', lockfileDir: dir || '.' })
     }
   }
-  if (workspaces.length === 0) {
-    workspaces.push({ id: 'root', label: 'root', lockfileDir: '.' })
+  // Always the root too: naming a server folder used to leave the root lockfile unread (plan row 1.790).
+  if (!workspaces.some((w) => path.normalize(w.lockfileDir) === '.')) {
+    workspaces.unshift({ id: 'root', label: 'root', lockfileDir: '.' })
   }
   const allowlistArg = argv.find((arg) => arg.startsWith('--allowlist='))
   return {
@@ -66,7 +68,12 @@ function runNpmAudit(lockfileDir, omitDev) {
     const detail = result.stderr?.trim() || result.error?.message || 'no stdout'
     throw new Error(`npm audit failed in ${lockfileDir}: ${detail}`)
   }
-  return JSON.parse(stdout)
+  const report = JSON.parse(stdout)
+  // When the registry fails, npm prints an error object and no list. Read as a report, that is "no findings".
+  if (report.error || typeof report.vulnerabilities !== 'object' || report.vulnerabilities === null) {
+    throw new Error(`npm audit gave no result in ${lockfileDir}: ${report.message ?? report.error?.summary ?? 'no vulnerabilities list'}`)
+  }
+  return report
 }
 
 function main() {
