@@ -27,17 +27,19 @@ const TREE = {
 }
 const DAYS = { 'young@1.0.0': 2, 'vulnfix@2.0.0': 1, 'fixdep@2.0.0': 1, 'vitest@9.9.9': 0, 'nodate@1.0.0': null, 'fresh@3.0.0': 3, 'pyyoung@1.0': 1 }
 const MALWARE = { 'debug@4.4.2': 'GHSA-8mgj-vmr8-frr6', 'axios@1.14.1': 'GHSA-fw8c-xr5c-95f9', 'chalk@5.6.1': 'GHSA-2v46-p5h4-248w', 'litellm@1.82.7': 'GHSA-92x9-889m-jgmw', 'num2words@0.5.15': 'GHSA-jxr6-qrxx-2ph2' }
-const data = `const TREE = ${JSON.stringify(TREE)}, DAYS = ${JSON.stringify(DAYS)}, MALWARE = ${JSON.stringify(MALWARE)}, DAY = ${DAY}\n`
+const HIJACKED = { 'coa@2.0.3': 'GHSA-73qr-pfmq-6rp8', 'ua-parser-js@0.7.29': 'GHSA-pjwm-rvh2-c87w', 'mistralai@2.4.6': 'GHSA-wx9m-wx4f-4cmg', 'event-stream@3.3.6': 'GHSA-mh6f-8j2x-4483' }
+const data = `const TREE = ${JSON.stringify(TREE)}, DAYS = ${JSON.stringify(DAYS)}, MALWARE = ${JSON.stringify(MALWARE)}, HIJACKED = ${JSON.stringify(HIJACKED)}, DAY = ${DAY}\n`
 
 write(join(box, 'net.mjs'), `${data}
 const json = (v) => ({ ok: true, status: 200, json: async () => v })
-const at = (k) => (DAYS[k] === null ? undefined : new Date(Date.now() - (DAYS[k] ?? 30) * DAY).toISOString())
+const at = (k) => (DAYS[k] === null ? undefined : new Date(Date.now() - (DAYS[k] ?? 30) * DAY - 60_000).toISOString()) // a minute over: the checker read its clock first
 globalThis.fetch = async (url) => {
   const u = new URL(url)
   if (process.env.NET === 'down') throw new Error('ENOTFOUND')
   if (u.pathname === '/advisories') {
-    const hits = u.searchParams.get('affects').split(',').filter((v) => MALWARE[v])
-    return json(hits.map((v) => ({ ghsa_id: MALWARE[v], vulnerabilities: [{ package: { name: v.slice(0, v.lastIndexOf('@')) } }] })))
+    const list = u.searchParams.get('type') === 'malware' ? MALWARE : HIJACKED
+    const hits = u.searchParams.get('affects').split(',').filter((v) => list[v])
+    return json(hits.map((v) => ({ ghsa_id: list[v], vulnerabilities: [{ package: { name: v.slice(0, v.lastIndexOf('@')) } }] })))
   }
   if (u.pathname.startsWith('/advisories/')) return json({ type: 'reviewed', vulnerabilities: [{ package: { ecosystem: 'npm', name: 'vulnfix' } }] })
   if (u.host === 'registry.npmjs.org') {
@@ -116,6 +118,7 @@ async function hook(command, { env = {}, cwd = repo, hooks = HOOKS, tool = 'Bash
 
 const REFUSED = [
   ['npm install axios@1.14.1', /axios@1\.14\.1 is known malware/],
+  ['npm install event-stream@3.3.6', /event-stream@3\.3\.6 is known malware/],
   ['npm i carrier@1.0.0', /debug@4\.4\.2 is known malware/], // in a dependency, where the axios attack was
   ['npm install -D young@1.0.0', /young@1\.0\.0 was published 2 day\(s\) ago.*--before=\d{4}-/],
   ['npm install nodate@1.0.0', /could not be checked: its age/],

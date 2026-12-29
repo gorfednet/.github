@@ -51,7 +51,11 @@ export const COPIES = [
   { tool: '~/.claude mirror', mirrorDir: '.claude', clone: 'ops', sourceDir: 'control/claude-home', include: ['rules', 'agents', 'skills', 'CLAUDE.md', 'settings.json'] },
   // The fleet-janitor scheduled task is a copy of janitor/SKILL.md (plan row 3.20f). A live file that matches no committed version is reported ahead ("matches no committed version"), not behind.
   { tool: 'fleet-janitor task', copy: '.claude/scheduled-tasks/fleet-janitor/SKILL.md', clone: 'gorfednet.github', source: 'janitor/SKILL.md' },
-  { tool: '~/.claude hooks', mirrorDir: '.claude/hooks', clone: 'gorfednet.github', sourceDir: 'scripts/claude-hooks', include: ['gh-poll-guard.py', 'always-pr-remind.py', 'argv-guard.py', 'desk-event.py', 'context-cap.py', 'desk-message-guard.py', 'start-session-gate.py'] },
+  { tool: '~/.claude hooks', mirrorDir: '.claude/hooks', clone: 'gorfednet.github', sourceDir: 'scripts/claude-hooks', include: ['gh-poll-guard.py', 'always-pr-remind.py', 'argv-guard.py', 'desk-event.py', 'context-cap.py', 'desk-message-guard.py', 'start-session-gate.py', 'install-guard.py'] },
+  // install-guard's checker, in a folder beside it (plan row 1.790).
+  { tool: 'install-guard checker', copy: '.claude/hooks/new-packages/check-session-install.mjs', clone: 'gorfednet.github', source: 'scripts/gates/check-session-install.mjs' },
+  { tool: 'install-guard lockfile reader', copy: '.claude/hooks/new-packages/check-new-packages.mjs', clone: 'gorfednet.github', source: 'scripts/gates/check-new-packages.mjs' },
+  { tool: 'install-guard malware lookup', copy: '.claude/hooks/new-packages/known-malware-lib.mjs', clone: 'gorfednet.github', source: 'scripts/gates/known-malware-lib.mjs' },
 ]
 
 /**
