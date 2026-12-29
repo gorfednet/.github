@@ -317,7 +317,7 @@ const REFUSED = [
   ['cd uncommitted && X=$(cd ../same && pwd) && npm ci', /fresh@3/],
   ['cd uncommitted && X="$(cd ../same && pwd)" && npm ci', /fresh@3/],
   ['cd same && X=$(cd ../uncommitted && npm ci)', /fresh@3/],
-  ['(case a in a) cd uncommitted;; esac; npm ci)', /fresh@3/],
+  ['(cd uncommitted; case a in a) echo;; esac; npm ci)', /fresh@3/],
   ['for p in {same,uncommitted}; do (cd $p && npm ci); done', /fresh@3/],
   ["ls | xargs -I{} sh -c 'cd {} && npm ci'", /folder comes from/],
   [`ls | xargs sh -c "echo it's"; npm install young@1.0.0`, /under 7/],
