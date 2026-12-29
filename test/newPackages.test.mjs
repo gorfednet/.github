@@ -64,6 +64,9 @@ describe('the malware lookup', () => {
       const r = await checkVersions('npm', [v('lodash')], { ask: async (p) => (p.includes(failing) ? [] : answer(p)), ...quick })
       assert.deepEqual([r.checked, r.unknown.length], [0, 1], failing)
     }
+    const hitOnly = async (p) => answer(p).filter((a) => !controlsOf('npm').some((c) => c.id === a.ghsa_id))
+    const r = await checkVersions('npm', [v('debug', '4.4.2'), v('lodash')], { ask: hitOnly, ...quick })
+    assert.deepEqual([r.malware, r.checked, r.unknown.length], [[], 0, 2], 'a reply without its control is not read at all')
   })
 
   it('still names malware that one question found while the other failed', async () => {
