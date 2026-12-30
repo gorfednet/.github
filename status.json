@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-30T02:32:21.501Z",
-  "renderedAt": "2026-12-30T02:32:21.501Z",
+  "generatedAt": "2026-12-30T04:32:33.777Z",
+  "renderedAt": "2026-12-30T04:32:33.777Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -222,7 +222,7 @@
         {
           "number": 499,
           "title": ".github: D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -633,6 +633,10 @@
       ],
       "idlePrs": [
         {
+          "number": 499,
+          "idleDays": 3
+        },
+        {
           "number": 382,
           "idleDays": 23
         }
@@ -660,12 +664,12 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 32,
+      "openPrCount": 31,
       "lapsedBacklogCount": 2,
       "noPrCount": 61,
       "idlePrCount": 12,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 3,
+      "dependabotRedCount": 2,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -965,7 +969,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2026-12-30T02:32:21.501Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1107,10 +1111,10 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-30T02:32:21.501Z",
+    "measuredAt": "2026-12-30T04:32:33.777Z",
     "counts": {
       "pr": {
-        "total": 64,
+        "total": 63,
         "orphans": 16
       },
       "session": null,
@@ -1171,7 +1175,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-30T02:34:53.489Z",
+    "measuredAt": "2026-12-30T04:33:25.797Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
