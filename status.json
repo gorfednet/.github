@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-30T14:31:49.469Z",
-  "renderedAt": "2026-12-30T14:31:49.469Z",
+  "generatedAt": "2026-12-30T16:31:42.674Z",
+  "renderedAt": "2026-12-30T16:31:42.674Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -27,7 +27,7 @@
       "openPrCount": 4,
       "lapsedBacklogCount": 4,
       "noPrCount": 48,
-      "idlePrCount": 3,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -838,7 +838,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 25
+        "unreleasedDays": 26
       }
     },
     {
@@ -877,7 +877,7 @@
         {
           "number": 13,
           "title": "Row 1.403c: regenerate RESUME.md",
-          "ageDays": 17,
+          "ageDays": 18,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -910,7 +910,7 @@
       "idlePrs": [
         {
           "number": 13,
-          "idleDays": 17
+          "idleDays": 18
         }
       ],
       "duplicatePrs": [],
@@ -956,7 +956,7 @@
       "openPrCount": 9,
       "lapsedBacklogCount": 0,
       "noPrCount": 51,
-      "idlePrCount": 6,
+      "idlePrCount": 7,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -1037,7 +1037,7 @@
         "title": null,
         "label": "affiliate-terms",
         "problem": null,
-        "ageDays": 10
+        "ageDays": 11
       },
       {
         "slug": null,
@@ -1085,7 +1085,7 @@
         "title": null,
         "label": "rules-freshness",
         "problem": null,
-        "ageDays": 120
+        "ageDays": 121
       },
       {
         "slug": null,
@@ -1107,7 +1107,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-30T14:31:49.469Z",
+    "measuredAt": "2026-12-30T16:31:42.674Z",
     "counts": {
       "pr": {
         "total": 62,
@@ -1171,7 +1171,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-30T14:32:46.812Z",
+    "measuredAt": "2026-12-30T16:32:48.292Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
