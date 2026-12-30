@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-30T04:32:33.777Z",
-  "renderedAt": "2026-12-30T04:32:33.777Z",
+  "generatedAt": "2026-12-30T06:39:31.461Z",
+  "renderedAt": "2026-12-30T06:39:31.461Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 4,
       "lapsedBacklogCount": 4,
       "noPrCount": 48,
       "idlePrCount": 3,
@@ -1025,7 +1025,7 @@
         "title": null,
         "label": null,
         "problem": "unknown label",
-        "ageDays": 6
+        "ageDays": 7
       },
       {
         "slug": null,
@@ -1098,23 +1098,15 @@
         "label": "weekly-report",
         "problem": null,
         "ageDays": 36
-      },
-      {
-        "slug": null,
-        "number": null,
-        "title": null,
-        "label": "worker-health",
-        "problem": null,
-        "ageDays": 0
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-30T04:32:33.777Z",
+    "measuredAt": "2026-12-30T06:39:31.461Z",
     "counts": {
       "pr": {
-        "total": 63,
+        "total": 62,
         "orphans": 16
       },
       "session": null,
@@ -1175,7 +1167,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-30T04:33:25.797Z",
+    "measuredAt": "2026-12-30T06:40:24.674Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
