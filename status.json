@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-30T16:31:42.674Z",
-  "renderedAt": "2026-12-30T16:31:42.674Z",
+  "generatedAt": "2026-12-30T18:32:51.849Z",
+  "renderedAt": "2026-12-30T18:32:51.849Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -198,7 +198,7 @@
         {
           "number": 506,
           "title": "install-guard: nothing new is installed in a session before it is checked (row 1.790, part 2 of 3)",
-          "ageDays": 0,
+          "ageDays": 1,
           "labels": [],
           "draft": false,
           "review": "not-run",
@@ -977,46 +977,46 @@
   "localCounts": {
     "rows": {
       "dirtyClones": {
-        "count": 59,
-        "measuredAt": "2026-12-29T12:03:06.417Z"
+        "count": null,
+        "measuredAt": null
       },
       "behindClones": {
-        "count": 27,
-        "measuredAt": "2026-12-29T12:03:06.417Z"
+        "count": null,
+        "measuredAt": null
       },
       "oldWorktrees": {
-        "count": 962,
-        "measuredAt": "2026-12-29T12:03:06.417Z"
+        "count": null,
+        "measuredAt": null
       },
       "idleSessions": {
-        "count": 11,
-        "measuredAt": "2026-12-29T12:03:06.417Z"
+        "count": null,
+        "measuredAt": null
       },
       "installedTools": {
-        "count": 3,
-        "measuredAt": "2026-12-29T12:03:06.417Z"
+        "count": null,
+        "measuredAt": null
       },
       "keptBranches": {
-        "count": 0,
-        "measuredAt": "2026-12-29T12:01:48.107Z"
+        "count": null,
+        "measuredAt": null
       }
     },
     "inventory": {
       "session": {
-        "total": 14,
-        "orphans": 13,
-        "measuredAt": "2026-12-29T12:01:48.107Z"
+        "total": null,
+        "orphans": null,
+        "measuredAt": null
       },
       "worktree": {
-        "total": 1383,
-        "orphans": 1112,
-        "measuredAt": "2026-12-29T12:01:48.107Z",
-        "janitorOwned": 89
+        "total": null,
+        "orphans": null,
+        "measuredAt": null,
+        "janitorOwned": null
       },
       "job": {
-        "total": 231,
-        "orphans": 178,
-        "measuredAt": "2026-12-29T12:01:48.107Z"
+        "total": null,
+        "orphans": null,
+        "measuredAt": null
       }
     }
   },
@@ -1107,7 +1107,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-30T16:31:42.674Z",
+    "measuredAt": "2026-12-30T18:32:51.849Z",
     "counts": {
       "pr": {
         "total": 62,
@@ -1171,7 +1171,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-30T16:32:48.292Z",
+    "measuredAt": "2026-12-30T18:33:46.511Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
