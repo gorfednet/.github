@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-30T06:39:31.461Z",
-  "renderedAt": "2026-12-30T06:39:31.461Z",
+  "generatedAt": "2026-12-30T08:32:27.751Z",
+  "renderedAt": "2026-12-30T08:32:27.751Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 9,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
@@ -210,7 +210,7 @@
         {
           "number": 500,
           "title": ".github: D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
-          "ageDays": 2,
+          "ageDays": 3,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -633,6 +633,10 @@
       ],
       "idlePrs": [
         {
+          "number": 500,
+          "idleDays": 3
+        },
+        {
           "number": 499,
           "idleDays": 3
         },
@@ -952,7 +956,7 @@
       "openPrCount": 9,
       "lapsedBacklogCount": 0,
       "noPrCount": 51,
-      "idlePrCount": 5,
+      "idlePrCount": 6,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -1041,7 +1045,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 21
+        "ageDays": 22
       },
       {
         "slug": null,
@@ -1103,7 +1107,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-30T06:39:31.461Z",
+    "measuredAt": "2026-12-30T08:32:27.751Z",
     "counts": {
       "pr": {
         "total": 62,
@@ -1167,7 +1171,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-30T06:40:24.674Z",
+    "measuredAt": "2026-12-30T08:33:18.087Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
