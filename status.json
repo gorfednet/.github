@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-31T12:34:21.512Z",
-  "renderedAt": "2026-12-31T12:34:21.512Z",
+  "generatedAt": "2026-12-31T14:31:39.796Z",
+  "renderedAt": "2026-12-31T14:31:39.796Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -9,7 +9,7 @@
       "openPrCount": 9,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
-      "idlePrCount": 2,
+      "idlePrCount": 8,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -671,7 +671,7 @@
       "openPrCount": 31,
       "lapsedBacklogCount": 2,
       "noPrCount": 61,
-      "idlePrCount": 20,
+      "idlePrCount": 21,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "updaterFailed": 0,
@@ -866,7 +866,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 32
+        "unreleasedDays": 33
       }
     },
     {
@@ -1061,7 +1061,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 20
+        "ageDays": 21
       },
       {
         "slug": null,
@@ -1077,7 +1077,7 @@
         "title": null,
         "label": "kit-drift",
         "problem": null,
-        "ageDays": 2
+        "ageDays": 3
       },
       {
         "slug": null,
@@ -1101,13 +1101,13 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 37
+        "ageDays": 38
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-31T12:34:21.512Z",
+    "measuredAt": "2026-12-31T14:31:39.796Z",
     "counts": {
       "pr": {
         "total": 62,
@@ -1171,7 +1171,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-31T12:35:14.388Z",
+    "measuredAt": "2026-12-31T14:32:39.395Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
