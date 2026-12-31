@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-12-31T10:31:40.467Z",
-  "renderedAt": "2026-12-31T10:31:40.467Z",
+  "generatedAt": "2026-12-31T12:34:21.512Z",
+  "renderedAt": "2026-12-31T12:34:21.512Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 9,
       "lapsedBacklogCount": 21,
       "noPrCount": 109,
-      "idlePrCount": 0,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 0,
       "updaterFailed": 0,
@@ -1069,7 +1069,7 @@
         "title": null,
         "label": "kit-drift",
         "problem": null,
-        "ageDays": 2
+        "ageDays": 3
       },
       {
         "slug": null,
@@ -1093,7 +1093,7 @@
         "title": null,
         "label": "seed-freshness",
         "problem": null,
-        "ageDays": 30
+        "ageDays": 31
       },
       {
         "slug": null,
@@ -1107,7 +1107,7 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-31T10:31:40.467Z",
+    "measuredAt": "2026-12-31T12:34:21.512Z",
     "counts": {
       "pr": {
         "total": 62,
@@ -1171,7 +1171,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-31T10:32:35.116Z",
+    "measuredAt": "2026-12-31T12:35:14.388Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
