@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2027-01-01T14:31:21.077Z",
-  "renderedAt": "2027-01-01T14:31:21.077Z",
+  "generatedAt": "2027-01-01T16:31:33.270Z",
+  "renderedAt": "2027-01-01T16:31:33.270Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -195,18 +195,6 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
-        {
-          "number": 506,
-          "title": "install-guard: nothing new is installed in a session before it is checked (row 1.790, part 2 of 3)",
-          "ageDays": 2,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "04bceae88dd41758ba2587cc5fc999df60935b52",
-          "ci": "pending",
-          "next": "Row 1.790: a clean review on this head, then the label. It may merge",
-          "author": "gorfednet"
-        },
         {
           "number": 500,
           "title": ".github: D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
@@ -648,18 +636,14 @@
           "idleDays": 5
         },
         {
-          "number": 499,
-          "idleDays": 5
-        },
-        {
           "number": 382,
           "idleDays": 25
         }
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "129030a4f2d845c596e92d9a210b302b0bf55383",
-      "incidents7d": 4,
+      "mainSha": "8b4f1696c2d083e06455d1ad34fc767a63b85f75",
+      "incidents7d": 5,
       "dependabotRed": 0,
       "updaterFailed": 2,
       "kitVersion": "0.108.0",
@@ -682,7 +666,7 @@
       "openPrCount": 31,
       "lapsedBacklogCount": 2,
       "noPrCount": 61,
-      "idlePrCount": 28,
+      "idlePrCount": 29,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "updaterFailed": 0,
@@ -849,7 +833,7 @@
         "homepage": true,
         "topics": 11,
         "release": "v1.3.1",
-        "unreleasedDays": 27
+        "unreleasedDays": 28
       }
     },
     {
@@ -888,7 +872,7 @@
         {
           "number": 13,
           "title": "Row 1.403c: regenerate RESUME.md",
-          "ageDays": 19,
+          "ageDays": 20,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -921,7 +905,7 @@
       "idlePrs": [
         {
           "number": 13,
-          "idleDays": 19
+          "idleDays": 20
         }
       ],
       "duplicatePrs": [],
@@ -964,7 +948,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 9,
       "lapsedBacklogCount": 0,
       "noPrCount": 51,
       "idlePrCount": 7,
@@ -1048,7 +1032,7 @@
         "title": null,
         "label": "affiliate-terms",
         "problem": null,
-        "ageDays": 12
+        "ageDays": 13
       },
       {
         "slug": null,
@@ -1096,7 +1080,7 @@
         "title": null,
         "label": "rules-freshness",
         "problem": null,
-        "ageDays": 122
+        "ageDays": 123
       },
       {
         "slug": null,
@@ -1118,10 +1102,10 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-01T14:31:21.077Z",
+    "measuredAt": "2027-01-01T16:31:33.270Z",
     "counts": {
       "pr": {
-        "total": 73,
+        "total": 68,
         "orphans": 17
       },
       "session": null,
@@ -1182,10 +1166,10 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-01T14:32:35.435Z",
-    "branches": 61,
+    "measuredAt": "2027-01-01T16:32:19.056Z",
+    "branches": 59,
     "merged": 1,
-    "exposedFiles": 52,
+    "exposedFiles": 49,
     "rulesNotChecked": [],
     "readmeMissing": [
       ".claude",
