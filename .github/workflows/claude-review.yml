@@ -522,7 +522,8 @@ jobs:
       # numbers and model names leave it, and an error never carries the parser's own message. A
       # counting fault warns and exits 0: the verdict is the gate. Inline, because the checkout here
       # is the caller's repository. `turns` and `ok` (0 for a failed run) are the whole run's,
-      # repeated on each model's line.
+      # repeated on each model's line. Ship-bot reads this line from the log to tell a review that never
+      # ran (ship-bot/lib/drafts.mjs reviewRunUsage, plan row 1.797): change the two together.
       - name: Record the review's token counts
         if: ${{ !cancelled() && steps.dup.outputs.skip != 'true' }}
         env:

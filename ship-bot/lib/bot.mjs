@@ -1494,8 +1494,8 @@ async function askBumpReview(ctx, repo, pr, headState, tag) {
   if (step.wait) return ctx.say('debug', `${tag}: review asked for; asking again in ${step.wait} minute(s) if none has landed`)
   if (step.exhausted) {
     ctx.board.decide(repo.slug, pr.number)
-    ctx.say('info', `${tag}: no Claude review landed after the bot asked ${step.exhausted} times over ${BUMP_REVIEW_DAYS} days; a person looks`)
-    await postOnce(ctx, repo, pr.number, sha, 'bump-review-gave-up', `${BUMP_GAVE_UP_COMMENT} after ${step.exhausted} requests over ${BUMP_REVIEW_DAYS} days. Check the claude-review runs on this repository, then comment \`claude review\` here, or label it yourself after reading the diff.`)
+    ctx.say('info', `${tag}: no Claude review landed after the bot asked ${step.exhausted} times, the first at least ${BUMP_REVIEW_DAYS} days ago; a person looks`)
+    await postOnce(ctx, repo, pr.number, sha, 'bump-review-gave-up', `${BUMP_GAVE_UP_COMMENT} after ${step.exhausted} requests, the first at least ${BUMP_REVIEW_DAYS} days ago. It asks no more. Check the claude-review runs on this repository, then comment \`claude review\` here, or label it yourself after reading the diff.`)
     return
   }
   ctx.say('info', `${tag}: checks green; asking for the Claude review of this head (${step.key})`)

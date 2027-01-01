@@ -228,7 +228,7 @@ describe('plan row 1.492: a green Dependabot bump, end to end', () => {
     await hours(s, gh, 72)
     assert.equal(asks(gh).length, total)
     assert.equal(gaveUp(gh).length, 1)
-    assert.match(gaveUp(gh)[0].body, /after 9 requests over 7 days/)
+    assert.match(gaveUp(gh)[0].body, /after 9 requests, the first at least 7 days ago\./)
   })
 
   it('row 1.797: a run that failed before the model ran does not use up an ask', async () => {
