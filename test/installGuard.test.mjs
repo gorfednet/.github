@@ -598,7 +598,7 @@ const REFUSED = [
   ['cd same && npm --no-package-lock uninstall x', /sets the lockfile aside/],
   ['pip install -qrgit.txt', /--only-binary/],
   ['python3 -m pip install -qUrgood.txt', /--only-binary/],
-  ['pip -qq install -qvrgood.txt', /--only-binary/],
+  ['pip -qq install -r good.txt', /`-qq`/],
   ['npm config set registry https://x.test && npm install clean@1.0.0', /npm config set/],
   ['npm --prefix same config set registry https://x.test && npm install clean@1.0.0', /npm config set/],
   ['npm link young@1.0.0', /can't list/],
