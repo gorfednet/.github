@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { reviewRunUsage } from '../ship-bot/lib/drafts.mjs'
 
 const workflow = readFileSync(new URL('../.github/workflows/claude-review.yml', import.meta.url), 'utf8')
 const step = workflow.split("- name: Record the review's token counts\n")[1]?.split('\n      - ')[0] ?? ''
@@ -120,4 +121,14 @@ test('a script that cannot run warns and leaves the step green', () => {
   const got = spawnSync('/bin/bash', ['-eo', 'pipefail', '-c', script], { encoding: 'utf8', env: { PATH: '/nonexistent' } })
   assert.equal(got.status, 0, got.stderr)
   assert.ok(got.stdout.includes('::warning::claude-review-usage unread: the counting script failed'), got.stdout)
+})
+
+// The writer and the reader of the line, held together (plan row 1.797): a changed field would make every ask count again.
+test('ship-bot reads what the step prints: a run that never reached the model, and one that did', () => {
+  const none = { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 }
+  // The shape of the three failed runs of 1 January 2027: is_error under subtype success, one turn, no token.
+  const never = run(json(init, result({ is_error: true, num_turns: 1, total_cost_usd: 0, usage: none, modelUsage: {} })))
+  assert.deepEqual(reviewRunUsage(never.out), { pr: 12, head: HEAD, ran: false }, never.out)
+  assert.deepEqual(reviewRunUsage(run(json(init, result({ is_error: true }))).out), { pr: 12, head: HEAD, ran: true })
+  assert.equal(reviewRunUsage(run(null).out), null)
 })
