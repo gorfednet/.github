@@ -105,7 +105,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       # Plain setup-node: no checkout here, so no package-lock.json to cache on or `npm ci`.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ inputs.node-version }}
       - id: plan
@@ -241,7 +241,7 @@ jobs:
           pattern: compat-report-*
           merge-multiple: true
           path: shard-reports
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: ${{ !cancelled() && inputs.webkit-shards != '1' && needs.plan.result == 'success' }}
         with:
           node-version: ${{ inputs.node-version }}
