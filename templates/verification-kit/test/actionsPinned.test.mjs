@@ -41,7 +41,7 @@ describe('check-actions-pinned', () => {
   it('fails a tag pin in a nested composite action', () => {
     const r = run({
       '.github/workflows/ci.yml': `- uses: actions/checkout@${SHA} # v7\n`,
-      '.github/actions/a/b/action.yml': 'steps:\n  - uses: x/y@v1\n',
+      '.github/actions/a/b/action.yml': 'steps:\n  - uses: x/y@v1 # v1\n',
     })
     assert.equal(r.status, 1, r.out)
     assert.match(r.out, /actions\/a\/b\/action\.yml,line=2/)

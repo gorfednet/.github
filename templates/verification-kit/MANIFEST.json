@@ -58,7 +58,7 @@
     "lib/publicUpstream.mjs": "4369ea6415f90fedc576a0edbeae76bdd8e100939688d5f43765cce13f87d8d6",
     "lib/securityHeaders.mjs": "574bb747dc1505f67b6ff5a04e46eabda9ffbb8771324fef1683b6f2df50b728",
     "lib/testReports.mjs": "5b6082255ee4c42d4c3b070cdd377ef914334a354f7186661713823cabb948d9",
-    "test/actionsPinned.test.mjs": "c2d0af89a76f282d7b60b1c3683717320c2a496607af27ca5efbf24427736269",
+    "test/actionsPinned.test.mjs": "48cdd7a5c324f3300af1c6ba8bbfb04d9e4e6bd5b4eab110ea733d01eb95ad67",
     "test/aiUseItemBrowser.test.mjs": "baec1a0ba755f1aecca1a7e23732a0e75698cdbf54e89ab43afdd90365b1b1fc",
     "test/aiUseVersion.test.mjs": "5102ec58a2c9384b52b1bfe24eaafa01f0a41e7a1ea54b2047ade406a0da081e",
     "test/backlogSchema.test.mjs": "20a7876ec33bc6478c318fafd15dfe6ed13fd574f68d55bd5f795409fe879477",
