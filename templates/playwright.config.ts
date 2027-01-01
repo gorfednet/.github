@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
 const port = Number(process.env.PLAYWRIGHT_PORT || 4173)
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PLAYWRIGHT_PORT must be a port number')
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`
 const isLive = Boolean(process.env.PLAYWRIGHT_BASE_URL)
 
@@ -24,7 +25,8 @@ export default defineConfig({
     ? undefined
     : {
         // Never reuse a server: a leftover preview on the port would serve an old build and the run would test that.
-        // --strictPort makes the preview fail on a taken port instead of moving to the next one; set PLAYWRIGHT_PORT to use another.
+        // --strictPort (a Vite flag) makes the preview fail on a taken port instead of moving to the next one; set PLAYWRIGHT_PORT
+        // to use another. A PLAYWRIGHT_WEB_SERVER command has to serve on that port itself.
         command: process.env.PLAYWRIGHT_WEB_SERVER ?? `npm run preview -- --host 127.0.0.1 --port ${port} --strictPort`,
         url: baseURL,
         reuseExistingServer: false,
