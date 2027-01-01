@@ -10,6 +10,9 @@
  *   { kind: 'lockfile', dir, ref?, path? }                         what the lockfile adds to origin's default branch
  *                                                                  (at a ref, for a worktree not made yet)
  *   { kind: 'pip', args: [...], python }                           resolved by pip's own dry run, for that Python
+ *   { kind: 'release', repo | dir, tag | null }                    a GitHub release, null for the latest (plan row 1.795)
+ *   { kind: 'repository', repo }                                   a clone, an archive or a file of a GitHub repository
+ *   { kind: 'publisher', url }                                     a file on a server the hook lists as its project's own
  *
  * Every version is held to two tests: it is not known malware, and it was published at least 7 days ago, since
  * most malware is found and pulled within days and has no advisory before that. Only our own repositories have a
@@ -179,6 +182,41 @@ const resolvePip = ({ args, python }) => inTempDir(async (tmp) => {
   })
 })
 
+/** The day a publisher's server gives a file, before it is downloaded. */
+async function readPublisher({ url }) {
+  const res = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(15_000) })
+  if (!res.ok) throw new Error(res.status < 400 ? 'it is sent on to another address. Use that one' : `HTTP ${res.status}`)
+  const days = (Date.now() - Date.parse(res.headers.get('last-modified'))) / DAY
+  if (!Number.isFinite(days)) throw new Error('its server gives it no date')
+  return days < MIN_AGE_DAYS ? [{ name: url, version: '', days: Math.max(0, Math.floor(days)) }] : []
+}
+
+/**
+ * What GitHub says of someone else's repository, and of one release in it, before any of it is downloaded: that it is
+ * there under this name, and that it and the release's newest file are 7 days old. It can't say the code is harmless.
+ */
+async function readGitHub({ kind, repo, dir, tag }, ask = askGitHub) {
+  if (!repo) {
+    const origin = (await run('git', ['remote', 'get-url', 'origin'], dir)).out.trim()
+    if (OURS.test(origin)) return []
+    repo = /github\.com[:/]([\w-]+\/[\w.-]+?)(\.git)?\/?$/.exec(origin)?.[1]
+    if (!repo) throw new Error('the folder names no GitHub repository. Name it with -R <owner>/<name>')
+  }
+  const about = await ask(`repos/${repo}`)
+  // A name its owner gave up can be taken by anyone, and GitHub follows a move without a word.
+  if (about.full_name?.toLowerCase() !== repo.toLowerCase()) throw new Error(`${repo} is now ${about.full_name}. Use that name if it is the one you mean`)
+  const dates = [{ name: repo, version: '', at: about.created_at }]
+  if (kind === 'release') {
+    const release = await ask(`repos/${repo}/releases/${tag ? `tags/${encodeURIComponent(decodeURIComponent(tag))}` : 'latest'}`)
+    for (const at of [release.published_at, ...(release.assets ?? []).map((a) => a.updated_at)]) dates.push({ name: repo, version: release.tag_name, at })
+  }
+  return dates.map(({ name, version, at }) => {
+    const days = (Date.now() - Date.parse(at)) / DAY
+    if (!Number.isFinite(days)) throw new Error(`GitHub gives no date for ${repo}`)
+    return { name, version, days: Math.max(0, Math.floor(days)) }
+  }).filter((d) => d.days < MIN_AGE_DAYS).sort((a, b) => a.days - b.days).slice(0, 1)
+}
+
 async function getJson(url) {
   for (let left = 1; ; left--) {
     try {
@@ -246,6 +284,14 @@ export async function checkInstall({ requests, securityFix = null }) {
   const [malware, unknown, young, waived] = [[], [], [], []]
   let count = 0
   for (const request of requests) {
+    if (['release', 'repository', 'publisher'].includes(request.kind)) {
+      try {
+        young.push(...(await (request.kind === 'publisher' ? readPublisher(request) : readGitHub(request))))
+      } catch (err) {
+        unknown.push({ name: request.url ?? request.repo ?? 'the release', version: '', why: printable(err.message) })
+      }
+      continue
+    }
     const ecosystem = request.kind === 'pip' ? 'pip' : 'npm'
     let items
     let committed = false
@@ -283,7 +329,7 @@ export async function checkInstall({ requests, securityFix = null }) {
   const lines = [
     ...malware.map((m) => `${printable(m.name)}@${printable(m.version)} is known malware (${m.id})`),
     ...unknown.map((u) => `${printable(u.name)}${u.version ? `@${printable(u.version)}` : ''} could not be checked: ${u.why}`),
-    ...young.map((y) => `${printable(y.name)}@${printable(y.version)} was published ${y.days} day(s) ago, under ${MIN_AGE_DAYS}${y.but ?? ''}`),
+    ...young.map((y) => `${printable(y.name)}${y.version ? `@${printable(y.version)}` : ''} was published ${y.days} day(s) ago, under ${MIN_AGE_DAYS}${y.but ?? ''}`),
   ]
   const code = malware.length > 0 ? 1 : unknown.length > 0 ? 2 : young.length > 0 ? 3 : 0
   return { code, count, lines, waived: waived.map((w) => `${w.name}@${w.version}`) }

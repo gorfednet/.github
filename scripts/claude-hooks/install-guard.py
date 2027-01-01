@@ -11,7 +11,9 @@ they would install, dependencies included, and passes when none is known malware
   npm ci, npm install, npm uninstall                           what the lockfile adds to origin's default branch, in our
                                                                own repositories; in any other, everything it holds
   pip install --only-binary=:all: <name>                       resolved from wheels, for the Python it installs into
-  curl ... | sh, sh -c "$(curl ...)", sh <(curl ...)           refused: save it, read it, then run the file
+  curl ... | sh, sh -c "$(curl ...)", sh <(curl ...)           refused
+  git clone, gh release download, curl -o app.zip              GitHub or the publisher is asked first; from elsewhere, one that can be
+                                                               opened or run goes through checked-download.mjs (plan row 1.795)
   npm update, npm audit fix, npm dedupe                        refused: write the lockfile first, then npm ci
   brew, pnpm, yarn, bun, uv, pipx, poetry, conda               installs refused: nothing here can check them
 
@@ -58,7 +60,8 @@ CHECK_SECONDS = 50  # for the whole hook, under the 60 in install-guard.settings
 
 # Most commands name none of these, so they cost one search and no parser.
 _MENTIONS = re.compile(r"\b(npm|npx|pnpm|pnpx|corepack|yarn|bun|bunx|pip[\d.]*|pipx|uv|uvx|poetry|pipenv|conda|mamba|micromamba|pdm|easy_install|brew|curl|wget|setup\.py)\b"
-                       r"|\s-\w*m\s*[\"']?(pip|pipx|pipenv|build|uv|poetry|conda|pdm|easy_install)\b|--upgrade-deps\b")
+                       r"|\s-\w*m\s*[\"']?(pip|pipx|pipenv|build|uv|poetry|conda|pdm|easy_install)\b|--upgrade-deps\b"
+                       r"|\bgit\b[^\n;|&]*\sclone\s|\bgh\s[^\n;|&]*\b(clone|download|install|upgrade|tarball|zipball|zip)\b|\bgem\s+(install|i|update|fetch)\b|\bclaude\s+plugins?\s|checked-download/held/")
 
 # npm's commands that install, each with the other names npm's own table gives it. Cut short (`upd`) npm takes them too; the hook refuses those.
 _NPM_COMMANDS = {alias: line.split()[0] for line in """install i in ins inst insta instal isnt isnta isntal isntall add install-test it
@@ -128,7 +131,7 @@ _RUNS = {"dlx", "x", "create", "run"}  # what follows the package's name is for 
 _UNCHECKED = {
     "pnpm": _ANY | {"fetch", "install-test", "it"}, "yarn": _ANY | {"focus"}, "bun": _ANY, "poetry": _ANY | {"sync", "lock"}, "pipenv": _ANY | {"sync", "lock"}, "conda": _ANY, "mamba": _ANY, "micromamba": _ANY, "pdm": _ANY | {"sync", "lock"},
     "uv": {"add", "install", "sync", "lock", "run", "upgrade", "build"}, "pipx": {"install", "inject", "run", "upgrade", "upgrade-all", "reinstall", "reinstall-all", "install-all"},
-    "brew": {"install", "reinstall", "upgrade", "bundle"},
+    "brew": {"install", "reinstall", "upgrade", "bundle"}, "gem": {"install", "i", "update", "fetch"},
 }
 _YARN_VALUES = {"--cwd", "--cache-folder", "--modules-folder", "--registry", "--mode", "--network-timeout", "--network-concurrency", "--mutex"}
 _RUNS_AT_ONCE = {"bunx", "pnpx", "uvx", "easy_install"}  # these take a package's name as their first word
@@ -174,9 +177,24 @@ _TAKES_WORDS = (_CALM | _READERS | {"which", "type", "whereis", "man", "case", "
 _CHECKERS = {"vitest", "playwright", "playwright-core", "jest", "mocha", "tsc", "vue-tsc", "svelte-check", "eslint", "oxlint", "biome", "prettier", "stylelint",
              "markdownlint", "cspell", "knip", "actionlint", "@action-validator/cli", "vite", "serve", "http-server", "wait-on"}  # `npx` tools that leave package.json alone
 
+# Downloads (plan row 1.795). A name that says the file can be opened or run, a pickled model included: loading one runs code. A page, JSON, a picture, a font, or a .js file fetched to be read isn't one.
+_OPENS = re.compile(r"\.(tgz|tar|tar\.\w+|tbz2?|txz|tlz|zip|7z|rar|xar|dmg|iso|pkg|mpkg|app|whl|egg|jar|crx|xpi|vsix|deb|rpm|exe|msi|dylib|so|node|command|sh|bash|zsh|py|rb|pl|phar|gem|pt|pth|ckpt|pkl|pickle|joblib)$|/(tarball|zipball|zip)(/|$)", re.I)
+_GITHUB = re.compile(r"(?:https://(?:www\.)?github\.com/|(?:ssh://)?git@github\.com[:/]|https://(?:raw\.githubusercontent|codeload\.github)\.com/|https://api\.github\.com/repos/)([\w-]+/[^/?#]+?)(?:\.git)?(/.*)?$", re.I)
+# Servers a project publishes its own releases on. The server is asked how old the file is. To add one, show the command that needs it.
+_PUBLISHER = re.compile(r"https://(nginx\.org|ftp\.gnu\.org|nodejs\.org|www\.python\.org|ftp\.postgresql\.org|releases\.ubuntu\.com)/", re.I)
+_LOOPBACK = re.compile(r"(https?://)?(localhost|127\.0\.0\.1|\[::1\])([:/]|$)", re.I)
+_URL = re.compile(r"(--url=)?([a-z][\w+.-]*://|[\w-]+(\.[\w-]+)+(:\d+)?/|\$|\x00)", re.I)
+_NOT_A_URL = {  # the options whose next word isn't the address. `-O` takes a word in wget and none in curl
+    "curl": re.compile(r"-\w*[HdeAxbcwFuoDKTmXrCEYyzPQ]$|--(header|data[\w-]*|json|referer|user-agent|proxy|cookie|cookie-jar|write-out|form|form-string|user|output|output-dir|resolve|connect-to|doh-url|max-time|request|retry|range|dump-header|config|cacert|interface|url-query)$"),
+    "wget": re.compile(r"-\w*[OoaetTwQPUi]$|--(output-document|output-file|directory-prefix|header|post-data|user-agent|referer|timeout|tries|wait|user|password)$"),
+}
+_HELD = "checked-download/held/"  # where checked-download.mjs keeps what hasn't passed
+_MOVES = {"cp", "mv", "ln", "rsync", "ditto", "install", "chmod", "xattr"}
+
 NO_CHECK = ("nothing here can check what {tool} installs. npm installs are checked, and so is `pip install --only-binary=:all:` in a venv; "
             "for anything else, ask the owner, who can run it himself")
-PIPED = ("it runs a download nobody has read. Save it to a file (`curl -fsSL <url> -o <file>`), read the file, then run it. "
+PIPED = ("it runs a download nobody has read. To read it, `curl -fsSL <url>` by itself. To run it, save it to a file first: a GitHub release is checked as you type it, "
+         "and new-packages/checked-download.mjs, beside this hook, holds any other file back until it passes. "
          "Prefer the npm or PyPI package, which is checked")
 LOCK_FIRST = ("`{what}` picks new versions as it installs them{why}. Run `npm install --package-lock-only --ignore-scripts --before={week}{names}`, "
               "which only writes the lockfile, then `npm ci` as a command of its own, which is checked")
@@ -194,10 +212,15 @@ UNREAD = "{what} comes from `$(...)` or a variable, so the hook can't read it. W
 BEHIND = "`{what}` runs `{tool}` in a way this hook can't follow. Run the install as a command of its own, not behind `{what}`"
 SETUP = ("`setup.py {verb}` fetches what the project needs, unchecked. First `pip install --only-binary=:all: 'pip>=21.3' setuptools wheel <its dependencies>`, "
          "then `pip install --no-deps --no-build-isolation -e <folder>`")
+NOBODY = ("{url} is a file that can be opened or run, and nobody can be asked about it before it lands. Fetch it with `node {tool} <url> <file>`, which holds it back until it passes. "
+          "To read a script, leave out the option that saves it. A package from npm or PyPI, or a GitHub release, is checked as you type it")
+CLONES = "{url} isn't on GitHub, so nobody can be asked about it before it lands. Ask the owner, who can clone it himself"
+ADDED = "`{what}` adds code that runs with this session's own access, and nothing here can check it. Ask the owner, who can add it himself"
+STILL_HELD = "{path} hasn't passed its check. Read it where it is; don't run, unpack or move it. checked-download.mjs says what would let it pass"
 PARSER = ("{path} is missing, so no command that names an installer or a download tool can be read. Copy scripts/claude-hooks/argv-guard.py from the .github repository there, "
           "at the commit install-guard.py came from")
 DRIFT = ("{path} isn't the parser install-guard.py was written for, so no command that names an installer or a download tool can be read. "
-         "Copy install-guard.py and the 4 files of new-packages/ again, all from one commit")
+         "Copy install-guard.py and the 5 files of new-packages/ again, all from one commit")
 ODD = "`{word}` isn't one of the {tool} options this hook reads on an install. {instead}"
 TWICE = "`{name}` is on it twice. Write it once, or as two commands"
 NO_NAME = ("`{word}` isn't a package name this hook reads. Write each package as a word of its own: {form}")
@@ -530,6 +553,42 @@ def _command(args: list[str], flags: dict[str, str], values: dict[str, str], ins
 
 def _on(options: dict, name: str) -> bool:
     return name in options and options[name][-1] != "false"
+
+
+def _source(url: str) -> dict | None:
+    """What GitHub, or its publisher, can be asked about a download. None: it is this Mac's own or from a repository of ours. {}: nobody can be asked."""
+    found = _GITHUB.match(url)
+    if _LOOPBACK.match(url):
+        return None
+    if _PUBLISHER.match(url):
+        return {"kind": "publisher", "url": url}
+    if not found or re.search(r"(^|/)\.{1,2}(/|$)|%2e|\\", found[1] + (found[2] or ""), re.I):  # curl follows `..` out of our own address
+        return {}
+    repo, rest = found[1], found[2] or ""
+    if repo.lower().startswith("gorfednet/"):
+        return None
+    if not re.fullmatch(r"[\w-]+/[\w.-]+", repo) or rest.startswith("/releases/assets"):
+        return {}
+    release = re.match(r"/releases/(?:latest/download|download/([^/{}\[\]]+))/", rest)
+    return {"kind": "release", "repo": repo, "tag": release[1]} if release else {"kind": "repository", "repo": repo}
+
+
+def _unpacks(name: str, args: list[str]) -> bool:
+    if name in ("tar", "bsdtar"):
+        return any(re.match(r"-[A-Za-z]*x|--(extract|get)$", a) for a in args) or bool(re.match(r"[A-Za-z]*x", args[0] if args else ""))
+    if name == "unzip":
+        return not any(re.match(r"-\w*[lptvzZ]", a) for a in args)
+    return name in ("installer", "cpio", "xar") or name == "hdiutil" and args[:1] in (["attach"], ["mount"]) or name == "ditto" and "-x" in args
+
+
+def _saved_as(name: str, args: list[str], urls: list[str]) -> list[str]:
+    """The files curl or wget is told to write."""
+    save, remote = (r"-\w*o$|--output$", r"-\w*O|--remote-name") if name == "curl" else (r"-\w*O$|--output-document$", r"(?!)")
+    named = [args[i + 1] for i, a in enumerate(args[:-1]) if re.match(save, a)]
+    named += [a.partition("=")[2] for a in args if re.match(r"--output(-document)?=", a)]
+    if not named and (any(re.match(remote, a) for a in args) or name == "wget" and not any(re.match(r"-\w*O|--spider", a) for a in args)):
+        named = [os.path.basename(re.sub(r"[?#].*", "", f)) for f in urls if "/" in f]
+    return named
 
 
 def _is_local(spec: str) -> bool:
@@ -1022,6 +1081,8 @@ class Reader:
         self.inited: set[str] = set()  # new folders with a package.json of their own
         self.before: list[str] = [start]  # where `cd -` goes
         self.stack: list[list[str]] = []
+        self.pulled: list[str] = []  # what the last curl or wget fetched
+        self.saved: dict[str, list[str]] = {}  # files this line downloads under a name that doesn't say what they are -> from where
 
     def known(self, word: str, cwds: list[str]) -> list[str]:
         """Every value a word can have, from the variables this line sets to plain text; [DYN] when only the shell knows."""
@@ -1091,7 +1152,9 @@ class Reader:
             runs = name in _SHELLS or bool(_RUNTIME.fullmatch(name))
             if runs and fetched and _runs_stdin(name, args) and not scripted:
                 raise Refuse(PIPED)
-            downloads = name in ("curl", "wget") or fetched
+            if fetched and _unpacks(name, args):
+                self.bring(self.pulled)
+            downloads = name in ("curl", "wget") or fetched or any(_HELD in a for a in args)
             got = got or downloads
             if fetches and (runs or name in ("eval", "source", ".")) and _FETCHED_SCRIPT.search(text) and (not args or any(g.DYN in a or a.startswith("-") for a in args)):
                 raise Refuse(PIPED)
@@ -1152,6 +1215,9 @@ class Reader:
                 self.set_variable(w, cwds)
         for script in scripts:
             self.nested(script, cwds, depth)
+        self.opened(words, name, args, cwds)
+        if name == "gh":
+            self.gh(args, cwds)
         if _RUNTIME.fullmatch(name) and args and g.DYN in self.known(args[0], cwds)[0]:  # `node $(which npm) install x`
             self.unread(args[0], args[1:], cwds, text)
         if "$" in name or g.DYN in name:  # `NPM=npm; $NPM install x`
@@ -1229,6 +1295,12 @@ class Reader:
             if "foreach" in args or "bisect" in args:
                 _behind(name, self.plain(args, cwds), cwds[0])
             self.git(args, cwds)
+        elif name in ("curl", "wget"):
+            self.fetch(words, name, args, cwds)
+        elif name == "claude" and args[:1] in (["plugin"], ["plugins"]):
+            added = [a for a in args[2:] if not a.startswith("-")]
+            if args[1:2] in (["install"], ["i"]) and not all(a.endswith("@claude-plugins-official") for a in added) or args[1:3] == ["marketplace", "add"]:
+                raise Refuse(ADDED.format(what=f"claude {' '.join(args[:3])}"))
         elif name == "gh" and args[:2] == ["pr", "checkout"]:
             self.changes += [(self.top(c), "gh pr checkout", "tree") for c in cwds]
         elif name == "gh" and args[:2] == ["repo", "clone"] and len(args) > 2:
@@ -1240,6 +1312,65 @@ class Reader:
                 _behind(name, self.plain(given, cwds), cwds[0])
         self.note_writes(words, name, args, text, cwds)
         return cwds
+
+    def bring(self, urls: list[str], refuse: str = NOBODY) -> None:
+        """Something that can be opened or run comes from here: has GitHub or its publisher asked about it, or refuses it."""
+        for url in urls:
+            source = _source(url)
+            if source == {}:
+                if self.guard.DYN in url:
+                    raise Refuse(UNREAD.format(what="the address of a file that can be opened or run"))
+                beside = next((d for d in ("new-packages", "../gates") if os.path.exists(os.path.join(HERE, d, "checked-download.mjs"))), "new-packages")
+                raise Refuse(refuse.format(url=f"`{url[:120]}`", tool=os.path.normpath(os.path.join(HERE, beside, "checked-download.mjs"))))
+            if source:
+                self.add(source)
+
+    def fetch(self, words: list[str], name: str, args: list[str], cwds: list[str]) -> None:
+        """curl and wget. What is only read passes; so does a file whose name doesn't say it can be opened, until this line opens it."""
+        typed = [a.removeprefix("--url=") for i, a in enumerate(args) if _URL.match(a) and not (i and _NOT_A_URL[name].match(args[i - 1]))]
+        self.pulled = [v for a in typed for v in self.spelled(a, cwds)]
+        to = [v for f in [*_saved_as(name, args, typed), *getattr(words, "writes", ())] for v in self.spelled(f, cwds) if v not in ("-", "/dev/null", "/dev/stdout", "/dev/stderr")]
+        if not to:
+            return
+        named = any(_OPENS.search(f) for f in to)
+        telling = [u for u in self.pulled if named or _OPENS.search(re.sub(r"^([a-z][\w+.-]*://)?[^/]*|[?#].*", "", u, flags=re.I))]
+        self.bring(telling)
+        if not telling:
+            self.saved.update({f: self.pulled for t in to for f in self.folders(t, cwds)})
+
+    def opened(self, words: list[str], name: str, args: list[str], cwds: list[str]) -> None:
+        """Does this command run, unpack or mount a file this line downloaded, or move one that is held?"""
+        plain = [a for a in itertools.takewhile(lambda a: a != "-", args) if not a.startswith("-")]  # after `python3 -` come the script's own arguments
+        typed = [w for w in words[: len(words) - len(args)][-1:] if "/" in w]  # `./tool`
+        runs = name in _SHELLS or name in ("source", ".") or bool(_RUNTIME.fullmatch(name))
+        files = typed + (plain[:1] + list(getattr(words, "stdin", None) or ()) if runs else plain if _unpacks(name, args) or name == "chmod" and re.match(r"\w*\+\w*x|0?[1357]", "".join(plain[:1])) else [])
+        for f in files:
+            self.bring([u for path in self.folders(f, cwds) for u in self.saved.get(path, ())])
+        held = next((f for f in (files + plain if name in _MOVES else files) if _HELD in f), None)
+        if held:
+            raise Refuse(STILL_HELD.format(path=held))
+
+    def gh(self, args: list[str], cwds: list[str]) -> None:
+        """What gh downloads."""
+        options, rest = _options(args, {"-R", "--repo", "-p", "--pattern", "-D", "--dir", "-O", "--output", "-A", "--archive", "-n", "--name", "-X", "--method", "-H", "--header", "-q", "--jq"})
+        repo = next((v for name in ("-R", "--repo") for v in options.get(name, [])), None)
+        known = self.spelled(repo, cwds) if repo else []
+        from_github = [f"https://github.com/{r.removeprefix('https://').removeprefix('github.com/')}" for r in known]
+        if rest[:2] == ["release", "download"]:
+            tag = (self.spelled(rest[2], cwds) if rest[2:] else [None])[0]
+            if any(_source(u) is not None for u in from_github) and tag and self.guard.DYN in tag:
+                raise Refuse(UNREAD.format(what="the release"))
+            self.bring([f"{u}/releases/{f'download/{tag}' if tag else 'latest/download'}/" for u in from_github])
+            for cwd in cwds if not repo and self.guard.DYN not in cwds[0] else []:
+                self.add({"kind": "release", "dir": cwd, "tag": tag})
+        elif rest[:2] == ["run", "download"]:
+            self.bring(from_github)
+        elif rest[:2] == ["repo", "clone"] and "/" in "".join(rest[2:3]):
+            self.bring([v if "://" in v or "@" in v else f"https://github.com/{v}" for v in self.spelled(rest[2], cwds)])
+        elif rest[:1] == ["api"] and rest[1:] and "{owner}" not in rest[1]:
+            self.bring([u for v in self.spelled(rest[1], cwds) for u in [f"https://api.github.com/{v.lstrip('/')}"] if re.search(r"/(tarball|zipball)(/|$)|/artifacts/[^/]+/zip$", v)])
+        elif rest[:1] in (["extension"], ["extensions"], ["ext"]) and rest[1:2] in (["install"], ["upgrade"]):
+            raise Refuse(ADDED.format(what=f"gh {rest[0]} {rest[1]}"))
 
     def unread(self, word: str, args: list[str], cwds: list[str], text: str) -> None:
         """The program comes from `$(which npm)` or `${NPM:-npm}`: refuses these words when the one it was looked up as would install."""
@@ -1361,17 +1492,12 @@ class Reader:
             self.wrote(name, files, cwds, removes=True)
             self.take(files, cwds)
         elif name in ("curl", "wget"):
-            save, remote = (r"-\w*o$|--output$", r"-\w*O|--remote-name") if name == "curl" else (r"-\w*O$|--output-document$", r"")
-            named = [args[i + 1] for i, a in enumerate(args[:-1]) if re.match(save, a)]
-            named += [a.partition("=")[2] for a in args if re.match(r"--output(-document)?=", a)]
-            if not named and any(re.match(remote, a) for a in args):
-                named = [os.path.basename(re.sub(r"[?#].*", "", f)) for f in files if "/" in f]
-            self.wrote(name, named, cwds)
+            self.wrote(name, _saved_as(name, args, files), cwds)
         elif name == "patch" and "--dry-run" not in args:
             self.fill(name, _value(args, "-d", "--directory") or ".", cwds)
-        elif name in ("tar", "bsdtar") and any(re.match(r"-[A-Za-z]*x|--(extract|get)$", a) for a in args) or name in ("tar", "bsdtar") and re.match(r"[A-Za-z]*x", args[0] if args else ""):
+        elif name in ("tar", "bsdtar") and _unpacks(name, args):
             self.fill(name, _value(args, "-C", "--directory") or ".", cwds)
-        elif name == "unzip" and not any(re.match(r"-\w*[lptvzZ]", a) for a in args):
+        elif name == "unzip" and _unpacks(name, args):
             self.fill(name, _value(args, "-d") or ".", cwds)
         elif name == "gh" and args[1:2] == ["download"]:
             self.fill(f"gh {args[0]} download", _value(args, "-D", "--dir") or ".", cwds)
@@ -1417,6 +1543,7 @@ class Reader:
         if verb == "clone":
             _, rest = _options(args[i + 1 :], _CLONE_VALUES)
             if rest:
+                self.bring([v for v in self.spelled(rest[0], home) if re.search(r"://|^[\w.-]+@[\w.-]+:", v) and not v.startswith("file://")], CLONES)
                 self.fill("git clone", rest[1] if len(rest) > 1 else re.sub(r"(/?\.git)?/*$", "", rest[0]).rsplit("/", 1)[-1].rsplit(":", 1)[-1] or ".", home)
         elif verb == "worktree" and rest[:1] == ["add"] and len(rest) > 1:
             for repo in home:
@@ -1765,6 +1892,8 @@ def verdict(command: str, cwd: str) -> str | None:
         1: "Do not install it, by any route. Tell the owner the name and version",
         3: f"For older versions add `--before={_week_ago()}` (npm), or name one. For a security fix that can't wait, put `SECURITY_FIX=<its GHSA id>` before the command: it is logged",
     }.get(result["code"], "Not checked is not clean. Fix what it names, or try again when the registry answers")
+    if result["code"] == 3 and all(r["kind"] in ("release", "repository", "publisher") for r in reader.requests):
+        advice = "Most malware is found within days. Take an older release, or wait"
     if reader.bare and result["code"] == 3:
         advice = "Run `npm ci` first: this project has no node_modules, so npx fetches a new release and not the one its lockfile names. " + advice
     return "; ".join(lines) + ". " + advice
