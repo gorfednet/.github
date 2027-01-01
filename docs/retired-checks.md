@@ -4,6 +4,16 @@ A check taken out on purpose is a recorded decision, not a weakening
 (`~/.claude/rules/shipping.md`, "When CI is red"). Each entry says what the
 check caught, why it went, and what still catches that class. Newest first.
 
+## 2027-01-01: the gate's "vendored pin check is missing" error (plan row 1.824)
+
+**One branch removed.** The shared gate's pin step no longer looks for the caller's vendored `check-actions-pinned.mjs`.
+
+**What it caught:** a caller whose kit manifest listed the check while the file was gone.
+
+**Why it went:** the step now runs this repository's check for every caller, so the vendored file decides nothing.
+
+**What catches that class now:** the step itself, and the caller's kit drift check for a missing kit file.
+
 ## 2027-01-01: the AI-use trailer gate no longer fails an empty range (plan row 1.786)
 
 **One guarantee narrowed.** `scripts/gates/check-ai-use-trailers.mjs` exits 0 on a range it read that holds no commit to check: none of the branch's own, or only ones committed before `--since`.

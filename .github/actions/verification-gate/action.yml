@@ -216,8 +216,8 @@ runs:
     # for a caller that opts in (V78: the page is in the change), the AI Use
     # Levels copy check (plan row 2.18a: the copy is a file the change under
     # review carries), the runner fallback check (plan row 1.488: so is the
-    # workflow file), and the action pin check for a caller that vendors it (plan
-    # row 1.761: so is that).
+    # workflow file), and the action pin check (plan rows 1.761 and 1.824: so are
+    # the workflow and action files).
 
     # When a workflow says `uses: gorfednet/.github/.github/actions/verification-gate@<ref>`
     # the runner downloads this whole repository at <ref> and runs the action
