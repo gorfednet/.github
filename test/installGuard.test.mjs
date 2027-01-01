@@ -592,6 +592,10 @@ const REFUSED = [
   ['yarn --production false', /what yarn installs/],
   ['env -C uncommitted npm ci', /fresh@3/],
   ['sudo --chdir=uncommitted npm ci', /fresh@3/],
+  // The same option on the other commands that install the tree: the lockfile that was checked isn't the one npm reads.
+  ...['npm uninstall x', 'npm rm x', 'npm prune', 'npm version patch -w a', 'npm init -y -w a'].flatMap((run) =>
+    ['--no-package-lock', '--package-lock=false', '--package-lock false', '--no-shrinkwrap', '--shrinkwrap=false'].map((off) => [`cd same && ${run} ${off}`, /--no-package-lock sets the lockfile aside/])),
+  ['cd same && npm --no-package-lock uninstall x', /sets the lockfile aside/],
 ]
 const PASSED = [
   'npm install clean@1.0.0', 'npx clean@1.0.0', 'npm create app', 'npm init @s@latest', 'npm init -y', 'pip install --only-binary=:all: a==1.0', 'python3 -m pip install -q --only-binary :all: -r good.txt',
@@ -667,10 +671,13 @@ const PASSED = [
   'N=$(command -v npm); ADB=$(which adb); $ADB install app.apk', 'PIP=$(which pip3); $TOOL install foo', 'if [ -x "$(command -v npm)" ]; then $RUNNER install all; fi',
   "retry 3 bash -c 'npm run build'", 'mkdir -p ../outer/inner/node_modules && cd ../outer/inner && rm -rf node_modules && npx vitest', 'cd ../outer && rm -rf node_modules && tar xf nm.tgz && npx vitest',
   'cd ../outer && npm uninstall -g vitest; npx vitest', 'cd ../outer && npm uninstall vitest --dry-run; npx vitest', 'npm pack https://registry.npmjs.org/clean/-/clean-1.0.0.tgz', 'npm pack file.tgz', 'env -C same npm ci', 'cd same && env -C .. npm ci',
+  // The near misses of the lockfile turned off: turned on, nothing installed in the project, or a command that installs no tree.
+  'cd same && npm uninstall x --package-lock=true', 'cd same && npm uninstall -g x --no-package-lock', 'cd same && npm rm x --no-package-lock --dry-run', 'cd same && npm prune --shrinkwrap=true',
+  'cd same && npm version patch -w a --package-lock', 'cd same && npm version patch --no-package-lock', 'cd same && npm init -y -w a --package-lock=true', 'cd same && npm init -y --no-package-lock',
 ]
 
 describe('install-guard', { concurrency: 10 }, () => {
-  it('has the cases it is meant to', () => assert.ok(REFUSED.length >= 352 && PASSED.length >= 262, `${REFUSED.length} ${PASSED.length}`))
+  it('has the cases it is meant to', () => assert.ok(REFUSED.length >= 378 && PASSED.length >= 270, `${REFUSED.length} ${PASSED.length}`))
   for (const [command, why] of REFUSED) {
     it(`refuses: ${command}`, async () => {
       const r = await hook(command)

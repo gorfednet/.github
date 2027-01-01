@@ -802,20 +802,20 @@ def _npm(args: list[str], cwd: str) -> list[dict]:
         return [{"kind": "changes", "what": f"npm {sub} --package-lock-only"}]
     everywhere = _on(options, "-g", "--global") or options.get("--location", [""])[-1] == "global" or options.get("-L", [""])[-1] == "global"
     folder, named = _npm_from(options, cwd)
-    here = {"kind": "lockfile", "dir": folder, "exact": named, "how": "ci" if sub in _NPM_CI else "install"}
+    unlocked = any(options.get(o, [""])[-1] == "false" for o in ("--package-lock", "--shrinkwrap")) or "--no-package-lock" in options or "--no-shrinkwrap" in options
+    here = {"kind": "lockfile", "dir": folder, "exact": named, "how": "ci" if sub in _NPM_CI else "install", "unlocked": unlocked}
     if sub in _NPM_CI:
         return [here]
     if sub in _NPM_REMOVE:
         return [] if everywhere else [here | {"how": "remove"}]
     if sub in _NPM_INIT or sub not in _NPM_INSTALL:  # `npm version patch`: its words name no package
-        return [here | {"unlocked": False}]
+        return [here]
     if any(_is_local(w) for w in rest) or (everywhere and not rest and sub not in ("link", "ln")):
         raise Refuse(LOCAL)
-    unlocked = any(options.get(o, [""])[-1] == "false" for o in ("--package-lock", "--shrinkwrap")) or "--no-package-lock" in options or "--no-shrinkwrap" in options
     root = folder if named else _project(folder)
     lists = [] if not rest else [rest] if everywhere or sub in ("link", "ln") else _ranged(rest, options, root, folder)
     specs = [_npm_request(names, options, None if everywhere else root) | {"overrides": not everywhere} for names in lists]
-    return specs if everywhere else specs + [here | {"named": bool(rest), "unlocked": unlocked}]
+    return specs if everywhere else specs + [here | {"named": bool(rest)}]
 
 
 def _npx(args: list[str], cwd: str, before: dict | None = None) -> list[dict]:
