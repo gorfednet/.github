@@ -47,6 +47,12 @@ describe('check-actions-pinned', () => {
     assert.match(r.out, /actions\/a\/b\/action\.yml,line=2/)
   })
 
+  it('reads an action published from the root', () => {
+    const r = run({ 'action.yml': 'runs:\n  steps:\n    - uses: x/y@v1 # v1\n' })
+    assert.equal(r.status, 1, r.out)
+    assert.match(r.out, /file=action\.yml,line=3/)
+  })
+
   it('exits 2 when there is nothing to read or the arguments are wrong', () => {
     assert.equal(run({ 'README.md': 'x' }).status, 2)
     assert.equal(run({}, ['--root']).status, 2)

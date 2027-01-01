@@ -7,7 +7,7 @@
  * Usage:
  *   node verification-kit/bin/check-actions-pinned.mjs [--root <dir>]
  *
- * Reads `.github/workflows/*.yml|yaml` and every `action.yml` under `.github/actions`. Known limit:
+ * Reads `.github/workflows/*.yml|yaml`, every `action.yml` under `.github/actions` and one at the root. Known limit:
  * a line inside a `run: |` block that starts with `uses:` is read as one.
  * Exit 0 pass, 1 an unpinned action, 2 nothing to read or a bad argument (rule 2).
  */
@@ -33,6 +33,8 @@ function files(root) {
     }
   }
   walk(join(root, '.github', 'actions'))
+  // An action the repository publishes from its root.
+  for (const name of ['action.yml', 'action.yaml']) if (existsSync(join(root, name))) out.push(join(root, name))
   return out
 }
 
@@ -45,7 +47,7 @@ export function main(argv) {
   const base = resolve(root)
   const list = files(base)
   if (list.length === 0) {
-    console.error(`${TOOL}: no workflow files under ${base}/.github. A run that read nothing proves nothing.`)
+    console.error(`${TOOL}: no workflow or action files under ${base}. A run that read nothing proves nothing.`)
     return 2
   }
   let seen = 0
