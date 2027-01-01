@@ -99,6 +99,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: node templates/verification-kit/bin/check-fail-closed.mjs
 
+      # No workflow or action here may name a third-party action by tag (plan row 1.761).
+      - name: Third-party actions are pinned
+        if: ${{ !cancelled() }}
+        run: node templates/verification-kit/bin/check-actions-pinned.mjs
+
       # Guards on this repository's own workflows. Every project inherits its
       # CI from one of them, so a gap here is a gap in fifteen places.
       - name: Org workflow guards

@@ -483,6 +483,23 @@ runs:
           exit 1
         fi
 
+    # Fails the job (plan row 1.761). It reads only the caller's own workflow and
+    # action files. The gate runs this repository's kit at once for every caller,
+    # so the step holds only a caller whose vendored kit already carries the check:
+    # the sync that brings it is where that repository pins what it still has.
+    - name: Third-party actions are pinned
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        if [ ! -f verification-kit/bin/check-actions-pinned.mjs ]; then
+          echo "check-actions-pinned: not run. This repository's vendored kit is older than the check; its next kit sync turns it on."
+          exit 0
+        fi
+        if ! node "$VERIFICATION_GATE_KIT/bin/check-actions-pinned.mjs"; then
+          echo "::error title=Third-party actions are pinned::An action is pinned by tag or branch, or the workflows could not be read. See this step's log."
+          exit 1
+        fi
+
     - name: Backlog describes reality
       if: ${{ !cancelled() && inputs.backlog != '' }}
       shell: bash
