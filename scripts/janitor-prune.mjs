@@ -42,8 +42,9 @@
  * repository per run, and only when a branch is up for deletion; if it cannot be read, no origin branch goes.
  *
  * It never runs `git worktree prune`, which also removes the record of a worktree a session is adding at that moment
- * (plan row 1.751). It clears a stale record by itself (`clearEntry` below), and only one that was in the list this run
- * read, whose `.git` file is gone and in whose folder nothing live works.
+ * (plan row 1.751). It clears a stale record by itself, one at a time, and only one that was in the list this run read
+ * and that `staleRecord` below passes. A record with no `gitdir` file is in no list, so one that an add left behind when
+ * it was killed stays until git's own clean-up, which other sessions' git commands start.
  *
  * Every other worktree is reported with the reason it was kept. A worktree with
  * uncommitted or unpushed work is reported as `dirty`; the janitor rescues those
@@ -116,13 +117,14 @@ export function parseWorktrees(text) {
   let cur = null
   for (const line of text.split('\n')) {
     if (line.startsWith('worktree ')) {
-      cur = { path: line.slice(9), head: null, branch: null, detached: false, bare: false, prunable: false }
+      cur = { path: line.slice(9), head: null, branch: null, detached: false, bare: false, locked: false, prunable: false }
       out.push(cur)
     } else if (!cur) continue
     else if (line.startsWith('HEAD ')) cur.head = line.slice(5)
     else if (line.startsWith('branch ')) cur.branch = line.slice(7).replace(/^refs\/heads\//, '')
     else if (line === 'detached') cur.detached = true
     else if (line === 'bare') cur.bare = true
+    else if (/^locked( |$)/.test(line)) cur.locked = true
     else if (line.startsWith('prunable')) cur.prunable = true
   }
   return out
@@ -182,28 +184,37 @@ function reflogTime(file) {
   return at ? Number(at[1]) * 1000 : statSync(file).mtimeMs
 }
 
+/** A path's change time, or 0 when it is gone. */
+function changed(path) {
+  try {
+    return statSync(path).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+/** Newest change time of a worktree's git record: these files of it, and its reflog's last entry. Null when the reflog can't be read. */
+function recordTouched(entry, files) {
+  const newest = Math.max(...files.map((f) => changed(join(entry, f))))
+  try {
+    return Math.max(newest, reflogTime(join(entry, 'logs', 'HEAD')))
+  } catch (error) {
+    // No reflog is fine. One that is there and can't be read could name commits, and git would say it has none.
+    return error.code === 'ENOENT' ? newest : null
+  }
+}
+
 /** Newest change time in a worktree's own git admin files and its top-level entries. 0 when nothing could be read. */
 function lastTouched(path) {
   let newest = 0
-  const bump = (p) => {
-    try {
-      newest = Math.max(newest, statSync(p).mtimeMs)
-    } catch {
-      /* gone */
-    }
-  }
   const gitdir = tryGit(path, 'rev-parse', '--path-format=absolute', '--git-dir')
   if (gitdir.ok) {
-    for (const f of ['HEAD', 'index']) bump(join(gitdir.out, f))
-    try {
-      newest = Math.max(newest, reflogTime(join(gitdir.out, 'logs', 'HEAD')))
-    } catch (error) {
-      // No reflog is fine. One that is there and can't be read could name commits, and git would say it has none.
-      if (error.code !== 'ENOENT') return 0
-    }
+    // Not `gitdir`: git rewrites it when it reads a worktree, this script's reads included.
+    newest = recordTouched(gitdir.out, ['HEAD', 'index'])
+    if (newest === null) return 0
   }
   try {
-    for (const name of readdirSync(path)) if (name !== 'node_modules') bump(join(path, name))
+    for (const name of readdirSync(path)) if (name !== 'node_modules') newest = Math.max(newest, changed(join(path, name)))
   } catch {
     /* unreadable */
   }
@@ -275,6 +286,9 @@ function insideOutput(root, paths, mainRef, maxEntries) {
   return { kept: null, touched }
 }
 
+/** Refs that belong to one worktree and go with its record. */
+const OWN_REFS = ['refs/worktree', 'refs/bisect', 'refs/rewritten']
+
 /**
  * Commits only this worktree's reflogs still name: `{ commits }`, or `{ error }` when they can't be read. Removing the
  * worktree deletes its HEAD reflog, and deleting its branch deletes that one, so git would later drop these commits.
@@ -288,7 +302,7 @@ function reflogOnly(wt) {
     if (!log.ok) return { error: log.out.split('\n')[0] }
     for (const sha of log.out.split('\n').filter(Boolean)) logged.add(sha)
   }
-  const own = tryGit(wt.path, 'for-each-ref', '--format=%(objectname)', 'refs/worktree', 'refs/bisect', 'refs/rewritten')
+  const own = tryGit(wt.path, 'for-each-ref', '--format=%(objectname)', ...OWN_REFS)
   if (!own.ok) return { error: own.out.split('\n')[0] }
   for (const sha of own.out.split('\n').filter(Boolean)) logged.add(sha)
   if (logged.size === 0) return { commits: [] }
@@ -315,33 +329,63 @@ function usedBy(path, live) {
 }
 
 /**
- * Removes git's record (`.git/worktrees/<id>`) of the one worktree at `path`, whose `.git` file is gone: null when done,
- * else why not. Its folder, when there still is one, is never touched: macOS empties old files out of /private/tmp and
- * leaves the folders, and `git worktree remove` refuses such a worktree. A record with no `gitdir` file is one
- * `git worktree add` has just begun, and a `locked` one is still being added or held on purpose: neither ever goes.
+ * Git's record (`.git/worktrees/<id>`) of the one worktree at `path`, whose `.git` file is gone: `{ entry }` when it can
+ * go, else `{ why }`. Its folder is often still there: macOS empties old files out of /private/tmp and leaves the folders,
+ * and `git worktree remove` refuses such a worktree. `git worktree repair` can bring one back from its record, so the
+ * record stays while it is the last thing to name a commit or staged work, and for the idle time after its last use.
+ * Only folders count as live use here, not the names in a transcript: these folders are often called after a site.
  */
-function clearEntry(clone, path) {
-  const file = join(path, '.git')
+function staleRecord(clone, path, { live, idleMs, now }) {
+  const by = workingIn(path, live)
+  if (by) return { why: `in use: ${by}` }
   const common = tryGit(clone, 'rev-parse', '--path-format=absolute', '--git-common-dir')
-  if (!common.ok) return common.out.split('\n')[0]
+  if (!common.ok) return { why: common.out.split('\n')[0] }
   try {
     const entries = join(common.out, 'worktrees')
-    for (const id of readdirSync(entries)) {
-      const entry = join(entries, id)
-      let names
-      try {
-        names = resolve(entry, readFileSync(join(entry, 'gitdir'), 'utf8').trimEnd())
-      } catch {
-        continue
-      }
-      if (names !== file) continue
-      // Read again just before the removal: the list is as old as the run. An error other than "not there" throws.
-      if (lstatSync(join(entry, 'locked'), { throwIfNoEntry: false })) return 'locked since it was listed'
-      if (lstatSync(file, { throwIfNoEntry: false })) return 'its .git file is back'
-      rmSync(entry, { recursive: true })
-      return null
+    const entry = readdirSync(entries).map((id) => join(entries, id)).find((dir) => recordNames(dir) === join(path, '.git'))
+    if (!entry) return { why: 'no record names it' }
+    const touched = recordTouched(entry, ['HEAD', 'index', 'gitdir'])
+    if (!touched) return { why: 'idle time unknown' }
+    if (now - touched < idleMs) return { why: `touched ${Math.round((now - touched) / 3600000)} h ago` }
+    const at = `--git-dir=${entry}`
+    const shas = new Set()
+    for (const args of [['rev-parse', '--verify', 'HEAD'], ['reflog', 'show', '--format=%H', 'HEAD'], ['for-each-ref', '--format=%(objectname)', ...OWN_REFS]]) {
+      const read = tryGit(clone, at, ...args)
+      if (!read.ok) return { why: `unreadable: ${read.out.split('\n')[0]}` }
+      for (const sha of read.out.split('\n').filter(Boolean)) shas.add(sha)
     }
-    return 'no record names it'
+    // Without --single-worktree, --all counts this record's own HEAD as naming its commits.
+    const only = tryGit(clone, 'rev-list', ...shas, '--not', '--single-worktree', '--all')
+    if (!only.ok) return { why: `unreadable: ${only.out.split('\n')[0]}` }
+    if (only.out !== '') return { why: 'commits only in its record' }
+    if (!tryGit(clone, at, 'diff-index', '--cached', '--quiet', 'HEAD').ok) return { why: 'staged work only in its record' }
+    return { entry }
+  } catch (error) {
+    return { why: error.message }
+  }
+}
+
+/** The `.git` file a record names, or null: a record with no `gitdir` file is one that `git worktree add` has just begun. */
+function recordNames(entry) {
+  try {
+    return resolve(entry, readFileSync(join(entry, 'gitdir'), 'utf8').trimEnd())
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Removes a record `staleRecord` passed, and never its worktree's folder: null when done, else why not. It looks once
+ * more, since an add may be using the path again by now. One that starts between that look and the removal, a few
+ * microseconds, would lose its record.
+ */
+function clearRecord(entry, path) {
+  try {
+    // Any error but "not there" throws, and keeps the record.
+    if (lstatSync(join(entry, 'locked'), { throwIfNoEntry: false })) return 'locked since it was listed'
+    if (lstatSync(join(path, '.git'), { throwIfNoEntry: false })) return 'its .git file is back'
+    rmSync(entry, { recursive: true })
+    return null
   } catch (error) {
     return error.message
   }
@@ -356,7 +400,9 @@ export function judge(wt, { mainRef, keep, live = NOTHING_LIVE, idleMs, now, max
   // A row's own tool worktree (ship-bot `toolWorktree`) is named `<x>-main` and detached: ship-bot advances it and installed commands run from it. A session worktree on a branch that happens to end in -main (same-as-main) is judged like any other.
   if (PROTECTED_NAMES.has(name) || (name.endsWith('-main') && wt.detached)) return { verdict: 'keep', reason: 'protected' }
   if (keep.has(canonical(wt.path))) return { verdict: 'keep', reason: 'live session' }
-  if (wt.prunable || !existsSync(wt.path)) return { verdict: 'keep', reason: 'missing folder or .git file (a live run clears its record)' }
+  // Still being added, or held on purpose. Git refuses to remove one.
+  if (wt.locked) return { verdict: 'keep', reason: 'locked' }
+  if (wt.prunable || !existsSync(wt.path)) return { verdict: 'keep', reason: STALE }
   if (wt.branch && PROTECTED_BRANCHES.has(wt.branch)) return { verdict: 'keep', reason: 'protected branch' }
   const status = tryGit(wt.path, 'status', '--porcelain')
   if (!status.ok) return { verdict: 'keep', reason: `unreadable: ${status.out.split('\n')[0]}` }
@@ -381,6 +427,7 @@ export function judge(wt, { mainRef, keep, live = NOTHING_LIVE, idleMs, now, max
   return { verdict: 'prune', reason: 'merged, clean and idle' }
 }
 
+const STALE = 'missing folder or .git file'
 const NOTHING_LIVE = Object.freeze({ folders: new Map(), named: new Map(), desk: null })
 const isClaude = (argv) => basename(String(argv?.[0] ?? '')) === 'claude'
 
@@ -686,12 +733,12 @@ export function run({ root, keep, live, idleMs, apply, maxEntries, now = Date.no
           }
         }
       }
-      // Git called this record stale when it was listed. One whose folder a live session works in may yet be repaired.
-      if (apply && wt.prunable) {
-        const by = keep.has(canonical(wt.path)) ? 'live session' : workingIn(wt.path, live)
-        const why = by ? `in use: ${by}` : clearEntry(clone, wt.path)
-        row.recordCleared = why === null
-        if (why !== null) row.recordKept = why
+      // Git called this record stale when it was listed. A dry run says which ones would stay, and why.
+      if (wt.prunable) {
+        const { entry, why } = row.reason === STALE ? staleRecord(clone, wt.path, { live: live ?? NOTHING_LIVE, idleMs, now }) : { why: row.reason }
+        const kept = why ?? (apply ? clearRecord(entry, wt.path) : null)
+        if (kept !== null) row.recordKept = kept
+        else row[apply ? 'recordCleared' : 'recordStale'] = true
       }
       emit(row)
     }
@@ -985,6 +1032,6 @@ if (isMain(import.meta.url) && process.argv.includes('--remote-sweep')) {
   const results = run({ root, keep, live, idleMs: hours * 3600000, apply: process.argv.includes('--apply') })
   const count = (v) => results.filter((r) => r.verdict === v).length
   const failed = results.filter((r) => r.removed === false).length
-  console.log(JSON.stringify({ summary: { prune: count('prune'), keep: count('keep'), skip: count('skip'), stop: count('stop'), dirty: results.filter((r) => r.reason === 'dirty').length, failed, desk: live.desk, noTranscript: live.noTranscript, applied: process.argv.includes('--apply') } }))
+  console.log(JSON.stringify({ summary: { prune: count('prune'), keep: count('keep'), skip: count('skip'), stop: count('stop'), dirty: results.filter((r) => r.reason === 'dirty').length, failed, recordsCleared: results.filter((r) => r.recordCleared).length, recordsKept: results.filter((r) => r.recordKept).length, desk: live.desk, noTranscript: live.noTranscript, applied: process.argv.includes('--apply') } }))
   if (failed > 0 || count('stop') > 0) process.exit(1)
 }

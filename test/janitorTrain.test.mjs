@@ -6,7 +6,7 @@
 import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -216,14 +216,22 @@ describe('buildTrain', () => {
     // What `worktree add` has on disk before it writes its first file.
     mkdirSync(join(f.clone, '.git', 'worktrees', 'half-made'))
     git(f.clone, 'config', 'maintenance.autoDetach', 'false')
+    git(f.clone, 'config', 'maintenance.worktree-prune.enabled', 'true') // whatever set of tasks this git runs by default
+    // A temp folder behind a link, as /var is on a Mac.
+    const temp = process.env.TMPDIR
+    const linked = join(f.clone, '..', 'linked')
+    symlinkSync(tmpdir(), linked)
     // This file turns git's own clean-up off for its fixtures. Here the script has to do it.
     const count = process.env.GIT_CONFIG_COUNT
     process.env.GIT_CONFIG_COUNT = '0'
+    process.env.TMPDIR = linked
     let r
     try {
       r = buildTrain({ clone: f.clone, repo: REPO, prs, week: '2026-W46' })
     } finally {
       process.env.GIT_CONFIG_COUNT = count
+      if (temp === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = temp
     }
     assert.deepEqual(r.carried.map((p) => p.number), [97])
     assert.deepEqual(readdirSync(join(f.clone, '.git', 'worktrees')).sort(), ['half-made', 'stale'])
