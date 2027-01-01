@@ -93,6 +93,8 @@ test("janitor reads the whole status file and carries on past an unreadable repo
 test("janitor never prunes the tools or desk worktrees, and prunes only through the script", () => {
   assert.match(prompt, /Remove `gates-main`, `tools-main`, `desk-log` or `janitor-main`/);
   assert.match(prompt, /Never remove a worktree any other way/);
+  assert.match(prompt, /never run `git worktree prune`/);
+  assert.match(prompt, /Never clear one yourself/);
   assert.match(prompt, /git worktree remove --force/);
 });
 
