@@ -1,17 +1,17 @@
 {
-  "generatedAt": "2026-12-31T22:31:40.952Z",
-  "renderedAt": "2026-12-31T22:31:40.952Z",
+  "generatedAt": "2027-01-01T00:47:27.622Z",
+  "renderedAt": "2027-01-01T00:47:27.622Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": true,
-      "openPrCount": 9,
-      "lapsedBacklogCount": 21,
+      "openPrCount": 10,
+      "lapsedBacklogCount": 23,
       "noPrCount": 109,
       "idlePrCount": 8,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -25,7 +25,7 @@
       "redacted": true,
       "mainRed": true,
       "openPrCount": 4,
-      "lapsedBacklogCount": 4,
+      "lapsedBacklogCount": 7,
       "noPrCount": 48,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
@@ -42,7 +42,7 @@
       "redacted": true,
       "mainRed": false,
       "openPrCount": 1,
-      "lapsedBacklogCount": 0,
+      "lapsedBacklogCount": 2,
       "noPrCount": 15,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
@@ -460,7 +460,18 @@
           "ahead": 1
         }
       ],
-      "lapsedBacklog": [],
+      "lapsedBacklog": [
+        {
+          "id": "org-checkers-had-no-wiring-gate",
+          "status": "landed",
+          "reviewBy": "2026-12-31"
+        },
+        {
+          "id": "backlog-dates-failed-unrelated-prs",
+          "status": "landed",
+          "reviewBy": "2026-12-31"
+        }
+      ],
       "backlogOpen": [
         {
           "id": "cards-at-overwritable-urls",
@@ -668,12 +679,12 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 31,
+      "openPrCount": 32,
       "lapsedBacklogCount": 2,
       "noPrCount": 61,
-      "idlePrCount": 24,
+      "idlePrCount": 27,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 2,
+      "dependabotRedCount": 3,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -1107,10 +1118,10 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2026-12-31T22:31:40.952Z",
+    "measuredAt": "2027-01-01T00:47:27.622Z",
     "counts": {
       "pr": {
-        "total": 62,
+        "total": 64,
         "orphans": 16
       },
       "session": null,
@@ -1171,7 +1182,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2026-12-31T22:32:33.785Z",
+    "measuredAt": "2027-01-01T00:48:39.942Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
