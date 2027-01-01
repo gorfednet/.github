@@ -1,7 +1,7 @@
 {
-  "version": "0.108.0",
+  "version": "0.109.0",
   "files": {
-    "README.md": "d6f7fba933236fb2891e2726d8125b53f82c24c5cf51265e8ff03c843fa45f75",
+    "README.md": "fd0a77325c4c868d4c27dde4200d18bec9d5172431df6759fe32ffffed5f0c8e",
     "assets/ai-use-item/README.md": "d514cf528b8db7804f686ecbf196efcbf471463d6085b1ccf0cde4d35952328c",
     "assets/ai-use-item/ai-use-item.css": "18d07c9915d2a5a12c7faf431fe5de459cb408b3f13a2b1a54e7e4fefd90d474",
     "assets/ai-use-item/ai-use-item.html": "42c4224604590b01f97a2626dcfc3a7f80c38528ceed5b3fbdf9c90379a6cc41",
@@ -105,7 +105,7 @@
     "test/voice.test.mjs": "3270a2a7e2bd1e013d96ad31d40f2d22f78ff26ceec51cace5724ca6e6c129c0"
   },
   "companions": {
-    "docs/verification-rules.md": "f57cef082c724f218d5a27c72955864d144e9078534a742d8ad0f5c6cf283575",
+    "docs/verification-rules.md": "8cf2a69de103efbbe6f4182eb70f2199db6d61736f88a4cd686b00b32fc11be4",
     "docs/content-guidelines.md": "718e11e5be1de0f07a8782dacca21ccd629cab567ead2d28b2ff23d37820bc1b"
   }
 }
