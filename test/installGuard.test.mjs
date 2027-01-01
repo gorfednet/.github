@@ -26,7 +26,7 @@ const TREE = {
   'young@1.0.0': ['young@1.0.0'], 'vulnfix@2.0.0': ['vulnfix@2.0.0', 'fixdep@2.0.0'], 'create-app': ['create-app@1.0.0'],
   '@s/create@latest': ['@s/create@1.0.0'], 'npm@11': ['npm@11.0.0'], young: ['young@1.0.0'], lone: ['lone@1.0.0'], vitest: ['vitest@9.9.9'], 'nodate@1.0.0': ['nodate@1.0.0'],
   'create-young-app': ['create-young-app@1.0.0'], '@other/tsc': ['@other/tsc@1.0.0'], 'alias@npm:clean@1.0.0': ['clean@1.0.0'],
-  'vitest@4': ['vitest@4.9.9'], 'ranged@^1': ['ranged@1.9.0'], ranged: ['ranged@2.0.0'], 'steady@^1': ['steady@1.9.0'], steady: ['steady@2.0.0'], 'ranged@2.0.0': ['ranged@2.0.0'],
+  'til@~1.2.0': ['til@1.2.3'], 'vitest@4': ['vitest@4.9.9'], 'ranged@^1': ['ranged@1.9.0'], ranged: ['ranged@2.0.0'], 'steady@^1': ['steady@1.9.0'], steady: ['steady@2.0.0'], 'ranged@2.0.0': ['ranged@2.0.0'],
 }
 const DAYS = { 'young@1.0.0': 2, 'vulnfix@2.0.0': 1, 'fixdep@2.0.0': 1, 'vitest@9.9.9': 0, 'nodate@1.0.0': null, 'fresh@3.0.0': 3, 'pyyoung@1.0': 1, 'create-young-app@1.0.0': 1, '@other/tsc@1.0.0': 2, 'dep@3.0.0': 1, 'vitest@4.9.9': 1, 'ranged@1.9.0': 1, 'steady@2.0.0': 1 }
 const MALWARE = { 'debug@4.4.2': 'GHSA-8mgj-vmr8-frr6', 'axios@1.14.1': 'GHSA-fw8c-xr5c-95f9', 'chalk@5.6.1': 'GHSA-2v46-p5h4-248w', 'litellm@1.82.7': 'GHSA-92x9-889m-jgmw', 'num2words@0.5.15': 'GHSA-jxr6-qrxx-2ph2' }
@@ -145,6 +145,7 @@ const wants = (d, asks, lockAsks = asks, ...versions) => {
   write(join(repo, d, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': lockAsks, ...Object.fromEntries(versions.map(entry)) } }))
 }
 wants('ranged', { dependencies: { ranged: '^1' }, devDependencies: { steady: '^1' } }, undefined, 'dep@1.0.0')
+wants('tilde', { dependencies: { til: '~1.2.0' } }, undefined, 'dep@1.0.0')
 wants('linked', { dependencies: { ranged: 'file:../x' } })
 wants('unlockedrc', {}, {}, 'dep@1.0.0')
 write(join(repo, 'unlockedrc/.npmrc'), '; a comment\npackage-lock = false\n')
@@ -257,7 +258,7 @@ const ODD = [
   ['npm install -w a clean@1.0.0', '-w', 'workspace'], ['npm version patch -w a', '-w', 'workspace'], ['npm init -y --workspace=a', '--workspace=a', 'workspace'], ['npm install --tag next clean', '--tag', '<name>@<tag>'],
   ['npm install --min-release-age 7 clean@1.0.0', '--min-release-age', '--before=<date>'], ['cd same && npm uninstall x --no-shrinkwrap', '--no-shrinkwrap'],
   ['npm install --save-prefix', '--save-prefix', 'needs a value'], ['npm install --prefix --save clean@1.0.0', '--prefix', 'needs a value'], ['npm install --prefix= clean@1.0.0', '--prefix=', 'needs a value'],
-  ['pip install --group dev', '--group', SHORT], ['pip install --requirements-from-script x.py', '--requirements-from-script'], ['pip --pyt v install a', '--pyt'], ['pip install -r=good.txt', '-r=good.txt', SHORT],
+  ['pip install --group dev', '--group', SHORT], ['pip install --requirements-from-script x.py', '--requirements-from-script'], ['pip --pyt v install a', '--pyt'], ['pip install --only-binary=:all: -c good.txt a==1.0', '-c', 'bounds'], ['npm install -f clean@1.0.0', '-f', SHORT], ['npm exec --no clean@1.0.0', '--no', 'npx --no-install'], ['pip install -r=good.txt', '-r=good.txt', SHORT],
   ['pip install --only-binary=:all: -qrgood.txt', '-qrgood.txt', SHORT], ['pip install --only-binary=:all: -U a==1.0', '-U', '--upgrade'], ['pip install --only-binary=:all: -t= pyyoung==1.0', '-t=', '--target'],
   ['pip install --only-binary=:all: -r --pre', '-r', 'needs a value'], ['pip install --requirement good.txt', '--requirement', '-r <file>'],
   // A name, and one to a word.
@@ -601,6 +602,15 @@ const REFUSED = [
   ['npm config set registry https://x.test && npm install clean@1.0.0', /npm config set/],
   ['npm --prefix same config set registry https://x.test && npm install clean@1.0.0', /npm config set/],
   ['npm link young@1.0.0', /can't list/],
+  // An option before the command: read past, or refused, never a way out of the check.
+  ['npm --force audit fix', /`--force`/], ['npm -w web audit fix', /`-w`.*workspace/], ['npx npm@11 --force audit fix', /`--force`/], ['npm --audit-level=high audit fix', /`--audit-level=high`.*after the command/],
+  ['npm -w web pkg set dependencies.young=1.0.0; npm install', /`npm pkg set` before it/], ['npm -g config set registry https://x.test && npm install clean@1.0.0', /npm config set/],
+  ['npm --location=project config set registry https://x.test && npm install clean@1.0.0', /`--location=project`/], ['pip --isolated config set global.index-url https://x.test; pip install --only-binary=:all: a==1.0', /`--isolated`/],
+  ['npm --foo installTest young', /`--foo`/], ['npm -- install young@1.0.0', /`--`/], ['pip -- install young', /`--`/], ['npm -g upd', /`npm upd`/], ['somewrapper npm --foo install x', /`somewrapper` runs/],
+  ['mkdir t9 && cd t9 && npm --if-present run seed && npm ci', /t9 isn't there yet/],
+  ['npx --no-install npm install young@1.0.0', /under 7/], // the global npm is here
+  ['npx --no-install ./dir', /can't list/],
+  ['cd uncommitted && npm ci --omit=dev --omit=optional', /fresh@3/],
   ['cd space/packages/a && npm version patch', /fresh@3/], // in a workspace's folder both install the tree
   ['cd space/packages/a && npm init -y', /fresh@3/],
   ['cd space/packages/b && npm ci', /fresh@3/],
@@ -703,10 +713,10 @@ const PASSED = [
   'npm config set fund false && npm install clean@1.0.0', 'cd space && npm version patch', 'cd space/packages/a && npm version patch --workspaces=false', 'cd same && npm version patch --no-git-tag-version',
   'npm install -D --save-exact -s --no-audit --no-fund --ignore-scripts --prefer-offline --legacy-peer-deps clean@1.0.0', 'npm install --save-dev --save-prefix=^ clean@1.0.0', 'npm install clean@1.0.0 --no-save --loglevel=error',
   'npm ci --os=linux --cpu=x64 --libc=musl', 'npm ci --include=dev --workspaces --include-workspace-root --ignore-scripts=false', 'npm ci --omit dev -q', 'npm install --package-lock-only=false',
-  'npm --prefix same run build -w a -xyz', 'npm --loglevel error run build', 'npm -w a run build', 'npm ls --all --parseable', 'npm --version', 'npx --version', 'npx --prefix same --yes clean@1.0.0 --no-audit -p x',
+  'npm --prefix same run build -w a -xyz', 'npm --loglevel error run build', 'npm -w a run build', 'npm -w web run ci', 'npm --if-present run update', 'npm --workspace web ls version', 'somewrapper npm --out report', 'npm install til@~1.2.0', 'npx til@~1.2.0', 'cd tilde && npm install til', 'cd space/packages/a && npm version', 'npm ls --all --parseable', 'npm --version', 'npx --version', 'npx --prefix same --yes clean@1.0.0 --no-audit -p x',
   'npm exec --yes -- clean@1.0.0 --registry=x', 'npm create app -- --template x', 'npm init app my-dir', 'npm pack --json --pack-destination out clean', 'npx -- clean@1.0.0', 'npx --no-install true', 'npm install -h',
   'pip install --only-binary=:all: -q --upgrade --target lib --no-cache-dir --no-deps a==1.0', 'pip install --only-binary=:all: -r good.txt -r good.txt', 'pip -q install --only-binary :all: "b[x]>=2" a==1.0',
-  'pip install --no-deps --no-build-isolation -e . -q', 'pip download --only-binary=:all: -d wheel a==1.0', 'pip list --format=freeze', "pip install --only-binary=:all: 'a>=0.5,<1' c==1.0",
+  'pip install --no-deps --no-build-isolation -e . -q', 'pip download --only-binary=:all: -d wheel a==1.0', 'pip list --format=freeze', 'pip install --dry-run --report - --only-binary=:all: a==1.0', 'pip -V', 'npm -v', "pip install --only-binary=:all: 'a>=0.5,<1' c==1.0",
   'mkdir t2 && cd t2 && npm init -y --prefix . && npm install clean@1.0.0',
 ]
 
