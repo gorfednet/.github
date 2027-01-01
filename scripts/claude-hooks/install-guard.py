@@ -1339,7 +1339,7 @@ class Reader:
         if name == "mv":
             self.wrote(name, sources, cwds, removes=True)
             self.take(sources, cwds)
-        for folder in self.folders(dest, cwds):  # `ln -s ../main/node_modules node_modules`
+        for folder in self.folders(dest, cwds):  # a link or a copy puts it back
             self.gone -= {folder, *(os.path.join(folder, os.path.basename(s)) for s in sources)}
 
     def note_writes(self, words: list[str], name: str, args: list[str], text: str, cwds: list[str]) -> None:
