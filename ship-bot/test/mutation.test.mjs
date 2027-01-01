@@ -2,7 +2,7 @@
 import '../../scripts/lib/tempDir.mjs'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -151,10 +151,14 @@ describe('mutation lib', () => {
   it('a run that breaks says so in the digest and exits 1', () => {
     const state = mkdtempSync(join(tmpdir(), 'mutation-broke-'))
     writeFileSync(join(state, 'tool'), 'a file where the tool folder goes\n')
+    // A killed unit's sandbox, with a folder a test left locked.
+    mkdirSync(join(state, '.stryker-tmp-unit/locked/inner'), { recursive: true })
+    chmodSync(join(state, '.stryker-tmp-unit/locked'), 0o500)
     const nightly = fileURLToPath(new URL('../mutation/nightly.mjs', import.meta.url))
     const run = spawnSync(process.execPath, [nightly, '--state-dir', state], { encoding: 'utf8' })
     assert.equal(run.status, 1, run.stdout)
     assert.match(readFileSync(join(state, 'digest.txt'), 'utf8'), /^Ship-bot mutation \d{4}-\d\d-\d\d: the run broke/)
+    assert.equal(existsSync(join(state, '.stryker-tmp-unit')), false)
   })
 
   it('wires the install and token checks into the nightly run', () => {

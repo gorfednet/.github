@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { removeTree } from '../../scripts/lib/remove-tree.mjs'
 import { plantedCommand, settleNoReport, childEnv, digest, dueUnits, notifyTokenPresent, plantedOk, toolNeedsInstall, torontoDate, rank, scoredTests, summarize, testCommand, totals, unitKey, unitsFor } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -42,16 +43,18 @@ mkdirSync(stateDir, { recursive: true })
 process.on('uncaughtException', (error) => {
   console.error(error)
   const file = join(stateDir, 'digest.txt')
-  writeFileSync(file, `Ship-bot mutation ${today}: the run broke, nothing new was measured. ${String(error.message).split('\n')[0].slice(0, 200)}\n`)
+  writeFileSync(file, `Ship-bot mutation ${today}: the run broke; finished units are kept. ${String(error.message).split('\n')[0].slice(0, 200)}\n`)
   if (flag('notify')) spawnSync('bash', [join(REPO, 'scripts/janitor-notify.sh'), file], { env: { ...process.env, NOTIFY_TITLE: 'Ship-bot mutation' }, stdio: 'inherit' })
   process.exit(1)
 })
 
-// A killed unit leaves its sandbox and its tests' temp files behind: clear the last run's, and give
-// this one a temp folder of its own that goes when it ends. Short, for a Unix socket's path.
-for (const f of readdirSync(stateDir)) if (f.startsWith('.stryker-tmp-')) rmSync(join(stateDir, f), { recursive: true, force: true })
+// A killed unit leaves its sandbox behind: clear the last run's. The tests' temp files go in a folder
+// of this run's own, removed when it ends; short, for a Unix socket's path. removeTree never throws,
+// so a locked or busy folder can't turn a good run into a broken one.
+const drop = (dir) => { const left = removeTree(dir); if (left) console.error(`couldn't remove ${dir}: ${left}`) }
+for (const f of readdirSync(stateDir)) if (f.startsWith('.stryker-tmp-')) drop(join(stateDir, f))
 const runTmp = mkdtempSync('/tmp/sbm-')
-process.on('exit', () => rmSync(runTmp, { recursive: true, force: true }))
+process.on('exit', () => drop(runTmp))
 
 function sh(cmd, args, o = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', ...o })
@@ -169,4 +172,8 @@ const text = digest({ date: today, total, units: units.length, nights: state.nig
 writeFileSync(join(stateDir, 'digest.txt'), text)
 writeFileSync(join(stateDir, 'report.json'), JSON.stringify({ date: today, score: total.score, counts: total.counts, covered: total.covered, units: units.length, planted: planted.ok, top10: rank(total.survivors, 10), nights: state.nights }, null, 2))
 process.stdout.write(text)
-if (flag('notify')) sh('bash', [join(src, 'scripts/janitor-notify.sh'), join(stateDir, 'digest.txt')], { env: { ...process.env, NOTIFY_TITLE: 'Ship-bot mutation' }, stdio: 'inherit' })
+// A post that fails keeps the digest just written: it must not reach the broken-run handler.
+if (flag('notify') && sh('bash', [join(src, 'scripts/janitor-notify.sh'), join(stateDir, 'digest.txt')], { env: { ...process.env, NOTIFY_TITLE: 'Ship-bot mutation' }, stdio: 'inherit', allowFail: true }).status !== 0) {
+  console.error('the digest was not posted; it is in digest.txt')
+  process.exitCode = 1
+}

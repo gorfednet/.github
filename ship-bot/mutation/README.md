@@ -14,6 +14,7 @@ or can't fail.
   `run.txt`). `--budget-min` sets a run's time (default 240; the job passes 230).
 - A run that breaks posts a one-line digest saying so. A job that never starts sends
   nothing: `digest.txt`'s date is how to tell.
+- One run at a time per state folder: a second one clears the first one's sandbox.
 - Resumable: source is cut into 300-line units. Each run takes the units never run,
   then changed ones (source or tests), then the oldest, until the budget is spent.
   Each result is saved as the unit finishes.
