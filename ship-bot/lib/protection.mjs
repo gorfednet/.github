@@ -13,7 +13,7 @@
 import { spawnSync } from 'node:child_process'
 import { isDeepStrictEqual } from 'node:util'
 import { selectRepos } from './bot.mjs'
-import { expandHome, loadConfig } from './config.mjs'
+import { expandHome, loadConfig, READY_LABEL } from './config.mjs'
 import { isMain } from './isMain.mjs'
 
 const USAGE = `Add each configured repository's expectedChecks to the branch rule on its default
@@ -21,6 +21,7 @@ branch, keeping every stricter setting already there. Also turn on the repositor
 delete_branch_on_merge where it is off.
 
   ship-bot/protect-branches.sh                       dry run: print each rule before and after; change nothing
+                                                     (--dry-run says the same)
   ship-bot/protect-branches.sh --write               write the rules, then read each one back
   ship-bot/protect-branches.sh --repo MoonMan        only that repository (repeatable; default: every one not "off")
   ship-bot/protect-branches.sh --config <path>       default ~/.ship-bot/config.json
@@ -50,12 +51,20 @@ const PERMITS = new Set(['allow_force_pushes', 'allow_deletions', 'allow_fork_sy
 
 const REVIEW_SWITCHES = ['dismiss_stale_reviews', 'require_code_owner_reviews', 'require_last_push_approval']
 
-const KNOWN = {
-  rule: new Set(['url', 'enabled', 'name', 'protection_url', 'required_status_checks', 'required_pull_request_reviews', 'restrictions', SIGNATURES, ...SWITCHES]),
-  checks: new Set(['url', 'strict', 'contexts', 'contexts_url', 'checks', 'enforcement_level']),
-  reviews: new Set(['url', 'dismissal_restrictions', 'bypass_pull_request_allowances', 'required_approving_review_count', ...REVIEW_SWITCHES]),
-  people: new Set(['url', 'users_url', 'teams_url', 'apps_url', 'users', 'teams', 'apps']),
-}
+/** In the read and safe to leave behind: links and names, not settings. */
+const LINKS = ['url', 'name', 'protection_url', 'contexts_url', 'users_url', 'teams_url', 'apps_url', 'enforcement_level']
+/**
+ * Every setting this file carries. Anything else in a read is refused, because the PUT would drop it. Adding a name
+ * here only silences that refusal: parseRule has to read it, putBody send it, and looser and describeRule show it too.
+ */
+const KNOWN = Object.fromEntries(Object.entries({
+  rule: ['enabled', 'required_status_checks', 'required_pull_request_reviews', 'restrictions', SIGNATURES, ...SWITCHES],
+  switch: ['enabled'],
+  checks: ['strict', 'contexts', 'checks'],
+  check: ['context', 'app_id'],
+  reviews: ['dismissal_restrictions', 'bypass_pull_request_allowances', 'required_approving_review_count', ...REVIEW_SWITCHES],
+  people: ['users', 'teams', 'apps'],
+}).map(([part, names]) => [part, new Set([...LINKS, ...names])]))
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -90,7 +99,8 @@ function parseChecks(value) {
   object(value, label, KNOWN.checks)
   if (!Array.isArray(value.checks) || !Array.isArray(value.contexts)) throw new Error(`${label} has no list of checks`)
   const checks = value.checks.map((c) => {
-    if (typeof c?.context !== 'string' || c.context === '') throw new Error(`${label} has a check with no name`)
+    object(c, `${label}: a check`, KNOWN.check)
+    if (typeof c.context !== 'string' || c.context === '') throw new Error(`${label} has a check with no name`)
     if (c.app_id !== null && !Number.isInteger(c.app_id)) throw new Error(`${label}: "${c.context}" has no readable app_id`)
     return { context: c.context, app_id: c.app_id === -1 ? null : c.app_id }
   })
@@ -122,7 +132,7 @@ export function parseRule(raw) {
     required_pull_request_reviews: raw.required_pull_request_reviews === undefined ? null : parseReviews(raw.required_pull_request_reviews),
     restrictions: raw.restrictions === undefined ? null : people(raw.restrictions, 'restrictions'),
   }
-  for (const key of [...SWITCHES, SIGNATURES]) rule[key] = bool(raw[key]?.enabled, `${key}.enabled`)
+  for (const key of [...SWITCHES, SIGNATURES]) rule[key] = bool(object(raw[key], key, KNOWN.switch).enabled, `${key}.enabled`)
   return rule
 }
 
@@ -158,9 +168,8 @@ export function putBody(rule) {
   return {
     required_status_checks: checks && {
       strict: checks.strict,
-      // The documentation requires `contexts` and does not say which list wins. Only `checks` carries the app. Both
-      // hold the same names, so neither answer can drop one.
-      contexts: [...new Set(checks.checks.map((c) => c.context))],
+      // Never `contexts` as well, though the documentation marks it required: GitHub answers 422 to a body with both
+      // (github3.py issue 1112), and go-github sends `checks` alone. Only `checks` carries the app.
       // No app_id: GitHub picks the app that last reported it. -1: any app, which the GET returns as null.
       checks: checks.checks.map(({ context, app_id: app }) => (app === undefined ? { context } : { context, app_id: app ?? -1 })),
     },
@@ -229,8 +238,9 @@ export function describeRule(rule) {
   lines.push(`admins held: ${onOff(rule, 'enforce_admins')}`)
   lines.push(`force push allowed: ${onOff(rule, 'allow_force_pushes')}; deletion allowed: ${onOff(rule, 'allow_deletions')}`)
   if (rule.restrictions) lines.push(`may push: ${names(rule.restrictions)}`)
-  for (const key of ['required_linear_history', 'block_creations', 'required_conversation_resolution', 'lock_branch', 'allow_fork_syncing', SIGNATURES]) {
-    if (rule[key]) lines.push(`${key}: yes`)
+  const shown = ['enforce_admins', 'allow_force_pushes', 'allow_deletions']
+  for (const key of [...SWITCHES, SIGNATURES]) {
+    if (rule[key] && !shown.includes(key)) lines.push(`${key}: yes`)
   }
   return lines
 }
@@ -302,12 +312,15 @@ function getAll(api, path, key) {
   throw new Error(`could not read every entry of ${path}`)
 }
 
-/** What reported on the head of the newest merged pull request: {pr, has(check)}. */
-export function readReported(api, slug, branch) {
+/**
+ * What reported on the head of the newest merged pull request: {pr, has(check)}. Where the full gate runs only after
+ * the ready label (`afterLabel`), an unlabelled merge never ran it, so only a labelled one counts, as in validate.mjs.
+ */
+export function readReported(api, slug, branch, afterLabel = false) {
   const pulls = get(api, `repos/${slug}/pulls?state=closed&base=${encodeURIComponent(branch)}&sort=updated&direction=desc&per_page=100`)
   if (!Array.isArray(pulls)) throw new Error('could not read the merged pull requests')
-  const [newest] = pulls.filter((p) => p.merged_at).sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at))
-  if (!newest) throw new Error('no merged pull request to compare the check names with')
+  const [newest] = pulls.filter((p) => p.merged_at && (!afterLabel || p.labels?.some((l) => l.name === READY_LABEL))).sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at))
+  if (!newest) throw new Error(`no ${afterLabel ? 'labelled ' : ''}merged pull request to compare the check names with`)
   const at = `repos/${slug}/commits/${newest.head.sha}`
   const runs = getAll(api, `${at}/check-runs`, 'check_runs')
   const statuses = getAll(api, `${at}/status`, 'statuses')
@@ -319,6 +332,28 @@ export function readReported(api, slug, branch) {
       return (!tied && statuses.some((s) => s.context === context)) || runs.some((r) => r.name === context && (!tied || r.app?.id === app))
     },
   }
+}
+
+/** Why a required check can't be vouched for, or null. GitHub would wait for a check nothing reports on every pull request. */
+function unreported({ repo, api, branch, before, after }) {
+  const required = after.required_status_checks?.checks ?? []
+  if (required.length === 0) return null
+  let reported
+  try {
+    reported = readReported(api, repo.slug, branch, repo.requireChecksAfterLabel)
+  } catch (cause) {
+    return cause.message
+  }
+  const silent = required.filter((c) => !reported.has(c)).map((c) => c.context)
+  if (silent.length === 0) return null
+  const old = silent.filter((name) => before?.required_status_checks?.checks.some((c) => c.context === name))
+  const fresh = silent.filter((name) => !old.includes(name))
+  return [
+    `not reported on the newest merged pull request (#${reported.pr}): ${silent.join(', ')}.`,
+    'GitHub waits for a required check on every pull request.',
+    ...(fresh.length > 0 ? [`If ${fresh.join(', ')} is new, merge one that runs it and try again.`] : []),
+    ...(old.length > 0 ? [`${old.join(', ')} is already required: if the job is gone, take it off with --drop-check.`] : []),
+  ].join(' ')
 }
 
 /** Turn on delete_branch_on_merge where it is off. Its failure says nothing about the rule, which is already settled. */
@@ -358,27 +393,29 @@ export function protectRepo({ repo, api, write, drop, out, build = ruleAfter }) 
     for (const { what } of loose) out(`   LOOSER: ${what}\n`)
     if (loose.some((l) => !drop.includes(l.check))) return refuse('the result would be looser than the rule in force')
 
-    const required = after.required_status_checks?.checks ?? []
-    if (required.length > 0) {
-      const reported = readReported(api, repo.slug, branch)
-      const silent = required.filter((c) => !reported.has(c))
-      if (silent.length > 0) {
-        return refuse(`not reported on the newest merged pull request (#${reported.pr}): ${silent.map((c) => c.context).join(', ')}. GitHub would wait for it on every pull request. If it is new, merge one that runs it and try again`)
-      }
-    }
-
     const path = `repos/${repo.slug}/branches/${encodeURIComponent(branch)}/protection`
-    if (before && sameRule(after, before)) {
+    const unchanged = before !== null && sameRule(after, before)
+    const problem = unreported({ repo, api, branch, before, after })
+    if (unchanged) {
       out('   no change to the rule\n')
+      if (problem) out(`   WARNING, about the rule in force: ${problem}\n`)
     } else {
+      if (problem) return refuse(problem)
+      if (after[SIGNATURES]) return refuse('the rule requires signed commits, and GitHub does not say whether a write keeps that')
       const body = JSON.stringify(putBody(after))
       out(`   ${write ? 'sending' : 'would send'}: PUT ${path}\n     ${body}\n`)
       if (before) out(`   way back: PUT the same path with\n     ${JSON.stringify(putBody(before))}\n`)
       else out('   way back: delete the rule in the repository settings (there was none)\n')
       if (write) {
+        // The reads above take a while. A rule someone changed meanwhile must not be put back as it was.
+        if (!isDeepStrictEqual(readRule(api, repo.slug, branch), before)) return refuse('the rule changed while this was running. Run it again')
         sent = true
         const answer = api(['--method', 'PUT', path, '--input', '-'], body)
-        if (answer.status !== 200) throw new Error(`GitHub did not take the rule: ${said(answer)}`)
+        if (answer.status >= 400 && answer.status < 500) {
+          out(`   FAILED: GitHub refused the rule, so the one in force is unchanged: ${said(answer)}\n`)
+          return false
+        }
+        if (answer.status !== 200) throw new Error(`GitHub did not confirm the rule: ${said(answer)}`)
         const read = readRule(api, repo.slug, branch)
         show('read back', read)
         if (!read || !sameRule(after, read)) throw new Error('the rule read back is not the one sent')

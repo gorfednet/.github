@@ -48,7 +48,7 @@ function applyPut(body) {
 const REPO = { slug: 'gorfednet/ops', expectedChecks: ['test', 'root-suite'] }
 
 /** A GitHub that holds one repository. `rule` is its GET body, null for none, or a ready answer {status, body}. */
-function fakeGitHub({ rule = null, reported = ['test', 'root-suite'], runs, statuses = [], pulls, deleteBranch = true, afterPut = (r) => r, putStatus = 200, patchStatus = 200, branch = 'main', shortBy = 0 } = {}) {
+function fakeGitHub({ rule = null, reported = ['test', 'root-suite'], runs, statuses = [], pulls, deleteBranch = true, afterPut = (r) => r, putStatus = 200, patchStatus = 200, branch = 'main', shortBy = 0, onRead = () => {} } = {}) {
   const state = { rule, writes: [] }
   const ok = (body) => ({ status: 200, body })
   const merged = pulls ?? [
@@ -61,11 +61,15 @@ function fakeGitHub({ rule = null, reported = ['test', 'root-suite'], runs, stat
       state.writes.push({ method: args[1], path: args[2], body: input ? JSON.parse(input) : undefined })
       if (args[1] === 'PATCH') return { status: patchStatus, body: {} }
       if (putStatus !== 200) return { status: putStatus, body: { message: 'Validation Failed' } }
-      state.rule = afterPut(applyPut(JSON.parse(input)))
+      const sent = JSON.parse(input)
+      // GitHub's own answer to a body with both lists of checks.
+      if (sent.required_status_checks?.contexts && sent.required_status_checks.checks) return { status: 422, body: { message: 'Invalid request' } }
+      state.rule = afterPut(applyPut(sent))
       return ok(state.rule)
     }
     const [path] = args
     if (path.endsWith('/protection')) {
+      onRead(state)
       if (state.rule === null) return { status: 404, body: { message: 'Branch not protected' } }
       return 'status' in state.rule ? state.rule : ok(state.rule)
     }
@@ -111,7 +115,7 @@ describe('the rule that is sent', () => {
     assert.equal(done, true)
     assert.equal(writes.length, 1)
     assert.deepEqual(writes[0].body, {
-      required_status_checks: { strict: false, contexts: ['test', 'root-suite'], checks: [{ context: 'test' }, { context: 'root-suite' }] },
+      required_status_checks: { strict: false, checks: [{ context: 'test' }, { context: 'root-suite' }] },
       required_pull_request_reviews: { required_approving_review_count: 0, dismiss_stale_reviews: false, require_code_owner_reviews: false, require_last_push_approval: false },
       restrictions: null,
       enforce_admins: true,
@@ -137,7 +141,7 @@ describe('the rule that is sent', () => {
     const { done, text, writes } = run(fakeGitHub({ rule: null }))
     assert.equal(done, true)
     assert.match(text, /before \(main\):\n {5}no branch rule/)
-    assert.deepEqual(writes[0].body.required_status_checks, { strict: false, contexts: ['test', 'root-suite'], checks: [{ context: 'test' }, { context: 'root-suite' }] })
+    assert.deepEqual(writes[0].body.required_status_checks, { strict: false, checks: [{ context: 'test' }, { context: 'root-suite' }] })
     assert.equal(writes[0].body.required_pull_request_reviews, null)
     assert.equal(writes[0].body.enforce_admins, false)
     assert.equal(writes[0].body.allow_force_pushes, false)
@@ -157,7 +161,7 @@ describe('the rule that is sent', () => {
     const plain = { users: ['u'], teams: ['t'], apps: ['a'] }
     assert.deepEqual(body.restrictions, plain)
     assert.deepEqual(body.required_pull_request_reviews, { required_approving_review_count: 2, dismiss_stale_reviews: true, require_code_owner_reviews: true, require_last_push_approval: true, dismissal_restrictions: plain, bypass_pull_request_allowances: plain })
-    assert.deepEqual(body.required_status_checks, { strict: true, contexts: ['test', 'root-suite', 'extra'], checks: ['test', 'root-suite', 'extra'].map((context) => ({ context, app_id: -1 })) })
+    assert.deepEqual(body.required_status_checks, { strict: true, checks: ['test', 'root-suite', 'extra'].map((context) => ({ context, app_id: -1 })) })
     assert.deepEqual(parseRule(applyPut(body)), before)
   })
 
@@ -167,6 +171,25 @@ describe('the rule that is sent', () => {
     assert.equal(done, true)
     assert.equal(writes[0].body.allow_force_pushes, false)
     assert.equal(writes[0].body.allow_deletions, false)
+  })
+
+  it('signed commits required: refused, as GitHub does not say a write keeps them', () => {
+    const { done, text, writes } = run(fakeGitHub({ rule: { ...opsShape(), required_signatures: { enabled: true } } }))
+    assert.equal(done, false)
+    assert.deepEqual(writes, [])
+    assert.match(text, /REFUSED, nothing sent: the rule requires signed commits/)
+  })
+
+  it('a rule someone changes between the read and the write is not put back', () => {
+    let reads = 0
+    const onRead = (state) => {
+      reads += 1
+      if (reads === 2) state.rule = { ...opsShape(), required_linear_history: { enabled: true } }
+    }
+    const { done, text, writes } = run(fakeGitHub({ rule: opsShape(), onRead }))
+    assert.equal(done, false)
+    assert.deepEqual(writes, [])
+    assert.match(text, /the rule changed while this was running/)
   })
 
   it('a rule that already has every check is not written again', () => {
@@ -246,6 +269,8 @@ describe('an unreadable rule sends nothing', () => {
     'an unknown setting inside the pull request rule': half((s) => { s.required_pull_request_reviews.new_thing = true }),
     'two lists of checks that differ': half((s) => { s.required_status_checks = { ...checksShape(['test']), contexts: ['test', 'other'] } }),
     'a check with no app field': half((s) => { s.required_status_checks = { ...checksShape(['test']), checks: [{ context: 'test' }] } }),
+    'an unknown setting beside a switch': half((s) => { s.enforce_admins = { enabled: true, except: ['x'] } }),
+    'an unknown setting on a check': half((s) => { s.required_status_checks = { ...checksShape(['test']), checks: [{ context: 'test', app_id: 1, on: 'x' }] } }),
     'people with no login': half((s) => { s.restrictions = { users: [{}], teams: [], apps: [] } }),
   }
   for (const [name, rule] of Object.entries(cases)) {
@@ -271,8 +296,27 @@ describe('a check no workflow reports', () => {
     assert.equal(run(fakeGitHub({ rule: opsShape(), reported: ['test'] }), { write: false }).done, false)
   })
 
-  it('is refused when it is already in the rule', () => {
-    refused({ rule: getShape({ required_status_checks: checksShape(['gone', ...REPO.expectedChecks]) }) }, /: gone\./)
+  it('is refused when it is already in a rule that would be written, and the message names the way out', () => {
+    refused({ rule: getShape({ required_status_checks: checksShape(['gone', 'test']) }) }, /: gone\..*gone is already required: .*--drop-check/)
+  })
+
+  it('is a warning when the rule would not be written at all', () => {
+    const rule = getShape({ required_status_checks: checksShape(['gone', ...REPO.expectedChecks]) })
+    for (const over of [{}, { pulls: [] }]) {
+      const { done, text, writes } = run(fakeGitHub({ rule, ...over }))
+      assert.equal(done, true)
+      assert.deepEqual(writes, [])
+      assert.match(text, /no change to the rule\n {3}WARNING, about the rule in force: (not reported .*: gone\.|no merged pull request)/)
+    }
+  })
+
+  it('where the full gate runs after the label, only a labelled merge is read', () => {
+    const repo = { ...REPO, requireChecksAfterLabel: true }
+    const pull = (number, sha, labels) => ({ number, merged_at: `2027-01-01T${number}:00:00Z`, head: { sha }, labels: labels.map((name) => ({ name })) })
+    const pulls = [pull(12, 'byhand', ['other']), pull(11, 'new', ['ready-to-merge'])]
+    assert.equal(run(fakeGitHub({ rule: opsShape(), pulls }), { repo }).done, true)
+    assert.equal(run(fakeGitHub({ rule: opsShape(), pulls })).done, false)
+    assert.match(run(fakeGitHub({ rule: opsShape(), pulls: pulls.slice(0, 1) }), { repo }).text, /no labelled merged pull request/)
   })
 
   it('a longer name that contains it does not count', () => {
@@ -380,10 +424,18 @@ describe('after a write', () => {
     }
   })
 
-  it('a PUT GitHub refuses is a failure, and nothing more is sent', () => {
+  it('a PUT with no clear answer sends the reader to the rule', () => {
+    for (const putStatus of [null, 502]) {
+      const { done, text } = run(fakeGitHub({ rule: opsShape(), putStatus }))
+      assert.equal(done, false)
+      assert.match(text, /FAILED after sending: GitHub did not confirm the rule/)
+    }
+  })
+
+  it('a PUT GitHub refuses is a failure that says the rule is unchanged, and nothing more is sent', () => {
     const { done, text, writes } = run(fakeGitHub({ rule: opsShape(), putStatus: 422, deleteBranch: false }))
     assert.equal(done, false)
-    assert.match(text, /HTTP 422 Validation Failed/)
+    assert.match(text, /GitHub refused the rule, so the one in force is unchanged: HTTP 422 Validation Failed/)
     assert.equal(writes.length, 1)
   })
 
