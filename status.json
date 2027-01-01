@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2027-01-01T10:31:38.463Z",
-  "renderedAt": "2027-01-01T10:31:38.463Z",
+  "generatedAt": "2027-01-01T12:34:38.062Z",
+  "renderedAt": "2027-01-01T12:34:38.062Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
-      "mainRed": true,
-      "openPrCount": 12,
+      "mainRed": false,
+      "openPrCount": 13,
       "lapsedBacklogCount": 23,
       "noPrCount": 109,
-      "idlePrCount": 9,
+      "idlePrCount": 8,
       "duplicatePrCount": 0,
       "dependabotRedCount": 3,
       "updaterFailed": 0,
@@ -23,9 +23,9 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": true,
+      "mainRed": false,
       "openPrCount": 6,
-      "lapsedBacklogCount": 7,
+      "lapsedBacklogCount": 0,
       "noPrCount": 48,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
@@ -109,12 +109,12 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 8,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -126,7 +126,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 10,
       "idlePrCount": 0,
@@ -202,9 +202,9 @@
           "labels": [],
           "draft": false,
           "review": "not-run",
-          "headSha": "3364edf50e6834029cdfb2d94565c9468ce38c86",
+          "headSha": "2315f0a80a5ee5ca7b87fdfe2f88a711d42cbe0a",
           "ci": "green",
-          "next": "A clean review, then label",
+          "next": "Row 1.790: Desk decides: merge this as the best check so far with the gap listed, or a smaller one. Ship-bot needs a new head with a clean review in both cases, since this Medium is on a control-plane path, so the first costs one push: the fix above, or a line under \"Not covered\" in the README",
           "author": "gorfednet"
         },
         {
@@ -679,12 +679,12 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 32,
+      "openPrCount": 31,
       "lapsedBacklogCount": 2,
       "noPrCount": 61,
-      "idlePrCount": 25,
+      "idlePrCount": 27,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 3,
+      "dependabotRedCount": 2,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -734,7 +734,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 1,
@@ -947,12 +947,12 @@
       "slug": "gorfednet/assess",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 9,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -964,7 +964,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 10,
       "lapsedBacklogCount": 0,
       "noPrCount": 51,
       "idlePrCount": 7,
@@ -988,46 +988,46 @@
   "localCounts": {
     "rows": {
       "dirtyClones": {
-        "count": null,
-        "measuredAt": null
+        "count": 59,
+        "measuredAt": "2027-01-01T12:03:23.267Z"
       },
       "behindClones": {
-        "count": null,
-        "measuredAt": null
+        "count": 27,
+        "measuredAt": "2027-01-01T12:03:23.267Z"
       },
       "oldWorktrees": {
-        "count": null,
-        "measuredAt": null
+        "count": 1167,
+        "measuredAt": "2027-01-01T12:03:23.267Z"
       },
       "idleSessions": {
-        "count": null,
-        "measuredAt": null
+        "count": 2,
+        "measuredAt": "2027-01-01T12:03:23.267Z"
       },
       "installedTools": {
-        "count": null,
-        "measuredAt": null
+        "count": 3,
+        "measuredAt": "2027-01-01T12:03:23.267Z"
       },
       "keptBranches": {
-        "count": null,
-        "measuredAt": null
+        "count": 0,
+        "measuredAt": "2027-01-01T12:01:50.942Z"
       }
     },
     "inventory": {
       "session": {
-        "total": null,
-        "orphans": null,
-        "measuredAt": null
+        "total": 4,
+        "orphans": 3,
+        "measuredAt": "2027-01-01T12:01:50.942Z"
       },
       "worktree": {
-        "total": null,
-        "orphans": null,
-        "measuredAt": null,
-        "janitorOwned": null
+        "total": 1391,
+        "orphans": 1132,
+        "measuredAt": "2027-01-01T12:01:50.942Z",
+        "janitorOwned": 73
       },
       "job": {
-        "total": null,
-        "orphans": null,
-        "measuredAt": null
+        "total": 231,
+        "orphans": 178,
+        "measuredAt": "2027-01-01T12:01:50.942Z"
       }
     }
   },
@@ -1080,7 +1080,7 @@
         "title": null,
         "label": "kit-drift",
         "problem": null,
-        "ageDays": 3
+        "ageDays": 4
       },
       {
         "slug": null,
@@ -1104,7 +1104,7 @@
         "title": null,
         "label": "seed-freshness",
         "problem": null,
-        "ageDays": 31
+        "ageDays": 32
       },
       {
         "slug": null,
@@ -1118,11 +1118,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-01T10:31:38.463Z",
+    "measuredAt": "2027-01-01T12:34:38.062Z",
     "counts": {
       "pr": {
-        "total": 74,
-        "orphans": 16
+        "total": 75,
+        "orphans": 17
       },
       "session": null,
       "worktree": null,
@@ -1158,7 +1158,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 13,
+    "hiddenPrivate": 14,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1182,7 +1182,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-01T10:32:25.459Z",
+    "measuredAt": "2027-01-01T12:35:30.480Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
