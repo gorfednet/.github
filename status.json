@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2027-01-01T00:47:27.622Z",
-  "renderedAt": "2027-01-01T00:47:27.622Z",
+  "generatedAt": "2027-01-01T02:32:31.142Z",
+  "renderedAt": "2027-01-01T02:32:31.142Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -109,12 +109,12 @@
       "slug": "gorfednet/denseware.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 8,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -653,7 +653,7 @@
         },
         {
           "number": 382,
-          "idleDays": 24
+          "idleDays": 25
         }
       ],
       "duplicatePrs": [],
@@ -727,7 +727,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 72
+        "unreleasedDays": 73
       }
     },
     {
@@ -983,8 +983,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2026-12-31T02:32:24.039Z",
-  "carried": true,
+  "branchesReadAt": "2027-01-01T02:32:31.142Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1118,10 +1118,10 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-01T00:47:27.622Z",
+    "measuredAt": "2027-01-01T02:32:31.142Z",
     "counts": {
       "pr": {
-        "total": 64,
+        "total": 65,
         "orphans": 16
       },
       "session": null,
@@ -1163,7 +1163,7 @@
     "planRead": true
   },
   "aiUseTags": {
-    "readAt": "2026-12-31T02:33:43.584Z",
+    "readAt": "2027-01-01T02:33:48.663Z",
     "read": 12,
     "gaps": [
       {
@@ -1182,7 +1182,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-01T00:48:39.942Z",
+    "measuredAt": "2027-01-01T02:34:52.855Z",
     "branches": 60,
     "merged": 1,
     "exposedFiles": 52,
