@@ -215,8 +215,9 @@ runs:
     # defect in build output, not a rendered-quality signal), the privacy date
     # for a caller that opts in (V78: the page is in the change), the AI Use
     # Levels copy check (plan row 2.18a: the copy is a file the change under
-    # review carries), and the runner fallback check (plan row 1.488: so is the
-    # workflow file).
+    # review carries), the runner fallback check (plan row 1.488: so is the
+    # workflow file), and the action pin check for a caller that vendors it (plan
+    # row 1.761: so is that).
 
     # When a workflow says `uses: gorfednet/.github/.github/actions/verification-gate@<ref>`
     # the runner downloads this whole repository at <ref> and runs the action
@@ -492,7 +493,11 @@ runs:
       shell: bash
       run: |
         if [ ! -f verification-kit/bin/check-actions-pinned.mjs ]; then
-          echo "check-actions-pinned: not run. This repository's vendored kit is older than the check; its next kit sync turns it on."
+          if grep -qs '"bin/check-actions-pinned.mjs"' verification-kit/MANIFEST.json; then
+            echo "::error title=Third-party actions are pinned::The vendored kit's manifest lists check-actions-pinned and the file is missing. Restore it."
+            exit 1
+          fi
+          echo "::notice title=Third-party actions are pinned::check-actions-pinned: not run. This repository vendors no kit that has the check, so nothing holds its action pins yet (plan row 1.824)."
           exit 0
         fi
         if ! node "$VERIFICATION_GATE_KIT/bin/check-actions-pinned.mjs"; then

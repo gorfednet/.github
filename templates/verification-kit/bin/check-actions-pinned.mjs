@@ -2,13 +2,14 @@
 /**
  * A third-party action pinned by tag or branch can be changed under us by whoever holds it (plan row
  * 1.761). Pin the full commit SHA with the version in a comment:
- * `uses: actions/checkout@<40 hex> # v7`. Dependabot keeps both up to date.
+ * `uses: actions/checkout@<40 hex> # v7`. Dependabot, where set up for github-actions, updates both.
  *
  * Usage:
  *   node verification-kit/bin/check-actions-pinned.mjs [--root <dir>]
  *
- * Reads `.github/workflows/*.yml|yaml`, every `action.yml` under `.github/actions` and one at the root. Known limit:
- * a line inside a `run: |` block that starts with `uses:` is read as one.
+ * Reads `.github/workflows/*.yml|yaml`, every `action.yml` under `.github/actions` and one at the
+ * root. Known limits: a local action elsewhere (`uses: ./tools/x`) isn't opened, and a line inside a
+ * `run: |` block that starts with `uses:` is read as one.
  * Exit 0 pass, 1 an unpinned action, 2 nothing to read or a bad argument (rule 2).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -28,7 +29,8 @@ function files(root) {
     if (!existsSync(dir)) return
     for (const name of readdirSync(dir).sort()) {
       const path = join(dir, name)
-      if (statSync(path).isDirectory()) walk(path)
+      const stat = statSync(path, { throwIfNoEntry: false }) // a broken symlink has none
+      if (stat?.isDirectory()) walk(path)
       else if (/^action\.ya?ml$/.test(name)) out.push(path)
     }
   }

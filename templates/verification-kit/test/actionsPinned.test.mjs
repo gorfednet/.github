@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -51,6 +51,28 @@ describe('check-actions-pinned', () => {
     const r = run({ 'action.yml': 'runs:\n  steps:\n    - uses: x/y@v1 # v1\n' })
     assert.equal(r.status, 1, r.out)
     assert.match(r.out, /file=action\.yml,line=3/)
+  })
+
+  it('fails a ref with anything joined to the SHA, which GitHub reads as part of it', () => {
+    for (const tail of [',z', '}', '#x']) {
+      const r = run({ '.github/workflows/ci.yml': `- uses: x/y@${SHA}${tail}z # v1\n` })
+      assert.equal(r.status, 1, r.out)
+    }
+    assert.equal(run({ '.github/workflows/ci.yml': `steps: [{uses: x/y@${SHA}}] # v1\n` }).status, 0)
+  })
+
+  it('skips a broken symlink under .github/actions', () => {
+    const root = mkdtempSync(join(tmpdir(), 'actions-pinned-link-'))
+    try {
+      mkdirSync(join(root, '.github', 'workflows'), { recursive: true })
+      mkdirSync(join(root, '.github', 'actions'))
+      writeFileSync(join(root, '.github', 'workflows', 'ci.yml'), `- uses: x/y@${SHA} # v1\n`)
+      symlinkSync(join(root, 'gone'), join(root, '.github', 'actions', 'dead'))
+      const r = spawnSync(process.execPath, [CHECKER, '--root', root], { encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('exits 2 when there is nothing to read or the arguments are wrong', () => {

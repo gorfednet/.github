@@ -6,15 +6,18 @@
  * right version needs the network, so it isn't read.
  */
 
+/** The whole value, as YAML reads it: a `,` or `#` straight after a SHA stays in it. Flow closers come off the end. */
+const refOf = (m) => m[2] ?? m[3] ?? m[4].replace(/[,}\]]+$/, '')
+
 /**
  * Every `uses:`, block or flow style, quoted or anchored. A value left for the next line reads as
  * empty, so unpinned.
  */
-const KEY = /(?:^\s*(?:-\s+)*(?:&\S+\s+)?|[{,[]\s*)(?:uses\s*:(?=\s|$)|(["'])uses\1\s*:)\s*["']?([^\s"',}\]#]*)/g
+const KEY = /(?:^\s*(?:-\s+)*(?:&\S+\s+)?|[{,[]\s*)(?:uses\s*:(?=\s|$)|(["'])uses\1\s*:)\s*(?:"([^"]*)"|'([^']*)'|([^\s"']*))/g
 
 export const uses = (text) =>
   text.split(/\r?\n/).flatMap((line, i) =>
-    /^\s*#/.test(line) ? [] : [...line.matchAll(KEY)].map((m) => ({ ref: m[2], versioned: /#\s*(?:\S*\/)?v?\d/.test(line), line: i + 1 })),
+    /^\s*#/.test(line) ? [] : [...line.matchAll(KEY)].map((m) => ({ ref: refOf(m), versioned: /#\s*(?:\S*\/)?v?\d/.test(line), line: i + 1 })),
   )
 
 export const thirdParty = (text) => uses(text).filter(({ ref }) => !ref.startsWith('./') && !ref.startsWith('gorfednet/'))

@@ -344,10 +344,23 @@ describe('verification-gate composite action', () => {
         assert.match(text, /- name: Third-party actions are pinned\n      if: \$\{\{ !cancelled\(\) \}\}\n/)
       })
 
-      it('a caller whose kit is older is not held, and the log says so', () => {
+      it('a manifest that lists the check with the file gone is an ::error and exit 1', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'gate-caller-'))
+        try {
+          mkdirSync(join(dir, 'verification-kit'))
+          writeFileSync(join(dir, 'verification-kit', 'MANIFEST.json'), '{"files":{"bin/check-actions-pinned.mjs":"x"}}')
+          const { code, output } = runWith(STEP, failing, {}, {}, dir)
+          assert.equal(code, 1, output)
+          assert.match(output, /::error title=Third-party actions are pinned::.*missing/)
+        } finally {
+          rmSync(dir, { recursive: true, force: true })
+        }
+      })
+
+      it('a caller whose kit is older is not held, and a notice says so', () => {
         const { code, output } = runWith(STEP, failing, {}, {}, older)
         assert.equal(code, 0, output)
-        assert.match(output, /check-actions-pinned: not run/)
+        assert.match(output, /::notice title=Third-party actions are pinned::check-actions-pinned: not run/)
         assert.doesNotMatch(output, /CHECKER SAID THIS/)
       })
     })
