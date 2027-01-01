@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2027-01-01T16:31:33.270Z",
-  "renderedAt": "2027-01-01T16:31:33.270Z",
+  "generatedAt": "2027-01-01T18:31:55.328Z",
+  "renderedAt": "2027-01-01T18:31:55.328Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 12,
+      "openPrCount": 14,
       "lapsedBacklogCount": 23,
       "noPrCount": 109,
-      "idlePrCount": 8,
+      "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 3,
       "updaterFailed": 0,
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 5,
+      "openPrCount": 7,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
       "idlePrCount": 4,
@@ -41,7 +41,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 2,
       "lapsedBacklogCount": 2,
       "noPrCount": 15,
       "idlePrCount": 1,
@@ -58,7 +58,7 @@
       "slug": "gorfednet/subrythm.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 5,
       "idlePrCount": 0,
@@ -160,12 +160,12 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 2,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -681,7 +681,23 @@
       "slug": "gorfednet/ACID2REAPER",
       "defaultBranch": "main",
       "mainRed": false,
-      "openPrs": [],
+      "openPrs": [
+        {
+          "number": 17,
+          "title": "Bump the actions group with 2 updates",
+          "ageDays": 0,
+          "labels": [
+            "dependencies",
+            "github_actions"
+          ],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "2892960c22e8e1dadd5b6a94c924e6d5bfd8cb69",
+          "ci": "green",
+          "next": null,
+          "author": "app/dependabot"
+        }
+      ],
       "branchesAhead": [
         {
           "branch": "drain/ACID2Reaper",
@@ -697,9 +713,9 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "c734f5a187324c53ebacba0bfb3f467f1af0135e",
+      "mainSha": "185eba7277245189ada3ed34210042e7804e26ab",
       "incidents7d": 0,
-      "dependabotRed": 0,
+      "dependabotRed": 1,
       "updaterFailed": 0,
       "kitVersion": null,
       "kitPin": {
@@ -718,7 +734,7 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 1,
@@ -735,12 +751,12 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 17,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -752,7 +768,7 @@
       "slug": "gorfednet/papers.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 1,
       "noPrCount": 12,
       "idlePrCount": 0,
@@ -1102,11 +1118,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-01T16:31:33.270Z",
+    "measuredAt": "2027-01-01T18:31:55.328Z",
     "counts": {
       "pr": {
-        "total": 68,
-        "orphans": 17
+        "total": 74,
+        "orphans": 18
       },
       "session": null,
       "worktree": null,
@@ -1142,7 +1158,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 14,
+    "hiddenPrivate": 15,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1166,7 +1182,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-01T16:32:19.056Z",
+    "measuredAt": "2027-01-01T18:32:48.645Z",
     "branches": 59,
     "merged": 1,
     "exposedFiles": 49,
