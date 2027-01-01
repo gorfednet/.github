@@ -573,6 +573,25 @@ const REFUSED = [
   ['npm pack user/repo', /`user\/repo` from a git address/],
   ['npm cache add git+https://x.test/y', /git address or a URL/],
   ["hc run --bg --name x 'npm install young@1.0.0'", /under 7/],
+  // The Opus read of the whole change.
+  ['hc run --bg --name x npm install young@1.0.0', /under 7/],
+  ["hc run --name x --cwd uncommitted 'npm ci'", /fresh@3/],
+  ["hc run --name x --cwd uncommitted -- bash <<'E'\nnpm ci\nE", /fresh@3/],
+  ["gate-run uncommitted bash <<'E'\nnpm ci\nE", /fresh@3/],
+  ['npm exec young@1.0.0 --no-install', /under 7/], // only npx knows that one
+  ['npm --no-install exec young@1.0.0', /under 7/],
+  ['NPM=$(command -v npm 2>/dev/null); $NPM install young@1.0.0', /the program it runs comes from/],
+  ['NPM="$(which npm 2>/dev/null || true)"; "$NPM" ci', /the program it runs comes from/],
+  ['"$(which npm)" install young@1.0.0', /the program it runs comes from/],
+  ['$(which -a npm | head -1) install young@1.0.0', /the program it runs comes from/],
+  ['hc run --name x -- $(which npm) install young@1.0.0', /the program it runs comes from/],
+  ['PNPM=$(command -v pnpm); $PNPM add young', /the program it runs comes from/],
+  ["retry 3 bash -c 'npm install young@1.0.0'", /`retry` runs `bash`/],
+  ["poetry run bash -c 'pip install x'", /`poetry run` runs `bash`/],
+  ["npx clean@1.0.0 -- sh -c 'npm install young@1.0.0'", /runs `sh`/],
+  ['yarn --production false', /what yarn installs/],
+  ['env -C uncommitted npm ci', /fresh@3/],
+  ['sudo --chdir=uncommitted npm ci', /fresh@3/],
 ]
 const PASSED = [
   'npm install clean@1.0.0', 'npx clean@1.0.0', 'npm create app', 'npm init @s@latest', 'npm init -y', 'pip install --only-binary=:all: a==1.0', 'python3 -m pip install -q --only-binary :all: -r good.txt',
@@ -641,10 +660,17 @@ const PASSED = [
   'NPM=$(which npm); $NPM run build', 'X=$(npm view clean version); $TOOL install young', 'node $(which tsc) install', 'poetry run npm test', 'pnpm exec tsc', 'yarn --silent test', 'yarn -s build',
   'cd ../outer && rm -rf node_modules && ln -s ../repo/local/node_modules node_modules && npx vitest', 'cd ../outer && rm -rf dist && npx vitest', 'cd ../outer && rm -rf node_modules && bash ci.sh && npx vitest', 'cd ../outer && npm uninstall other && npx vitest',
   'function f { npm run build; }; f', 'npm pack', 'npm pack clean', 'npm cache clean --force', 'pgrep -fl npm install', 'print npm install done', 'limactl shell vm npm ci', "hc send x 'npm install young@1.0.0'",
+  // The near misses of that read's cases.
+  "hc run reviewer 'review src/x.rs and check npx usage'", "hc run --bg --name b builder 'Bump it with npm install foo@2 and open a PR'", "hc run --name x --cwd local 'npx playwright test'", 'hc run --on box npm install young@1.0.0',
+  "hc run --name x --cwd local -- bash <<'E'\nnpx playwright test\nE\nnpm ci", 'npx --no-install young@1.0.0', 'npm exec --no young@1.0.0',
+  'cd local && npm exec playwright -- --ci', 'cd local && npm exec playwright test --ci', 'cd local && npm exec playwright --update --format json --log x', 'cd local && npm exec playwright --name foo',
+  'N=$(command -v npm); ADB=$(which adb); $ADB install app.apk', 'PIP=$(which pip3); $TOOL install foo', 'if [ -x "$(command -v npm)" ]; then $RUNNER install all; fi',
+  "retry 3 bash -c 'npm run build'", 'mkdir -p ../outer/inner/node_modules && cd ../outer/inner && rm -rf node_modules && npx vitest', 'cd ../outer && rm -rf node_modules && tar xf nm.tgz && npx vitest',
+  'cd ../outer && npm uninstall -g vitest; npx vitest', 'cd ../outer && npm uninstall vitest --dry-run; npx vitest', 'npm pack https://registry.npmjs.org/clean/-/clean-1.0.0.tgz', 'npm pack file.tgz', 'env -C same npm ci', 'cd same && env -C .. npm ci',
 ]
 
 describe('install-guard', { concurrency: 10 }, () => {
-  it('has the cases it is meant to', () => assert.ok(REFUSED.length >= 334 && PASSED.length >= 239, `${REFUSED.length} ${PASSED.length}`))
+  it('has the cases it is meant to', () => assert.ok(REFUSED.length >= 352 && PASSED.length >= 262, `${REFUSED.length} ${PASSED.length}`))
   for (const [command, why] of REFUSED) {
     it(`refuses: ${command}`, async () => {
       const r = await hook(command)
