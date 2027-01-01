@@ -1137,7 +1137,7 @@ node ship-bot/ship-bot.mjs --dry-run --once --verbose  # also why each PR was ig
 node ship-bot/ship-bot.mjs --dry-run --once --repo MoonMan
 ship-bot/check.sh                                      # the bot's tests (no network); install.sh runs this first
 ship-bot/install.sh                                    # install or update the LaunchAgent (refuses if check.sh fails)
-ship-bot/protect-branches.sh --dry-run                 # print the branch-protection calls
+ship-bot/protect-branches.sh                           # each repo's branch rule, before and after (dry run; --write applies it)
 node ship-bot/ship-bot.mjs --validate                  # expectedChecks against the last 3 merged PRs (read-only; exit 1 on a difference)
 node ship-bot/ship-bot.mjs --check-preflight           # run the config's preflight steps once, pass or fail per step
 ship-bot/preflight-launchd.sh                          # the same, inside a one-shot LaunchAgent with the installed agent's environment
@@ -1145,6 +1145,17 @@ node ship-bot/ship-bot.mjs --set-repo-live <slug> true|false
 node ship-bot/ship-bot.mjs --self-test                 # read-only: can this copy start? One JSON line {ok, stateVersion, source}
 node ship-bot/ship-bot.mjs --dry-run --once --summary-json  # end a dry pass with one JSON line {passOk, authOk, repoErrors, undecided}
 ```
+
+**Branch rules.** `protect-branches.sh` is the only script that writes GitHub's
+rule on a default branch. It reads the rule in force, adds the repo's
+`expectedChecks` and keeps every stricter setting, such as a required pull
+request or admins held. A repo with no rule gets one with no required pull
+request and admins free, because release steps such as BinderCurve's
+`/bc-ship` commit to `main`. A rule it can't read in full sends nothing and
+exits 1. So does a check that didn't report on the newest merged pull request,
+unless the rule needs no change, when it is a warning. After a write it reads
+the rule back and compares. It also turns on `delete_branch_on_merge` where it
+is off. `--help` has the flags and `.github/BRANCH_PROTECTION.md` the cases.
 
 **Self-install (15 November 2026, replan row N2).** `lib/install.mjs` owns
 the files below, and `install.sh` and the bot both build a version with it.
