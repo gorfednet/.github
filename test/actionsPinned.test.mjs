@@ -10,7 +10,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { thirdParty, unpinned as findUnpinned } from '../templates/verification-kit/lib/actionsPinned.mjs'
 
+const unpinned = (text) => findUnpinned(text).map(({ ref }) => ref)
 const root = fileURLToPath(new URL('..', import.meta.url))
 const sources = (dir) =>
   readdirSync(dir).flatMap((n) => {
@@ -25,23 +27,6 @@ const yamlOf = (file) => {
   if (!file.endsWith('.md')) return text
   return [...text.matchAll(/^[ \t>]*```ya?ml\b.*\n([\s\S]*?)^[ \t>]*```/gm)].map((m) => m[1].replace(/^[ \t]*> ?/gm, '')).join('\n')
 }
-
-/**
- * Every `uses:` in a YAML text, block or flow style, quoted or anchored. A value left for the next line
- * reads as empty, so unpinned.
- */
-const KEY = /(?:^\s*(?:-\s+)*(?:&\S+\s+)?|[{,[]\s*)(?:uses\s*:(?=\s|$)|(["'])uses\1\s*:)\s*["']?([^\s"',}\]#]*)/g
-const uses = (text) =>
-  text
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*#/.test(line))
-    .flatMap((line) => [...line.matchAll(KEY)].map((m) => ({ ref: m[2], versioned: /#\s*(?:\S*\/)?v?\d/.test(line) })))
-
-const thirdParty = (text) => uses(text).filter(({ ref }) => !ref.startsWith('./') && !ref.startsWith('gorfednet/'))
-const unpinned = (text) =>
-  thirdParty(text)
-    .filter(({ ref, versioned }) => !versioned || !/(@[0-9a-f]{40}|^docker:.*@sha256:[0-9a-f]{64})$/.test(ref))
-    .map(({ ref }) => ref)
 
 describe('third-party actions are SHA-pinned', () => {
   const sha = 'a'.repeat(40)

@@ -215,8 +215,9 @@ runs:
     # defect in build output, not a rendered-quality signal), the privacy date
     # for a caller that opts in (V78: the page is in the change), the AI Use
     # Levels copy check (plan row 2.18a: the copy is a file the change under
-    # review carries), and the runner fallback check (plan row 1.488: so is the
-    # workflow file).
+    # review carries), the runner fallback check (plan row 1.488: so is the
+    # workflow file), and the action pin check for a caller that vendors it (plan
+    # row 1.761: so is that).
 
     # When a workflow says `uses: gorfednet/.github/.github/actions/verification-gate@<ref>`
     # the runner downloads this whole repository at <ref> and runs the action
@@ -480,6 +481,27 @@ runs:
       run: |
         if ! node "$VERIFICATION_GATE_KIT/bin/check-fail-closed.mjs"; then
           echo "::error title=No runner falls back to a hosted one::A runs-on goes to a hosted runner when its setting is unset, or could not be read. See this step's log."
+          exit 1
+        fi
+
+    # Fails the job (plan row 1.761). It reads only the caller's own workflow and
+    # action files. The gate runs this repository's kit at once for every caller,
+    # so the step holds only a caller whose vendored kit already carries the check:
+    # the sync that brings it is where that repository pins what it still has.
+    - name: Third-party actions are pinned
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        if [ ! -f verification-kit/bin/check-actions-pinned.mjs ]; then
+          if grep -qs '"bin/check-actions-pinned.mjs"' verification-kit/MANIFEST.json; then
+            echo "::error title=Third-party actions are pinned::The vendored kit's manifest lists check-actions-pinned and the file is missing. Restore it."
+            exit 1
+          fi
+          echo "::notice title=Third-party actions are pinned::check-actions-pinned: not run. This repository vendors no kit that has the check, so nothing holds its action pins yet (plan row 1.824)."
+          exit 0
+        fi
+        if ! node "$VERIFICATION_GATE_KIT/bin/check-actions-pinned.mjs"; then
+          echo "::error title=Third-party actions are pinned::An action is pinned by tag or branch, or the workflows could not be read. See this step's log."
           exit 1
         fi
 
