@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -r ~/.claude/hooks/install-guard.py ] || exit 0; python3 -I ~/.claude/hooks/install-guard.py",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
