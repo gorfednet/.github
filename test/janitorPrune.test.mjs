@@ -4,7 +4,7 @@
  */
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -194,9 +194,45 @@ describe('janitor-prune', () => {
 
     it('keeps build output beside a settings file or an ignored name it does not know', () => {
       keeps({ 'dist/a.js': '', '.env': 'A=1\n' }, '.env')
-      for (const name of ['out', 'reports', '.tmp']) keeps({ 'dist/a.js': '', [`${name}/a.json`]: '' }, name)
+      keeps({ 'dist/a.js': '', 'out/a.json': '' }, 'out')
       for (const name of ['dist-old', '.cache', '.build']) keeps({ 'dist/a.js': '', [`${name}/a.js`]: '' }, name, { ignore: `dist\n${name}\n` })
       keeps({ '.vitest-report-notes.md': '' }, '.vitest-report-notes.md', { ignore: '.vitest-report-*\n' })
+    })
+
+    describe('what a test run leaves behind (row 1.718)', () => {
+      const emptyTmp = { before: (f) => mkdirSync(join(f.merged, '.tmp')), restore: (f) => rmSync(join(f.merged, '.tmp'), { recursive: true, force: true }) }
+
+      it('removes a worktree holding only known reports and an empty .tmp, and still tells the session step about them', () => {
+        const { f, row } = withFiles({ 'reports/vitest.json': '{}', 'reports/junit.xml': '', 'packages/api/reports/junit.xml': '' }, { f: fleet(), before: emptyTmp.before })
+        assert.deepEqual([row.verdict, row.reason], ['prune', 'merged, clean and idle'])
+        assert.deepEqual(sessionState(f.merged, { fetch: false }).ignored.sort(), ['.tmp', 'packages/api/reports', 'reports'])
+        const done = run({ root: f.root, keep: new Set([f.live]), live: NONE, idleMs: DAY, apply: true, now: Date.now() + 2 * DAY, fetch: false, openBranches: () => [], log: quiet })
+        assert.equal(done.find((r) => r.path === f.merged).removed, true)
+        assert.equal(existsSync(f.merged), false)
+      })
+
+      it('keeps any other file in reports, and any file in .tmp', () => {
+        for (const name of ['notes.md', 'vitest.json.bak', 'VITEST.json', 'playwright.json', '.DS_Store', 'node_modules/a.js', 'vitest.json/a']) {
+          keeps({ 'packages/api/reports/junit.xml': '', [`reports/${name}`]: '' }, `reports/${name.split('/')[0]}`)
+        }
+        for (const name of ['a.json', 'vitest.json', '.DS_Store', 'node_modules/a.js', 'shots/375.png']) keeps({ [`.tmp/${name}`]: '' }, `.tmp/${name.split('/')[0]}`)
+        // A folder someone made, still empty.
+        keeps({}, '.tmp/shots', { before: (f) => mkdirSync(join(f.merged, '.tmp', 'shots'), { recursive: true }), restore: emptyTmp.restore })
+      })
+
+      it('keeps a link in reports or .tmp, whatever its name, and a link in place of either', () => {
+        const link = (...at) => ({ before: (f) => { mkdirSync(join(f.merged, ...at, '..'), { recursive: true }); symlinkSync(join(f.clone, 'a.txt'), join(f.merged, ...at)) }, restore: (f) => rmSync(join(f.merged, at[0]), { recursive: true, force: true }) })
+        keeps({}, 'reports/vitest.json', link('reports', 'vitest.json'))
+        keeps({}, '.tmp/a', link('.tmp', 'a'))
+        keeps({}, 'reports (not a folder)', link('reports'))
+        keeps({}, '.tmp (not a folder)', link('.tmp'))
+      })
+
+      it('reads a folder of either name inside dist as the build\'s own, and counts a fresh report as a touch', () => {
+        assert.equal(withFiles({ 'dist/reports/index.html': '', 'dist/.tmp/a.js': '' }).row.verdict, 'prune')
+        const fresh = (f) => utimesSync(join(f.merged, 'packages/api/reports/vitest.json'), new Date(Date.now() + 2 * DAY), new Date(Date.now() + 2 * DAY))
+        assert.match(withFiles({ 'packages/api/reports/vitest.json': '' }, { before: fresh, now: Date.now() + 2.5 * DAY }).row.reason, /^merged but touched 12 h ago/)
+      })
     })
 
     it('keeps build output with a setting, key, database, repository, app build or hand-saved copy inside', () => {
@@ -261,6 +297,72 @@ describe('janitor-prune', () => {
       for (const path of ['packages/api/dist', 'packages/api/dist/a.js']) {
         assert.match(withFiles(files, { before: built(path), now: Date.now() + 2.5 * DAY }).row.reason, /^merged but touched 12 h ago/)
       }
+    })
+  })
+
+  describe('the worktree records it clears (row 1.751)', () => {
+    const records = (f) => readdirSync(join(f.clone, '.git', 'worktrees')).sort()
+    const live = (f, over = {}) => run({ root: f.root, keep: new Set([f.live]), live: NONE, idleMs: DAY, apply: true, now: Date.now() + 2 * DAY, fetch: false, openBranches: () => [], log: quiet, ...over })
+    const add = (f, name) => {
+      const path = join(f.clone, '.claude', 'worktrees', name)
+      git(f.clone, 'worktree', 'add', '--quiet', '--detach', path, 'main')
+      return path
+    }
+    // What `worktree add` has on disk before it writes its first file.
+    const begin = (f) => mkdirSync(join(f.clone, '.git', 'worktrees', 'half-made'))
+
+    it('clears a stale record, its folder gone or only its .git file, and leaves one still being made', () => {
+      const f = fleet()
+      const gone = add(f, 'gone')
+      rmSync(gone, { recursive: true })
+      // What macOS leaves of a worktree in /private/tmp: the folders.
+      const shell = add(f, 'shell')
+      rmSync(join(shell, '.git'))
+      writeFileSync(join(shell, 'note.txt'), 'mine\n')
+      begin(f)
+      const rows = live(f)
+      for (const path of [gone, shell]) {
+        const row = rows.find((r) => r.path === path)
+        assert.deepEqual([row.verdict, row.recordCleared, row.recordKept], ['keep', true, undefined], path)
+      }
+      assert.deepEqual(records(f), ['desk-log', 'dirty', 'gates-main', 'half-made', 'live', 'unmerged'])
+      assert.equal(readFileSync(join(shell, 'note.txt'), 'utf8'), 'mine\n', 'the folder is not the record')
+    })
+
+    it('leaves a record that is locked, whose .git file came back, or whose folder a live session works in', () => {
+      const f = fleet()
+      const [locked, kept, used, back] = ['locked', 'kept', 'used', 'zz-back'].map((name) => add(f, name))
+      git(f.clone, 'worktree', 'lock', locked)
+      for (const path of [locked, kept, used]) rmSync(join(path, '.git'))
+      const saved = readFileSync(join(back, '.git'), 'utf8')
+      rmSync(join(back, '.git'))
+      // Listed as stale, and judged last (git lists by path): its session repairs it while the run judges the others.
+      const rows = live(f, { keep: new Set([f.live, kept]), live: { ...NONE, folders: new Map([[join(used, 'src'), 'Claude session x']]) }, log: () => writeFileSync(join(back, '.git'), saved) })
+      const why = (path) => rows.find((r) => r.path === path).recordKept
+      assert.deepEqual([why(locked), why(back), why(kept), why(used)], [undefined, 'its .git file is back', 'in use: live session', 'in use: Claude session x'])
+      for (const name of ['locked', 'kept', 'used', 'zz-back']) assert.ok(records(f).includes(name), name)
+    })
+
+    it('starts no git clean-up of its own, which would remove a record still being made', () => {
+      const f = fleet()
+      git(f.clone, 'config', 'maintenance.autoDetach', 'false')
+      // This file turns the clean-up off for its fixtures. Here the script has to do it.
+      const count = process.env.GIT_CONFIG_COUNT
+      process.env.GIT_CONFIG_COUNT = '0'
+      try {
+        begin(f)
+        live(f, { fetch: true })
+        assert.ok(records(f).includes('half-made'))
+      } finally {
+        process.env.GIT_CONFIG_COUNT = count
+      }
+    })
+
+    it('without --apply clears nothing', () => {
+      const f = fleet()
+      rmSync(add(f, 'gone'), { recursive: true })
+      const row = live(f, { apply: false }).find((r) => r.path.endsWith('/gone'))
+      assert.deepEqual([row.recordCleared, records(f).includes('gone')], [undefined, true])
     })
   })
 

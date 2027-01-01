@@ -27,7 +27,8 @@
  *     no Herdr terminal, no running Claude session, no other process, no parked Herdr job (`readLive` below)
  *   - `git status --porcelain` is empty and nothing is ahead of its upstream
  *   - it holds no ignored file except `node_modules`, `.DS_Store` and build output (`BUILD_OUTPUT` below) in which no
- *     name looks like local state (`NOT_OUTPUT`) and no audio is the only copy (git removes ignored files silently)
+ *     name looks like local state (`NOT_OUTPUT`) and no audio is the only copy (git removes ignored files silently),
+ *     or a test run's leftovers (`LEFTOVERS` below): a `reports` folder of known report files, an empty `.tmp`
  *   - its HEAD is an ancestor of origin/<default branch>, read after a fetch
  *   - nothing in it changed for `--idle-hours` (default 24), so a session that has
  *     just cut a branch from main is never taken for a merged one
@@ -40,6 +41,10 @@
  * (deleting a base branch closes the pull requests cut against it). That list is read once per
  * repository per run, and only when a branch is up for deletion; if it cannot be read, no origin branch goes.
  *
+ * It never runs `git worktree prune`, which also removes the record of a worktree a session is adding at that moment
+ * (plan row 1.751). It clears a stale record by itself (`clearEntry` below), and only one that was in the list this run
+ * read, whose `.git` file is gone and in whose folder nothing live works.
+ *
  * Every other worktree is reported with the reason it was kept. A worktree with
  * uncommitted or unpushed work is reported as `dirty`; the janitor rescues those
  * through a handoff and a draft pull request, never here.
@@ -48,7 +53,7 @@
  * source could not be read, so nothing was judged or removed.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, join, resolve } from 'node:path'
 
@@ -65,11 +70,16 @@ const DISPOSABLE = new Set(['node_modules', '.DS_Store'])
  * Ignored folders a build or a test run writes and can write again (plan row 1.471h). The prune looks inside each one
  * before it trusts the name (`insideOutput`). A build empties `dist` first, and Playwright its 2 folders, so nothing
  * else lasts there. Left out because a person or a one-off script writes there too, or the only copy of a result can be
- * there: `out`, `reports`, `.tmp`. `.cache` and `.build` are left out too: any tool may use them, and they free 1 worktree.
+ * there: `out`, and `reports` and `.tmp` but for `LEFTOVERS`. `.cache` and `.build` are left out too: any tool may use them, and they free 1 worktree.
  */
 const BUILD_OUTPUT = new Set(['dist', 'test-results', 'playwright-report'])
 const BUILD_REPORT = /^\.vitest-report-[^/]+\.json$/
-const isOutput = (path) => BUILD_OUTPUT.has(basename(path)) || BUILD_REPORT.test(basename(path))
+/**
+ * Ignored folders a test run leaves behind, each with the only files it may hold (plan row 1.718). A person may write in
+ * both, so anything else inside keeps the worktree: another name, a folder, a link, even `node_modules` or `.DS_Store`.
+ */
+const LEFTOVERS = new Map([['reports', new Set(['vitest.json', 'junit.xml'])], ['.tmp', new Set()]])
+const isOutput = (path) => BUILD_OUTPUT.has(basename(path)) || LEFTOVERS.has(basename(path)) || BUILD_REPORT.test(basename(path))
 /** Names that keep a worktree when found inside build output: settings, keys, databases, a repository, signed app builds, hand-saved copies. */
 const NOT_OUTPUT = [
   /^\.env|[._-]env$|\.env\.|^env\.|^\.dev\.vars|\.local(\.|$)|\.tfstate/i,
@@ -86,8 +96,9 @@ const MAX_ENTRIES = 20000
 // A call that reaches origin runs through git-net (row 1.511): bounded and retried, and one that gives up fails tryGit.
 // A push gets the room a repository's own pre-push hook needs.
 // Optional locks are off: a plain `git status` may rewrite a worktree's index, and that file's time is part of the idle clock.
+// Git's own clean-up is off: a fetch starts it, and its worktree-prune task removes a worktree record still being made (row 1.751).
 function git(dir, ...args) {
-  const argv = ['--no-optional-locks', '-C', dir, ...args]
+  const argv = ['--no-optional-locks', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...args]
   return execFileSync(...gitSpawn(argv, { encoding: 'utf8', maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'pipe'] }, subcommand(argv) === 'push' ? PUSH_THROUGH_HOOKS : {})).trim()
 }
 
@@ -233,7 +244,12 @@ function insideOutput(root, paths, mainRef, maxEntries) {
         touched = Math.max(touched, stat.mtimeMs)
         if (BUILD_REPORT.test(basename(at)) && stat.isFile()) continue
         if (!stat.isDirectory()) return keep(`${at} (not a folder)`)
-        entries = readdirSync(join(root, at), { withFileTypes: true }).filter((e) => !DISPOSABLE.has(e.name))
+        entries = readdirSync(join(root, at), { withFileTypes: true })
+        // Only the folder git itself listed: one of these names inside `dist` is the build's.
+        const known = at === top ? LEFTOVERS.get(basename(at)) : undefined
+        const other = known && entries.find((e) => !e.isFile() || !known.has(e.name))
+        if (other) return keep(join(at, other.name))
+        entries = entries.filter((e) => !DISPOSABLE.has(e.name))
         left -= entries.length
         if (left < 0) return keep(`${top} (over ${maxEntries} entries)`)
         for (const e of entries) if (!e.isDirectory()) touched = Math.max(touched, lstatSync(join(root, at, e.name)).mtimeMs)
@@ -283,12 +299,52 @@ function reflogOnly(wt) {
 /** The words of a path or command that could name a worktree's folder. */
 const words = (text) => (text.match(/[\w.@+-]+/g) ?? []).map((w) => w.replace(/^[.-]+|\.+$/g, '')).filter(Boolean)
 
-/** What live thing uses the worktree at `path`, or null. `live` is what `readLive` returned. */
-function usedBy(path, live) {
+/** What live thing works in the folder `path`, or null. */
+function workingIn(path, live) {
   const at = canonical(path)
   for (const [folder, by] of live.folders) if (folder === at || folder.startsWith(`${at}/`)) return by
+  return null
+}
+
+/** What live thing uses the worktree at `path`, or null. `live` is what `readLive` returned. */
+function usedBy(path, live) {
+  const by = workingIn(path, live)
+  if (by) return by
   const name = words(basename(path))
   return name.length > 0 && name.every((w) => live.named.has(w)) ? live.named.get(name[0]) : null
+}
+
+/**
+ * Removes git's record (`.git/worktrees/<id>`) of the one worktree at `path`, whose `.git` file is gone: null when done,
+ * else why not. Its folder, when there still is one, is never touched: macOS empties old files out of /private/tmp and
+ * leaves the folders, and `git worktree remove` refuses such a worktree. A record with no `gitdir` file is one
+ * `git worktree add` has just begun, and a `locked` one is still being added or held on purpose: neither ever goes.
+ */
+function clearEntry(clone, path) {
+  const file = join(path, '.git')
+  const common = tryGit(clone, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+  if (!common.ok) return common.out.split('\n')[0]
+  try {
+    const entries = join(common.out, 'worktrees')
+    for (const id of readdirSync(entries)) {
+      const entry = join(entries, id)
+      let names
+      try {
+        names = resolve(entry, readFileSync(join(entry, 'gitdir'), 'utf8').trimEnd())
+      } catch {
+        continue
+      }
+      if (names !== file) continue
+      // Read again just before the removal: the list is as old as the run. An error other than "not there" throws.
+      if (lstatSync(join(entry, 'locked'), { throwIfNoEntry: false })) return 'locked since it was listed'
+      if (lstatSync(file, { throwIfNoEntry: false })) return 'its .git file is back'
+      rmSync(entry, { recursive: true })
+      return null
+    }
+    return 'no record names it'
+  } catch (error) {
+    return error.message
+  }
 }
 
 /**
@@ -300,7 +356,7 @@ export function judge(wt, { mainRef, keep, live = NOTHING_LIVE, idleMs, now, max
   // A row's own tool worktree (ship-bot `toolWorktree`) is named `<x>-main` and detached: ship-bot advances it and installed commands run from it. A session worktree on a branch that happens to end in -main (same-as-main) is judged like any other.
   if (PROTECTED_NAMES.has(name) || (name.endsWith('-main') && wt.detached)) return { verdict: 'keep', reason: 'protected' }
   if (keep.has(canonical(wt.path))) return { verdict: 'keep', reason: 'live session' }
-  if (wt.prunable || !existsSync(wt.path)) return { verdict: 'keep', reason: 'missing folder (git worktree prune clears it)' }
+  if (wt.prunable || !existsSync(wt.path)) return { verdict: 'keep', reason: 'missing folder or .git file (a live run clears its record)' }
   if (wt.branch && PROTECTED_BRANCHES.has(wt.branch)) return { verdict: 'keep', reason: 'protected branch' }
   const status = tryGit(wt.path, 'status', '--porcelain')
   if (!status.ok) return { verdict: 'keep', reason: `unreadable: ${status.out.split('\n')[0]}` }
@@ -607,12 +663,10 @@ export function run({ root, keep, live, idleMs, apply, maxEntries, now = Date.no
     }
     const wts = parseWorktrees(list.out).slice(1).filter((wt) => !wt.bare)
     const label = basename(clone)
-    let stopped = false
     for (const [i, wt] of wts.entries()) {
       // With its base folder gone every later command fails: say so once and leave the rest.
       if (apply && !existsSync(join(clone, '.git'))) {
         emit({ clone: label, verdict: 'stop', reason: `the main checkout ${clone} is gone: this repository was stopped`, notJudged: wts.length - i })
-        stopped = true
         break
       }
       const row = { clone: label, path: wt.path, branch: wt.branch, ...judge(wt, { mainRef, keep, live, idleMs, now, maxEntries }) }
@@ -632,10 +686,15 @@ export function run({ root, keep, live, idleMs, apply, maxEntries, now = Date.no
           }
         }
       }
+      // Git called this record stale when it was listed. One whose folder a live session works in may yet be repaired.
+      if (apply && wt.prunable) {
+        const by = keep.has(canonical(wt.path)) ? 'live session' : workingIn(wt.path, live)
+        const why = by ? `in use: ${by}` : clearEntry(clone, wt.path)
+        row.recordCleared = why === null
+        if (why !== null) row.recordKept = why
+      }
       emit(row)
     }
-    // Clears only the records of worktrees whose folders are already gone.
-    if (apply && !stopped) tryGit(clone, 'worktree', 'prune')
   }
   return results
 }

@@ -6,7 +6,7 @@
 import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -205,6 +205,28 @@ describe('buildTrain', () => {
     git(f.clone, 'push', '--quiet', 'origin', ':refs/heads/janitor/train-site-2026-W46')
     const next = buildTrain({ clone: f.clone, repo: REPO, prs, week: '2026-W47' })
     assert.deepEqual(next.carried.map((p) => p.number), [95])
+  })
+
+  it('drops its own worktree record and no other: one being made and a stale one both stay (row 1.751)', () => {
+    const f = fixture()
+    const prs = [f.pr(97, 'kit: one', 'g1', 'g1.txt', '1\n')]
+    const stale = join(f.clone, '..', 'stale')
+    git(f.clone, 'worktree', 'add', '--quiet', '--detach', stale, 'main')
+    rmSync(stale, { recursive: true })
+    // What `worktree add` has on disk before it writes its first file.
+    mkdirSync(join(f.clone, '.git', 'worktrees', 'half-made'))
+    git(f.clone, 'config', 'maintenance.autoDetach', 'false')
+    // This file turns git's own clean-up off for its fixtures. Here the script has to do it.
+    const count = process.env.GIT_CONFIG_COUNT
+    process.env.GIT_CONFIG_COUNT = '0'
+    let r
+    try {
+      r = buildTrain({ clone: f.clone, repo: REPO, prs, week: '2026-W46' })
+    } finally {
+      process.env.GIT_CONFIG_COUNT = count
+    }
+    assert.deepEqual(r.carried.map((p) => p.number), [97])
+    assert.deepEqual(readdirSync(join(f.clone, '.git', 'worktrees')).sort(), ['half-made', 'stale'])
   })
 
   it('builds nothing when nothing qualifies', () => {

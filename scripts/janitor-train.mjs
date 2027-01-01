@@ -26,7 +26,7 @@
  * It never merges and never labels; ship-bot and the session do that after the gates.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -82,7 +82,9 @@ export function select(prs, repo) {
   return { carry, left }
 }
 
-const IDENT = ['-c', 'user.name=fleet-janitor', '-c', 'user.email=janitor@gorfed.net']
+// Git's own clean-up is off: a fetch or a merge starts it, and its worktree-prune task removes a worktree record that a
+// session's `git worktree add` has just begun (plan row 1.751).
+const IDENT = ['-c', 'user.name=fleet-janitor', '-c', 'user.email=janitor@gorfed.net', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0']
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 // Calls that reach origin: bounded and retried (scripts/lib/git-net, row 1.511); a call that gives up throws like git.
 const gitNet = (dir, ...args) => execFileSync(GIT_NET, ['-C', dir, ...IDENT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -147,7 +149,8 @@ export function buildTrain({ clone, repo, prs, week = isoWeek(), base = 'main', 
   if (carry.length === 0) return { branch, carried, left, head: null, applied: false }
 
   gitNet(clone, 'fetch', '--quiet', '--prune', 'origin')
-  const work = mkdtempSync(join(tmpdir(), 'janitor-train-'))
+  // Its real path, the one git records: a removed folder can't be resolved any more.
+  const work = realpathSync(mkdtempSync(join(tmpdir(), 'janitor-train-')))
   const tree = join(work, 'tree')
   git(clone, 'worktree', 'add', '--quiet', '--detach', tree, `origin/${base}`)
   let head = null
@@ -221,9 +224,10 @@ export function buildTrain({ clone, repo, prs, week = isoWeek(), base = 'main', 
     }
     return { branch, carried, left, head, applied: true }
   } finally {
-    try { git(clone, 'worktree', 'remove', tree) } catch { /* a clean detached worktree; if git refuses, `worktree prune` clears it once the folder is gone */ }
+    // The folder first: with it gone, git drops this one record whatever state the tree was in. Never `worktree prune`,
+    // which reaches every record in the clone, one a session is adding included (plan row 1.751).
     rmSync(work, { recursive: true, force: true })
-    try { git(clone, 'worktree', 'prune') } catch { /* nothing to prune */ }
+    try { git(clone, 'worktree', 'remove', tree) } catch { /* janitor-prune.mjs clears a record left behind */ }
   }
 }
 
