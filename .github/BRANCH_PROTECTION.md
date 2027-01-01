@@ -26,10 +26,10 @@ GitHub replaces the whole rule on every write, so the script reads the rule in f
 | A rule that requires signed commits and would be written | Nothing. GitHub doesn't say whether a write keeps that | 1 |
 | A rule that would end up looser | Nothing | 1 |
 | A rule that can't be read, or only in part, or with a setting the script doesn't know | Nothing | 1 |
-| Any other, where a check in the result didn't report on the newest merged pull request | Nothing. GitHub would wait for that check on every pull request. If the check is new, merge one that runs it first | 1 |
-| GitHub refuses the write | The write. The rule is unchanged | 1 |
+| Any other, where a check in the result didn't report on the newest merged pull request (the newest labelled one, where the full gate runs after the label) | Nothing. GitHub would wait for that check on every pull request. If the check is new, merge one that runs it first | 1 |
+| GitHub refuses the write | The write. Nothing is changed | 1 |
 | GitHub doesn't confirm the write, or the rule reads back different | The write. The output holds the way back | 1 |
-| The rule is settled, but GitHub refuses `delete_branch_on_merge` | Both. The rule is as printed | 1 |
+| The rule is settled, but GitHub refuses `delete_branch_on_merge` | That setting, after the rule if it needed a write. The rule is as printed | 1 |
 | Bad arguments, or a config ship-bot would refuse | Nothing | 2 |
 
 A dry run sends nothing and exits with the same code. `--write` also turns on `delete_branch_on_merge` where it is off,
@@ -41,9 +41,12 @@ It never loosens a rule. To take a check off, name it: `--repo <name> --drop-che
 ## When a required check can't run
 
 Where admins are held, nobody can merge until every required check reports, so a broken runner also blocks its own fix.
-Every write prints the way back: the body that restores the rule as it was, for
-`gh api --method PUT repos/<owner>/<name>/branches/main/protection --input -`. Use it, merge the fix, then run the script
-again.
+An admin takes the blocked check off in **Settings**, **Branches** and merges the fix. Once a merged pull request has
+reported the check again, run the script to put it back.
+
+A write also prints its way back: the body that restores the rule as it was just before, for
+`gh api --method PUT repos/<owner>/<name>/branches/main/protection --input -`. That undoes a write just made. It may
+still hold the blocked check.
 
 ## A new repository
 

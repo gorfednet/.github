@@ -1151,11 +1151,11 @@ rule on a default branch. It reads the rule in force, adds the repo's
 `expectedChecks` and keeps every stricter setting, such as a required pull
 request or admins held. A repo with no rule gets one with no required pull
 request and admins free, because release steps such as BinderCurve's
-`/bc-ship` commit to `main`. A rule it can't read in full, or a check that
-didn't report on the newest merged pull request, sends nothing and exits 1.
-After a write it reads the rule back and compares. It also
-turns on `delete_branch_on_merge` where it is off. `--help` has the flags and
-`.github/BRANCH_PROTECTION.md` the cases.
+`/bc-ship` commit to `main`. A rule it can't read in full sends nothing and
+exits 1. So does a check that didn't report on the newest merged pull request,
+unless the rule needs no change, when it is a warning. After a write it reads
+the rule back and compares. It also turns on `delete_branch_on_merge` where it
+is off. `--help` has the flags and `.github/BRANCH_PROTECTION.md` the cases.
 
 **Self-install (15 November 2026, replan row N2).** `lib/install.mjs` owns
 the files below, and `install.sh` and the bot both build a version with it.

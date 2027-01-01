@@ -300,6 +300,12 @@ describe('a check no workflow reports', () => {
     refused({ rule: getShape({ required_status_checks: checksShape(['gone', 'test']) }) }, /: gone\..*gone is already required: .*--drop-check/)
   })
 
+  it('that the config itself expects is never sent to --drop-check, which would refuse it', () => {
+    const { text } = run(fakeGitHub({ rule: getShape({ required_status_checks: checksShape(['test']) }), reported: ['root-suite'] }))
+    assert.match(text, /: test\..*test is already required and the config expects it: .*correct expectedChecks first/)
+    assert.doesNotMatch(text, /--drop-check/)
+  })
+
   it('is a warning when the rule would not be written at all', () => {
     const rule = getShape({ required_status_checks: checksShape(['gone', ...REPO.expectedChecks]) })
     for (const over of [{}, { pulls: [] }]) {
@@ -316,6 +322,7 @@ describe('a check no workflow reports', () => {
     const pulls = [pull(12, 'byhand', ['other']), pull(11, 'new', ['ready-to-merge'])]
     assert.equal(run(fakeGitHub({ rule: opsShape(), pulls }), { repo }).done, true)
     assert.equal(run(fakeGitHub({ rule: opsShape(), pulls })).done, false)
+    assert.match(run(fakeGitHub({ rule: opsShape(), pulls, reported: ['test'] }), { repo }).text, /newest merged pull request labelled ready-to-merge \(#11\)/)
     assert.match(run(fakeGitHub({ rule: opsShape(), pulls: pulls.slice(0, 1) }), { repo }).text, /no labelled merged pull request/)
   })
 
@@ -435,7 +442,7 @@ describe('after a write', () => {
   it('a PUT GitHub refuses is a failure that says the rule is unchanged, and nothing more is sent', () => {
     const { done, text, writes } = run(fakeGitHub({ rule: opsShape(), putStatus: 422, deleteBranch: false }))
     assert.equal(done, false)
-    assert.match(text, /GitHub refused the rule, so the one in force is unchanged: HTTP 422 Validation Failed/)
+    assert.match(text, /GitHub refused the rule, so nothing was changed: HTTP 422 Validation Failed/)
     assert.equal(writes.length, 1)
   })
 

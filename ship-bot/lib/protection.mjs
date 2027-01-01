@@ -348,11 +348,14 @@ function unreported({ repo, api, branch, before, after }) {
   if (silent.length === 0) return null
   const old = silent.filter((name) => before?.required_status_checks?.checks.some((c) => c.context === name))
   const fresh = silent.filter((name) => !old.includes(name))
+  const named = old.filter((name) => repo.expectedChecks.includes(name))
+  const stale = old.filter((name) => !named.includes(name))
   return [
-    `not reported on the newest merged pull request (#${reported.pr}): ${silent.join(', ')}.`,
+    `not reported on the newest ${repo.requireChecksAfterLabel ? `merged pull request labelled ${READY_LABEL}` : 'merged pull request'} (#${reported.pr}): ${silent.join(', ')}.`,
     'GitHub waits for a required check on every pull request.',
     ...(fresh.length > 0 ? [`If ${fresh.join(', ')} is new, merge one that runs it and try again.`] : []),
-    ...(old.length > 0 ? [`${old.join(', ')} is already required: if the job is gone, take it off with --drop-check.`] : []),
+    ...(named.length > 0 ? [`${named.join(', ')} is already required and the config expects it: see which app and job report it, and if the job is gone, correct expectedChecks first.`] : []),
+    ...(stale.length > 0 ? [`${stale.join(', ')} is already required: if the job is gone, take it off with --drop-check.`] : []),
   ].join(' ')
 }
 
@@ -401,7 +404,7 @@ export function protectRepo({ repo, api, write, drop, out, build = ruleAfter }) 
       if (problem) out(`   WARNING, about the rule in force: ${problem}\n`)
     } else {
       if (problem) return refuse(problem)
-      if (after[SIGNATURES]) return refuse('the rule requires signed commits, and GitHub does not say whether a write keeps that')
+      if (after[SIGNATURES]) return refuse('the rule requires signed commits, and GitHub does not say whether a write keeps that. Add the checks in Settings, Branches')
       const body = JSON.stringify(putBody(after))
       out(`   ${write ? 'sending' : 'would send'}: PUT ${path}\n     ${body}\n`)
       if (before) out(`   way back: PUT the same path with\n     ${JSON.stringify(putBody(before))}\n`)
@@ -412,7 +415,7 @@ export function protectRepo({ repo, api, write, drop, out, build = ruleAfter }) 
         sent = true
         const answer = api(['--method', 'PUT', path, '--input', '-'], body)
         if (answer.status >= 400 && answer.status < 500) {
-          out(`   FAILED: GitHub refused the rule, so the one in force is unchanged: ${said(answer)}\n`)
+          out(`   FAILED: GitHub refused the rule, so nothing was changed: ${said(answer)}\n`)
           return false
         }
         if (answer.status !== 200) throw new Error(`GitHub did not confirm the rule: ${said(answer)}`)
