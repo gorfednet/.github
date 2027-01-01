@@ -38,7 +38,8 @@
  *
  * A range that was read and holds no commit to check (the branch has none of its own, or only ones from
  * before --since) exits 0 and says so (plan row 1.786). A range that can't be read exits 1: --base and
- * --head must each name a commit, because `git log` prints nothing, and succeeds, for a tree or a blob.
+ * --head must each name a commit, because `git log` prints nothing, and succeeds, for a tree, a blob or
+ * a negated ref, and the checkout must hold the whole history (not a shallow one).
  *
  * Exit 0 clean or nothing to check, 1 on a problem or an unreadable range, 2 on bad arguments.
  */
@@ -149,8 +150,20 @@ export function commitProblems({ message, parents, cleanMerge }, lib, { exempt =
 
 /** The PR's own commits: reachable from head, not from base. */
 export function commitsOwn(base, head) {
-  for (const ref of [base, head]) execFileSync('git', ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], { stdio: 'pipe' })
-  const raw = execFileSync('git', ['log', '--format=%H%x00%P%x00%cI%x00%B%x1e', head, `^${base}`, '--'], { encoding: 'utf8', maxBuffer: 1 << 28 })
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: 'pipe' }).trim()
+  if (git('rev-parse', '--is-shallow-repository') !== 'false') throw new Error('this checkout is shallow, so part of the range is missing (fetch-depth: 0)')
+  // Only a sha goes on to `git log`: a ref that resolves to a negated one ("^topic") would read as empty.
+  const [baseSha, headSha] = [base, head].map((ref) => {
+    let sha = ''
+    try {
+      sha = git('rev-parse', '--verify', `${ref}^{commit}`)
+    } catch {
+      // Reported below, with the ref's name.
+    }
+    if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`"${ref}" names no commit`)
+    return sha
+  })
+  const raw = execFileSync('git', ['log', '--format=%H%x00%P%x00%cI%x00%B%x1e', headSha, `^${baseSha}`], { encoding: 'utf8', maxBuffer: 1 << 28 })
   return raw
     .split('\x1e')
     .map((record) => record.trim())
@@ -184,6 +197,11 @@ export async function main(argv) {
   let commits
   try {
     lib = await loadSpec(specDir)
+  } catch (error) {
+    console.error(`check-ai-use-trailers: couldn't load the spec from ${specDir}: ${error.message.split('\n')[0]}`)
+    return 1
+  }
+  try {
     commits = commitsOwn(base, head)
   } catch (error) {
     console.error(`check-ai-use-trailers: couldn't read ${base}..${head}: ${String(error.stderr || error.message).trim().split('\n')[0]}`)

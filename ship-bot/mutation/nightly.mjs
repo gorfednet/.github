@@ -17,7 +17,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,6 +37,21 @@ const started = Date.now()
 const sha = (s) => createHash('sha1').update(s).digest('hex')
 const log = (m) => console.log(`[mutation ${new Date().toISOString()}] ${m}`)
 mkdirSync(stateDir, { recursive: true })
+
+// A run that breaks says so where the digest goes: a silent job is the fault plan row 1.784 found.
+process.on('uncaughtException', (error) => {
+  console.error(error)
+  const file = join(stateDir, 'digest.txt')
+  writeFileSync(file, `Ship-bot mutation ${today}: the run broke, nothing new was measured. ${String(error.message).split('\n')[0].slice(0, 200)}\n`)
+  if (flag('notify')) spawnSync('bash', [join(REPO, 'scripts/janitor-notify.sh'), file], { env: { ...process.env, NOTIFY_TITLE: 'Ship-bot mutation' }, stdio: 'inherit' })
+  process.exit(1)
+})
+
+// A killed unit leaves its sandbox and its tests' temp files behind: clear the last run's, and give
+// this one a temp folder of its own that goes when it ends. Short, for a Unix socket's path.
+for (const f of readdirSync(stateDir)) if (f.startsWith('.stryker-tmp-')) rmSync(join(stateDir, f), { recursive: true, force: true })
+const runTmp = mkdtempSync('/tmp/sbm-')
+process.on('exit', () => rmSync(runTmp, { recursive: true, force: true }))
 
 function sh(cmd, args, o = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', ...o })
@@ -82,7 +97,7 @@ function runStryker({ cwd, mutate, command, name, timeoutMs, extraIgnore = [] })
   }))
   const home = join(stateDir, 'home')
   mkdirSync(home, { recursive: true })
-  const env = childEnv(process.env, home)
+  const env = childEnv(process.env, home, runTmp)
   const r = spawnSync(process.execPath, [stryker, 'run', cfg], { cwd, env, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 << 20 })
   lastRun.timedOut = r.error?.code === 'ETIMEDOUT'
   if (!existsSync(report)) { log(`${name}: no report (exit ${r.status ?? r.signal}) ${(r.stderr || r.stdout || "").slice(0, 600)}`); return null }

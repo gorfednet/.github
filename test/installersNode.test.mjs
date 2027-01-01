@@ -18,6 +18,12 @@ describe('installers and resolve-node', () => {
     }
   })
 
+  it('the mutation run installer uses it too, and stops when it refuses', () => {
+    const s = readFileSync(new URL('../ship-bot/mutation/install.sh', import.meta.url), 'utf8')
+    assert.match(s, /source "\$\{HERE\}\/\.\.\/\.\.\/scripts\/lib\/resolve-node\.sh"/)
+    assert.match(s, /NODE_BIN="\$\(resolve_node\)" \|\| \{[^}]*exit 1/)
+  })
+
   it('both check.sh scripts pick Node through the resolver, not PATH', () => {
     for (const f of ['../ship-bot/check.sh', '../capacity/check.sh']) {
       const s = readFileSync(new URL(f, import.meta.url), 'utf8')

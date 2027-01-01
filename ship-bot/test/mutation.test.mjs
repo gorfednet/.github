@@ -3,8 +3,10 @@ import '../../scripts/lib/tempDir.mjs'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { plantedCommand, settleNoReport, childEnv, digest, dueUnits, notifyTokenPresent, plantedListed, plantedOk, rank, score, scoredTests, summarize, testCommand, toolNeedsInstall, torontoDate, totals, unitKey, unitsFor } from '../mutation/lib.mjs'
 
 const m = (status, line, mutatorName = 'ConditionalExpression') => ({ status, mutatorName, location: { start: { line } }, replacement: 'x' })
@@ -86,7 +88,7 @@ describe('mutation lib', () => {
     assert.doesNotMatch(cmd, /mutation\.test/)
     assert.doesNotMatch(cmd, /\*/)
     assert.ok(scoredTests(files).length > 10)
-    for (const f of scoredTests(files)) assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /from '\.\.\/mutation\//, f)
+    for (const f of scoredTests(files)) assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /['"/]\.\.\/mutation\//, f)
     const nightly = readFileSync(new URL('../mutation/nightly.mjs', import.meta.url), 'utf8')
     assert.match(nightly, /testCommand\(testFiles\)/)
     assert.doesNotMatch(nightly, /ship-bot\/test\/\*/)
@@ -139,7 +141,20 @@ describe('mutation lib', () => {
 
   it('hands a child only PATH, its own HOME and LANG', () => {
     assert.deepEqual(childEnv({ PATH: '/p', GH_TOKEN: 'x', HOME: '/real' }, '/h'), { PATH: '/p', HOME: '/h', LANG: 'C.UTF-8' })
-    assert.match(readFileSync(new URL('../mutation/nightly.mjs', import.meta.url), 'utf8'), /childEnv\(process\.env, home\)[\s\S]{0,200}\{ cwd, env,/)
+    assert.match(readFileSync(new URL('../mutation/nightly.mjs', import.meta.url), 'utf8'), /childEnv\(process\.env, home, runTmp\)[\s\S]{0,200}\{ cwd, env,/)
+  })
+
+  it('gives a child the run\'s own temp folder when there is one', () => {
+    assert.equal(childEnv({ PATH: '/p' }, '/h', '/tmp/x').TMPDIR, '/tmp/x')
+  })
+
+  it('a run that breaks says so in the digest and exits 1', () => {
+    const state = mkdtempSync(join(tmpdir(), 'mutation-broke-'))
+    writeFileSync(join(state, 'tool'), 'a file where the tool folder goes\n')
+    const nightly = fileURLToPath(new URL('../mutation/nightly.mjs', import.meta.url))
+    const run = spawnSync(process.execPath, [nightly, '--state-dir', state], { encoding: 'utf8' })
+    assert.equal(run.status, 1, run.stdout)
+    assert.match(readFileSync(join(state, 'digest.txt'), 'utf8'), /^Ship-bot mutation \d{4}-\d\d-\d\d: the run broke/)
   })
 
   it('wires the install and token checks into the nightly run', () => {

@@ -480,6 +480,7 @@ describe('arguments and an unreadable range fail closed; an empty one passes (ro
     ['a head that is a blob', 'main', 'topic:a.txt'],
     ['a head that is a file name', 'main', 'a.txt'],
     ['a head that is empty', 'main', ''],
+    ['a negated head', 'main', '^topic'],
   ]) {
     it(`exits 1 on ${name}`, () => {
       const bad = run(repo([good()]), base, head)
@@ -487,6 +488,20 @@ describe('arguments and an unreadable range fail closed; an empty one passes (ro
       assert.match(bad.stderr, /couldn't read/)
     })
   }
+
+  it('exits 1 on a shallow checkout, which holds only part of the range', () => {
+    const dir = repo([good()])
+    const shallow = mkdtempSync(path.join(tmpdir(), 'ai-use-shallow-'))
+    dirs.push(shallow)
+    git(shallow, 'clone', '-q', '--depth', '1', '--no-single-branch', `file://${dir}`, '.')
+    const bad = run(shallow, 'origin/main', 'origin/topic')
+    assert.equal(bad.status, 1, bad.stdout)
+    assert.match(bad.stderr, /shallow/)
+  })
+
+  it('names the ref it could not read', () => {
+    assert.match(run(repo([good()]), 'main', 'nope').stderr, /"nope" names no commit/)
+  })
 
   it('exits 1 on a commit whose history is missing', () => {
     const dir = repo([good(), good()])

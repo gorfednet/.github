@@ -4,6 +4,16 @@ A check taken out on purpose is a recorded decision, not a weakening
 (`~/.claude/rules/shipping.md`, "When CI is red"). Each entry says what the
 check caught, why it went, and what still catches that class. Newest first.
 
+## 2027-01-01: the AI-use trailer gate no longer fails an empty range (plan row 1.786)
+
+**One guarantee narrowed.** `scripts/gates/check-ai-use-trailers.mjs` exits 0 on a range it read that holds no commit to check: none of the branch's own, or only ones committed before `--since`.
+
+**What it caught:** a miswired caller whose head is already in its base, and a branch whose commits are all dated before the cutoff.
+
+**Why it went:** it was red on branches with nothing wrong in them.
+
+**What catches that class now:** a ref that names no commit, and a shallow checkout, still fail. Nothing catches a caller that passes the wrong but valid refs; the shared workflow takes both from the pull request event, and the log says "nothing to check".
+
 ## 2026-12-26: the list of refused mail addresses (plan row 1.754)
 
 **One rule removed.** `private-address` in `scripts/privacy-guard.mjs`, with the push hook's `--add-address`, `--none-listed` and `--reset`, the hashed list beside the installed hook, the `PRIVATE_ADDRESSES` variable, and their tests.

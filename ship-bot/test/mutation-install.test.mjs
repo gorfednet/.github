@@ -29,22 +29,34 @@ function sandbox() {
   chmodSync(launchctl, 0o755)
   const home = join(dir, 'home')
   mkdirSync(home)
-  const run = (...args) => spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, LAUNCHCTL: launchctl, MUTATION_REPO_URL: `file://${remote}`, LOAD_WAIT_SECONDS: '0' } })
-  return { home, dir, run, plist: join(home, 'Library/LaunchAgents/net.gorfed.ship-bot-mutation.plist') }
+  const run = (...args) => spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, NODE_BIN: process.execPath, HOME: home, LAUNCHCTL: launchctl, MUTATION_REPO_URL: `file://${remote}`, LOAD_WAIT_SECONDS: '0' } })
+  return { home, dir, remote, run, plist: join(home, 'Library/LaunchAgents/net.gorfed.ship-bot-mutation.plist') }
 }
 
 describe('mutation run schedule', () => {
   it('clones main, writes a weekly job that sends the digest, and loads it, twice over', () => {
     const s = sandbox()
-    for (const _ of [1, 2]) {
-      const r = s.run()
-      assert.equal(r.status, 0, r.stderr)
-    }
+    const first = s.run()
+    assert.equal(first.status, 0, first.stderr)
+    writeFileSync(join(s.remote, 'newer.txt'), 'x\n')
+    git(s.remote, 'add', '.')
+    git(s.remote, 'commit', '-q', '-m', 'newer')
+    const second = s.run()
+    assert.equal(second.status, 0, second.stderr)
+    assert.ok(existsSync(join(s.home, '.ship-bot/mutation/src/newer.txt')), 'a second run moves the clone to the newer main')
     const plist = readFileSync(s.plist, 'utf8')
     assert.match(plist, /<key>Weekday<\/key>\s*<integer>6<\/integer>\s*<key>Hour<\/key>\s*<integer>23<\/integer>/)
-    assert.match(plist, /\.ship-bot\/mutation\/src\/ship-bot\/mutation\/nightly\.mjs<\/string>\s*<string>--notify<\/string>/)
+    assert.match(plist, /\.ship-bot\/mutation\/src\/ship-bot\/mutation\/nightly\.mjs<\/string>\s*<string>--notify<\/string>\s*<string>--budget-min<\/string>\s*<string>230<\/string>/)
+    assert.ok(plist.includes(`<string>${process.execPath}</string>`))
+    assert.ok(plist.includes(`<key>PATH</key>\n    <string>${process.env.PATH.replaceAll('&', '&amp;')}</string>`))
     assert.ok(existsSync(join(s.home, '.ship-bot/mutation/src/ship-bot/mutation/nightly.mjs')))
     assert.ok(existsSync(join(s.dir, 'loaded')))
+  })
+
+  it('an unknown argument installs nothing', () => {
+    const s = sandbox()
+    assert.equal(s.run('--help').status, 2)
+    assert.equal(existsSync(s.plist), false)
   })
 
   it('--uninstall unloads the job and removes its file', () => {

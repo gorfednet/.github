@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Schedule the weekly mutation run on the Mac (plan row 1.784): Saturdays 23:00 local, so the
-# 240-minute budget ends before the 03:00 backup. Safe to run again. --uninstall removes the job.
+# Schedule the weekly mutation run on the Mac (plan row 1.784): Saturdays 23:00 local, with a
+# 230-minute budget so it ends before the 03:00 backup. Safe to run again. --uninstall removes the job.
 # It runs nightly.mjs from its own clone of main, which each run moves to origin/main for the next.
 # LAUNCHCTL and MUTATION_REPO_URL exist so the test can fake launchd and the remote.
 set -euo pipefail
@@ -15,6 +15,11 @@ DOMAIN="gui/$(id -u)"
 # shellcheck source=../launchd-load.sh
 source "${HERE}/../launchd-load.sh"
 
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--uninstall" ) ]]; then
+  echo "usage: install.sh [--uninstall]" >&2
+  exit 2
+fi
+
 if [[ "${1:-}" == "--uninstall" ]]; then
   unload
   rm -f "${PLIST}"
@@ -22,8 +27,11 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   exit 0
 fi
 
-NODE_BIN="$(command -v node)"
-URL="${MUTATION_REPO_URL:-$(git -C "${HERE}" remote get-url origin)}"
+# shellcheck source=../../scripts/lib/resolve-node.sh
+source "${HERE}/../../scripts/lib/resolve-node.sh"
+NODE_BIN="$(resolve_node)" || { echo "install.sh: no usable Node. Nothing was installed." >&2; exit 1; }
+# https, whatever the installing checkout uses: launchd may have no ssh key.
+URL="${MUTATION_REPO_URL:-https://github.com/gorfednet/.github.git}"
 mkdir -p "${STATE}" "${HOME}/Library/LaunchAgents"
 [[ -d "${SRC}/.git" ]] || git clone --quiet --depth 1 "${URL}" "${SRC}"
 git -C "${SRC}" fetch --quiet --depth 1 origin main
@@ -44,6 +52,8 @@ cat >"${PLIST}.tmp" <<PLISTEND
     <string>$(xml "${NODE_BIN}")</string>
     <string>$(xml "${SRC}/ship-bot/mutation/nightly.mjs")</string>
     <string>--notify</string>
+    <string>--budget-min</string>
+    <string>230</string>
   </array>
   <key>StartCalendarInterval</key>
   <dict>
@@ -56,6 +66,8 @@ cat >"${PLIST}.tmp" <<PLISTEND
   </dict>
   <key>Nice</key>
   <integer>10</integer>
+  <key>LowPriorityIO</key>
+  <true/>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
@@ -70,6 +82,7 @@ cat >"${PLIST}.tmp" <<PLISTEND
 </dict>
 </plist>
 PLISTEND
+if command -v plutil >/dev/null; then plutil -lint "${PLIST}.tmp" >/dev/null; fi
 mv "${PLIST}.tmp" "${PLIST}"
 
 load_agent

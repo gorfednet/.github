@@ -4,14 +4,16 @@ A report, never a gate. Stryker changes ship-bot's source one small way at a tim
 reruns the unit tests. A change no test notices is a survivor: an assertion is missing
 or can't fail.
 
-- Runs on the Mac from launchd, Saturdays at 23:00, not from Actions. This
+- Once installed, runs on the Mac from launchd, Saturdays at 23:00, not from Actions. This
   repository is public, so the pool refuses its jobs, and hosted minutes are capped.
   It is never a required check and never runs on a pull request. The Mac is where
   Node and the ntfy token already are.
 - Schedule it with `bash ship-bot/mutation/install.sh` (`--uninstall` removes it). It runs
   `nightly.mjs --notify` from its own clone of main in `~/.ship-bot/mutation/src`.
   State lives in `~/.ship-bot/mutation/` (`state.json`, `report.json`, `digest.txt`,
-  `run.txt`). `--budget-min` sets a run's time (default 240).
+  `run.txt`). `--budget-min` sets a run's time (default 240; the job passes 230).
+- A run that breaks posts a one-line digest saying so. A job that never starts sends
+  nothing: `digest.txt`'s date is how to tell.
 - Resumable: source is cut into 300-line units. Each run takes the units never run,
   then changed ones (source or tests), then the oldest, until the budget is spent.
   Each result is saved as the unit finishes.
