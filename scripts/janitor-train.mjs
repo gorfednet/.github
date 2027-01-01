@@ -26,13 +26,14 @@
  * It never merges and never labels; ship-bot and the session do that after the gates.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { evaluatePull } from './lib/closing-keywords-lib.mjs'
 import { GIT_NET, PUSH_THROUGH_HOOKS, gitNetEnv } from './lib/gitNet.mjs'
 import { isMain } from './lib/isMain.mjs'
+import { parseWorktrees } from './janitor-prune.mjs'
 
 export const KINDS = ['kit', 'backlog', 'drain', 'incident']
 
@@ -82,7 +83,9 @@ export function select(prs, repo) {
   return { carry, left }
 }
 
-const IDENT = ['-c', 'user.name=fleet-janitor', '-c', 'user.email=janitor@gorfed.net']
+// Git's own clean-up is off: a fetch or a merge starts it, and its worktree-prune task removes a worktree record that a
+// session's `git worktree add` has just begun (plan row 1.751).
+const IDENT = ['-c', 'user.name=fleet-janitor', '-c', 'user.email=janitor@gorfed.net', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0']
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 // Calls that reach origin: bounded and retried (scripts/lib/git-net, row 1.511); a call that gives up throws like git.
 const gitNet = (dir, ...args) => execFileSync(GIT_NET, ['-C', dir, ...IDENT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -137,6 +140,40 @@ export function trainBody({ repo, carried, left, week }) {
 }
 
 /**
+ * Clears what a train that was killed left: its throwaway folder and git's record of it, whose merge commit nothing else
+ * names. Only a folder this script made (its name, in this temp folder), only a day old, so never a train being built, and
+ * none that someone locked. One that can't be cleared is named on stderr and never stops the train.
+ */
+function dropOldTrains(clone, now = Date.now()) {
+  const temp = realpathSync(tmpdir())
+  for (const { path: tree, locked } of parseWorktrees(git(clone, 'worktree', 'list', '--porcelain'))) {
+    if (!/\/janitor-train-\w{6}\/tree$/.test(tree) || dirname(dirname(tree)) !== temp) continue
+    // `initializing` is git's own lock while it adds a worktree: a train killed in the middle of that leaves it.
+    if (locked && locked !== 'initializing') continue
+    try {
+      const made = statSync(dirname(tree), { throwIfNoEntry: false })
+      if (made && now - made.mtimeMs < 86400000) continue
+      if (locked) git(clone, 'worktree', 'unlock', tree)
+      dropTrain(clone, dirname(tree), tree)
+    } catch (error) {
+      console.error(`janitor-train: could not clear ${tree}: ${String(error.stderr || error.message).trim().split('\n')[0]}`)
+    }
+  }
+}
+
+/**
+ * The folder first: with it gone, git drops this one record whatever state the tree was in. Never `worktree prune`, which
+ * reaches every record in the clone, one a session is adding included (plan row 1.751).
+ */
+function dropTrain(clone, work, tree) {
+  try {
+    rmSync(work, { recursive: true, force: true })
+  } finally {
+    try { git(clone, 'worktree', 'remove', tree) } catch { /* a live run clears it once it is a day old */ }
+  }
+}
+
+/**
  * Builds the train. `gh` is injected so tests record calls instead of making them.
  * @returns {{ branch: string, carried: object[], left: object[], head: string|null, applied: boolean }}
  */
@@ -147,7 +184,9 @@ export function buildTrain({ clone, repo, prs, week = isoWeek(), base = 'main', 
   if (carry.length === 0) return { branch, carried, left, head: null, applied: false }
 
   gitNet(clone, 'fetch', '--quiet', '--prune', 'origin')
-  const work = mkdtempSync(join(tmpdir(), 'janitor-train-'))
+  if (apply) dropOldTrains(clone)
+  // Its real path, the one git records: a removed folder can't be resolved any more.
+  const work = realpathSync(mkdtempSync(join(tmpdir(), 'janitor-train-')))
   const tree = join(work, 'tree')
   git(clone, 'worktree', 'add', '--quiet', '--detach', tree, `origin/${base}`)
   let head = null
@@ -221,9 +260,7 @@ export function buildTrain({ clone, repo, prs, week = isoWeek(), base = 'main', 
     }
     return { branch, carried, left, head, applied: true }
   } finally {
-    try { git(clone, 'worktree', 'remove', tree) } catch { /* a clean detached worktree; if git refuses, `worktree prune` clears it once the folder is gone */ }
-    rmSync(work, { recursive: true, force: true })
-    try { git(clone, 'worktree', 'prune') } catch { /* nothing to prune */ }
+    dropTrain(clone, work, tree)
   }
 }
 

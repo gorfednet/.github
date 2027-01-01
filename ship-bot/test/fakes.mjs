@@ -205,7 +205,22 @@ export class FakeGitHub {
 
   async listRunJobs(slug, runId) {
     this.log('listRunJobs', slug, runId)
-    return structuredClone(this.runJobs ?? [])
+    return structuredClone(this.runJobsById?.[runId] ?? this.runJobs ?? [])
+  }
+
+  /** Comment-started runs created in the window (`this.commentRuns`; an Error is thrown), as GitHub's `created=` filter reads it. */
+  async listCommentRuns(slug, fromMs, toMs) {
+    this.log('listCommentRuns', slug, fromMs, toMs)
+    if (this.commentRuns instanceof Error) throw this.commentRuns
+    return structuredClone((this.commentRuns ?? []).filter((r) => Date.parse(r.created_at) >= fromMs && Date.parse(r.created_at) <= toMs))
+  }
+
+  /** A job's log text by job id (`this.jobLogs`); an Error, or a job with none, throws. */
+  async getJobLog(slug, jobId) {
+    this.log('getJobLog', slug, jobId)
+    const log = this.jobLogs?.[jobId] ?? new Error(`no log for job ${jobId}`)
+    if (log instanceof Error) throw log
+    return log
   }
 
   async listTags(slug) {

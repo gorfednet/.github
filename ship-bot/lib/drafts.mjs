@@ -217,9 +217,14 @@ export const isDependencyFile = (path) => {
 /** The committer GitHub names on the commits it creates and signs for Dependabot (read from a live bump, 18 December 2026). */
 export const GITHUB_COMMITTER = 'web-flow'
 
-/** How many times the bot asks for a review of one bump head, and how long it waits between asks. */
+/**
+ * How many asks for a review of one bump head count before the bot slows to once a day, how long it waits between asks until
+ * then, and how many days after the first ask it stops (plan row 1.797).
+ */
 export const BUMP_REVIEW_ASKS = 3
 export const BUMP_REVIEW_RETRY_MINUTES = 60
+export const BUMP_REVIEW_DAYS = 7
+const DAY_MINUTES = 24 * 60
 
 /**
  * Cheap filters on an open Dependabot pull request without `ready-to-merge`. Returns why it isn't the bot's to label, or null.
@@ -279,20 +284,49 @@ export function bumpContentProblem({ files, commits, sha, slug, changedFiles }) 
 
 /**
  * Which review request, if any, the bot posts on this bump head now. `asked` is the head's posted-comment record (key to the
- * ISO time it was posted). The first ask goes at once; each later one waits BUMP_REVIEW_RETRY_MINUTES after the one before,
- * because a review run can fail before its verdict (a GitHub 503 left five bumps unreviewed on 18 December 2026) and a request
- * is otherwise once per head. After BUMP_REVIEW_ASKS asks it gives up and a person looks. A time it can't read counts as now.
+ * ISO time it was posted). The first ask goes at once. A review run can fail before its verdict (a GitHub 503 left five bumps
+ * unreviewed on 18 December 2026), so it asks again BUMP_REVIEW_RETRY_MINUTES after the one before, until BUMP_REVIEW_ASKS asks
+ * count. An ask whose run ended before the model ran doesn't count (plan row 1.797: the plan's limit was out overnight and used
+ * up all three). `ran` says which did, by ask key; `{ judge }` names the asks the caller must read first. After that, or a day
+ * after the first ask whatever counted, it asks once a day, and BUMP_REVIEW_DAYS after the first ask it stops and a person
+ * looks: `{ exhausted: <asks made> }`. A time it can't read counts as now.
  */
-export function nextBumpReviewAsk(asked, nowMs) {
-  for (let i = 1; i <= BUMP_REVIEW_ASKS; i++) {
-    const key = `bump-review-request-${i}`
-    if (asked?.[key]) continue
-    if (i === 1) return { key }
-    const prev = Date.parse(asked[`bump-review-request-${i - 1}`])
-    const waited = Number.isFinite(prev) ? (nowMs - prev) / 60000 : 0
-    return waited >= BUMP_REVIEW_RETRY_MINUTES ? { key } : { wait: Math.ceil(BUMP_REVIEW_RETRY_MINUTES - waited) }
+export function nextBumpReviewAsk(asked, nowMs, ran = {}) {
+  const keys = []
+  while (asked?.[`bump-review-request-${keys.length + 1}`]) keys.push(`bump-review-request-${keys.length + 1}`)
+  const key = `bump-review-request-${keys.length + 1}`
+  if (keys.length === 0) return { key }
+  const minutesSince = (k) => {
+    const at = Date.parse(asked[k])
+    return Number.isFinite(at) ? (nowMs - at) / 60000 : 0
   }
-  const last = Date.parse(asked[`bump-review-request-${BUMP_REVIEW_ASKS}`])
-  const waited = Number.isFinite(last) ? (nowMs - last) / 60000 : 0
-  return waited >= BUMP_REVIEW_RETRY_MINUTES ? { exhausted: true } : { wait: Math.ceil(BUMP_REVIEW_RETRY_MINUTES - waited) }
+  const last = minutesSince(keys.at(-1))
+  if (last < BUMP_REVIEW_RETRY_MINUTES) return { wait: Math.ceil(BUMP_REVIEW_RETRY_MINUTES - last) }
+  // Fewer than three asks made can't be three that count, so nothing is read. A head held back for a week still gets its three.
+  if (keys.length < BUMP_REVIEW_ASKS) return { key }
+  const first = minutesSince(keys[0])
+  const left = BUMP_REVIEW_DAYS * DAY_MINUTES - first
+  if (left <= 0) return { exhausted: keys.length }
+  if (first < DAY_MINUTES) {
+    const judge = keys.filter((k) => typeof ran?.[k] !== 'boolean')
+    if (judge.length > 0) return { judge }
+    if (keys.filter((k) => ran[k]).length < BUMP_REVIEW_ASKS) return { key }
+  }
+  return last >= DAY_MINUTES ? { key } : { wait: Math.ceil(Math.min(DAY_MINUTES - last, left)) }
+}
+
+/** One `claude-review-usage` line of the shared reviewer's log (claude-review.yml, "Record the review's token counts"), after the runner's timestamp. */
+const USAGE_LINE = /^(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?claude-review-usage pr=(\d+) head=([0-9a-f]{40}) model=\S+ input=(\d+) cache_read=(\d+) cache_write=(\d+) output=(\d+) turns=\d+ cost_usd=[\d.]+ ok=([01])\s*$/
+
+/**
+ * What a review job's log says of its run: which pull request and head it read, and whether the model ran. `ran` is false only
+ * when the run ended in an error (`ok=0`) with no token of any kind, for every model named. Null when the log doesn't say: no
+ * usage line, one that doesn't parse, or lines for two heads. A caller counts that as a review that ran (fail closed).
+ */
+export function reviewRunUsage(log) {
+  const lines = String(log ?? '').split('\n').map((l) => USAGE_LINE.exec(l)).filter(Boolean)
+  if (lines.length === 0) return null
+  const [, pr, head] = lines[0]
+  if (lines.some((m) => m[1] !== pr || m[2] !== head)) return null
+  return { pr: Number(pr), head, ran: lines.some((m) => m[7] === '1' || m.slice(3, 7).some((n) => Number(n) > 0)) }
 }

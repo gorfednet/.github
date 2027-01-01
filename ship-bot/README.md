@@ -613,8 +613,13 @@ The bot now takes an open bump with no `ready-to-merge` label like this:
   narrow tool list, the same run a person's comment starts. The workflow's
   trigger names the App's login, `gorfednet-ship-bot[bot]`. A review run can die before its verdict (five bumps' requests
   failed on a GitHub 503 on 18 December 2026), so it asks again an hour
-  later, 3 times in all, then says once on the pull request that none landed
-  and the board row turns to a person's decision.
+  later, until three asks count. An ask whose run ended in an error before the
+  model used a token doesn't count (plan row 1.797): the run's log says so in
+  its `claude-review-usage` line, read once per ask. A run it can't find or
+  read counts. After three that count, or a day after the first ask whatever
+  counted, it asks once a day. Seven days after the first ask, and never
+  before the third, it stops, says once on the pull request that no review
+  landed, and the board row turns to a person's decision.
 - **Label.** On a clean review of that head with no reviewer thread on it,
   it comments once, "Ship-bot: Dependabot bump with green checks and a clean
   Claude review; labelling, merges on the next pass", with a
