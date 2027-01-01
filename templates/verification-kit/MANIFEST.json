@@ -105,7 +105,7 @@
     "test/voice.test.mjs": "3270a2a7e2bd1e013d96ad31d40f2d22f78ff26ceec51cace5724ca6e6c129c0"
   },
   "companions": {
-    "docs/verification-rules.md": "f57cef082c724f218d5a27c72955864d144e9078534a742d8ad0f5c6cf283575",
+    "docs/verification-rules.md": "8cf2a69de103efbbe6f4182eb70f2199db6d61736f88a4cd686b00b32fc11be4",
     "docs/content-guidelines.md": "718e11e5be1de0f07a8782dacca21ccd629cab567ead2d28b2ff23d37820bc1b"
   }
 }
