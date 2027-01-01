@@ -321,47 +321,34 @@ describe('verification-gate composite action', () => {
       })
     })
 
-    // Plan row 1.761. Enforced, but only for a caller whose vendored kit carries the check.
-    describe('Third-party actions are pinned (enforced once the caller vendors the check)', () => {
+    // Plan rows 1.761 and 1.824. Enforced for every caller, whatever kit it vendors.
+    describe('Third-party actions are pinned (enforced)', () => {
       const STEP = 'Third-party actions are pinned'
-      const failing = 'console.log("CHECKER SAID THIS"); process.exit(1)\n'
-      // templates/ holds verification-kit/ where a synced caller has it; the repository root does not, like an older one.
-      const synced = fileURLToPath(new URL('../templates', import.meta.url))
-      const older = fileURLToPath(new URL('..', import.meta.url))
 
-      it('a synced caller gets an ::error and exit 1 on a finding or a run that could not read', () => {
+      it('a finding, or a run that could not read, is an ::error and exit 1', () => {
         for (const status of [1, 2]) {
-          const { code, output } = runWith(STEP, `console.log("CHECKER SAID THIS"); process.exit(${status})\n`, {}, {}, synced)
+          const { code, output } = runWith(STEP, `console.log("CHECKER SAID THIS"); process.exit(${status})\n`)
           assert.equal(code, 1, output)
           assert.match(output, /CHECKER SAID THIS[\s\S]*::error title=Third-party actions are pinned::/)
         }
       })
 
       it('a clean run exits 0', () => {
-        const { code, output } = runWith(STEP, 'console.log("fine")\n', {}, {}, synced)
+        const { code, output } = runWith(STEP, 'console.log("fine")\n')
         assert.equal(code, 0, output)
         assert.match(output, /fine/)
         assert.match(text, /- name: Third-party actions are pinned\n      if: \$\{\{ !cancelled\(\) \}\}\n/)
       })
 
-      it('a manifest that lists the check with the file gone is an ::error and exit 1', () => {
+      it('a caller that vendors no kit is held too', () => {
         const dir = mkdtempSync(join(tmpdir(), 'gate-caller-'))
         try {
-          mkdirSync(join(dir, 'verification-kit'))
-          writeFileSync(join(dir, 'verification-kit', 'MANIFEST.json'), '{"files":{"bin/check-actions-pinned.mjs":"x"}}')
-          const { code, output } = runWith(STEP, failing, {}, {}, dir)
+          const { code, output } = runWith(STEP, 'console.log("CHECKER SAID THIS"); process.exit(1)\n', {}, {}, dir)
           assert.equal(code, 1, output)
-          assert.match(output, /::error title=Third-party actions are pinned::.*missing/)
+          assert.match(output, /CHECKER SAID THIS/)
         } finally {
           rmSync(dir, { recursive: true, force: true })
         }
-      })
-
-      it('a caller whose kit is older is not held, and a notice says so', () => {
-        const { code, output } = runWith(STEP, failing, {}, {}, older)
-        assert.equal(code, 0, output)
-        assert.match(output, /::notice title=Third-party actions are pinned::check-actions-pinned: not run/)
-        assert.doesNotMatch(output, /CHECKER SAID THIS/)
       })
     })
 

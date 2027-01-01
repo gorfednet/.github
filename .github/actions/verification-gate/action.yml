@@ -484,22 +484,12 @@ runs:
           exit 1
         fi
 
-    # Fails the job (plan row 1.761). It reads only the caller's own workflow and
-    # action files. The gate runs this repository's kit at once for every caller,
-    # so the step holds only a caller whose vendored kit already carries the check:
-    # the sync that brings it is where that repository pins what it still has.
+    # Fails the job (plan rows 1.761 and 1.824). It reads only the caller's own
+    # workflow and action files, with this repository's kit, whatever the caller vendors.
     - name: Third-party actions are pinned
       if: ${{ !cancelled() }}
       shell: bash
       run: |
-        if [ ! -f verification-kit/bin/check-actions-pinned.mjs ]; then
-          if grep -qs '"bin/check-actions-pinned.mjs"' verification-kit/MANIFEST.json; then
-            echo "::error title=Third-party actions are pinned::The vendored kit's manifest lists check-actions-pinned and the file is missing. Restore it."
-            exit 1
-          fi
-          echo "::notice title=Third-party actions are pinned::check-actions-pinned: not run. This repository vendors no kit that has the check, so nothing holds its action pins yet (plan row 1.824)."
-          exit 0
-        fi
         if ! node "$VERIFICATION_GATE_KIT/bin/check-actions-pinned.mjs"; then
           echo "::error title=Third-party actions are pinned::An action is pinned by tag or branch, or the workflows could not be read. See this step's log."
           exit 1
