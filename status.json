@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2027-01-01T12:34:38.062Z",
-  "renderedAt": "2027-01-01T12:34:38.062Z",
+  "generatedAt": "2027-01-01T14:31:21.077Z",
+  "renderedAt": "2027-01-01T14:31:21.077Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 13,
+      "openPrCount": 12,
       "lapsedBacklogCount": 23,
       "noPrCount": 109,
       "idlePrCount": 8,
@@ -24,12 +24,12 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 6,
+      "openPrCount": 5,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 2,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -75,12 +75,12 @@
       "slug": "gorfednet/anal0g.org",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 1,
       "noPrCount": 5,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -126,7 +126,7 @@
       "slug": "gorfednet/gorfmusic.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 0,
       "lapsedBacklogCount": 0,
       "noPrCount": 10,
       "idlePrCount": 0,
@@ -160,12 +160,12 @@
       "slug": "gorfednet/rowanmcarthur.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 2,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -201,10 +201,10 @@
           "ageDays": 2,
           "labels": [],
           "draft": false,
-          "review": "not-run",
-          "headSha": "2315f0a80a5ee5ca7b87fdfe2f88a711d42cbe0a",
-          "ci": "green",
-          "next": "Row 1.790: Desk decides: merge this as the best check so far with the gap listed, or a smaller one. Ship-bot needs a new head with a clean review in both cases, since this Medium is on a control-plane path, so the first costs one push: the fix above, or a line under \"Not covered\" in the README",
+          "review": "clean",
+          "headSha": "04bceae88dd41758ba2587cc5fc999df60935b52",
+          "ci": "pending",
+          "next": "Row 1.790: a clean review on this head, then the label. It may merge",
           "author": "gorfednet"
         },
         {
@@ -658,11 +658,11 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "282ac30890c7fab703abdb93bf9a2a7399583b84",
+      "mainSha": "129030a4f2d845c596e92d9a210b302b0bf55383",
       "incidents7d": 4,
       "dependabotRed": 0,
-      "updaterFailed": 0,
-      "kitVersion": "0.107.0",
+      "updaterFailed": 2,
+      "kitVersion": "0.108.0",
       "kitPin": {
         "ref": "main"
       },
@@ -682,7 +682,7 @@
       "openPrCount": 31,
       "lapsedBacklogCount": 2,
       "noPrCount": 61,
-      "idlePrCount": 27,
+      "idlePrCount": 28,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "updaterFailed": 0,
@@ -751,12 +751,12 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 17,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -834,7 +834,7 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "bf8387eb0fc4bf10313c63c125e0bb0e669c0b2b",
+      "mainSha": "d8890a67f0a68cf28f544fd7a29ef7e6f6fad70e",
       "incidents7d": 0,
       "dependabotRed": 0,
       "updaterFailed": 0,
@@ -877,7 +877,7 @@
         "homepage": false,
         "topics": 18,
         "release": "v1.0.0",
-        "unreleasedDays": 33
+        "unreleasedDays": 34
       }
     },
     {
@@ -964,7 +964,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 12,
       "lapsedBacklogCount": 0,
       "noPrCount": 51,
       "idlePrCount": 7,
@@ -1072,7 +1072,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 21
+        "ageDays": 22
       },
       {
         "slug": null,
@@ -1088,7 +1088,7 @@
         "title": null,
         "label": "kit-drift",
         "problem": null,
-        "ageDays": 3
+        "ageDays": 4
       },
       {
         "slug": null,
@@ -1112,16 +1112,16 @@
         "title": null,
         "label": "weekly-report",
         "problem": null,
-        "ageDays": 38
+        "ageDays": 39
       }
     ],
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-01T12:34:38.062Z",
+    "measuredAt": "2027-01-01T14:31:21.077Z",
     "counts": {
       "pr": {
-        "total": 75,
+        "total": 73,
         "orphans": 17
       },
       "session": null,
@@ -1182,8 +1182,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-01T12:35:30.480Z",
-    "branches": 60,
+    "measuredAt": "2027-01-01T14:32:35.435Z",
+    "branches": 61,
     "merged": 1,
     "exposedFiles": 52,
     "rulesNotChecked": [],
