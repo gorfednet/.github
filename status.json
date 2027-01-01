@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2027-01-01T18:31:55.328Z",
-  "renderedAt": "2027-01-01T18:31:55.328Z",
+  "generatedAt": "2027-01-01T20:31:35.111Z",
+  "renderedAt": "2027-01-01T20:31:35.111Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 14,
+      "openPrCount": 20,
       "lapsedBacklogCount": 23,
       "noPrCount": 109,
       "idlePrCount": 4,
@@ -24,12 +24,12 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 7,
+      "openPrCount": 8,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -41,12 +41,12 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 2,
+      "openPrCount": 3,
       "lapsedBacklogCount": 2,
       "noPrCount": 15,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -63,7 +63,7 @@
       "noPrCount": 5,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -177,12 +177,12 @@
       "slug": "gorfednet/ssatcy.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 11,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -195,6 +195,36 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 515,
+          "title": "build(deps): bump the actions group across 2 directories with 2 updates",
+          "ageDays": 0,
+          "labels": [
+            "dependencies",
+            "github_actions"
+          ],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "18631f0f57b1fccc375631a1391794432d1388f0",
+          "ci": "red",
+          "next": null,
+          "author": "app/dependabot"
+        },
+        {
+          "number": 514,
+          "title": "build(deps-dev): bump @stryker-mutator/core from 10.1.1 to 10.3.0 in /ship-bot/mutation in the npm group across 1 directory",
+          "ageDays": 0,
+          "labels": [
+            "dependencies",
+            "javascript"
+          ],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "28be3f62b7f36491a443515367352d555c2d2a4c",
+          "ci": "green",
+          "next": null,
+          "author": "app/dependabot"
+        },
         {
           "number": 500,
           "title": ".github: D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
@@ -642,11 +672,11 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "8b4f1696c2d083e06455d1ad34fc767a63b85f75",
+      "mainSha": "6ff6195c79ed74d2ccc3338d0feed674663fa01d",
       "incidents7d": 5,
-      "dependabotRed": 0,
+      "dependabotRed": 2,
       "updaterFailed": 2,
-      "kitVersion": "0.108.0",
+      "kitVersion": "0.109.0",
       "kitPin": {
         "ref": "main"
       },
@@ -663,7 +693,7 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 31,
+      "openPrCount": 33,
       "lapsedBacklogCount": 2,
       "noPrCount": 61,
       "idlePrCount": 29,
@@ -734,12 +764,12 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 1,
+      "openPrCount": 3,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -751,12 +781,12 @@
       "slug": "gorfednet/heuristics.4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 17,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -773,7 +803,7 @@
       "noPrCount": 12,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -785,7 +815,23 @@
       "slug": "gorfednet/ai-use-levels",
       "defaultBranch": "main",
       "mainRed": false,
-      "openPrs": [],
+      "openPrs": [
+        {
+          "number": 56,
+          "title": "Bump actions/setup-node from 7.1.0 to 7.2.0 in the actions group",
+          "ageDays": 0,
+          "labels": [
+            "dependencies",
+            "github_actions"
+          ],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "958f8007f709dca10f80ee1ca6694e28bec6dc8b",
+          "ci": "green",
+          "next": null,
+          "author": "app/dependabot"
+        }
+      ],
       "branchesAhead": [
         {
           "branch": "chore/kit-0.48",
@@ -834,14 +880,14 @@
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "d8890a67f0a68cf28f544fd7a29ef7e6f6fad70e",
+      "mainSha": "6f3ddd449e206092b22698ada738c0674459e46f",
       "incidents7d": 0,
-      "dependabotRed": 0,
+      "dependabotRed": 1,
       "updaterFailed": 0,
-      "kitVersion": "0.91.1",
+      "kitVersion": "0.108.0",
       "kitPin": {
         "vendored": true,
-        "version": "0.91.1"
+        "version": "0.108.0"
       },
       "alertsOverdue": 0,
       "face": {
@@ -856,16 +902,32 @@
       "slug": "gorfednet/plex-lastfm-sync",
       "defaultBranch": "main",
       "mainRed": false,
-      "openPrs": [],
+      "openPrs": [
+        {
+          "number": 12,
+          "title": "Bump actions/setup-node from 7.1.0 to 7.2.0 in the actions group",
+          "ageDays": 0,
+          "labels": [
+            "dependencies",
+            "github_actions"
+          ],
+          "draft": false,
+          "review": "not-run",
+          "headSha": "112c9c551c48cc34345b0a10911091ca5fc9f239",
+          "ci": "green",
+          "next": null,
+          "author": "app/dependabot"
+        }
+      ],
       "branchesAhead": [],
       "lapsedBacklog": [],
       "backlogOpen": [],
       "idlePrs": [],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "f9f1c19b154e7acdb73869533edaac41a969241e",
+      "mainSha": "5e32b32b375591dcdef6770adef41ff941fb7710",
       "incidents7d": 0,
-      "dependabotRed": 0,
+      "dependabotRed": 1,
       "updaterFailed": 0,
       "kitVersion": null,
       "kitPin": {
@@ -964,12 +1026,12 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 13,
       "lapsedBacklogCount": 0,
       "noPrCount": 51,
       "idlePrCount": 7,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": null,
       "kitPin": {
@@ -1118,11 +1180,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-01T18:31:55.328Z",
+    "measuredAt": "2027-01-01T20:31:35.111Z",
     "counts": {
       "pr": {
-        "total": 74,
-        "orphans": 18
+        "total": 99,
+        "orphans": 24
       },
       "session": null,
       "worktree": null,
@@ -1158,7 +1220,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 15,
+    "hiddenPrivate": 21,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1182,8 +1244,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-01T18:32:48.645Z",
-    "branches": 59,
+    "measuredAt": "2027-01-01T20:32:28.056Z",
+    "branches": 61,
     "merged": 1,
     "exposedFiles": 49,
     "rulesNotChecked": [],
