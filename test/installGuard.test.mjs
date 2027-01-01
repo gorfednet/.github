@@ -599,6 +599,8 @@ const REFUSED = [
   ['pip install -qrgit.txt', /--only-binary/],
   ['python3 -m pip install -qUrgood.txt', /--only-binary/],
   ['pip -qq install -r good.txt', /`-qq`/],
+  ['pip --python newvenv/bin/python3 install --only-binary=:all: a==1.0', /pyyoung@1\.0 was published/], // an option before the command still counts
+  ["ls | xargs -0I{} npm install {}", /can't read it/],
   ['npm config set registry https://x.test && npm install clean@1.0.0', /npm config set/],
   ['npm --prefix same config set registry https://x.test && npm install clean@1.0.0', /npm config set/],
   ['npm link young@1.0.0', /can't list/],
@@ -686,7 +688,7 @@ const PASSED = [
   'git commit -m npm install', 'git grep npm install', 'NPM=npm; $NPM run build', 'npm run $SCRIPT', 'for s in lint test; do npm run $s; done', 'npm rum build', 'npm t', 'npm pack ./dir', 'npm explore clean -- ls',
   'cd ../outer/inner && npx vitest', 'cd ../outer && npx vitest@4', 'cd local && npx playwright test ./e2e',
   'python3 -mpip list', 'python3 -mjson.tool package.json', 'python3 -c "x" -m pip list', 'python3 tool.py -m pip install', 'python3 -m build --no-isolation', 'python3 -I -m venv v9 && v9/bin/pip install --only-binary=:all: a==1.0', 'python3 setup.py --version',
-  'cd ranged && npm install steady', 'cd ranged && npm install -D steady', 'cd ranged && npm install ranged@2.0.0', 'cd ranged && npx ranged',
+  'cd ranged && npm install steady', 'cd ranged && npm install -D steady', 'cd ranged && npm install -D ranged', 'cd ranged && npm install ranged@2.0.0', 'cd ranged && npx ranged',
   'cd lockedrc && npm install', 'npm_config_loglevel=error npm_config_fund=false npm ci', 'npm config get registry; npm install clean@1.0.0',
   'npm version patch --no-git-tag-version', 'npm ci --no-audit --no-fund --prefer-offline --loglevel=error',
   // The near misses of the self-review's cases.
@@ -714,7 +716,7 @@ const PASSED = [
   'npm install -D --save-exact -s --no-audit --no-fund --ignore-scripts --prefer-offline --legacy-peer-deps clean@1.0.0', 'npm install --save-dev --save-prefix=^ clean@1.0.0', 'npm install clean@1.0.0 --no-save --loglevel=error',
   'npm ci --os=linux --cpu=x64 --libc=musl', 'npm ci --include=dev --workspaces --include-workspace-root --ignore-scripts=false', 'npm ci --omit dev -q', 'npm install --package-lock-only=false',
   'npm --prefix same run build -w a -xyz', 'npm --loglevel error run build', 'npm -w a run build', 'npm -w web run ci', 'npm --if-present run update', 'npm --workspace web ls version', 'somewrapper npm --out report', 'npm install til@~1.2.0', 'npx til@~1.2.0', 'cd tilde && npm install til', 'cd space/packages/a && npm version', 'npm ls --all --parseable', 'npm --version', 'npx --version', 'npx --prefix same --yes clean@1.0.0 --no-audit -p x',
-  'npm exec --yes -- clean@1.0.0 --registry=x', 'npm create app -- --template x', 'npm init app my-dir', 'npm pack --json --pack-destination out clean', 'npx -- clean@1.0.0', 'npx --no-install true', 'npm install -h',
+  'npm exec --yes -- clean@1.0.0 --registry=x', 'npm create app -- --template x', 'npm init app my-dir', 'npm pack --json --pack-destination out clean', 'npx -- clean@1.0.0', 'npx --no-install true', 'npm install -h young@1.0.0',
   'pip install --only-binary=:all: -q --upgrade --target lib --no-cache-dir --no-deps a==1.0', 'pip install --only-binary=:all: -r good.txt -r good.txt', 'pip -q install --only-binary :all: "b[x]>=2" a==1.0',
   'pip install --no-deps --no-build-isolation -e . -q', 'pip download --only-binary=:all: -d wheel a==1.0', 'pip list --format=freeze', 'pip install --dry-run --report - --only-binary=:all: a==1.0', 'pip -V', 'npm -v', "pip install --only-binary=:all: 'a>=0.5,<1' c==1.0",
   'mkdir t2 && cd t2 && npm init -y --prefix . && npm install clean@1.0.0',

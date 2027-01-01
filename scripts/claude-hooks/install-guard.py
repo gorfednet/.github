@@ -450,7 +450,7 @@ def _seconds_left() -> float:
 
 
 def _options(args: list[str], values: set[str], attached: bool = False) -> tuple[dict[str, list[str]], list[str]]:
-    """(options with their values, the other words). `--` ends the options. `attached`: `-rfile` is `-r file`, and `-qrfile` is `-q -r file`."""
+    """(options with their values, the other words). `--` ends the options. `attached`: `-I{}` is `-I {}`, and `-0I{}` is `-0 -I {}`, as xargs reads them."""
     options: dict[str, list[str]] = {}
     words: list[str] = []
     i = 0
@@ -465,8 +465,8 @@ def _options(args: list[str], values: set[str], attached: bool = False) -> tuple
                 at = next((n for n, c in enumerate(a) if n and "-" + c in values), len(a) - 1)
                 for c in a[1:at]:
                     options.setdefault("-" + c, []).append("")
-                name, value = "-" + a[at], a[at + 1 :].removeprefix("=")
-                eq = a[at + 1 :]  # a bare `=` is a value too
+                name, value = "-" + a[at], a[at + 1 :]
+                eq = value
             if not eq and name in values and i + 1 < len(args):
                 i += 1
                 value = args[i]
@@ -552,7 +552,7 @@ def _need_name(word: str) -> None:
     """Refuses a word of an npm install that isn't a name on the registry, with or without one version, range or tag."""
     if re.search(r"[\x00$]", word):
         raise Refuse(UNREAD.format(what="a name, version or file"))
-    if not _NPM_NAME.fullmatch(word) or _ARCHIVE.search(word):
+    if not _NPM_NAME.fullmatch(word):
         _need_registry(word)
         raise Refuse(NO_NAME.format(word=word[:120], form="`<name>`, or `<name>@<version>` with one version or range"))
 
