@@ -26,9 +26,9 @@
  * It never merges and never labels; ship-bot and the session do that after the gates.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { evaluatePull } from './lib/closing-keywords-lib.mjs'
 import { GIT_NET, PUSH_THROUGH_HOOKS, gitNetEnv } from './lib/gitNet.mjs'
@@ -139,6 +139,33 @@ export function trainBody({ repo, carried, left, week }) {
 }
 
 /**
+ * Clears what a train that was killed left: its throwaway folder and git's record of it, whose merge commit nothing else
+ * names. Only a folder this script made (its name, in this temp folder), and only a day old, so never a train being built.
+ */
+function dropOldTrains(clone, now = Date.now()) {
+  const temp = realpathSync(tmpdir())
+  for (const line of git(clone, 'worktree', 'list', '--porcelain').split('\n')) {
+    const tree = /^worktree (.*\/janitor-train-\w{6}\/tree)$/.exec(line)?.[1]
+    if (!tree || dirname(dirname(tree)) !== temp) continue
+    const made = statSync(dirname(tree), { throwIfNoEntry: false })
+    if (made && now - made.mtimeMs < 86400000) continue
+    dropTrain(clone, dirname(tree), tree)
+  }
+}
+
+/**
+ * The folder first: with it gone, git drops this one record whatever state the tree was in. Never `worktree prune`, which
+ * reaches every record in the clone, one a session is adding included (plan row 1.751).
+ */
+function dropTrain(clone, work, tree) {
+  try {
+    rmSync(work, { recursive: true, force: true })
+  } finally {
+    try { git(clone, 'worktree', 'remove', tree) } catch { /* the next train clears it */ }
+  }
+}
+
+/**
  * Builds the train. `gh` is injected so tests record calls instead of making them.
  * @returns {{ branch: string, carried: object[], left: object[], head: string|null, applied: boolean }}
  */
@@ -149,6 +176,7 @@ export function buildTrain({ clone, repo, prs, week = isoWeek(), base = 'main', 
   if (carry.length === 0) return { branch, carried, left, head: null, applied: false }
 
   gitNet(clone, 'fetch', '--quiet', '--prune', 'origin')
+  dropOldTrains(clone)
   // Its real path, the one git records: a removed folder can't be resolved any more.
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'janitor-train-')))
   const tree = join(work, 'tree')
@@ -224,10 +252,7 @@ export function buildTrain({ clone, repo, prs, week = isoWeek(), base = 'main', 
     }
     return { branch, carried, left, head, applied: true }
   } finally {
-    // The folder first: with it gone, git drops this one record whatever state the tree was in. Never `worktree prune`,
-    // which reaches every record in the clone, one a session is adding included (plan row 1.751).
-    rmSync(work, { recursive: true, force: true })
-    try { git(clone, 'worktree', 'remove', tree) } catch { /* janitor-prune.mjs clears a record left behind */ }
+    dropTrain(clone, work, tree)
   }
 }
 

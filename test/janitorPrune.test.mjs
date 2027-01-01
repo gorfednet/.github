@@ -4,7 +4,7 @@
  */
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -318,7 +318,9 @@ describe('janitor-prune', () => {
       // What macOS leaves of a worktree in /private/tmp: the folders.
       const shell = add(f, 'shell')
       rmSync(join(shell, '.git'))
-      writeFileSync(join(shell, 'note.txt'), 'mine\n')
+      mkdirSync(join(shell, 'docs', 'deep'), { recursive: true })
+      rmSync(join(shell, 'a.txt'))
+      if (existsSync(join(shell, 'b.txt'))) rmSync(join(shell, 'b.txt'))
       begin(f)
       const rows = live(f)
       for (const path of [gone, shell]) {
@@ -326,7 +328,7 @@ describe('janitor-prune', () => {
         assert.deepEqual([row.verdict, row.recordCleared, row.recordKept], ['keep', true, undefined], path)
       }
       assert.deepEqual(records(f), ['desk-log', 'dirty', 'gates-main', 'half-made', 'live', 'unmerged'])
-      assert.equal(readFileSync(join(shell, 'note.txt'), 'utf8'), 'mine\n', 'the folder is not the record')
+      assert.ok(existsSync(join(shell, 'docs', 'deep')), 'the folder is not the record')
     })
 
     it('leaves a record that is locked, back in use, in a live session\'s folder, protected or used within the idle time', () => {
@@ -334,7 +336,9 @@ describe('janitor-prune', () => {
       const [locked, kept, used, late, back] = ['locked', 'kept', 'used', 'zz-late', 'zz-back'].map((name) => add(f, name))
       git(f.clone, 'worktree', 'lock', locked)
       const saved = readFileSync(join(back, '.git'), 'utf8')
-      for (const path of [locked, kept, used, late, back, f.gates]) rmSync(join(path, '.git'))
+      // As macOS leaves them: no file at all.
+      const empty = (path) => { for (const name of readdirSync(path)) rmSync(join(path, name), { recursive: true }); rmSync(join(path, '.git'), { force: true }) }
+      for (const path of [locked, kept, used, late, back, f.gates]) empty(path)
       // Listed as stale and judged last (git lists by path): while the run judges the others, one is added again and one repaired.
       const log = () => {
         writeFileSync(join(back, '.git'), saved)
@@ -343,12 +347,57 @@ describe('janitor-prune', () => {
       const rows = live(f, { keep: new Set([f.live, kept]), live: { ...NONE, folders: new Map([[join(used, 'src'), 'Claude session x']]) }, log })
       const why = (path) => rows.find((r) => r.path === path).recordKept
       assert.deepEqual([locked, kept, used, late, back, f.gates].map(why), [undefined, 'live session', 'in use: Claude session x', 'locked since it was listed', 'its .git file is back', 'protected'])
-      assert.equal(rows.find((r) => r.path === locked).reason, 'locked')
+      const held = rows.find((r) => r.path === locked)
+      assert.deepEqual([held.reason, held.lock, held.lockedHours], ['locked', 'no reason given', 48])
       for (const name of ['locked', 'kept', 'used', 'zz-late', 'zz-back', 'gates-main']) assert.ok(records(f).includes(name), name)
       // The same record, read before its idle time is up.
       const fresh = add(f, 'fresh')
-      rmSync(join(fresh, '.git'))
+      empty(fresh)
       assert.equal(live(f, { now: Date.now() + DAY / 2 }).find((r) => r.path === fresh).recordKept, 'touched 12 h ago')
+    })
+
+    it('leaves a record whose folder still holds a file, that has work under way, or that shares its path with another', () => {
+      const f = fleet()
+      const [file, deep, rebase, twin] = ['file', 'deep', 'rebase', 'twin'].map((name) => add(f, name))
+      const at = (name) => join(f.clone, '.git', 'worktrees', name)
+      // A folder with a file in it, at the top or below, can be brought back from its record: `git worktree repair`.
+      rmSync(join(file, '.git'))
+      rmSync(deep, { recursive: true })
+      mkdirSync(join(deep, 'x', 'y'), { recursive: true })
+      writeFileSync(join(deep, 'x', 'y', 'note.txt'), 'mine\n')
+      rmSync(rebase, { recursive: true })
+      mkdirSync(join(at('rebase'), 'rebase-merge'))
+      rmSync(twin, { recursive: true })
+      cpSync(at('twin'), at('twin2'), { recursive: true })
+      for (const rows of [live(f, { apply: false }), live(f)]) {
+        const why = (path) => rows.find((r) => r.path === path).recordKept
+        assert.deepEqual([file, deep, rebase, twin].map(why), ['files left in its folder', 'files left in its folder', 'work under way in its record (rebase-merge)', 'more than one record names it'])
+      }
+      for (const name of ['file', 'deep', 'rebase', 'twin', 'twin2']) assert.ok(records(f).includes(name), name)
+      git(f.clone, 'worktree', 'repair')
+      assert.equal(git(file, 'status', '--porcelain'), '', 'and that is what the record is for')
+    })
+
+    it('reports a record it could not remove as a failure', () => {
+      const f = fleet()
+      const gone = add(f, 'gone')
+      rmSync(gone, { recursive: true })
+      const entries = join(f.clone, '.git', 'worktrees')
+      chmodSync(entries, 0o555)
+      try {
+        assert.match(live(f).find((r) => r.path === gone).recordKept, /^not cleared: /)
+      } finally {
+        chmodSync(entries, 0o755)
+      }
+    })
+
+    it('leaves a record whose name went to another worktree while it was judged', () => {
+      const f = fleet()
+      const gone = add(f, 'zz-gone')
+      rmSync(gone, { recursive: true })
+      const entry = join(f.clone, '.git', 'worktrees', 'zz-gone')
+      const row = live(f, { log: () => writeFileSync(join(entry, 'gitdir'), join(f.root, 'elsewhere', 'zz-gone', '.git')) }).find((r) => r.path === gone)
+      assert.deepEqual([row.recordKept, existsSync(entry)], ['no record names it', true])
     })
 
     it('leaves a record that alone names a commit or holds staged work', () => {
@@ -387,6 +436,10 @@ describe('janitor-prune', () => {
       const count = process.env.GIT_CONFIG_COUNT
       process.env.GIT_CONFIG_COUNT = '0'
       try {
+        begin(f)
+        // The clean-up this test is about, on this git: without it the rest proves nothing.
+        git(f.clone, 'maintenance', 'run', '--auto')
+        assert.ok(!records(f).includes('half-made'), 'this git has no clean-up that removes a half-made record')
         begin(f)
         live(f, { fetch: true })
         assert.ok(records(f).includes('half-made'))

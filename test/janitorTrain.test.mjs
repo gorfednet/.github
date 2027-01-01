@@ -6,7 +6,7 @@
 import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -214,7 +214,7 @@ describe('buildTrain', () => {
     git(f.clone, 'worktree', 'add', '--quiet', '--detach', stale, 'main')
     rmSync(stale, { recursive: true })
     // What `worktree add` has on disk before it writes its first file.
-    mkdirSync(join(f.clone, '.git', 'worktrees', 'half-made'))
+    const begin = () => mkdirSync(join(f.clone, '.git', 'worktrees', 'half-made'))
     git(f.clone, 'config', 'maintenance.autoDetach', 'false')
     git(f.clone, 'config', 'maintenance.worktree-prune.enabled', 'true') // whatever set of tasks this git runs by default
     // A temp folder behind a link, as /var is on a Mac.
@@ -227,6 +227,11 @@ describe('buildTrain', () => {
     process.env.TMPDIR = linked
     let r
     try {
+      // The clean-up this test is about, on this git: without it the rest proves nothing.
+      begin()
+      git(f.clone, 'maintenance', 'run', '--auto')
+      assert.deepEqual(readdirSync(join(f.clone, '.git', 'worktrees')), ['stale'], 'this git has no clean-up that removes a half-made record')
+      begin()
       r = buildTrain({ clone: f.clone, repo: REPO, prs, week: '2026-W46' })
     } finally {
       process.env.GIT_CONFIG_COUNT = count
@@ -235,6 +240,29 @@ describe('buildTrain', () => {
     }
     assert.deepEqual(r.carried.map((p) => p.number), [97])
     assert.deepEqual(readdirSync(join(f.clone, '.git', 'worktrees')).sort(), ['half-made', 'stale'])
+  })
+
+  it('clears what a killed train left, and only that: not a train being built, not a look-alike elsewhere (row 1.751)', () => {
+    const f = fixture()
+    const prs = [f.pr(98, 'kit: one', 'h1', 'h1.txt', '1\n')]
+    const old = new Date(Date.now() - 2 * 86400000)
+    const train = (work) => {
+      mkdirSync(work, { recursive: true })
+      const tree = join(work, 'tree')
+      git(f.clone, 'worktree', 'add', '--quiet', '--detach', tree, 'main')
+      writeFileSync(join(tree, 'half.txt'), 'merging\n')
+      return tree
+    }
+    const temp = realpathSync(tmpdir())
+    const killed = train(mkdtempSync(join(temp, 'janitor-train-')))
+    const gone = train(mkdtempSync(join(temp, 'janitor-train-')))
+    const building = train(mkdtempSync(join(temp, 'janitor-train-')))
+    const elsewhere = train(join(f.clone, '..', 'janitor-train-abcdef'))
+    for (const tree of [killed, elsewhere]) utimesSync(join(tree, '..'), old, old)
+    rmSync(join(gone, '..'), { recursive: true })
+    buildTrain({ clone: f.clone, repo: REPO, prs, week: '2026-W46' })
+    const listed = git(f.clone, 'worktree', 'list', '--porcelain')
+    assert.deepEqual([killed, gone, building, elsewhere].map((t) => [existsSync(join(t, '..')), listed.includes(`worktree ${t}\n`)]), [[false, false], [false, false], [true, true], [true, true]])
   })
 
   it('builds nothing when nothing qualifies', () => {
