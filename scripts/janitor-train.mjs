@@ -33,6 +33,7 @@ import { dirname, join } from 'node:path'
 import { evaluatePull } from './lib/closing-keywords-lib.mjs'
 import { GIT_NET, PUSH_THROUGH_HOOKS, gitNetEnv } from './lib/gitNet.mjs'
 import { isMain } from './lib/isMain.mjs'
+import { parseWorktrees } from './janitor-prune.mjs'
 
 export const KINDS = ['kit', 'backlog', 'drain', 'incident']
 
@@ -140,16 +141,23 @@ export function trainBody({ repo, carried, left, week }) {
 
 /**
  * Clears what a train that was killed left: its throwaway folder and git's record of it, whose merge commit nothing else
- * names. Only a folder this script made (its name, in this temp folder), and only a day old, so never a train being built.
+ * names. Only a folder this script made (its name, in this temp folder), only a day old, so never a train being built, and
+ * none that someone locked. One that can't be cleared is named on stderr and never stops the train.
  */
 function dropOldTrains(clone, now = Date.now()) {
   const temp = realpathSync(tmpdir())
-  for (const line of git(clone, 'worktree', 'list', '--porcelain').split('\n')) {
-    const tree = /^worktree (.*\/janitor-train-\w{6}\/tree)$/.exec(line)?.[1]
-    if (!tree || dirname(dirname(tree)) !== temp) continue
-    const made = statSync(dirname(tree), { throwIfNoEntry: false })
-    if (made && now - made.mtimeMs < 86400000) continue
-    dropTrain(clone, dirname(tree), tree)
+  for (const { path: tree, locked } of parseWorktrees(git(clone, 'worktree', 'list', '--porcelain'))) {
+    if (!/\/janitor-train-\w{6}\/tree$/.test(tree) || dirname(dirname(tree)) !== temp) continue
+    // `initializing` is git's own lock while it adds a worktree: a train killed in the middle of that leaves it.
+    if (locked && locked !== 'initializing') continue
+    try {
+      const made = statSync(dirname(tree), { throwIfNoEntry: false })
+      if (made && now - made.mtimeMs < 86400000) continue
+      if (locked) git(clone, 'worktree', 'unlock', tree)
+      dropTrain(clone, dirname(tree), tree)
+    } catch (error) {
+      console.error(`janitor-train: could not clear ${tree}: ${String(error.stderr || error.message).trim().split('\n')[0]}`)
+    }
   }
 }
 
@@ -161,7 +169,7 @@ function dropTrain(clone, work, tree) {
   try {
     rmSync(work, { recursive: true, force: true })
   } finally {
-    try { git(clone, 'worktree', 'remove', tree) } catch { /* the next train clears it */ }
+    try { git(clone, 'worktree', 'remove', tree) } catch { /* a live run clears it once it is a day old */ }
   }
 }
 
@@ -176,7 +184,7 @@ export function buildTrain({ clone, repo, prs, week = isoWeek(), base = 'main', 
   if (carry.length === 0) return { branch, carried, left, head: null, applied: false }
 
   gitNet(clone, 'fetch', '--quiet', '--prune', 'origin')
-  dropOldTrains(clone)
+  if (apply) dropOldTrains(clone)
   // Its real path, the one git records: a removed folder can't be resolved any more.
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'janitor-train-')))
   const tree = join(work, 'tree')

@@ -876,6 +876,28 @@ describe('janitor-prune: what is live on the Mac (row 1.661 a and c)', () => {
     assert.deepEqual([out.status, out.first.removed, out.summary.desk, out.summary.noTranscript], [0, true, null, 1], out.stderr)
   })
 
+  it('exits 1 when a stale worktree record could not be removed, and counts the records (row 1.751)', () => {
+    const m = mac()
+    const old = new Date(Date.now() - 5 * DAY)
+    const [stuck, gone] = ['stuck', 'gone'].map((name) => {
+      const path = join(m.clone, '.claude', 'worktrees', name)
+      git(m.clone, 'worktree', 'add', '--quiet', '--detach', path, 'main')
+      const entry = adminDir(path)
+      rmSync(path, { recursive: true })
+      rmSync(join(entry, 'logs'), { recursive: true })
+      for (const file of ['HEAD', 'index', 'gitdir']) utimesSync(join(entry, file), old, old)
+      return entry
+    })
+    chmodSync(stuck, 0o555)
+    try {
+      const out = m.cli()
+      assert.deepEqual([out.status, out.summary.failed, out.summary.recordsCleared, out.summary.recordsKept], [1, 1, 1, 1], out.stderr)
+      assert.deepEqual([existsSync(stuck), existsSync(gone)], [true, false])
+    } finally {
+      chmodSync(stuck, 0o755)
+    }
+  })
+
   it('exits 1 when a repository was stopped part way', () => {
     const m = mac()
     git(m.clone, 'worktree', 'add', '--quiet', '-b', 'feat/next', join(m.clone, '.claude', 'worktrees', 'znext'), 'main')

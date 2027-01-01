@@ -6,7 +6,7 @@
 import '../scripts/lib/tempDir.mjs'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -242,7 +242,7 @@ describe('buildTrain', () => {
     assert.deepEqual(readdirSync(join(f.clone, '.git', 'worktrees')).sort(), ['half-made', 'stale'])
   })
 
-  it('clears what a killed train left, and only that: not a train being built, not a look-alike elsewhere (row 1.751)', () => {
+  it('a live run clears what a killed train left, and only that: not one being built, locked or elsewhere (row 1.751)', () => {
     const f = fixture()
     const prs = [f.pr(98, 'kit: one', 'h1', 'h1.txt', '1\n')]
     const old = new Date(Date.now() - 2 * 86400000)
@@ -258,11 +258,30 @@ describe('buildTrain', () => {
     const gone = train(mkdtempSync(join(temp, 'janitor-train-')))
     const building = train(mkdtempSync(join(temp, 'janitor-train-')))
     const elsewhere = train(join(f.clone, '..', 'janitor-train-abcdef'))
-    for (const tree of [killed, elsewhere]) utimesSync(join(tree, '..'), old, old)
+    const [held, adding, stuck] = [1, 2, 3].map(() => train(mkdtempSync(join(temp, 'janitor-train-'))))
+    git(f.clone, 'worktree', 'lock', '--reason', 'kept to look at', held)
+    // What an add that was killed leaves.
+    git(f.clone, 'worktree', 'lock', '--reason', 'initializing', adding)
+    mkdirSync(join(stuck, 'sub'))
+    writeFileSync(join(stuck, 'sub', 'x'), '')
+    chmodSync(join(stuck, 'sub'), 0o555)
+    for (const tree of [killed, elsewhere, held, adding, stuck]) utimesSync(join(tree, '..'), old, old)
     rmSync(join(gone, '..'), { recursive: true })
-    buildTrain({ clone: f.clone, repo: REPO, prs, week: '2026-W46' })
-    const listed = git(f.clone, 'worktree', 'list', '--porcelain')
-    assert.deepEqual([killed, gone, building, elsewhere].map((t) => [existsSync(join(t, '..')), listed.includes(`worktree ${t}\n`)]), [[false, false], [false, false], [true, true], [true, true]])
+    const all = [killed, gone, adding, building, elsewhere, held, stuck]
+    const left = () => {
+      const listed = git(f.clone, 'worktree', 'list', '--porcelain')
+      return all.map((t) => [existsSync(join(t, '..')), listed.includes(`worktree ${t}\n`)])
+    }
+    const before = left()
+    try {
+      buildTrain({ clone: f.clone, repo: REPO, prs, week: '2026-W46' })
+      assert.deepEqual(left(), before, 'a dry run clears nothing')
+      const r = buildTrain({ clone: f.clone, repo: REPO, prs, week: '2026-W46', apply: true, gh: () => {} })
+      assert.equal(r.applied, true, 'one that cannot be cleared does not stop the train')
+      assert.deepEqual(left(), [[false, false], [false, false], [false, false], [true, true], [true, true], [true, true], [true, true]])
+    } finally {
+      chmodSync(join(stuck, 'sub'), 0o755)
+    }
   })
 
   it('builds nothing when nothing qualifies', () => {

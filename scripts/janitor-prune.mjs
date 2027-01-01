@@ -376,12 +376,13 @@ function staleRecord(clone, path, { live, idleMs, now }) {
     if (!only.ok) return { why: `unreadable: ${only.out.split('\n')[0]}` }
     if (only.out !== '') return { why: 'commits only in its record' }
     if (!tryGit(clone, at, 'diff-index', '--cached', '--quiet', 'HEAD').ok) return { why: 'staged work only in its record' }
-    // The disk last, and the removal straight after: an add may be using the path, or the record's name, by now. One that
+    const files = holdsFiles(path)
+    // These last, and the removal straight after: an add may be using the path, or the record's name, by now. One that
     // starts in the microseconds between the two would lose its record.
     if (lstatSync(join(entry, 'locked'), { throwIfNoEntry: false })) return { why: 'locked since it was listed' }
     if (lstatSync(join(path, '.git'), { throwIfNoEntry: false })) return { why: 'its .git file is back' }
     if (recordNames(entry) !== join(path, '.git')) return { why: 'its record names another worktree now' }
-    if (holdsFiles(path)) return { why: 'files left in its folder' }
+    if (files) return { why: 'files left in its folder' }
     return { entry }
   } catch (error) {
     return { why: `unreadable: ${error.message}` }
