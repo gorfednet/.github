@@ -6,9 +6,9 @@
  * request, and exits 0 whatever it finds. Exit 1 means the harness itself broke.
  *
  *   node ship-bot/mutation/nightly.mjs [--state-dir D] [--src DIR] [--budget-min 240]
- *        [--concurrency 2] [--unit-lines 300] [--max-units N] [--notify] [--planted-only]
+ *        [--concurrency 2] [--unit-lines 100] [--max-units N] [--notify] [--planted-only]
  *
- * ship-bot's source is cut into 300-line units. Each run takes the most overdue
+ * ship-bot's source is cut into 100-line units. Each run takes the most overdue
  * units (never run, then changed, then oldest) until the time budget is spent. A
  * unit's result is saved when it finishes, so a killed night loses at most the
  * unit in flight. The score and the 10 top survivors come from the latest result
@@ -32,7 +32,7 @@ const flag = (name) => process.argv.includes(`--${name}`)
 const stateDir = resolve(opt('state-dir', join(homedir(), '.ship-bot', 'mutation')))
 const budgetMs = Number(opt('budget-min', 240)) * 60000
 const concurrency = Number(opt('concurrency', 2))
-const unitLines = Number(opt('unit-lines', 300))
+const unitLines = Number(opt('unit-lines', 100))
 const today = torontoDate()
 const started = Date.now()
 const sha = (s) => createHash('sha1').update(s).digest('hex')

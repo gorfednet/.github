@@ -15,7 +15,8 @@ or can't fail.
 - A run that breaks posts a one-line digest saying so. A job that never starts sends
   nothing: `digest.txt`'s date is how to tell.
 - One run at a time per state folder: a second one clears the first one's sandbox.
-- Resumable: source is cut into 300-line units. Each run takes the units never run,
+- Resumable: source is cut into 100-line units, so one
+  finishes inside its 90-minute cap (69 lines took 23 minutes on 1 January 2027). Each run takes the units never run,
   then changed ones (source or tests), then the oldest, until the budget is spent.
   Each result is saved as the unit finishes.
 - The digest (at most 10 lines, posted to ntfy `ops-report` through
