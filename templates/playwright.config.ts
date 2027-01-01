@@ -22,9 +22,11 @@ export default defineConfig({
   webServer: isLive
     ? undefined
     : {
-        command: process.env.PLAYWRIGHT_WEB_SERVER ?? 'npm run preview -- --host 127.0.0.1 --port 4173',
+        // Never reuse a server: a leftover preview on the port would serve an old build and the run would test that.
+        // --strictPort makes the preview fail on a taken port instead of moving to the next one.
+        command: process.env.PLAYWRIGHT_WEB_SERVER ?? 'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
         url: baseURL,
-        reuseExistingServer: !process.env.CI,
+        reuseExistingServer: false,
         timeout: 120_000,
       },
 })
