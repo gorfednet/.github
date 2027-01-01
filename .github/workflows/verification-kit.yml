@@ -83,11 +83,11 @@ jobs:
       # 1.219). The counts come from node:test's own summaries, never a grep of
       # `ok` lines, and the same script runs the other suites in tool-tests.yml.
       # Each file is its own process with a time limit, and no report crosses
-      # the pipe Node 22 can hang on (plan row 1.645). Floor: 5 under the 868 tests a real run reports
-      # (34 files: 841 before plan row 2.351, which added 27). An empty glob, a failure, a cancel or a todo fails it. fleet.json quotes this command: change both.
+      # the pipe Node 22 can hang on (plan row 1.645). Floor: 5 under the 875 tests a real run reports
+      # (35 files: 868 before plan row 1.761, which added 7). An empty glob, a failure, a cancel or a todo fails it. fleet.json quotes this command: change both.
       - name: Unit and behavioural tests
         if: ${{ !cancelled() }}
-        run: bash scripts/ci-tool-tests.sh templates/verification-kit 863 0
+        run: bash scripts/ci-tool-tests.sh templates/verification-kit 870 0
 
       # No workflow here may install Playwright without an exact version (plan row 1.250).
       - name: Playwright installs are pinned
@@ -99,13 +99,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: node templates/verification-kit/bin/check-fail-closed.mjs
 
+      # No workflow or action here may name a third-party action by tag (plan row 1.761).
+      - name: Third-party actions are pinned
+        if: ${{ !cancelled() }}
+        run: node templates/verification-kit/bin/check-actions-pinned.mjs
+
       # Guards on this repository's own workflows. Every project inherits its
       # CI from one of them, so a gap here is a gap in fifteen places.
       - name: Org workflow guards
         if: ${{ !cancelled() }}
         # Executed-test floor, so a deleted file or a skipped suite is red, not green (plan row 1.219).
-        # Set from a full run's own count: 2445 passed, 0 skipped, on a Mac on 26 December 2026 (plan row 1.694), plus the 2 tests of row 1.749 and the 8 of row 1.758, then the 16 of row 1.789 and the 439 of row 1.790 and its 331 more. The runner counted 2463 on main that day.
-        run: bash scripts/ci-tool-tests.sh . 3241 0
+        # Set from a full run's own count: 2445 passed, 0 skipped, on a Mac on 26 December 2026 (plan row 1.694), plus the 2 tests of row 1.749 and the 8 of row 1.758, then the 16 of row 1.789, the 828 of row 1.790 (47 and 781) and the 4 of row 1.761. The runner counted 2463 on main that day.
+        run: bash scripts/ci-tool-tests.sh . 3303 0
 
       # The shared deploy helper's own suite, which nothing ran until now. Every
       # static site in the fleet sources this script from a sibling checkout, so

@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it } from 'node:test'
 import {
   GATE_ARGUMENTS,
@@ -207,11 +208,11 @@ describe('verification-gate composite action', () => {
       ['Backlog describes reality', 'check-backlog.mjs'],
     ]
 
-    const runWith = (name, checkerBody, extra = {}, env = {}) => {
+    const runWith = (name, checkerBody, extra = {}, env = {}, cwd = process.cwd()) => {
       const kit = mkdtempSync(join(tmpdir(), 'gate-kit-'))
       try {
         mkdirSync(join(kit, 'bin'), { recursive: true })
-        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs'], ['', 'check-fail-closed.mjs'], ['', 'check-privacy-date.mjs']]) {
+        for (const [, file] of [...SOFTENED, ['', 'check-sitemap-pages.mjs'], ['', 'check-ai-use-version.mjs'], ['', 'check-footer-alignment.mjs'], ['', 'check-fail-closed.mjs'], ['', 'check-actions-pinned.mjs'], ['', 'check-privacy-date.mjs']]) {
           writeFileSync(join(kit, 'bin', file), checkerBody, 'utf8')
         }
         let filled = stepScript(text, name)
@@ -252,6 +253,7 @@ describe('verification-gate composite action', () => {
         // The flags GitHub gives `shell: bash`.
         const run = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', filled], {
           encoding: 'utf8',
+          cwd,
           env: { ...process.env, VERIFICATION_GATE_KIT: kit, ...env },
         })
         return { code: run.status, output: `${run.stdout}${run.stderr}` }
@@ -316,6 +318,50 @@ describe('verification-gate composite action', () => {
         assert.match(off.output, /ARGS:\n|ARGS:$/m, off.output)
         const on = runWith(STEP, argv, { 'inputs.require-ai-use-spec': 'true' })
         assert.match(on.output, /ARGS:--require/, on.output)
+      })
+    })
+
+    // Plan row 1.761. Enforced, but only for a caller whose vendored kit carries the check.
+    describe('Third-party actions are pinned (enforced once the caller vendors the check)', () => {
+      const STEP = 'Third-party actions are pinned'
+      const failing = 'console.log("CHECKER SAID THIS"); process.exit(1)\n'
+      // templates/ holds verification-kit/ where a synced caller has it; the repository root does not, like an older one.
+      const synced = fileURLToPath(new URL('../templates', import.meta.url))
+      const older = fileURLToPath(new URL('..', import.meta.url))
+
+      it('a synced caller gets an ::error and exit 1 on a finding or a run that could not read', () => {
+        for (const status of [1, 2]) {
+          const { code, output } = runWith(STEP, `console.log("CHECKER SAID THIS"); process.exit(${status})\n`, {}, {}, synced)
+          assert.equal(code, 1, output)
+          assert.match(output, /CHECKER SAID THIS[\s\S]*::error title=Third-party actions are pinned::/)
+        }
+      })
+
+      it('a clean run exits 0', () => {
+        const { code, output } = runWith(STEP, 'console.log("fine")\n', {}, {}, synced)
+        assert.equal(code, 0, output)
+        assert.match(output, /fine/)
+        assert.match(text, /- name: Third-party actions are pinned\n      if: \$\{\{ !cancelled\(\) \}\}\n/)
+      })
+
+      it('a manifest that lists the check with the file gone is an ::error and exit 1', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'gate-caller-'))
+        try {
+          mkdirSync(join(dir, 'verification-kit'))
+          writeFileSync(join(dir, 'verification-kit', 'MANIFEST.json'), '{"files":{"bin/check-actions-pinned.mjs":"x"}}')
+          const { code, output } = runWith(STEP, failing, {}, {}, dir)
+          assert.equal(code, 1, output)
+          assert.match(output, /::error title=Third-party actions are pinned::.*missing/)
+        } finally {
+          rmSync(dir, { recursive: true, force: true })
+        }
+      })
+
+      it('a caller whose kit is older is not held, and a notice says so', () => {
+        const { code, output } = runWith(STEP, failing, {}, {}, older)
+        assert.equal(code, 0, output)
+        assert.match(output, /::notice title=Third-party actions are pinned::check-actions-pinned: not run/)
+        assert.doesNotMatch(output, /CHECKER SAID THIS/)
       })
     })
 
