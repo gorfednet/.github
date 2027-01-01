@@ -69,7 +69,7 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     return core && core.remaining < minRemaining ? core : null
   }
 
-  async function request(method, path, body, { fresh = false } = {}) {
+  async function request(method, path, body, { fresh = false, text: asText = false } = {}) {
     const url = `${api}${path}`
     // `fresh`: no If-None-Match, so GitHub sends the body as it is now; the answer still refreshes the cache.
     const cached = method === 'GET' && !fresh ? cache?.get(url) : undefined
@@ -114,6 +114,8 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
       throw new RateLimitError({ ...(rate ?? { remaining: 0, resetAt: null, resource: 'core' }), status: res.status })
     }
     if (!res.ok) throw new GitHubError(method, path, res.status, data?.message ?? '')
+    // A job's log is text, and GitHub answers with a redirect to it: never cached.
+    if (asText) return text
     const etag = res.headers?.get?.('etag')
     if (method === 'GET' && cache && etag && data !== null) cache.set(url, { etag, data: structuredClone(data) })
     return data
@@ -210,6 +212,13 @@ export function createGitHubClient({ token, fetchImpl = globalThis.fetch, api = 
     /** One workflow run, and the jobs of its latest attempt: how a tag-triggered deploy ended (lib/release.mjs `tagDeployStatus`, which reads each job's `steps` and `runner_id` too). */
     getWorkflowRun: (slug, runId) => request('GET', `/repos/${slug}/actions/runs/${runId}`),
     listRunJobs: (slug, runId) => paginate(`/repos/${slug}/actions/runs/${runId}/jobs?filter=latest`, (d) => d?.jobs),
+    /** The runs a comment started, created between two times (ms). They sit on the default branch's commit, never on the pull request's (plan row 1.797). */
+    listCommentRuns: (slug, fromMs, toMs) => {
+      const at = (ms) => encodeURIComponent(`${new Date(ms).toISOString().slice(0, 19)}Z`)
+      return paginate(`/repos/${slug}/actions/runs?event=issue_comment&created=${at(fromMs)}..${at(toMs)}`, (d) => d?.workflow_runs)
+    },
+    /** One job's whole log. It can hold a pull request's content, so a caller reads it and never repeats it. */
+    getJobLog: (slug, jobId) => request('GET', `/repos/${slug}/actions/jobs/${jobId}/logs`, undefined, { text: true }),
     /** A file's text at a commit, or null when the commit has no such file (a version-file row's version, lib/release.mjs). */
     getFileText: (slug, path, ref) =>
       request('GET', `/repos/${slug}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`).then(

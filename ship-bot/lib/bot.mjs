@@ -16,7 +16,7 @@ import { HOLD_LABEL, READY_LABEL } from './config.mjs'
 import { claimTurn, endTurn, readTurn, takeTurn } from './gate-turn.mjs'
 import { diagnosisJob, jobsDir, stallJob, writeJobOnce } from './herdr-jobs.mjs'
 import { DeployLog, deployHostAnswers, deployMerged, envSecrets, pagesSecrets, pauseReason, pausingFiles, preflight, realFs, selectSteps } from './deploy.mjs'
-import { BUMP_REVIEW_ASKS, DEPENDABOT_LOGIN, bumpContentProblem, bumpIneligibleReason, controlPlaneFiles, draftClaim, draftIneligibleReason, nextBumpReviewAsk } from './drafts.mjs'
+import { BUMP_REVIEW_DAYS, DEPENDABOT_LOGIN, bumpContentProblem, bumpIneligibleReason, controlPlaneFiles, draftClaim, draftIneligibleReason, nextBumpReviewAsk, reviewRunUsage } from './drafts.mjs'
 import { CONFLICTED, DOCS_KEY, MAX_RERUNS_PER_HEAD, TIMEOUT_ANNOTATION, evaluatePull, extraBase, ineligibleReason, notDocsReason, sizeBudgetBlock, unmergeableReason } from './gates.mjs'
 import { RateLimitError, guardWrites } from './github.mjs'
 import { HOTFIX_LABEL, RELEASE_LABEL, planDeploy } from './deploy-plan.mjs'
@@ -1333,7 +1333,7 @@ const isOwnLabelComment = (body) => [DRAFT_READY_COMMENT, BUMP_LABEL_COMMENT].so
 /**
  * A green Dependabot bump (plan row 1.492; lib/drafts.mjs). The bot asks for the Claude review of its head with a
  * `claude review` comment (the reviewer runs on `issue_comment` with the base branch's workflow and secrets; Dependabot's own
- * runs get none), up to BUMP_REVIEW_ASKS times an hour apart, and adds `ready-to-merge` once every check is green and the review
+ * runs get none), again when none lands (nextBumpReviewAsk), and adds `ready-to-merge` once every check is green and the review
  * of that head is clean with no thread on it. The merge path then takes it like any labelled pull request, on a clean review
  * only, and takes the label off if the head moves. A bump that changes anything but manifests and lockfiles, has a commit that
  * isn't Dependabot's, has findings, or had the label taken off by a person is left for a person.
@@ -1438,20 +1438,69 @@ async function takeBump(ctx, repo, listed, defaultBranch) {
   ctx.say('info', `${tag}: labelled ${READY_LABEL}; the merge path takes it next pass`)
 }
 
+/** A review run starts within seconds of its comment. The margins cover this Mac's clock and a slow start at GitHub; asks are an hour apart. */
+const ASK_RUN_BEFORE_MS = 10 * 60000
+const ASK_RUN_AFTER_MS = 30 * 60000
+/** More runs than this for one ask are not read: the ask counts. */
+const ASK_RUNS_MAX = 10
+
+/**
+ * Did the review this ask started reach the model (plan row 1.797)? False only when a failed run of that time, whose log names
+ * this pull request and head, ended in an error with no token used, and no other such run used any. Everything else is true,
+ * so the ask counts: no run found, one not finished or cancelled, a log that can't be read. A RateLimitError is thrown on,
+ * since that read was never made. Nothing of the log is repeated.
+ */
+async function askedReviewRan(ctx, repo, pr, askedAt) {
+  const at = Date.parse(askedAt)
+  if (!Number.isFinite(at)) return true
+  let neverRan = false
+  try {
+    checkQuota(ctx)
+    // The run carries the pull request's title; its jobs' log settles which pull request and head it was.
+    const runs = (await ctx.github.listCommentRuns(repo.slug, at - ASK_RUN_BEFORE_MS, at + ASK_RUN_AFTER_MS)).filter((r) => r?.display_title === pr.title && !['success', 'skipped'].includes(r.conclusion))
+    if (runs.length > ASK_RUNS_MAX) return true
+    for (const run of runs) {
+      if (run.conclusion !== 'failure') return true
+      const job = (await ctx.github.listRunJobs(repo.slug, run.id)).find((j) => j?.conclusion === 'failure' && /(?:^|\/ )review$/.test(j.name ?? ''))
+      const usage = job ? reviewRunUsage(await ctx.github.getJobLog(repo.slug, job.id)) : null
+      if (!usage) return true
+      if (usage.pr !== pr.number || usage.head !== pr.head.sha) continue
+      if (usage.ran) return true
+      neverRan = true
+    }
+  } catch (cause) {
+    if (cause instanceof RateLimitError) throw cause
+    ctx.say('debug', `${repo.slug}#${pr.number}: could not read a review run the bot asked for, so that ask counts: ${ctx.redactor.apply(String(cause.message).split('\n')[0].slice(0, 200))}`)
+    return true
+  }
+  return !neverRan
+}
+
 /** Ask for the review of a bump head (nextBumpReviewAsk), or say once that the asks ran out. */
 async function askBumpReview(ctx, repo, pr, headState, tag) {
   const sha = pr.head.sha
-  const next = nextBumpReviewAsk(headState.comments, ctx.clock.now().getTime())
-  if (next.wait) return ctx.say('debug', `${tag}: review asked for; asking again in ${next.wait} minute(s) if none has landed`)
-  if (next.exhausted) {
+  const next = () => nextBumpReviewAsk(headState.comments, ctx.clock.now().getTime(), headState.reviewRan)
+  let step = next()
+  if (step.judge) {
+    // Each ask's run is read once, when its hour is up, and the answer kept.
+    headState.reviewRan ??= {}
+    for (const key of step.judge) {
+      headState.reviewRan[key] = await askedReviewRan(ctx, repo, pr, headState.comments[key])
+      ctx.state.save()
+      if (!headState.reviewRan[key]) ctx.say('info', `${tag}: the review run of ${key} ended before the model ran, so that ask doesn't count`)
+    }
+    step = next()
+  }
+  if (step.wait) return ctx.say('debug', `${tag}: review asked for; asking again in ${step.wait} minute(s) if none has landed`)
+  if (step.exhausted) {
     ctx.board.decide(repo.slug, pr.number)
-    ctx.say('info', `${tag}: no Claude review landed after the bot asked ${BUMP_REVIEW_ASKS} times; a person looks`)
-    await postOnce(ctx, repo, pr.number, sha, 'bump-review-gave-up', `${BUMP_GAVE_UP_COMMENT} after ${BUMP_REVIEW_ASKS} requests an hour apart. Check the claude-review runs on this repository, then comment \`claude review\` here, or label it yourself after reading the diff.`)
+    ctx.say('info', `${tag}: no Claude review landed after the bot asked ${step.exhausted} times over ${BUMP_REVIEW_DAYS} days; a person looks`)
+    await postOnce(ctx, repo, pr.number, sha, 'bump-review-gave-up', `${BUMP_GAVE_UP_COMMENT} after ${step.exhausted} requests over ${BUMP_REVIEW_DAYS} days. Check the claude-review runs on this repository, then comment \`claude review\` here, or label it yourself after reading the diff.`)
     return
   }
-  ctx.say('info', `${tag}: checks green; asking for the Claude review of this head (${next.key})`)
+  ctx.say('info', `${tag}: checks green; asking for the Claude review of this head (${step.key})`)
   // A plain `claude review` line (the trigger matches a whole line), followed only by the hidden marker.
-  await postOnce(ctx, repo, pr.number, sha, next.key, 'claude review')
+  await postOnce(ctx, repo, pr.number, sha, step.key, 'claude review')
 }
 
 /**
@@ -2663,10 +2712,10 @@ async function postOnce(ctx, repo, number, sha, key, text) {
   // The state file can be lost; the marker in the PR's own comments cannot.
   const existing = await ctx.github.listIssueComments(repo.slug, number)
   // Only the bot's own comment counts: anyone can paste a hidden marker (row 1.492 Fable read, L5).
-  if (!existing.some((c) => isBotLogin(ctx, c.user) && (c.body ?? '').includes(marker(key, sha)))) {
-    await ctx.github.createComment(repo.slug, number, body)
-  }
-  headState.comments[key] = ctx.clock.now().toISOString()
+  const own = existing.find((c) => isBotLogin(ctx, c.user) && (c.body ?? '').includes(marker(key, sha)))
+  if (!own) await ctx.github.createComment(repo.slug, number, body)
+  // A comment found rather than posted keeps its own time, so a lost state file doesn't restart a bump's seven days (row 1.797).
+  headState.comments[key] = own && Number.isFinite(Date.parse(own.created_at)) ? own.created_at : ctx.clock.now().toISOString()
   ctx.state.save()
 }
 
