@@ -130,7 +130,7 @@ write(join(repo, 'mono/packages/a/package.json'), '{"dependencies":{"new":"*"}}'
 write(join(repo, 'mono/package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': { workspaces: ['packages/*'] }, 'packages/a': {} } }))
 write(join(repo, 'space/package.json'), '{"workspaces":["packages/*"]}')
 write(join(repo, 'space/packages/a/package.json'), '{}')
-write(join(repo, 'space/package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'packages/a': {}, ...Object.fromEntries([entry('fresh@3.0.0')]) } }))
+write(join(repo, 'space/package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'packages/a': {}, 'packages/b': {}, ...Object.fromEntries([entry('fresh@3.0.0')]) } }))
 write(join(repo, 'own/package.json'), '{}')
 write(join(repo, 'own/.npmrc'), 'registry=https://x.test/\n')
 write(join(repo, 'overrides/package.json'), '{"overrides":{"dep":"3.0.0"}}')
@@ -182,6 +182,9 @@ const clone = (name, origin, ...versions) => {
   git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
   return dir
 }
+// In a workspace: a folder with a lockfile of its own, which npm reads only with --workspaces=false.
+write(join(repo, 'space/packages/b/package.json'), '{}')
+write(join(repo, 'space/packages/b/package-lock.json'), lock('debug@4.4.2'))
 clone('theirs-bad', 'https://github.com/other/x.git', 'debug@4.4.2')
 clone('theirs-new', 'https://github.com/gorfednet-too/x.git', 'fresh@3.0.0')
 clone('theirs-mirror', 'https://x.test/github.com/gorfednet/x.git', 'fresh@3.0.0')
@@ -225,6 +228,42 @@ async function hook(command, { env = {}, cwd = repo, hooks = HOOKS, tool = 'Bash
   return { why: out ? out.permissionDecisionReason : null, log: existsSync(log) && !statSync(log).isDirectory() ? readFileSync(log, 'utf8') : '' }
 }
 
+// [an install with a word that isn't on the hook's lists, that word, what to write instead]. Near misses are in PASSED.
+const SHORT = 'use one of these, one to a word'
+const ODD = [
+  // A value given to an option that takes none: npm reads a package.
+  ['npm install -D=young@1.0.0', '-D=young@1.0.0', SHORT], ['npx -y=young@1.0.0', '-y=young@1.0.0', SHORT], ['npm install --save-dev=young@1.0.0 clean@1.0.0', '--save-dev=young@1.0.0', SHORT],
+  ['npm install --package-lock-only false young@1.0.0', '--package-lock-only false', 'Leave the value out'], ['npm ci --dry-run=false', '--dry-run=false', SHORT],
+  // One option, twice.
+  ['npm install --prefix same --prefix uncommitted', '--prefix', 'twice'], ['npm --prefix same ci --prefix=uncommitted', '--prefix', 'twice'], ['npm install -D --save-dev clean@1.0.0', '--save-dev', 'twice'],
+  ['npm install --package-lock-only --package-lock-only=false', '--package-lock-only', 'twice'], ['npm ci --prefix same -C uncommitted', '-C', SHORT], ['npm install -g --no-global young@1.0.0', '-g'],
+  ['npm install --registry=https://registry.npmjs.org --reg=https://x.test clean@1.0.0', '--registry=https://registry.npmjs.org'], ['npx --no-install --yes young@1.0.0', '--yes', 'twice'],
+  ['pip install --only-binary=:all: --only-binary :none: a==1.0', '--only-binary', 'twice'],
+  // Another place to install from, whatever its spelling.
+  ...['--registry=https://x.test', '--registry', '--reg=https://x.test', '--regist=https://x.test', '-registry=https://x.test', '---registry=https://x.test', '--@scope:registry=https://x.test', '--userconfig=rc'].flatMap((o) =>
+    ['npm install clean@1.0.0', 'npm ci', 'npm exec clean@1.0.0', 'npm init app'].map((run) => [`${run} ${o}${o.includes('=') ? '' : ' https://x.test'}`, o])),
+  ['npm --registry https://x.test ci', '--registry'], ['npm --reg=https://x.test install clean@1.0.0', '--reg=https://x.test'], ['npx --registry=https://x.test clean@1.0.0', '--registry=https://x.test', 'npm registry only'],
+  ...['-i', '-f', '--index-url', '--extra-index-url', '--find-links'].map((o) => [`pip install --only-binary=:all: ${o} https://x.test a==1.0`, o, 'PyPI only']),
+  ...['--no-index', '-ihttps://x.test', '--index=https://x.test', '-qihttps://x.test', '--pre', '--constraint=good.txt'].map((o) => [`pip install --only-binary=:all: a==1.0 ${o}`, o]),
+  // npx skips the word after an option it doesn't know, so its list is its own.
+  ['npx --yes --no-audit clean@1.0.0 -p young', '--no-audit', SHORT], ['npx --no create-young -y', '--no', 'Write `--no-install`'], ['npx -n word young@1.0.0', '-n', SHORT],
+  ['npx -p young@1.0.0 tool', '-p', 'npx <name>@<version>'], ["npx -c 'npm install young@1.0.0'", '-c'], ['npx --package=young@1.0.0 tool', '--package=young@1.0.0'], ['npx -yes clean@1.0.0', '-yes'],
+  // What npm reads after the tool, up to a `--`.
+  ['cd local && npm exec playwright test --project=chromium', '--project=chromium', 'goes after `--`'], ['cd local && npm exec playwright --package=young@1.0.0', '--package=young@1.0.0'],
+  ['npm --package=young@1.0.0 exec tool', '--package=young@1.0.0'], ['npm init app --template x', '--template', 'goes after `--`: `npm init <name> -- <arguments>`'],
+  // Cut short, joined, or not used by our commands.
+  ['npm upd', 'npm upd', 'in full'], ['npm vers patch -w a', 'npm vers', 'in full'], ['npm installTest young@1.0.0', 'npm installTest'], ['npm --fund false install young@1.0.0', '--fund'],
+  ['npm install -g clean@1.0.0', '-g', 'npx <name>@<version>'], ['npm -g add clean@1.0.0', '-g'], ['npm i -gD clean@1.0.0', '-gD'], ['npm install -DE clean@1.0.0', '-DE', SHORT], ['npm install -iwr', '-iwr'],
+  ['npm install -w a clean@1.0.0', '-w', 'workspace'], ['npm version patch -w a', '-w', 'workspace'], ['npm init -y --workspace=a', '--workspace=a', 'workspace'], ['npm install --tag next clean', '--tag', '<name>@<tag>'],
+  ['npm install --min-release-age 7 clean@1.0.0', '--min-release-age', '--before=<date>'], ['cd same && npm uninstall x --no-shrinkwrap', '--no-shrinkwrap'],
+  ['npm install --save-prefix', '--save-prefix', 'needs a value'], ['npm install --prefix --save clean@1.0.0', '--prefix', 'needs a value'], ['npm install --prefix= clean@1.0.0', '--prefix=', 'needs a value'],
+  ['pip install --group dev', '--group', SHORT], ['pip install --requirements-from-script x.py', '--requirements-from-script'], ['pip --pyt v install a', '--pyt'], ['pip install -r=good.txt', '-r=good.txt', SHORT],
+  ['pip install --only-binary=:all: -qrgood.txt', '-qrgood.txt', SHORT], ['pip install --only-binary=:all: -U a==1.0', '-U', '--upgrade'], ['pip install --only-binary=:all: -t= pyyoung==1.0', '-t=', '--target'],
+  ['pip install --only-binary=:all: -r --pre', '-r', 'needs a value'], ['pip install --requirement good.txt', '--requirement', '-r <file>'],
+  // A name, and one to a word.
+  ['npm install "clean@1.0.0 young@1.0.0"', 'clean@1.0.0 young@1.0.0', 'a word of its own'], ['npm install "clean@>=1 <2"', 'clean@>=1 <2'], ['npm install clean -- --registry=x', '--registry=x'], ['npm install @s', '@s'],
+  ['pip install --only-binary=:all: "a == 1.0"', 'a == 1.0', 'no space'], ['pip install --only-binary=:all: "a==1.0; x"', 'a==1.0; x'],
+]
 const REFUSED = [
   ['npm install axios@1.14.1', /axios@1\.14\.1 is known malware/],
   ['npm install event-stream@3.3.6', /event-stream@3\.3\.6 is known malware/],
@@ -232,9 +271,7 @@ const REFUSED = [
   ['npm install -D young@1.0.0', /young@1\.0\.0 was published 2 day\(s\) ago.*--before=\d{4}-/],
   ['npm install nodate@1.0.0', /could not be checked: its age/],
   ['npx young@1.0.0 --flag', /under 7/],
-  ['npx -y -p young@1.0.0 tool', /under 7/],
   ['npm exec -- young@1.0.0', /under 7/],
-  ['npm -g add carrier@1.0.0', /known malware/],
   ['cd uncommitted && npm ci', /fresh@3\.0\.0 was published 3/],
   ['npm ci --prefix uncommitted-bad', /known malware/],
   ['npm --prefix committed-bad ci', /known malware/],
@@ -266,13 +303,7 @@ const REFUSED = [
   // npm's own spellings.
   ['npm audit fix', /--package-lock-only/],
   ['npm dedupe', /--package-lock-only/],
-  ['npm link young@1.0.0', /under 7/],
-  ['npm --fund false install young@1.0.0', /under 7/],
-  ['npm --fetch-timeout 60000 install young@1.0.0', /under 7/],
-  ['npm i -gD young@1.0.0', /under 7/],
   ['npx -y npm@11 install young@1.0.0', /under 7/],
-  ['npm install --tag next clean', /young@1/],
-  ['npm install --registry https://x.test clean@1.0.0', /other than the npm registry/],
   ['npm_config_registry=https://x.test npm install clean@1.0.0', /npm_config_registry is set/],
   ['npm install clean@1.0.0 ./x.tgz', /can't list/],
   ['cd same && npm ci; cd - && cd uncommitted && npm ci', /fresh@3/],
@@ -293,10 +324,7 @@ const REFUSED = [
   ['pip install --only-binary=:all: .', /runs the setup\.py/],
   ['pip install -e .', /'pip>=21\.3' setuptools wheel.*--no-build-isolation -e/], // a new venv here has pip 21.2, which can't
   ['pip install --dry-run a==1.0', /setup\.py/],
-  ['pip install --only-binary=:all: -rgit.txt', /not a release on PyPI: x @ git/],
   ['pip install --only-binary=:all: -r nested.txt', /not a release on PyPI/],
-  ['pip install --only-binary=:all: -i https://x.test/simple a==1', /other than PyPI/],
-  ['pip install --only-binary=:all: -ihttps://x.test/simple a==1', /other than PyPI/],
   ['PIP_INDEX_URL=https://x.test pip install --only-binary=:all: a==1', /PIP_INDEX_URL is set/],
   ['uv -q pip install a==1.0', /what uv installs/],
   ['uv sync', /what uv installs/],
@@ -378,12 +406,7 @@ const REFUSED = [
   ['source "$VENV/bin/activate" && pip install --only-binary=:all: a==1.0', /venv it activates/],
   ['npm create young-app', /create-young-app@1\.0\.0 was published 1/],
   ['npm insta young@1.0.0', /under 7/],
-  ['npm upd', /`npm update` picks/],
-  ['npm installTest young@1.0.0', /under 7/],
-  ['npm --package=young@1.0.0 exec tool', /under 7/],
   ['npm --yes exec young@1.0.0', /under 7/],
-  ['npx -n word young@1.0.0', /under 7/], // npx dropped -n: it eats the next word
-  ['npx --no --yes young@1.0.0', /under 7/],
   ['npm install user/repo', /`user\/repo` from a git address/],
   ['npm install x@git+https://x.test/y', /git address or a URL/],
   ['npm install https://x.test/y.tgz', /git address or a URL/],
@@ -445,7 +468,6 @@ const REFUSED = [
   ['cd edited && npm prune', /asks for something the lockfile doesn't hold/],
   ['export PATH="$PWD/pathvenv/bin:$PATH"; pip install --only-binary=:all: a==1.0', /pyyoung@1\.0/],
   ['PATH="$WHERE/bin:$PATH" pip install --only-binary=:all: a==1.0', /folder it puts on PATH/],
-  ['npm install "clean@1.0.0 young@1.0.0"', /more than one name/],
   ['npm test && npx vitest', /vitest@9\.9\.9/], // not in node_modules, so npx would fetch the newest
   // The design read at the 3-head stop. 1: wrappers.
   ['lockf -k l npm install young@1.0.0', /under 7/],
@@ -488,18 +510,12 @@ const REFUSED = [
   ['npm $VERB young@1.0.0', /comes from/],
   ['npm frobnicate young@1.0.0', /`npm frobnicate` isn't an npm command/],
   ['npm explore clean -- npm install young@1.0.0', /`npm explore` runs/],
-  ["npx -c 'npm install young@1.0.0'", /under 7/],
   // 2: a worktree inside another checkout.
   ['cd ../outer/inner && npx vitest@4', /vitest@4\.9\.9 was published 1/],
   ['cd ../outer/inner && npx @other/tsc', /@other\/tsc@1\.0\.0 was published 2/],
   // 3: a local folder or tarball given to npx.
-  ['npx -p ./thing.tgz tool', /can't list/],
-  ['npx -p clean@1.0.0 -p ./thing.tgz tool', /can't list/],
   ['npx ~/x.tgz', /can't list/],
   ['npx ./dir', /can't list/],
-  ['npx -p file:../pkg tool', /can't list/],
-  ['npm --package=./thing.tgz exec tool', /can't list/],
-  ['npm exec --package=./dir -- tool', /can't list/],
   // 4: Python's own options, and modules that install.
   ['python3 -mpip install a==1.0', /setup\.py/],
   ['python3 -mpip install --only-binary=:all: num2words==0.5.15', /known malware/],
@@ -511,36 +527,20 @@ const REFUSED = [
   ['python3 -mpoetry install', /what poetry installs/],
   ['python3 setup.py develop', /setup\.py/],
   ['python3 -m venv --upgrade-deps v', /newest pip/],
-  ['pip install --only-binary=:all: --index=https://x.test a==1.0', /`--index`.*write it out in full/],
   ['pip config set global.index-url https://x.test; pip install --only-binary=:all: a==1.0', /pip config/],
   // 5: a bare name takes the project's own range.
   ['cd ranged && npm install ranged', /ranged@1\.9\.0 was published 1/],
-  ['cd ranged && npm install -P ranged', /ranged@1\.9\.0 was published 1/],
-  ['cd ranged && npm install -P steady', /steady@2\.0\.0 was published 1/], // it moves, and npm asks for the newest
   ['cd rangedspace/packages/a && npm install ranged', /ranged@1\.9\.0/],
-  ['cd rangedspace && npm install -w a ranged', /ranged@1\.9\.0/],
   ['cd linked && npm install ranged', /can't list/],
   // 6: settings that change what npm does.
   ['cd unlockedrc && npm install', /sets the lockfile aside/],
   ['npm_config_package_lock=false npm install', /npm_config_package_lock is set/],
   ['export NPM_CONFIG_BEFORE=2030-01-01; npm install clean@1.0.0', /NPM_CONFIG_BEFORE is set/],
-  ['npm config set registry https://x.test && npm install -g clean@1.0.0', /npm config set/],
   ['npm set registry=https://x.test && npx clean@1.0.0', /npm config set/],
   ['echo registry=https://x.test > .npmrc && npx clean@1.0.0', /`echo` before it/],
-  ['npm install --regist=https://x.test clean@1.0.0', /`--regist`.*write it out in full/],
   // 8.
-  ['cd uncommitted-bad && npm version patch -w a', /known malware/],
-  ['cd uncommitted-bad && npm init -y -w packages/b', /known malware/],
-  ['npm init -w packages/b app', /`npm init -w`/],
-  ['npm ci --registry https://x.test', /other than the npm registry/],
   ['cd tests && npx vitest', /Run `npm ci` first/],
   // The self-review of those fixes.
-  ['npm install --min-release-age 7 clean@1.0.0', /npm 10 doesn't know `--min-release-age`.*`--min-release-age=<value>`/],
-  ['npx --allow-git all clean@1.0.0', /npm 10 doesn't know `--allow-git`/],
-  ['cd local && npm exec playwright --package=young@1.0.0', /under 7/],
-  ['cd local && npm exec playwright --yes --package young@1.0.0', /under 7/],
-  ['cd local && npm exec playwright --registry=https://x.test', /other than the npm registry/],
-  ['cd local && npm exec playwright --packag=young@1.0.0', /`--packag`.*write it out in full/],
   ["timeout 60 bash <<'E'\nnpm install young@1.0.0\nE", /under 7/],
   ["FOO=1 sudo bash <<'E'\nnpm install young@1.0.0\nE", /under 7/],
   ["lockf -k l sh <<'E'\nnpm install young@1.0.0\nE", /under 7/],
@@ -593,57 +593,46 @@ const REFUSED = [
   ['env -C uncommitted npm ci', /fresh@3/],
   ['sudo --chdir=uncommitted npm ci', /fresh@3/],
   // The same option on the other commands that install the tree: the lockfile that was checked isn't the one npm reads.
-  ...['npm uninstall x', 'npm rm x', 'npm prune', 'npm version patch -w a', 'npm init -y -w a'].flatMap((run) =>
-    ['--no-package-lock', '--package-lock=false', '--package-lock false', '--no-shrinkwrap', '--shrinkwrap=false'].map((off) => [`cd same && ${run} ${off}`, /--no-package-lock sets the lockfile aside/])),
+  ...['npm uninstall x', 'npm rm x', 'npm prune'].map((run) => [`cd same && ${run} --no-package-lock`, /--no-package-lock sets the lockfile aside/]),
   ['cd same && npm --no-package-lock uninstall x', /sets the lockfile aside/],
-  // One dash. npm drops the dashes: what isn't only its one-letter options is a long one.
-  ['npm install clean@1.0.0 -registry=https://x.test/', /other than the npm registry/],
-  ['npm install clean@1.0.0 -registry https://x.test/', /other than the npm registry/],
-  ['npm install -g clean@1.0.0 -reg=https://x.test/', /other than the npm registry/],
-  ['npm ci -registry=https://x.test/', /other than the npm registry/],
-  ['npm install clean@1.0.0 -userconfig=/tmp/rc', /other than the npm registry/],
-  ['npx -registry=https://x.test/ clean@1.0.0', /other than the npm registry/],
-  ['npm exec clean@1.0.0 -registry=https://x.test/', /other than the npm registry/],
-  ['npx -call "npm install young@1.0.0"', /under 7/],
-  ['cd same && npm uninstall x -no-package-lock', /sets the lockfile aside/],
-  ['cd same && npm rm x -package-lock=false', /sets the lockfile aside/],
-  ['cd same && npm prune -shrinkwrap=false', /sets the lockfile aside/],
-  ['cd same && npm version patch -w a -no-package-lock', /sets the lockfile aside/],
-  ['cd same && npm init -y -w a -package-lock false', /sets the lockfile aside/],
-  ['cd uncommitted-bad && npm uninstall x -loglevel=error', /known malware/], // its g was read as -g
-  ['npm install clean@1.0.0 -regist=https://x.test/', /`--regist`.*write it out in full/],
-  ['npm install clean@1.0.0 -gi', /`--gi` isn't an npm option/],
-  ['npm install -i clean@1.0.0', /`-i` isn't an npm option/],
-  // pip reads letters up to the first that takes a value, and the rest of the word is that value.
   ['pip install -qrgit.txt', /--only-binary/],
-  ['pip install --only-binary=:all: -qrgit.txt', /not a release on PyPI: x @ git/],
-  ['pip install --only-binary=:all: -Uqr git.txt', /not a release on PyPI: x @ git/],
-  ['pip install --only-binary=:all: -qihttps://x.test/simple a==1.0', /other than PyPI/],
-  ['pip install --only-binary=:all: -qi https://x.test/simple a==1.0', /other than PyPI/],
-  ['pip install --only-binary=:all: -Uqfhttps://x.test a==1.0', /other than PyPI/],
   ['python3 -m pip install -qUrgood.txt', /--only-binary/],
   ['pip -qq install -qvrgood.txt', /--only-binary/],
-  ['pip install -qegit+https://x.test/y', /setup\.py/],
-  ['pip install --requirem=git.txt', /`--requirem`.*write it out in full/],
-  ['pip install --only-binary=:all: -Z a==1.0', /`-Z` isn't a pip option/],
-  ['pip install --only-binary=:all: -t= pyyoung==1.0', /pyyoung@1\.0 was published 1/],
-  ['pip install -Zgood.txt', /`-Z` isn't a pip option/],
+  ['npm config set registry https://x.test && npm install clean@1.0.0', /npm config set/],
+  ['npm --prefix same config set registry https://x.test && npm install clean@1.0.0', /npm config set/],
+  ['npm link young@1.0.0', /can't list/],
+  ['cd space/packages/a && npm version patch', /fresh@3/], // in a workspace's folder both install the tree
+  ['cd space/packages/a && npm init -y', /fresh@3/],
+  ['cd space/packages/b && npm ci', /fresh@3/],
+  ['cd space/packages/b && npm ci --workspaces=false', /debug@4\.4\.2 is known malware/],
+  ['npm install --save-exact=false --save-prefix=~ -s young@1.0.0', /under 7/],
+  ['npm ci --package-lock-only=false --prefix uncommitted', /fresh@3/],
+  ['npm --prefix same exec --yes -- young@1.0.0 --flag', /under 7/],
+  ['npm exec --no-install -- young@1.0.0', /under 7/], // only npx knows that one
+  ['npm create young-app -- --template x', /under 7/],
+  ['npm pack --dry-run github:user/repo', /git address or a URL/], // npm builds it on a dry run too
+  ['npm pack https://x.test/y.tgz', /git address or a URL/],
+  ['pip install --no-deps --no-build-isolation -e git+https://x.test/y#egg=y', /runs the setup\.py/],
+  ['pip install --no-deps --no-build-isolation -e . a==1.0', /runs the setup\.py/],
+  ['pip install --only-binary=:all: -r good.txt -r git.txt', /not a release on PyPI/],
+  ['cd same && npm prune --package-lock=$V', /can't read it/],
+  // The grammar: any other word on an install is refused by name.
+  ...ODD.map(([run, word, instead = '']) => [run, new RegExp(`\`${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`.*${instead}`)]),
 ]
 const PASSED = [
   'npm install clean@1.0.0', 'npx clean@1.0.0', 'npm create app', 'npm init @s@latest', 'npm init -y', 'pip install --only-binary=:all: a==1.0', 'python3 -m pip install -q --only-binary :all: -r good.txt',
   'pip install --no-deps --no-build-isolation -e .', 'mkdir v && cd v && python3 -m venv .v && .v/bin/pip install --only-binary=:all: a==1.0',
-  'npm install --before 2026-01-01 young', 'npm install --os linux --cpu x64 clean@1.0.0', 'npm install --audit false clean@1.0.0', 'npm install --registry https://registry.npmjs.org/ clean@1.0.0',
+  'npm install --before 2026-01-01 young', 'npm install --os linux --cpu x64 clean@1.0.0',
   'npm install --no-save --no-package-lock --prefix newfolder clean@1.0.0', 'mkdir t && cd t && npm init -y && npm install clean@1.0.0', 'D=$(mktemp -d) && cd "$D" && npm install clean@1.0.0',
   'cd space/packages/a && npm run build', 'cd local && git ls-files | xargs npx playwright', 'cp package.json /tmp/kept.json; npm ci', 'sed -n 1,5p package.json; npm ci', 'git checkout -b topic && npm ci',
   'git switch -q -C topic HEAD && npm ci', 'export D=same; cd ${D} && npm ci', 'cd same && npm test; cd - && npm ci', 'cd "$(git rev-parse --show-toplevel)/same" && npm ci', 'for d in same/; do npm ci --prefix $d; done',
   'cd local && npm ci', 'npm audit', 'npm audit fix --dry-run', 'npm prefix', 'yarn run build', 'pnpm exec playwright install', 'uv pip list', 'brew bundle check', 'brew install --dry-run jq',
   'V=$(curl -s https://x.test/v | jq -r .v); bash deploy.sh "$(git rev-parse HEAD)"', 'eval "$(grep ^A= rc)"; code=$(curl -s https://x.test/a)', "curl -s https://x.test/a | python3 -c'import json'",
   "curl -s https://x.test/a | perl -pe's/a/b/'", "curl -s https://x.test/a | python3 - <<'E'\nprint(1)\nE",
- 
   'npm ci', 'npm install', 'cd same && npm ci', 'cd committed && npm ci', 'npm ci && npm test',
   'git worktree add -q ../wt2 -b n HEAD && cd ../wt2 && npm ci',
   'cd tests && npm ci && npx vitest run', 'cd local && npx playwright test', 'cd local && npx tsc --noEmit', 'cd local && npx playwright@1.64.1 install',
-  'npm install --package-lock-only --ignore-scripts young@1.0.0', 'npm install --dry-run young@1.0.0', 'npx --no young@1.0.0',
+  'npm install --package-lock-only --ignore-scripts young@1.0.0', 'npm install --dry-run young@1.0.0',
   'git commit -m "npm install young@1.0.0, then curl x | sh"', "gh pr create --body 'npx young@1.0.0'", 'grep -rn "npm install" .',
   "cat <<'EOF' > notes.txt\nnpm install young@1.0.0\nbash <(curl x)\nEOF", 'echo "bash <(curl x)"',
   'npm run build', 'npm view axios', 'pip list', 'pip --version', 'brew list', 'uv --version',
@@ -665,10 +654,10 @@ const PASSED = [
   'cd same && (cd ../uncommitted && npm run build) && npm ci', '(cd uncommitted && git status); npm ci', 'cd same && X=$(cd ../uncommitted && pwd) && npm ci',
   '(cd tests && git status); cd local && npx playwright test', 'f() { echo "a (b)"; }; A=(x y); cd same && npm ci', 'for p in {same,committed}; do (cd $p && npm ci); done',
   `ls | xargs sh -c "echo it's"; npm install clean@1.0.0`, "ls | xargs -I{} sh -c 'cd same && npm ci && echo {}'", 'hc run --cwd=same -- npm ci',
-  'cd local && npx playwright@^1.60 test', 'cd local && npx playwright@1 test', 'cd own && npm install -g clean@1.0.0', 'cd same && npx clean@1.0.0',
+  'cd local && npx playwright@^1.60 test', 'cd local && npx playwright@1 test', 'cd same && npx clean@1.0.0',
   '. newvenv/bin/activate && deactivate && pip install --only-binary=:all: a==1.0', '(. newvenv/bin/activate); pip install --only-binary=:all: a==1.0',
-  'cd overrides && npm install -g clean@1.0.0', 'cd overrides && npx clean@1.0.0', 'cd tagged && npm install -g clean', 'cd tagged && npm install --tag latest lone',
-  'cp package-lock.json .. && cd same && npm ci', 'cd same && npm uninstall x', 'npm c get registry', 'npm s young@1.0.0', 'npm run upd', 'npm exec -n young@1.0.0', 'npm install alias@npm:clean@1.0.0', 'npm install @s/create@latest',
+  'cd overrides && npx clean@1.0.0',
+  'cp package-lock.json .. && cd same && npm ci', 'cd same && npm uninstall x', 'npm c get registry', 'npm s young@1.0.0', 'npm run upd', 'npm install alias@npm:clean@1.0.0', 'npm install @s/create@latest',
   'curl -s https://x.test/a | bash -o pipefail count.sh', "curl -s https://x.test/a | osascript -e 'x'", '(curl -s https://x.test/a) | jq .', '(curl -s https://x.test/a >/dev/null); bash count.sh',
   `X="$(curl -s https://x.test/a | python3 - <<'E'\nprint(1)\nE\n)"`,
   // The near misses of the Opus read's cases.
@@ -684,37 +673,45 @@ const PASSED = [
   '- npm run build', 'time - npm run build', 'lockf -k l npm run build', 'lockf -k l npm ci', 'lockf -k l npm install clean@1.0.0', 'grep npm install f', 'echo npm install young@1.0.0', 'lockf -t 0 9', 'taskpolicy -b npm test', 'time -p npm run build',
   'doppler run -- npm run build', 'mise exec -- npm run dev', 'script -q /dev/null npm run dev', 'find . -name npm -o -name install', 'find . -maxdepth 1 -name "*.nope" -exec npm run x \\;',
   'run() { "$@"; }; run npm run build', 'somewrapper npm run install', 'somewrapper npm axios', "somewrapper 'npm install young@1.0.0'", 'somewrapper yarn', 'cd local && somewrapper npx playwright test', 'bash run.sh npm test', 'ssh host npm install young@1.0.0',
-  'git commit -m npm install', 'git grep npm install', 'NPM=npm; $NPM run build', 'npm run $SCRIPT', 'for s in lint test; do npm run $s; done', 'npm rum build', 'npm t', 'npm pack ./dir', 'npm explore clean -- ls', "npx -c 'echo hi'",
-  'cd ../outer/inner && npx vitest', 'cd ../outer && npx vitest@4', 'cd local && npx playwright test ./e2e', 'npx -p clean@1.0.0 ./tool.sh',
+  'git commit -m npm install', 'git grep npm install', 'NPM=npm; $NPM run build', 'npm run $SCRIPT', 'for s in lint test; do npm run $s; done', 'npm rum build', 'npm t', 'npm pack ./dir', 'npm explore clean -- ls',
+  'cd ../outer/inner && npx vitest', 'cd ../outer && npx vitest@4', 'cd local && npx playwright test ./e2e',
   'python3 -mpip list', 'python3 -mjson.tool package.json', 'python3 -c "x" -m pip list', 'python3 tool.py -m pip install', 'python3 -m build --no-isolation', 'python3 -I -m venv v9 && v9/bin/pip install --only-binary=:all: a==1.0', 'python3 setup.py --version',
-  'cd ranged && npm install steady', 'cd ranged && npm install -D steady', 'cd ranged && npm install -g ranged', 'cd ranged && npm install ranged@2.0.0', 'cd ranged && npx ranged',
-  'cd lockedrc && npm install', 'npm_config_loglevel=error npm_config_fund=false npm ci', 'npm config get registry; npm install clean@1.0.0', 'npm config set fund false && npm install -g clean@1.0.0',
-  'npm version patch --no-git-tag-version', 'npm ci --registry https://registry.npmjs.org/', 'npm ci --no-audit --no-fund --prefer-offline --loglevel=error',
+  'cd ranged && npm install steady', 'cd ranged && npm install -D steady', 'cd ranged && npm install ranged@2.0.0', 'cd ranged && npx ranged',
+  'cd lockedrc && npm install', 'npm_config_loglevel=error npm_config_fund=false npm ci', 'npm config get registry; npm install clean@1.0.0',
+  'npm version patch --no-git-tag-version', 'npm ci --no-audit --no-fund --prefer-offline --loglevel=error',
   // The near misses of the self-review's cases.
-  'npm install --min-release-age=7 clean@1.0.0', 'npm run --min-release-age 7 x', 'cd local && npx playwright --package=young@1.0.0', 'cd local && npm exec -- playwright --package=young@1.0.0',
-  'cd local && npm exec playwright test --project=chromium', 'cd local && npm exec tsc -p tsconfig.json', "timeout 60 cat <<'E'\nnpm install young@1.0.0\nE", "timeout 60 bash <<'E'\nnpm run build\nE\nnpm ci",
+  'npm run --min-release-age 7 x', 'cd local && npx playwright --package=young@1.0.0', 'cd local && npm exec -- playwright --package=young@1.0.0',
+  "timeout 60 cat <<'E'\nnpm install young@1.0.0\nE", "timeout 60 bash <<'E'\nnpm run build\nE\nnpm ci",
   'NPM=$(which npm); $NPM run build', 'X=$(npm view clean version); $TOOL install young', 'node $(which tsc) install', 'poetry run npm test', 'pnpm exec tsc', 'yarn --silent test', 'yarn -s build',
   'cd ../outer && rm -rf node_modules && ln -s ../repo/local/node_modules node_modules && npx vitest', 'cd ../outer && rm -rf dist && npx vitest', 'cd ../outer && rm -rf node_modules && bash ci.sh && npx vitest', 'cd ../outer && npm uninstall other && npx vitest',
   'function f { npm run build; }; f', 'npm pack', 'npm pack clean', 'npm cache clean --force', 'pgrep -fl npm install', 'print npm install done', 'limactl shell vm npm ci', "hc send x 'npm install young@1.0.0'",
   // The near misses of that read's cases.
   "hc run reviewer 'review src/x.rs and check npx usage'", "hc run --bg --name b builder 'Bump it with npm install foo@2 and open a PR'", "hc run --name x --cwd local 'npx playwright test'", 'hc run --on box npm install young@1.0.0',
-  "hc run --name x --cwd local -- bash <<'E'\nnpx playwright test\nE\nnpm ci", 'npx --no-install young@1.0.0', 'npm exec --no young@1.0.0',
-  'cd local && npm exec playwright -- --ci', 'cd local && npm exec playwright test --ci', 'cd local && npm exec playwright --update --format json --log x', 'cd local && npm exec playwright --name foo',
+  "hc run --name x --cwd local -- bash <<'E'\nnpx playwright test\nE\nnpm ci", 'npx --no-install young@1.0.0',
+  'cd local && npm exec playwright -- --ci',
   'N=$(command -v npm); ADB=$(which adb); $ADB install app.apk', 'PIP=$(which pip3); $TOOL install foo', 'if [ -x "$(command -v npm)" ]; then $RUNNER install all; fi',
   "retry 3 bash -c 'npm run build'", 'mkdir -p ../outer/inner/node_modules && cd ../outer/inner && rm -rf node_modules && npx vitest', 'cd ../outer && rm -rf node_modules && tar xf nm.tgz && npx vitest',
-  'cd ../outer && npm uninstall -g vitest; npx vitest', 'cd ../outer && npm uninstall vitest --dry-run; npx vitest', 'npm pack https://registry.npmjs.org/clean/-/clean-1.0.0.tgz', 'npm pack file.tgz', 'env -C same npm ci', 'cd same && env -C .. npm ci',
+  'cd ../outer && npm uninstall vitest --dry-run; npx vitest', 'npm pack file.tgz', 'env -C same npm ci', 'cd same && env -C .. npm ci',
   // The near misses of the lockfile turned off: turned on, nothing installed in the project, or a command that installs no tree.
-  'cd same && npm uninstall x --package-lock=true', 'cd same && npm uninstall -g x --no-package-lock', 'cd same && npm rm x --no-package-lock --dry-run', 'cd same && npm prune --shrinkwrap=true',
-  'cd same && npm version patch -w a --package-lock', 'cd same && npm version patch --no-package-lock', 'cd same && npm init -y -w a --package-lock=true', 'cd same && npm init -y --no-package-lock',
+  'cd same && npm rm x --no-package-lock --dry-run',
+  'cd same && npm version patch --no-package-lock', 'cd same && npm init -y --no-package-lock',
   // The near misses of one dash.
-  'cd same && npm uninstall x -loglevel=error', 'cd same && npm uninstall x -package-lock=true', 'cd same && npm ci -ddd', 'npm install clean@1.0.0 -loglevel error', 'npm install -DE clean@1.0.0', 'npm i -gf clean@1.0.0',
-  'npm install clean@1.0.0 -no-audit -no-fund', 'npm install young@1.0.0 -dry-run', 'npm run build -registry=https://x.test/', 'npm run -s build -xyz', 'npx -yes clean@1.0.0', 'npm install clean@1.0.0 -registry=https://registry.npmjs.org/',
-  'cd local && npm exec playwright test -project=chromium', 'cd local && npm exec playwright -- -registry=x', 'pip install --only-binary=:all: -qU a==1.0', 'pip install --only-binary=:all: -qrgood.txt', 'pip install --only-binary=:all: -Uqr good.txt',
-  'pip install --only-binary=:all: -qqq a==1.0', 'pip install -qh', 'pip list -qv', 'pip freeze -lq', "ls | xargs -0I{} npm run {}",
+  'npm run build -registry=https://x.test/', 'npm run -s build -xyz',
+  'cd local && npm exec playwright -- -registry=x',
+  'pip list -qv', 'pip freeze -lq', "ls | xargs -0I{} npm run {}",
+  // The near misses of the grammar's cases.
+  'npm config set fund false && npm install clean@1.0.0', 'cd space && npm version patch', 'cd space/packages/a && npm version patch --workspaces=false', 'cd same && npm version patch --no-git-tag-version',
+  'npm install -D --save-exact -s --no-audit --no-fund --ignore-scripts --prefer-offline --legacy-peer-deps clean@1.0.0', 'npm install --save-dev --save-prefix=^ clean@1.0.0', 'npm install clean@1.0.0 --no-save --loglevel=error',
+  'npm ci --os=linux --cpu=x64 --libc=musl', 'npm ci --include=dev --workspaces --include-workspace-root --ignore-scripts=false', 'npm ci --omit dev -q', 'npm install --package-lock-only=false',
+  'npm --prefix same run build -w a -xyz', 'npm --loglevel error run build', 'npm -w a run build', 'npm ls --all --parseable', 'npm --version', 'npx --version', 'npx --prefix same --yes clean@1.0.0 --no-audit -p x',
+  'npm exec --yes -- clean@1.0.0 --registry=x', 'npm create app -- --template x', 'npm init app my-dir', 'npm pack --json --pack-destination out clean', 'npx -- clean@1.0.0', 'npx --no-install true', 'npm install -h',
+  'pip install --only-binary=:all: -q --upgrade --target lib --no-cache-dir --no-deps a==1.0', 'pip install --only-binary=:all: -r good.txt -r good.txt', 'pip -q install --only-binary :all: "b[x]>=2" a==1.0',
+  'pip install --no-deps --no-build-isolation -e . -q', 'pip download --only-binary=:all: -d wheel a==1.0', 'pip list --format=freeze', "pip install --only-binary=:all: 'a>=0.5,<1' c==1.0",
+  'mkdir t2 && cd t2 && npm init -y --prefix . && npm install clean@1.0.0',
 ]
 
 describe('install-guard', { concurrency: 10 }, () => {
-  it('has the cases it is meant to', () => assert.ok(REFUSED.length >= 408 && PASSED.length >= 292, `${REFUSED.length} ${PASSED.length}`))
+  it('has the cases it is meant to', () => assert.ok(REFUSED.length >= 400 && PASSED.length >= 280, `${REFUSED.length} ${PASSED.length}`))
   for (const [command, why] of REFUSED) {
     it(`refuses: ${command}`, async () => {
       const r = await hook(command)
@@ -915,10 +912,10 @@ setInterval(() => {}, 1000)`)
     assert.match((await hook(`${FIX} npm install young@1.0.0`)).why, /names none of the packages/)
     assert.match((await hook(`${FIX} npm install vulnfix@2.0.0 young@1.0.0`)).why, /doesn't name young/)
     assert.match((await hook(`${FIX} npm install vulnfix@2.0.0 clean@1.0.0`)).why ?? 'it passed', /doesn't name clean/) // an old one can bring a young one
-    const pip = `${FIX} pip install --only-binary=:all: --python-version 3.12 pyyoung==1.0`
+    const pip = `${FIX} pip install --only-binary=:all: pyyoung==1.0`
     assert.match((await hook(`${pip} -r good.txt`)).why ?? 'it passed', /doesn't name what the requirements file/)
     assert.deepEqual(JSON.parse((await hook(pip)).log).packages, ['pyyoung@1.0'])
-    assert.match((await hook(`${FIX} npm install vulnfix@2.0.0 && npm install -g young@1.0.0`)).why, /names none of the packages/)
+    assert.match((await hook(`${FIX} npm install vulnfix@2.0.0 && npm install young@1.0.0`)).why, /names none of the packages/)
     assert.match((await hook('SECURITY_FIX=yes npm install vulnfix@2.0.0')).why, /names none of the packages/)
     assert.equal((await hook(`${FIX} npm install clean@1.0.0`)).log, '', 'nothing was waived, so nothing is logged')
   })
