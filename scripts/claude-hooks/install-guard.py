@@ -75,6 +75,9 @@ _NPM_VALUES = {"--" + name for name in """_auth access allow-directory allow-fil
     min-release-age-exclude name node-gyp node-options noproxy omit only orgs os otp pack-destination package packages password prefix preid
     provenance-file proxy reg registry replace-registry-host save-prefix sbom-format sbom-type scope scopes script-shell searchexclude searchlimit
     searchopts searchstaleness shell tag tag-version-prefix token-description umask user-agent userconfig viewer which workspace""".split()}
+# npm 10 doesn't know these, so there `--min-release-age 7 x` installs a package called 7.
+_NPM_11 = {"--" + name for name in """allow-directory allow-file allow-git allow-remote allow-scripts expires min-release-age min-release-age-exclude name node-gyp orgs
+    packages password scopes token-description""".split()}
 _NPM_VALUES |= {"-C", "-c", "-L", "-m", "-w"}
 _NPM_OTHER = {"c", "s"}  # npm config and npm search: whole commands, not the start of `ci` or `sit`
 # npm's other commands. None installs a package: `version` and `init` do in a workspace, `explore` runs a command, and _npm reads those.
@@ -88,6 +91,7 @@ _NPM_FLAGS = set("""all allow-same-version audit bin-links commit-hooks descript
     prefer-offline prefer-online production progress provenance read-only rebuild-bundle save save-bundle save-dev save-exact save-optional save-peer save-prod shrinkwrap
     sign-git-commit sign-git-tag strict-peer-deps strict-ssl strict-allow-scripts timing unicode update-notifier usage version versions workspaces workspaces-update yes
     help quiet silent verbose local porcelain readonly desc no install no-install ignore-existing always-spawn shell-auto-fallback npm node-arg""".split())
+_NPM_ALL = _NPM_VALUES | {"--" + f for f in _NPM_FLAGS}
 # Settings that don't change which release npm or pip picks, or where from. Any other one set on the line refuses an install after it.
 _NPM_HARMLESS = set("""loglevel fund audit audit-level progress update-notifier cache color yes prefer-offline prefer-online offline fetch-retries fetch-timeout
     fetch-retry-factor fetch-retry-mintimeout fetch-retry-maxtimeout maxsockets ignore-scripts foreground-scripts unicode logs-dir logs-max timing save save-exact
@@ -96,6 +100,7 @@ _PIP_HARMLESS = {"REQUIRE_VIRTUALENV", "NO_INPUT", "DISABLE_PIP_VERSION_CHECK", 
                  "PROGRESS_BAR", "QUIET", "VERBOSE", "NO_COLOR", "TIMEOUT", "DEFAULT_TIMEOUT", "RETRIES", "NO_WARN_SCRIPT_LOCATION"}
 _NPM_SHORT = {"-d", "-dd", "-ddd", "-ws"}  # not several one-letter options in one word
 _NPM_KEPT = {"--legacy-peer-deps", "--strict-peer-deps", "--force", "-f"}  # these change what npm picks
+APART = "two words"  # in npm's options: the new ones given their value as the next word
 _NPM_REGISTRY = "https://registry.npmjs.org"
 
 _PIP_VALUES = {"-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target", "-i", "--index-url", "--extra-index-url",
@@ -115,10 +120,11 @@ _PIP_ELSEWHERE = {"-i", "--index-url", "--pypi-url", "--extra-index-url", "-f", 
 _ANY = {"add", "install", "i", "ci", "dlx", "x", "create", "update", "up", "upgrade", "a", "dedupe", "import"}
 _RUNS = {"dlx", "x", "create", "run"}  # what follows the package's name is for the program it brings
 _UNCHECKED = {
-    "pnpm": _ANY | {"fetch", "install-test", "it"}, "yarn": _ANY | {"focus"}, "bun": _ANY, "poetry": _ANY | {"sync"}, "pipenv": _ANY | {"sync", "lock"}, "conda": _ANY, "mamba": _ANY, "micromamba": _ANY, "pdm": _ANY | {"sync", "lock"},
+    "pnpm": _ANY | {"fetch", "install-test", "it"}, "yarn": _ANY | {"focus"}, "bun": _ANY, "poetry": _ANY | {"sync", "lock"}, "pipenv": _ANY | {"sync", "lock"}, "conda": _ANY, "mamba": _ANY, "micromamba": _ANY, "pdm": _ANY | {"sync", "lock"},
     "uv": {"add", "install", "sync", "lock", "run", "upgrade", "build"}, "pipx": {"install", "inject", "run", "upgrade", "upgrade-all", "reinstall", "reinstall-all", "install-all"},
     "brew": {"install", "reinstall", "upgrade", "bundle"},
 }
+_YARN_VALUES = {"--cwd", "--cache-folder", "--modules-folder", "--registry", "--mode", "--network-timeout", "--network-concurrency", "--mutex"}
 _RUNS_AT_ONCE = {"bunx", "pnpx", "uvx", "easy_install"}  # these take a package's name as their first word
 _PASS_THROUGH = {"workspace", "workspaces", "foreach", "global", "pip", "tool", "python", "self", "env"}  # the verb comes after these
 
@@ -129,10 +135,12 @@ _WRAPPERS = {
     "arch": ({"-arch", "-d", "-e"}, 0), "gtimeout": ({"-s", "-k", "--signal", "--kill-after"}, 1), "setsid": (set(), 0),
 }
 _BEHIND_DASHES = {"doppler": {"run"}, "mise": {"exec", "x"}, "op": {"run"}}  # `doppler run [options] -- command`
+_ONE_WORD = {"doppler": ("--command",), "mise": ("--command", "-c"), "op": ()}  # the options that hold a script; doppler's -c is a config
 
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
 _RUNTIME = re.compile(r"python[\d.]*|node|perl|ruby|php|osascript|deno")
 _INTERPRETER = r"(?:bash|sh|zsh|dash|ksh|fish|eval|source|\.|python[\d.]*|node|perl|ruby|php|osascript|deno)"
+_FOUND_TOOL = re.compile(r"(?:\$\(|`|\$\{)[^)`}\n]{0,200}?(?:\b|/)(npm|npx|pip[\d.]*)[\"']?\s*[)`}]")  # ends with the name: `$(which npm)`, `${NPM:-npm}`
 _FETCHED_SCRIPT = re.compile(rf"(?:^|[\s;|&(/]){_INTERPRETER}(?:\s+-\S+)*\s+(?:<<<\s*)?[\"']?(?:\$\(|`|<\()\s*(?:curl|wget)\b")
 _FETCHED_VALUE = re.compile(r"(?:^|[\s;|&(])([A-Za-z_]\w*)=[\"']?(?:\$\(|`)\s*(?:curl|wget)\b[^|]*?(?:\)|`)")
 _HEREDOC_SCRIPT = re.compile(r"\|\s*(?:python[\d.]*|node|perl|ruby)\s+(?:-\s*)?<<")  # the heredoc is the script and the pipe is lost
@@ -153,7 +161,7 @@ _CALM_GIT = {"init", "status", "log", "rev-parse", "diff", "show", "branch", "co
              "clone", "worktree", "pull", "am", "apply", "stash", "checkout", "switch", "merge", "rebase", "reset", "restore", "cherry-pick", "revert"}  # what these write, git() records
 _CALM_NPM = {"view", "v", "info", "config", "c", "get", "ls", "list", "outdated", "root", "prefix", "ping", "whoami", "search", "s", "help", ""}
 # Commands whose words are data, or run on another machine: `grep npm install f`. Behind any other one, `npm install` is refused.
-_TAKES_WORDS = (_CALM | _READERS | {"which", "type", "whereis", "man", "case", "select", "function", "alias", "ag", "fd", "fgrep", "logger", "say", "ssh", "docker", "podman",
+_TAKES_WORDS = (_CALM | _READERS | {"which", "type", "whereis", "man", "case", "select", "alias", "pgrep", "print", "tldr", "whence", "limactl", "colima", "ag", "fd", "fgrep", "logger", "say", "ssh", "docker", "podman",
                                     "kubectl", "apt", "apt-get", "hc"}) - {"eval", "xargs", "find"}
 _CHECKERS = {"vitest", "playwright", "playwright-core", "jest", "mocha", "tsc", "vue-tsc", "svelte-check", "eslint", "oxlint", "biome", "prettier", "stylelint",
              "markdownlint", "cspell", "knip", "actionlint", "@action-validator/cli", "vite", "serve", "http-server", "wait-on"}  # `npx` tools that leave package.json alone
@@ -257,7 +265,7 @@ def _unwrap(g, words: list[str]) -> tuple[str, list[str], list[str]]:
             inner, more = _behind_options(args, *_WRAPPERS[name])
         elif name in _BEHIND_DASHES and args[:1] and args[0] in _BEHIND_DASHES[name]:
             at = args.index("--") if "--" in args else len(args)
-            inner, more = args[at + 1 :], [v for v in [_value(args[:at], "--command", "-c")] if v] if name != "op" else []
+            inner, more = args[at + 1 :], [v for v in [_value(args[:at], *_ONE_WORD[name])] if v]
             if at == len(args) and not more:
                 return name, args, scripts
         else:
@@ -349,25 +357,29 @@ def _marked(g, text: str) -> str:
         elif text.startswith("<<<", i):
             step = i + 3
         elif text.startswith("<<", i) and (m := g._HEREDOC.match(text, i)):
-            runs = (text[first:i].split() or [""])[0].rsplit("/", 1)[-1] in g._SHELLS
+            typed = text[first:i].split()
+            runs = _unwrap(g, typed[typed.index("--") + 1 :] if "hc" in typed and "--" in typed else typed)[0] in g._SHELLS
             heredocs.append((m[2] or m[3] or m[5] or "", m[1] == "-", runs, m[2] is None and m[3] is None and not m[4]))
             out.append(f" '{SCRIPT}' ")
             step = m.end()
         elif c == "\n" and heredocs:
             out.append("\n")
             i += 1
+            scripts = ""
             for delim, tabs, runs, live in heredocs:
                 body = re.compile(rf"^{chr(9) + '*' if tabs else ''}{re.escape(delim)}$", re.M).search(text, i)
                 if not body:
                     raise g.Unparsed
                 script = text[i : body.start()]
-                if runs:
-                    script = f"'{SUBSHELL}';\n{_marked(g, script)}\n'{END}'\n"
+                if runs:  # after its last line, since argv-guard drops what it doesn't see a shell for
+                    scripts += f"\n'{SUBSHELL}';\n{_marked(g, script)}\n'{END}'\n"
+                    script = ""
                 elif live and re.search(r"\$\(|`", script):
                     script = _marked_data(g, script)
                 out.append(script + text[body.start() : body.end()] + "\n")
                 i = first = body.end() + 1
             heredocs = []
+            out.append(scripts)
             continue
         else:
             step = i + 1
@@ -458,6 +470,8 @@ def _npm_options(args: list[str], first: bool = False, more: frozenset = frozens
             if names[-1] in values and not (args[i].startswith("-") and len(args[i]) > 1) or args[i] in ("true", "false"):
                 value = args[i]
                 i += 1
+                if name in _NPM_11:
+                    options.setdefault(APART, []).append(name)
         for n in names:
             options.setdefault(n, []).append(value)
     return options, words
@@ -493,7 +507,9 @@ def _need_spelled(options: dict, known: set[str], tool: str) -> None:
 
 
 def _need_npm(options: dict) -> None:
-    _need_spelled(options, _NPM_VALUES | {"--" + f for f in _NPM_FLAGS}, "an npm")
+    for o in options.get(APART, []):
+        raise Refuse(f"npm 10 doesn't know `{o}` and would install the word after it as a package. Write it as `{o}=<value>`")
+    _need_spelled(options, _NPM_ALL, "an npm")
     registry = next((options[o][-1] for o in ("--registry", "--reg") if o in options), _NPM_REGISTRY)
     if registry.rstrip("/") != _NPM_REGISTRY or any(o.endswith(":registry") or o in ("--userconfig", "--globalconfig") for o in options):
         raise Refuse(ELSEWHERE.format(where="the npm registry"))
@@ -660,13 +676,17 @@ def _lock_off(root: str) -> bool:
 
 def _behind(what: str, args: list[str], cwd: str) -> None:
     """Refuses an install in the words given to a command this hook doesn't know, which may run them."""
+    unknown = 0
     for i, a in enumerate(args[:-1]):
-        tool = a.rsplit("/", 1)[-1]
+        tool = re.sub(r"^(np[mx])-cli\.js$", r"\1", a.rsplit("/", 1)[-1])
         if tool in _TOOLS or re.fullmatch(r"(pip|python)[\d.]*", tool):
             try:
-                found = any(r["kind"] not in ("changes", "settings") for r in _simple(tool, args[i + 1 :], cwd))
+                found = any(r["kind"] not in ("changes", "settings", "here") for r in _simple(tool, args[i + 1 :], cwd))
             except Unknown:
-                continue
+                unknown += 1
+                if unknown < MAX_CHOICES:
+                    continue
+                found = True  # too many to read
             except Refuse:
                 found = True
             if found:
@@ -744,6 +764,10 @@ def _npm(args: list[str], cwd: str) -> list[dict]:
         pairs = [w.partition("=")[::2] for w in given] if "=" in "".join(given[:1]) else [(given[0], "".join(given[1:2]))] if given else []
         return [{"kind": "settings", "what": "npm config set"} for k, v in pairs if not _harmless(k, v)][:1]
     if sub not in _NPM_CI | _NPM_INSTALL | _NPM_REMOVE and not (spaces and (sub in _NPM_INIT or sub in ("version", "verison"))):  # in a workspace those two install its tree
+        if sub == "pack" or sub == "cache" and rest[:1] == ["add"]:
+            for w in rest[sub == "cache" :]:
+                if not _is_local(w) and not re.search(r"[\x00$]", w):
+                    _need_registry(w)  # npm installs what a git address needs, to build it
         if re.search(r"[\x00$]", sub):
             raise Refuse(UNREAD.format(what="the npm command"))
         if sub and not any(q.startswith(sub) for q in _NPM_QUIET):
@@ -773,8 +797,14 @@ def _npm(args: list[str], cwd: str) -> list[dict]:
 def _npx(args: list[str], cwd: str, before: dict | None = None) -> list[dict]:
     """`before`: the options of `npm <options> exec`, None for npx."""
     # npx dropped its -n, and still eats the word after it. In `npm exec` it means no.
-    options, words = _npm_options(args, first=True, more=frozenset({"-p"} if before is not None else {"-p", "-n", "--npm", "--node-arg"}))
+    end = args.index("--") if before is not None and "--" in args else len(args)
+    options, words = _npm_options(args[:end], first=True, more=frozenset({"-p"} if before is not None else {"-p", "-n", "--npm", "--node-arg"}))
     if before is not None:
+        later, rest = _npm_options(words[1:])  # `npm exec tool --package=x`: npm's own, up to a `--`. Those it doesn't know do nothing.
+        words = words[:1] + rest + args[end + 1 :]
+        for name, values in later.items():
+            if name.startswith("--") and (name in _NPM_ALL or any(o.startswith(name) for o in _NPM_ALL)) or name in ("-c", "-y", "-n", APART):
+                options.setdefault(name, []).extend(values)
         for name, values in before.items():
             options[name] = values + options.get(name, [])
     no = _on(options, "--no", "--no-install", "--no-yes", *(["-n"] if before is not None else [])) or options.get("--yes", [""])[-1] == "false"
@@ -787,11 +817,13 @@ def _npx(args: list[str], cwd: str, before: dict | None = None) -> list[dict]:
     if any(_is_local(s) for s in asked):
         raise Refuse(LOCAL)
     specs, root = [s for s in asked if not _installed(s, cwd)], _project(cwd)
+    here = [s for s in asked if s not in specs]
     bare = _lock_name(root) is not None and not os.path.isdir(os.path.join(root, "node_modules"))
     out = [_npm_request(specs, options, root) | {"bare": bare}] if specs else []
+    out += [{"kind": "here", "specs": here, "options": options, "root": root}] if here else []
     out += [{"kind": "script", "text": s} for s in scripts]
     inner = re.sub(r"(?<=.)@.*$", "", words[0]) if words else ""
-    if inner in ("npm", "npx", "pnpm", "yarn", "bun"):  # npx npm@11 install <name>
+    if inner in _TOOLS:  # npx npm@11 install <name>
         return out + _simple(inner, words[1:], cwd)
     if words:
         _behind(f"npx {words[0]}", words[1:], cwd)
@@ -844,7 +876,8 @@ def _refuse_unchecked(name: str, args: list[str]) -> None:
             skip = a == "workspace"
             continue
         return  # a script or a command that installs nothing: `pnpm run`, `yarn playwright install`
-    if name == "yarn" and not {"--help", "-h", "--version", "-v"} & set(args):  # on its own it installs
+    words = [a for i, a in enumerate(args) if not a.startswith("-") and (i == 0 or args[i - 1] not in _YARN_VALUES)]
+    if name == "yarn" and not words and not {"--help", "-h", "--version", "-v"} & set(args):  # on its own it installs
         raise Refuse(NO_CHECK.format(tool=name))
 
 
@@ -904,6 +937,9 @@ def _simple(name: str, args: list[str], cwd: str) -> list[dict]:
         raise Refuse(NO_CHECK.format(tool=name))
     if name in _UNCHECKED:
         _refuse_unchecked(name, args)
+        at = next((i for i, a in enumerate(args) if a in ("run", "exec")), None)
+        if at is not None:
+            _behind(f"{name} {args[at]}", args[at + 1 :], cwd)
     return []
 
 
@@ -951,6 +987,7 @@ class Reader:
         self.filled: dict[str, str] = {}  # folders whose node_modules an earlier command on this line fills -> where that lockfile can be read
         self.fresh: dict[str, bool] = {}  # folders this line makes -> are they still empty?
         self.gone: set[str] = set()  # what this line removes
+        self.removed: set[str] = set()  # the packages it uninstalls
         self.written: dict[str, str] = {}  # names of files this line writes -> the command that does
         self.changes: list[tuple[str | None, str, str]] = []  # what on this line may have changed what an install reads: (folder, or None for anywhere; the command; tree, manifest or tool)
         self.busy = False  # something before this may have made a folder that isn't there yet
@@ -983,7 +1020,8 @@ class Reader:
                 other = os.path.normpath(os.path.join(self.start, os.path.expanduser(value)))
                 out.append(other if not self.marked and not os.path.isdir(path) and os.path.isdir(other) and not self.within(path, self.trees) and not self.within(path, self.fresh) else path)
         there = [f for f in out if not self.marked and os.path.isdir(f)]
-        return list(dict.fromkeys(there or out))
+        out = list(dict.fromkeys(there or out))
+        return out if len(out) <= MAX_CHOICES else [self.guard.DYN]
 
     @staticmethod
     def within(folder: str, those) -> str | None:
@@ -1084,11 +1122,14 @@ class Reader:
                 self.set_variable(w, cwds)
         for script in scripts:
             self.nested(script, cwds, depth)
+        if _RUNTIME.fullmatch(name) and args and g.DYN in self.known(args[0], cwds)[0]:  # `node $(which npm) install x`
+            self.unread(args[1:], cwds, text)
         if "$" in name or g.DYN in name:  # `NPM=npm; $NPM install x`
             values = self.known(name, cwds)
             if g.DYN in values[0]:
                 if any(r["kind"] == "pip" for r in self.asked("python3", args, cwds)):
                     raise Refuse(UNREAD.format(what="the Python it installs into"))
+                self.unread(args, cwds, text)
             else:
                 for value in values:
                     self.words([*value.split(), *args], cwds, depth + 1, text=text)
@@ -1113,7 +1154,7 @@ class Reader:
             script = g._shell_script(args)
             if script:
                 self.nested(script, cwds, depth)
-            _behind(name, args, cwds[0])  # what it is given: `sh -c '"$@"' _ npm install x`, `bash run.sh npm ci`
+            _behind(name, self.plain(args, cwds), cwds[0])  # what it is given: `sh -c '"$@"' _ npm install x`, `bash run.sh npm ci`
         elif name == "eval":
             return self.nested(" ".join(args), cwds, depth)
         elif name in ("source", "."):
@@ -1124,6 +1165,8 @@ class Reader:
             self.active = None
         elif name in ("hc", "gate-run"):
             if name == "hc" and "--" not in args:
+                if args[:1] == ["run"]:  # `hc run --name x 'npm ci'`
+                    self.nested(args[-1], [g.DYN] if any(a.startswith("--cwd") for a in args) else cwds, depth)
                 return cwds
             options, inner = (args[: args.index("--")], args[args.index("--") + 1 :]) if name == "hc" else (args[:1], args[1:])
             given = options[options.index("--cwd") + 1 :][:1] if "--cwd" in options else options if name == "gate-run" else [o[6:] for o in options if o.startswith("--cwd=")]
@@ -1143,6 +1186,8 @@ class Reader:
                 if a in ("-exec", "-execdir", "-ok", "-okdir"):
                     inner = list(itertools.takewhile(lambda w: w not in (";", "+"), args[i + 1 :]))
                     self.words([w.replace("{}", g.DYN) for w in inner], [g.DYN] if a.endswith("dir") else cwds, depth + 1, text=text)
+        elif name == "function":  # `function f { npm install x; }`
+            return self.words(args[1:], cwds, depth + 1, text=text) if args[1:] else cwds
         elif name == "link-modules":
             self.filled.update({c: c for c in cwds})
         elif name == "mkdir":
@@ -1151,7 +1196,7 @@ class Reader:
                     self.fresh.setdefault(folder, True)
         elif name == "git":
             if "foreach" in args or "bisect" in args:
-                _behind(name, args, cwds[0])
+                _behind(name, self.plain(args, cwds), cwds[0])
             self.git(args, cwds)
         elif name == "gh" and args[:2] == ["pr", "checkout"]:
             self.changes += [(self.top(c), "gh pr checkout", "tree") for c in cwds]
@@ -1161,14 +1206,27 @@ class Reader:
             self.install(words, name, args, cwds, subshell, depth)
             module, given = _python(args) if re.fullmatch(r"python[\d.]*", name) else (None, args)
             if name not in _TAKES_WORDS | _TOOLS and not re.fullmatch(r"pip[\d.]*", name) and (module or "").partition(".")[0] not in _MODULES:
-                _behind(name, given, cwds[0])
+                _behind(name, self.plain(given, cwds), cwds[0])
         self.note_writes(words, name, args, text, cwds)
         return cwds
 
+    def unread(self, args: list[str], cwds: list[str], text: str) -> None:
+        """The program comes from `$(which npm)` or `${NPM:-npm}`: refuses these words when one that the line names so would install."""
+        for tool in sorted(set(_FOUND_TOOL.findall(text))):
+            if any(r["kind"] not in ("changes", "settings", "here") for r in self.asked(tool, args, cwds)):
+                raise Refuse(UNREAD.format(what="the program it runs"))
+
+    def plain(self, args: list[str], cwds: list[str]) -> list[str]:
+        """These words with each variable that has one value written out."""
+        known = [self.known(a, cwds) for a in args]
+        return [v[0] if len(v) == 1 and self.guard.DYN not in v[0] else a for a, v in zip(args, known)]
+
     def asked(self, name: str, args: list[str], cwds: list[str]) -> list[dict]:
-        """What these words ask for as this program; a refusal counts as a pip request, since only that is asked about."""
+        """What these words ask for as this program. A refusal counts as a request."""
         try:
             return _simple(name, args, cwds[0])
+        except Unknown:
+            return []
         except Refuse:
             return [{"kind": "pip"}]
 
@@ -1228,6 +1286,7 @@ class Reader:
         """Something with an effect that isn't known: a new folder may not be empty any more."""
         self.busy = True
         self.fresh = dict.fromkeys(self.fresh, False)
+        self.gone = {f for f in self.gone if os.path.basename(f) != "node_modules"}  # a script may have put it back
 
     def copied(self, name: str, args: list[str], sources: list[str], dest: str, cwds: list[str]) -> None:
         """cp, mv, rsync, ditto, scp and ln: what lands in `dest`."""
@@ -1246,6 +1305,9 @@ class Reader:
                 self.fill(name, dest if contents or not into else os.path.join(dest, last), cwds)
         if name == "mv":
             self.wrote(name, sources, cwds, removes=True)
+            self.take(sources, cwds)
+        for folder in self.folders(dest, cwds):  # `ln -s ../main/node_modules node_modules`
+            self.gone -= {folder, *(os.path.join(folder, os.path.basename(s)) for s in sources)}
 
     def note_writes(self, words: list[str], name: str, args: list[str], text: str, cwds: list[str]) -> None:
         """Remembers what an install later on this line would find changed."""
@@ -1264,7 +1326,7 @@ class Reader:
                 self.wrote(name, _edited(name, args), cwds, removes=True)
         elif name == "rm":
             self.wrote(name, files, cwds, removes=True)
-            self.gone |= {f for a in files for f in self.folders(a, cwds) if self.guard.DYN not in f}
+            self.take(files, cwds)
         elif name in ("curl", "wget"):
             save, remote = (r"-\w*o$|--output$", r"-\w*O|--remote-name") if name == "curl" else (r"-\w*O$|--output-document$", r"")
             named = [args[i + 1] for i, a in enumerate(args[:-1]) if re.match(save, a)]
@@ -1375,6 +1437,11 @@ class Reader:
                     if request["kind"] == "script":
                         self.nested(request["text"], [cwd], depth)
                         continue
+                    if request["kind"] == "here":  # unless this line takes it away first
+                        names = request["specs"] if self.emptied(request["root"]) else [s for s in request["specs"] if s in self.removed]
+                        if not names:
+                            continue
+                        request = _npm_request(names, request["options"], request["root"])
                     if self.elsewhere:
                         raise Refuse(ELSEWHERE.format(where=f"the public registry, or by other settings ({self.elsewhere})"))
                     if request["kind"] == "lockfile":
@@ -1397,12 +1464,26 @@ class Reader:
                     self.add(request)
                 self.ran(name, line, cwd)
 
+    def emptied(self, root: str) -> bool:
+        """Has this line removed the project's node_modules, with nothing since to fill it?"""
+        return os.path.join(root, "node_modules") in self.gone and not self.within(root, self.filled)
+
+    def take(self, files: list[str], cwds: list[str]) -> None:
+        """What `rm` and `mv` take away. `node_modules/*` is all of it."""
+        for folder in (f for a in files for f in self.folders(a.removesuffix("/*"), cwds)):
+            if self.guard.DYN not in folder:
+                self.gone.add(folder)
+                if os.path.basename(folder) == "node_modules":
+                    self.filled.pop(os.path.dirname(folder), None)
+
     def ran(self, name: str, args: list[str], cwd: str) -> None:
         """A program npx or `npm create` runs may write a package.json. Linters and test runners don't."""
         what = "npx"
         if name == "npm":
             _, words = _npm_options(args)
             verb, args = (_npm_verb(words[0]), words[1:]) if words else ("", [])
+            if verb in _NPM_REMOVE:
+                self.removed |= set(args)
             if verb in _NPM_INIT and not args:
                 self.inited.add(cwd)
             if verb not in _NPM_EXEC and not (verb in _NPM_INIT and args):

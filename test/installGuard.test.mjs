@@ -149,7 +149,7 @@ wants('linked', { dependencies: { ranged: 'file:../x' } })
 wants('unlockedrc', {}, {}, 'dep@1.0.0')
 write(join(repo, 'unlockedrc/.npmrc'), '; a comment\npackage-lock = false\n')
 wants('lockedrc', {}, {}, 'dep@1.0.0')
-write(join(repo, 'lockedrc/.npmrc'), '# package-lock=false\npackage-lock=true\nfund=false\n')
+write(join(repo, 'lockedrc/.npmrc'), 'package-lock=true\nfund=false\n# package-lock=false\n')
 write(join(repo, 'rangedspace/package.json'), '{"workspaces":["packages/*"]}')
 write(join(repo, 'rangedspace/packages/a/package.json'), '{"name":"a","dependencies":{"ranged":"^1"}}')
 write(join(repo, 'rangedspace/package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': { workspaces: ['packages/*'] }, 'packages/a': { dependencies: { ranged: '^1' } } } }))
@@ -534,6 +534,45 @@ const REFUSED = [
   ['npm init -w packages/b app', /`npm init -w`/],
   ['npm ci --registry https://x.test', /other than the npm registry/],
   ['cd tests && npx vitest', /Run `npm ci` first/],
+  // The self-review of those fixes.
+  ['npm install --min-release-age 7 clean@1.0.0', /npm 10 doesn't know `--min-release-age`.*`--min-release-age=<value>`/],
+  ['npx --allow-git all clean@1.0.0', /npm 10 doesn't know `--allow-git`/],
+  ['cd local && npm exec playwright --package=young@1.0.0', /under 7/],
+  ['cd local && npm exec playwright --yes --package young@1.0.0', /under 7/],
+  ['cd local && npm exec playwright --registry=https://x.test', /other than the npm registry/],
+  ['cd local && npm exec playwright --packag=young@1.0.0', /`--packag`.*write it out in full/],
+  ["timeout 60 bash <<'E'\nnpm install young@1.0.0\nE", /under 7/],
+  ["FOO=1 sudo bash <<'E'\nnpm install young@1.0.0\nE", /under 7/],
+  ["lockf -k l sh <<'E'\nnpm install young@1.0.0\nE", /under 7/],
+  ["if true; then bash <<'E'\nnpm install young@1.0.0\nE\nfi", /under 7/],
+  ["hc run --name x -- bash <<'E'\nnpm install young@1.0.0\nE", /under 7/],
+  ['NPM=$(which npm); $NPM install young@1.0.0', /the program it runs comes from/],
+  ['$(which npm) install young@1.0.0', /the program it runs comes from/],
+  ['NPX="$(command -v npx)"; "$NPX" -y young@1.0.0', /the program it runs comes from/],
+  ['${NPM:-npm} ci', /the program it runs comes from/],
+  ['PIP=$(which pip3); $PIP install a', /the program it runs comes from/],
+  ['PY=$(which python3); $PY -m pip install a', /the Python it installs into comes from/],
+  ['node $(which npm) install young@1.0.0', /the program it runs comes from/],
+  ['node /opt/homebrew/lib/node_modules/npm/bin/npm-cli.js install young@1.0.0', /`node` runs `npm`/],
+  ['NPM=npm; retry 3 $NPM install young@1.0.0', /`retry` runs `npm`/],
+  ['poetry run npm install young@1.0.0', /`poetry run` runs `npm`/],
+  ['conda run -n env pip install a', /`conda run` runs `pip`/],
+  ['pnpm exec npm install young@1.0.0', /`pnpm exec` runs `npm`/],
+  ['bun run npm install young@1.0.0', /`bun run` runs `npm`/],
+  ['poetry lock', /what poetry installs/],
+  ['yarn --cwd web', /what yarn installs/],
+  ['cd local && rm -rf node_modules && npx vitest', /vitest@9/],
+  ['cd ../outer && rm -rf node_modules && npx vitest', /vitest@9/],
+  ['cd ../outer && rm -rf node_modules/* && npx vitest', /vitest@9/],
+  ['cd ../outer && mv node_modules /tmp/nm790 && npx vitest', /vitest@9/],
+  ['cd ../outer && npm uninstall vitest && npx vitest', /vitest@9/],
+  ["doppler run -c prd --command 'npm install young@1.0.0'", /under 7/],
+  ['doppler run -c prd npm install young@1.0.0', /`doppler` runs/],
+  ['function f { npm install young@1.0.0; }; f', /under 7/],
+  ['npx bunx tool', /what bunx installs/],
+  ['npm pack user/repo', /`user\/repo` from a git address/],
+  ['npm cache add git+https://x.test/y', /git address or a URL/],
+  ["hc run --bg --name x 'npm install young@1.0.0'", /under 7/],
 ]
 const PASSED = [
   'npm install clean@1.0.0', 'npx clean@1.0.0', 'npm create app', 'npm init @s@latest', 'npm init -y', 'pip install --only-binary=:all: a==1.0', 'python3 -m pip install -q --only-binary :all: -r good.txt',
@@ -589,17 +628,23 @@ const PASSED = [
   // The near misses of the design read's cases.
   '- npm run build', 'time - npm run build', 'lockf -k l npm run build', 'lockf -k l npm ci', 'lockf -k l npm install clean@1.0.0', 'grep npm install f', 'echo npm install young@1.0.0', 'lockf -t 0 9', 'taskpolicy -b npm test', 'time -p npm run build',
   'doppler run -- npm run build', 'mise exec -- npm run dev', 'script -q /dev/null npm run dev', 'find . -name npm -o -name install', 'find . -maxdepth 1 -name "*.nope" -exec npm run x \\;',
-  'run() { "$@"; }; run npm run build', 'somewrapper npm run install', "somewrapper 'npm install young@1.0.0'", 'somewrapper yarn', 'cd local && somewrapper npx playwright test', 'bash run.sh npm test', 'ssh host npm install young@1.0.0',
+  'run() { "$@"; }; run npm run build', 'somewrapper npm run install', 'somewrapper npm axios', "somewrapper 'npm install young@1.0.0'", 'somewrapper yarn', 'cd local && somewrapper npx playwright test', 'bash run.sh npm test', 'ssh host npm install young@1.0.0',
   'git commit -m npm install', 'git grep npm install', 'NPM=npm; $NPM run build', 'npm run $SCRIPT', 'for s in lint test; do npm run $s; done', 'npm rum build', 'npm t', 'npm pack ./dir', 'npm explore clean -- ls', "npx -c 'echo hi'",
   'cd ../outer/inner && npx vitest', 'cd ../outer && npx vitest@4', 'cd local && npx playwright test ./e2e', 'npx -p clean@1.0.0 ./tool.sh',
   'python3 -mpip list', 'python3 -mjson.tool package.json', 'python3 -c "x" -m pip list', 'python3 tool.py -m pip install', 'python3 -m build --no-isolation', 'python3 -I -m venv v9 && v9/bin/pip install --only-binary=:all: a==1.0', 'python3 setup.py --version',
   'cd ranged && npm install steady', 'cd ranged && npm install -D steady', 'cd ranged && npm install -g ranged', 'cd ranged && npm install ranged@2.0.0', 'cd ranged && npx ranged',
   'cd lockedrc && npm install', 'npm_config_loglevel=error npm_config_fund=false npm ci', 'npm config get registry; npm install clean@1.0.0', 'npm config set fund false && npm install -g clean@1.0.0',
   'npm version patch --no-git-tag-version', 'npm ci --registry https://registry.npmjs.org/', 'npm ci --no-audit --no-fund --prefer-offline --loglevel=error',
+  // The near misses of the self-review's cases.
+  'npm install --min-release-age=7 clean@1.0.0', 'npm run --min-release-age 7 x', 'cd local && npx playwright --package=young@1.0.0', 'cd local && npm exec -- playwright --package=young@1.0.0',
+  'cd local && npm exec playwright test --project=chromium', 'cd local && npm exec tsc -p tsconfig.json', "timeout 60 cat <<'E'\nnpm install young@1.0.0\nE", "timeout 60 bash <<'E'\nnpm run build\nE\nnpm ci",
+  'NPM=$(which npm); $NPM run build', 'X=$(npm view clean version); $TOOL install young', 'node $(which tsc) install', 'poetry run npm test', 'pnpm exec tsc', 'yarn --silent test', 'yarn -s build',
+  'cd ../outer && rm -rf node_modules && ln -s ../repo/local/node_modules node_modules && npx vitest', 'cd ../outer && rm -rf dist && npx vitest', 'cd ../outer && rm -rf node_modules && bash ci.sh && npx vitest', 'cd ../outer && npm uninstall other && npx vitest',
+  'function f { npm run build; }; f', 'npm pack', 'npm pack clean', 'npm cache clean --force', 'pgrep -fl npm install', 'print npm install done', 'limactl shell vm npm ci', "hc send x 'npm install young@1.0.0'",
 ]
 
 describe('install-guard', { concurrency: 10 }, () => {
-  it('has the cases it is meant to', () => assert.ok(REFUSED.length >= 300 && PASSED.length >= 210, `${REFUSED.length} ${PASSED.length}`))
+  it('has the cases it is meant to', () => assert.ok(REFUSED.length >= 334 && PASSED.length >= 239, `${REFUSED.length} ${PASSED.length}`))
   for (const [command, why] of REFUSED) {
     it(`refuses: ${command}`, async () => {
       const r = await hook(command)
@@ -752,6 +797,14 @@ setInterval(() => {}, 1000)`)
     write(join(alone, 'new-packages/argv-guard.py'), 'DYN = ""\n')
     assert.match((await hook('npm test', { hooks: alone })).why ?? 'it passed', /new-packages\/argv-guard\.py.*from one commit/)
     assert.equal((await hook('ls', { hooks: alone })).why, null)
+  })
+
+  it('reads many folders and many names in time', async () => {
+    const loops = `${'for d in a b c d e f g h; do cd $d; done; '.repeat(20)}npm ci`
+    const began = Date.now()
+    assert.match((await hook(loops)).why ?? 'it passed', /folder comes from/)
+    assert.match((await hook(`foo ${'npm axios '.repeat(6_000)}`)).why ?? 'it passed', /`foo` runs/)
+    assert.ok(Date.now() - began < 15_000, `${Date.now() - began}`)
   })
 
   it('reads a long command in time', async () => {
