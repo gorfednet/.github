@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * Nightly, resumable mutation run on ship-bot (plan row 1.35). A report, never
- * a gate: it runs on a self-hosted pool host from cron or launchd (this
+ * Weekly, resumable mutation run on ship-bot (plan rows 1.35 and 1.784). A report, never
+ * a gate: it runs on the Mac from launchd (install.sh; this
  * repository is public, so the pool refuses its Actions jobs), never on a pull
  * request, and exits 0 whatever it finds. Exit 1 means the harness itself broke.
  *
  *   node ship-bot/mutation/nightly.mjs [--state-dir D] [--src DIR] [--budget-min 240]
  *        [--concurrency 2] [--unit-lines 300] [--max-units N] [--notify] [--planted-only]
  *
- * ship-bot's source is cut into 300-line units. Each night runs the most overdue
+ * ship-bot's source is cut into 300-line units. Each run takes the most overdue
  * units (never run, then changed, then oldest) until the time budget is spent. A
  * unit's result is saved when it finishes, so a killed night loses at most the
  * unit in flight. The score and the 10 top survivors come from the latest result
@@ -123,7 +123,7 @@ let failedN = 0
 let budgetN = 0
 for (const u of queue) {
   const left = budgetMs - (Date.now() - started)
-  if (left < 5 * 60000) { log('budget spent, resuming tomorrow'); break }
+  if (left < 5 * 60000) { log('budget spent, resuming next run'); break }
   const key = unitKey(u)
   const timeoutMs = Math.min(left, 90 * 60000)
   const rep = runStryker({ cwd: src, mutate: [`${u.file}:${u.from}-${u.to}`], command, name: 'unit', timeoutMs, extraIgnore: ['ship-bot/mutation'] })

@@ -314,8 +314,8 @@ describe('row 1.90a preconditions', () => {
     const noCutoff = gate(dir)
     assert.equal(noCutoff.code, 1)
     const run = gate(dir, '--since', '2026-11-22')
-    assert.equal(run.code, 1, 'every commit skipped means nothing was checked')
-    assert.match(run.err, /nothing was checked/)
+    assert.equal(run.code, 0, run.err)
+    assert.match(run.out, /\(1 skipped\), so there is nothing to check/)
     writeFileSync(path.join(dir, 'new.txt'), 'x\n')
     git(dir, 'add', '.')
     git(dir, 'commit', '-q', '-m', good())
@@ -458,25 +458,43 @@ describe('row 1.595: the models the pinned list knows, and the names it refuses'
   })
 })
 
-describe('arguments and an empty range fail closed', () => {
+describe('arguments and an unreadable range fail closed; an empty one passes (row 1.786)', () => {
+  const run = (dir, base, head) => spawnSync('node', [SCRIPT, '--spec-dir', SPEC_DIR, '--base', base, '--head', head], { cwd: dir, encoding: 'utf8' })
+
   it('exits 2 without --spec-dir', () => {
     const dir = repo([good()])
-    const run = spawnSync('node', [SCRIPT, '--base', 'main'], { cwd: dir, encoding: 'utf8' })
-    assert.equal(run.status, 2)
+    assert.equal(spawnSync('node', [SCRIPT, '--base', 'main'], { cwd: dir, encoding: 'utf8' }).status, 2)
   })
 
-  it('exits 1 when the range holds no commit', () => {
-    const dir = repo([good()])
-    git(dir, 'checkout', '-q', 'main')
-    const run = spawnSync('node', [SCRIPT, '--spec-dir', SPEC_DIR, '--base', 'main', '--head', 'main'], { cwd: dir, encoding: 'utf8' })
-    assert.equal(run.status, 1)
-    assert.match(run.stderr, /nothing was checked/)
+  it('exits 0 when the branch has no commit of its own, and says so', () => {
+    const empty = run(repo([]), 'main', 'topic')
+    assert.equal(empty.status, 0, empty.stderr)
+    assert.match(empty.stdout, /nothing to check/)
   })
 
-  it('exits 1 when the base ref does not exist', () => {
-    const dir = repo([good()])
-    const run = spawnSync('node', [SCRIPT, '--spec-dir', SPEC_DIR, '--base', 'nope', '--head', 'topic'], { cwd: dir, encoding: 'utf8' })
-    assert.equal(run.status, 1)
+  // `git log` succeeds and prints nothing for a tree or a blob, which would read as an empty branch.
+  for (const [name, base, head] of [
+    ['a base that does not exist', 'nope', 'topic'],
+    ['a head that does not exist', 'main', 'nope'],
+    ['a head that is a tree', 'main', 'topic^{tree}'],
+    ['a head that is a blob', 'main', 'topic:a.txt'],
+    ['a head that is a file name', 'main', 'a.txt'],
+    ['a head that is empty', 'main', ''],
+  ]) {
+    it(`exits 1 on ${name}`, () => {
+      const bad = run(repo([good()]), base, head)
+      assert.equal(bad.status, 1, bad.stdout)
+      assert.match(bad.stderr, /couldn't read/)
+    })
+  }
+
+  it('exits 1 on a commit whose history is missing', () => {
+    const dir = repo([good(), good()])
+    const parent = git(dir, 'rev-parse', 'topic~1')
+    rmSync(path.join(dir, '.git/objects', parent.slice(0, 2), parent.slice(2)))
+    const bad = run(dir, 'main', 'topic')
+    assert.equal(bad.status, 1, bad.stdout)
+    assert.match(bad.stderr, /couldn't read/)
   })
 })
 
