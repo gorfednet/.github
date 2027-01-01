@@ -596,6 +596,38 @@ const REFUSED = [
   ...['npm uninstall x', 'npm rm x', 'npm prune', 'npm version patch -w a', 'npm init -y -w a'].flatMap((run) =>
     ['--no-package-lock', '--package-lock=false', '--package-lock false', '--no-shrinkwrap', '--shrinkwrap=false'].map((off) => [`cd same && ${run} ${off}`, /--no-package-lock sets the lockfile aside/])),
   ['cd same && npm --no-package-lock uninstall x', /sets the lockfile aside/],
+  // One dash. npm drops the dashes: what isn't only its one-letter options is a long one.
+  ['npm install clean@1.0.0 -registry=https://x.test/', /other than the npm registry/],
+  ['npm install clean@1.0.0 -registry https://x.test/', /other than the npm registry/],
+  ['npm install -g clean@1.0.0 -reg=https://x.test/', /other than the npm registry/],
+  ['npm ci -registry=https://x.test/', /other than the npm registry/],
+  ['npm install clean@1.0.0 -userconfig=/tmp/rc', /other than the npm registry/],
+  ['npx -registry=https://x.test/ clean@1.0.0', /other than the npm registry/],
+  ['npm exec clean@1.0.0 -registry=https://x.test/', /other than the npm registry/],
+  ['npx -call "npm install young@1.0.0"', /under 7/],
+  ['cd same && npm uninstall x -no-package-lock', /sets the lockfile aside/],
+  ['cd same && npm rm x -package-lock=false', /sets the lockfile aside/],
+  ['cd same && npm prune -shrinkwrap=false', /sets the lockfile aside/],
+  ['cd same && npm version patch -w a -no-package-lock', /sets the lockfile aside/],
+  ['cd same && npm init -y -w a -package-lock false', /sets the lockfile aside/],
+  ['cd uncommitted-bad && npm uninstall x -loglevel=error', /known malware/], // its g was read as -g
+  ['npm install clean@1.0.0 -regist=https://x.test/', /`--regist`.*write it out in full/],
+  ['npm install clean@1.0.0 -gi', /`--gi` isn't an npm option/],
+  ['npm install -i clean@1.0.0', /`-i` isn't an npm option/],
+  // pip reads letters up to the first that takes a value, and the rest of the word is that value.
+  ['pip install -qrgit.txt', /--only-binary/],
+  ['pip install --only-binary=:all: -qrgit.txt', /not a release on PyPI: x @ git/],
+  ['pip install --only-binary=:all: -Uqr git.txt', /not a release on PyPI: x @ git/],
+  ['pip install --only-binary=:all: -qihttps://x.test/simple a==1.0', /other than PyPI/],
+  ['pip install --only-binary=:all: -qi https://x.test/simple a==1.0', /other than PyPI/],
+  ['pip install --only-binary=:all: -Uqfhttps://x.test a==1.0', /other than PyPI/],
+  ['python3 -m pip install -qUrgood.txt', /--only-binary/],
+  ['pip -qq install -qvrgood.txt', /--only-binary/],
+  ['pip install -qegit+https://x.test/y', /setup\.py/],
+  ['pip install --requirem=git.txt', /`--requirem`.*write it out in full/],
+  ['pip install --only-binary=:all: -Z a==1.0', /`-Z` isn't a pip option/],
+  ['pip install --only-binary=:all: -t= pyyoung==1.0', /pyyoung@1\.0 was published 1/],
+  ['pip install -Zgood.txt', /`-Z` isn't a pip option/],
 ]
 const PASSED = [
   'npm install clean@1.0.0', 'npx clean@1.0.0', 'npm create app', 'npm init @s@latest', 'npm init -y', 'pip install --only-binary=:all: a==1.0', 'python3 -m pip install -q --only-binary :all: -r good.txt',
@@ -674,10 +706,15 @@ const PASSED = [
   // The near misses of the lockfile turned off: turned on, nothing installed in the project, or a command that installs no tree.
   'cd same && npm uninstall x --package-lock=true', 'cd same && npm uninstall -g x --no-package-lock', 'cd same && npm rm x --no-package-lock --dry-run', 'cd same && npm prune --shrinkwrap=true',
   'cd same && npm version patch -w a --package-lock', 'cd same && npm version patch --no-package-lock', 'cd same && npm init -y -w a --package-lock=true', 'cd same && npm init -y --no-package-lock',
+  // The near misses of one dash.
+  'cd same && npm uninstall x -loglevel=error', 'cd same && npm uninstall x -package-lock=true', 'cd same && npm ci -ddd', 'npm install clean@1.0.0 -loglevel error', 'npm install -DE clean@1.0.0', 'npm i -gf clean@1.0.0',
+  'npm install clean@1.0.0 -no-audit -no-fund', 'npm install young@1.0.0 -dry-run', 'npm run build -registry=https://x.test/', 'npm run -s build -xyz', 'npx -yes clean@1.0.0', 'npm install clean@1.0.0 -registry=https://registry.npmjs.org/',
+  'cd local && npm exec playwright test -project=chromium', 'cd local && npm exec playwright -- -registry=x', 'pip install --only-binary=:all: -qU a==1.0', 'pip install --only-binary=:all: -qrgood.txt', 'pip install --only-binary=:all: -Uqr good.txt',
+  'pip install --only-binary=:all: -qqq a==1.0', 'pip install -qh', 'pip list -qv', 'pip freeze -lq', "ls | xargs -0I{} npm run {}",
 ]
 
 describe('install-guard', { concurrency: 10 }, () => {
-  it('has the cases it is meant to', () => assert.ok(REFUSED.length >= 378 && PASSED.length >= 270, `${REFUSED.length} ${PASSED.length}`))
+  it('has the cases it is meant to', () => assert.ok(REFUSED.length >= 408 && PASSED.length >= 292, `${REFUSED.length} ${PASSED.length}`))
   for (const [command, why] of REFUSED) {
     it(`refuses: ${command}`, async () => {
       const r = await hook(command)

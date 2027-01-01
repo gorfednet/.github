@@ -19,7 +19,7 @@ Not an install, so never read further: a program already in node_modules/.bin (`
 `--dry-run`, and the words `npm install` inside a commit message, a PR body, a heredoc or a search.
 
 What it can't place is refused: an install behind a command it doesn't know, a local folder given to npx, an unknown npm
-command, and a long option it doesn't know on an install.
+command, and an option it doesn't know on an install.
 
 The check reads the disk before the line runs. So an install that follows something on its own line that may change
 what it installs (`git pull && npm ci`) is refused, and passes as a command of its own.
@@ -100,6 +100,7 @@ _NPM_HARMLESS = set("""loglevel fund audit audit-level progress update-notifier 
 _PIP_HARMLESS = {"REQUIRE_VIRTUALENV", "NO_INPUT", "DISABLE_PIP_VERSION_CHECK", "CACHE_DIR", "NO_CACHE_DIR", "ONLY_BINARY", "ROOT_USER_ACTION", "BREAK_SYSTEM_PACKAGES",
                  "PROGRESS_BAR", "QUIET", "VERBOSE", "NO_COLOR", "TIMEOUT", "DEFAULT_TIMEOUT", "RETRIES", "NO_WARN_SCRIPT_LOCATION"}
 _NPM_SHORT = {"-d", "-dd", "-ddd", "-ws"}  # not several one-letter options in one word
+_NPM_LETTERS = set("acdfghlmnpqsvwyBCDEHLOPS?")  # its one-letter options
 _NPM_KEPT = {"--legacy-peer-deps", "--strict-peer-deps", "--force", "-f"}  # these change what npm picks
 APART = "two words"  # in npm's options: the new ones given their value as the next word
 _NPM_REGISTRY = "https://registry.npmjs.org"
@@ -113,7 +114,7 @@ _PIP_VALUES = {"-r", "--requirement", "-c", "--constraint", "-e", "--editable", 
                "--all-releases", "--only-final", "--resume-retries"}
 _PIP_FLAGS = {"--" + name for name in """no-deps dry-run user upgrade force-reinstall ignore-installed ignore-requires-python no-build-isolation check-build-dependencies
     break-system-packages compile no-compile no-warn-script-location no-warn-conflicts require-hashes no-clean pre prefer-binary no-index help debug isolated
-    require-virtualenv verbose version quiet no-input no-cache-dir disable-pip-version-check no-color no-python-version-warning use-pep517 no-use-pep517""".split()}
+    require-virtualenv verbose version quiet no-input no-cache-dir disable-pip-version-check no-color no-python-version-warning use-pep517 no-use-pep517""".split()} | {"-I", "-U", "-V", "-h", "-q", "-v"}
 _PIP_KEPT = {"--pre", "--no-deps", "--platform", "--python-version", "--implementation", "--abi", "--uploaded-prior-to"}  # these change what pip picks
 _PIP_ELSEWHERE = {"-i", "--index-url", "--pypi-url", "--extra-index-url", "-f", "--find-links", "--no-index", "--group", "--requirements-from-script", "--all-releases", "--only-final"}
 
@@ -443,7 +444,7 @@ def _seconds_left() -> float:
 
 
 def _options(args: list[str], values: set[str], attached: bool = False) -> tuple[dict[str, list[str]], list[str]]:
-    """(options with their values, the other words). `--` ends the options. `attached`: `-rfile` is `-r file`."""
+    """(options with their values, the other words). `--` ends the options. `attached`: `-rfile` is `-r file`, and `-qrfile` is `-q -r file`."""
     options: dict[str, list[str]] = {}
     words: list[str] = []
     i = 0
@@ -454,8 +455,12 @@ def _options(args: list[str], values: set[str], attached: bool = False) -> tuple
             break
         if a.startswith("-") and a != "-":
             name, eq, value = a.partition("=")
-            if attached and not a.startswith("--") and len(a) > 2 and a[:2] in values:
-                name, eq, value = a[:2], "=", a[2:].removeprefix("=")
+            if attached and not a.startswith("--") and len(a) > 2:  # letters, up to the first that takes a value: the rest is that
+                at = next((n for n, c in enumerate(a) if n and "-" + c in values), len(a) - 1)
+                for c in a[1:at]:
+                    options.setdefault("-" + c, []).append("")
+                name, value = "-" + a[at], a[at + 1 :].removeprefix("=")
+                eq = a[at + 1 :]  # a bare `=` is a value too
             if not eq and name in values and i + 1 < len(args):
                 i += 1
                 value = args[i]
@@ -483,7 +488,11 @@ def _npm_options(args: list[str], first: bool = False, more: frozenset = frozens
                 return options, words + args[i:]
             continue
         name, eq, value = a.partition("=")
-        names = ["-" + c for c in name[1:]] if re.fullmatch(r"-[A-Za-z]{2,}", name) and name not in _NPM_SHORT else [name]
+        names = [name]
+        if len(name) > 2 and name[1] != "-" and name not in _NPM_SHORT:  # npm drops the dashes: one-letter options and no long one's name, or a long one
+            letters = set(name[1:]) <= _NPM_LETTERS and "-" + name not in _NPM_ALL
+            names = ["-" + c for c in name[1:]] if letters else ["-" + name]
+            name = names[-1]
         if not eq and i < len(args):
             if names[-1] in values and not (args[i].startswith("-") and len(args[i]) > 1) or args[i] in ("true", "false"):
                 value = args[i]
@@ -518,16 +527,16 @@ def _need_registry(spec: str) -> None:
 
 
 def _need_spelled(options: dict, known: set[str], tool: str) -> None:
-    """Refuses a long option that isn't known: npm and pip take any start of a name, so `--regist` is a registry."""
+    """Refuses an option that isn't known: npm and pip take any start of a long one, so `--regist` is a registry."""
     for o in options:
-        if o.startswith("--") and ":" not in o and not {o, "--" + o[2:].removeprefix("no-")} & known:
+        if o.startswith("-") and ":" not in o and not {o, "--" + o[2:].removeprefix("no-")} & known:
             raise Refuse(SPELL.format(option=o[:60], tool=tool))
 
 
 def _need_npm(options: dict) -> None:
     for o in options.get(APART, []):
         raise Refuse(f"npm 10 doesn't know `{o}` and would install the word after it as a package. Write it as `{o}=<value>`")
-    _need_spelled(options, _NPM_ALL, "an npm")
+    _need_spelled(options, _NPM_ALL | _NPM_SHORT | {"-" + c for c in _NPM_LETTERS}, "an npm")
     registry = next((options[o][-1] for o in ("--registry", "--reg") if o in options), _NPM_REGISTRY)
     if registry.rstrip("/") != _NPM_REGISTRY or any(o.endswith(":registry") or o in ("--userconfig", "--globalconfig") for o in options):
         raise Refuse(ELSEWHERE.format(where="the npm registry"))
@@ -864,9 +873,9 @@ def _pip(args: list[str], cwd: str) -> list[dict]:
         return []
     names, editable = words[1:], options.get("-e", []) + options.get("--editable", [])
     files = [(o, v) for o, short in (("-r", "-r"), ("--requirement", "-r"), ("-c", "-c"), ("--constraint", "-c")) for v in options.get(o, []) for o in [short]]
+    _need_spelled(options, _PIP_VALUES | _PIP_FLAGS | _PIP_ELSEWHERE, "a pip")  # first: one it can't read may name the files
     if not (names or editable or files):
         return []
-    _need_spelled(options, _PIP_VALUES | _PIP_FLAGS | _PIP_ELSEWHERE, "a pip")
     if any(o in _PIP_ELSEWHERE for o in options):
         raise Refuse(ELSEWHERE.format(where="PyPI"))
     direct = editable + [n for n in names if _is_local(n) or "/" in n or re.search(r"@\s|\s@|\.(whl|zip|tar\.\w+|tgz)$", n)]
