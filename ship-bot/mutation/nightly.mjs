@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * Nightly, resumable mutation run on ship-bot (plan row 1.35). A report, never
- * a gate: it runs on a self-hosted pool host from cron or launchd (this
+ * Weekly, resumable mutation run on ship-bot (plan rows 1.35 and 1.784). A report, never
+ * a gate: it runs on the Mac from launchd (install.sh; this
  * repository is public, so the pool refuses its Actions jobs), never on a pull
  * request, and exits 0 whatever it finds. Exit 1 means the harness itself broke.
  *
  *   node ship-bot/mutation/nightly.mjs [--state-dir D] [--src DIR] [--budget-min 240]
- *        [--concurrency 2] [--unit-lines 300] [--max-units N] [--notify] [--planted-only]
+ *        [--concurrency 2] [--unit-lines 100] [--max-units N] [--notify] [--planted-only]
  *
- * ship-bot's source is cut into 300-line units. Each night runs the most overdue
+ * ship-bot's source is cut into 100-line units. Each run takes the most overdue
  * units (never run, then changed, then oldest) until the time budget is spent. A
  * unit's result is saved when it finishes, so a killed night loses at most the
  * unit in flight. The score and the 10 top survivors come from the latest result
@@ -17,10 +17,11 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { removeTree } from '../../scripts/lib/remove-tree.mjs'
 import { plantedCommand, settleNoReport, childEnv, digest, dueUnits, notifyTokenPresent, plantedOk, toolNeedsInstall, torontoDate, rank, scoredTests, summarize, testCommand, totals, unitKey, unitsFor } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -31,12 +32,29 @@ const flag = (name) => process.argv.includes(`--${name}`)
 const stateDir = resolve(opt('state-dir', join(homedir(), '.ship-bot', 'mutation')))
 const budgetMs = Number(opt('budget-min', 240)) * 60000
 const concurrency = Number(opt('concurrency', 2))
-const unitLines = Number(opt('unit-lines', 300))
+const unitLines = Number(opt('unit-lines', 100))
 const today = torontoDate()
 const started = Date.now()
 const sha = (s) => createHash('sha1').update(s).digest('hex')
 const log = (m) => console.log(`[mutation ${new Date().toISOString()}] ${m}`)
 mkdirSync(stateDir, { recursive: true })
+
+// A run that breaks says so where the digest goes: a silent job is the fault plan row 1.784 found.
+process.on('uncaughtException', (error) => {
+  console.error(error)
+  const file = join(stateDir, 'digest.txt')
+  writeFileSync(file, `Ship-bot mutation ${today}: the run broke; finished units are kept. ${String(error.message).split('\n')[0].slice(0, 200)}\n`)
+  if (flag('notify')) spawnSync('bash', [join(REPO, 'scripts/janitor-notify.sh'), file], { env: { ...process.env, NOTIFY_TITLE: 'Ship-bot mutation' }, stdio: 'inherit' })
+  process.exit(1)
+})
+
+// A killed unit leaves its sandbox behind: clear the last run's. The tests' temp files go in a folder
+// of this run's own, removed when it ends; short, for a Unix socket's path. removeTree never throws,
+// so a locked or busy folder can't turn a good run into a broken one.
+const drop = (dir) => { const left = removeTree(dir); if (left) console.error(`couldn't remove ${dir}: ${left}`) }
+for (const f of readdirSync(stateDir)) if (f.startsWith('.stryker-tmp-')) drop(join(stateDir, f))
+const runTmp = mkdtempSync('/tmp/sbm-')
+process.on('exit', () => drop(runTmp))
 
 function sh(cmd, args, o = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', ...o })
@@ -82,7 +100,7 @@ function runStryker({ cwd, mutate, command, name, timeoutMs, extraIgnore = [] })
   }))
   const home = join(stateDir, 'home')
   mkdirSync(home, { recursive: true })
-  const env = childEnv(process.env, home)
+  const env = childEnv(process.env, home, runTmp)
   const r = spawnSync(process.execPath, [stryker, 'run', cfg], { cwd, env, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 << 20 })
   lastRun.timedOut = r.error?.code === 'ETIMEDOUT'
   if (!existsSync(report)) { log(`${name}: no report (exit ${r.status ?? r.signal}) ${(r.stderr || r.stdout || "").slice(0, 600)}`); return null }
@@ -123,7 +141,7 @@ let failedN = 0
 let budgetN = 0
 for (const u of queue) {
   const left = budgetMs - (Date.now() - started)
-  if (left < 5 * 60000) { log('budget spent, resuming tomorrow'); break }
+  if (left < 5 * 60000) { log('budget spent, resuming next run'); break }
   const key = unitKey(u)
   const timeoutMs = Math.min(left, 90 * 60000)
   const rep = runStryker({ cwd: src, mutate: [`${u.file}:${u.from}-${u.to}`], command, name: 'unit', timeoutMs, extraIgnore: ['ship-bot/mutation'] })
@@ -154,4 +172,8 @@ const text = digest({ date: today, total, units: units.length, nights: state.nig
 writeFileSync(join(stateDir, 'digest.txt'), text)
 writeFileSync(join(stateDir, 'report.json'), JSON.stringify({ date: today, score: total.score, counts: total.counts, covered: total.covered, units: units.length, planted: planted.ok, top10: rank(total.survivors, 10), nights: state.nights }, null, 2))
 process.stdout.write(text)
-if (flag('notify')) sh('bash', [join(src, 'scripts/janitor-notify.sh'), join(stateDir, 'digest.txt')], { env: { ...process.env, NOTIFY_TITLE: 'Ship-bot mutation' }, stdio: 'inherit' })
+// A post that fails keeps the digest just written: it must not reach the broken-run handler.
+if (flag('notify') && sh('bash', [join(src, 'scripts/janitor-notify.sh'), join(stateDir, 'digest.txt')], { env: { ...process.env, NOTIFY_TITLE: 'Ship-bot mutation' }, stdio: 'inherit', allowFail: true }).status !== 0) {
+  console.error('the digest was not posted; it is in digest.txt')
+  process.exitCode = 1
+}

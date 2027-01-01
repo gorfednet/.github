@@ -116,16 +116,16 @@ export function plantedListed(survivors) {
 
 /**
  * The test files a mutant is scored against. The mutation tooling's own tests
- * (`mutation.test.mjs`) import `../mutation/lib.mjs`, which the sandbox leaves
+ * read `../mutation/`, which the sandbox leaves
  * out, so one of them in the command fails the dry run and the unit gets no
  * report. They test the tooling, not ship-bot, so they stay out of the score.
  */
-export const TOOLING_TESTS = ['mutation.test.mjs']
+export const TOOLING_TESTS = ['mutation.test.mjs', 'mutation-install.test.mjs']
 export const scoredTests = (files) => files.filter((f) => f.endsWith('.test.mjs') && !TOOLING_TESTS.includes(f)).sort()
 export const testCommand = (files) => `${process.execPath} --test ${scoredTests(files).map((f) => `ship-bot/test/${f}`).join(' ')}`
 
 /** The only environment a Stryker child gets: no tokens, its own HOME. */
-export const childEnv = (env, home) => ({ PATH: env.PATH, HOME: home, LANG: 'C.UTF-8' })
+export const childEnv = (env, home, tmp) => ({ PATH: env.PATH, HOME: home, LANG: 'C.UTF-8', ...(tmp && { TMPDIR: tmp }) })
 
 /** The tool is reinstalled when it is missing, unstamped, or stamped with another lockfile hash. */
 export const toolNeedsInstall = ({ hasBin, stamp, hash }) => !hasBin || stamp === null || stamp !== hash
