@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2027-01-01T20:31:35.111Z",
-  "renderedAt": "2027-01-01T20:31:35.111Z",
+  "generatedAt": "2027-01-01T22:31:42.487Z",
+  "renderedAt": "2027-01-01T22:31:42.487Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
@@ -24,7 +24,7 @@
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 8,
+      "openPrCount": 6,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
       "idlePrCount": 4,
@@ -41,7 +41,7 @@
       "slug": "gorfednet/gorfed.net",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 2,
       "lapsedBacklogCount": 2,
       "noPrCount": 15,
       "idlePrCount": 1,
@@ -143,12 +143,12 @@
       "slug": "gorfednet/promptboi.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 0,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 26,
       "idlePrCount": 0,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.96.0",
       "kitPin": {
@@ -252,7 +252,7 @@
         {
           "number": 382,
           "title": "ship-bot: remove the labelled release path (row 1.112)",
-          "ageDays": 25,
+          "ageDays": 26,
           "labels": [
             "hold"
           ],
@@ -693,12 +693,12 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 33,
-      "lapsedBacklogCount": 2,
+      "openPrCount": 10,
+      "lapsedBacklogCount": 5,
       "noPrCount": 61,
-      "idlePrCount": 29,
+      "idlePrCount": 2,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 2,
+      "dependabotRedCount": 3,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -764,12 +764,12 @@
       "slug": "gorfednet/career-portfolio",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 3,
+      "openPrCount": 1,
       "lapsedBacklogCount": 0,
       "noPrCount": 4,
       "idlePrCount": 1,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 1,
+      "dependabotRedCount": 0,
       "updaterFailed": 0,
       "kitVersion": "0.98.0",
       "kitPin": {
@@ -1026,7 +1026,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 13,
+      "openPrCount": 11,
       "lapsedBacklogCount": 0,
       "noPrCount": 51,
       "idlePrCount": 7,
@@ -1180,11 +1180,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-01T20:31:35.111Z",
+    "measuredAt": "2027-01-01T22:31:42.487Z",
     "counts": {
       "pr": {
-        "total": 99,
-        "orphans": 24
+        "total": 65,
+        "orphans": 19
       },
       "session": null,
       "worktree": null,
@@ -1220,7 +1220,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 21,
+    "hiddenPrivate": 16,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1244,7 +1244,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-01T20:32:28.056Z",
+    "measuredAt": "2027-01-01T22:32:39.282Z",
     "branches": 61,
     "merged": 1,
     "exposedFiles": 49,
