@@ -1256,6 +1256,10 @@ part_headers() {
   no "a noindex spelled by the address" 'the value of x-robots-tag holds :tag' "${SAFE}" '/:tag/*' '  X-Robots-Tag: :tag'
   no "a policy that holds :splat" 'the value of content-security-policy holds :splat' "${SAFE}" '/app/*' '  Content-Security-Policy: img-src https://x.example/:splat'
   ok "a placeholder in another header, and a word like one" "${SAFE}" '/:page/*' '  X-A: :page' '  Content-Security-Policy: img-src https://x.example:8080'
+  no "a noindex under two placeholders side by side" 'two placeholders side by side in its host' "${SAFE}" 'https://:a:b/*' '  X-Robots-Tag: noindex'
+  no "a placeholder that begins a later one" 'Cloudflare ignores the rule "/:post/:postId"' "${SAFE}" '/:post/:postId' '  X-A: b'
+  ok "the longer name first" "${SAFE}" '/:postId/:post' '  X-A: b'
+  no "a long rule" "under /$(printf 'x%.0s' $(seq 1 79))...: Permissions-Policy" "${SAFE}" "/$(printf 'x%.0s' $(seq 1 1900))" '  ! Permissions-Policy'
   no "a placeholder named twice" 'Cloudflare ignores the rule "/:a/:a"' "${SAFE}" '/:a/:a' '  X-A: b'
   # Rules apply in file order, the ones before "/*" included.
   no "a value spoiled by a rule before /*" 'under /app/*: Strict-Transport-Security max-age 0' '/app/*' '  Strict-Transport-Security: max-age=0' "${SAFE}"

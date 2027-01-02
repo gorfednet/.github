@@ -110,7 +110,7 @@ nginx adds the security headers itself. A Worker sends only what the site's `_he
 - CSP `frame-ancestors` can stand in for `X-Frame-Options`. When both are there, browsers read `frame-ancestors`, so it can't be open to any site.
 - The values are held to the kit's live header check (`securityHeaders.mjs`): HSTS lasts at least 180 days, and the referrer policy isn't one that sends full addresses to other sites. Any Content-Security-Policy and Permissions-Policy will do.
 - Another rule may replace a header for its own path, with `! Name` and then the new value. It is refused if it leaves that path without one of the six, alone or together with another rule that matches the same page.
-- A line Cloudflare would ignore, rewrite or replace is refused: a rule with two wildcards, a wildcard in the host, a port or `http://`, the same path twice, a header with no value, a detach that isn't `! Name`.
+- A line Cloudflare would ignore, rewrite or replace is refused: a rule with two wildcards, a wildcard in the host, a port or `http://`, the same path twice, a placeholder whose name repeats or begins a later one (`/:post/:postId`), a header with no value, a detach that isn't `! Name`. So is a placeholder or `:splat` inside the value of a header this check reads.
 - `X-Robots-Tag` with `noindex` or `none` is refused under any rule that matches the live domain, a single path included, because it takes pages out of search. Under another host, such as a preview's, it is fine. For one page, use a robots `meta` tag in the page. A PDF or a feed can't carry one. For a whole site that is meant to be hidden, set `"hidden": true` in its row: that allows a `noindex`, and adds none.
 
 A site with no `worker` key isn't checked: its `_headers` is never read.

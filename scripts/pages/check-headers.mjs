@@ -48,7 +48,8 @@ function asCloudflareReads(line) {
   }
 }
 
-const short = (line) => JSON.stringify(line.slice(0, 80))
+const cut = (line) => (line.length > 80 ? `${line.slice(0, 80)}...` : line)
+const short = (line) => JSON.stringify(cut(line))
 const placeholders = (rule) => [...rule.matchAll(/:([A-Za-z]\w*)/g)].map(([, name]) => name)
 
 /** Whether a rule can match a page of the live domain. One with no host matches every host. */
@@ -93,10 +94,14 @@ function read(text) {
       rule = { set: new Map(), unset: [] }
       const kept = asCloudflareReads(line)
       const names = placeholders(line)
-      if (kept === null || new Set(names).size < names.length) problems.push(`Cloudflare ignores the rule ${short(line)}`)
+      // It fills in a name wherever it stands, the start of a later one included, and then can't read the rule.
+      const clash = names.some((one, i) => names.slice(i + 1).some((later) => later.startsWith(one)))
+      if (kept === null || clash) problems.push(`Cloudflare ignores the rule ${short(line)}`)
       else if (kept !== line) problems.push(`Cloudflare reads the rule ${short(line)} as ${short(kept)}; write it that way`)
       // There it reaches past the host into the path, so the rule matches pages it doesn't seem to.
       else if (/^https:\/\/[^/]*\*/.test(line)) problems.push(`the rule ${short(line)} has a * in its host; use a placeholder such as :name`)
+      // The first of two side by side matches dots too, so again more hosts than it seems to.
+      else if (/^https:\/\/[^/]*:[A-Za-z]\w*:/.test(line)) problems.push(`the rule ${short(line)} has two placeholders side by side in its host`)
       else if (rules.has(line)) problems.push(`it has two ${short(line)} rules, and Cloudflare keeps only the last`)
       else rules.set(line, rule)
     } else if (!rule) {
@@ -156,12 +161,12 @@ try {
   const beside = (known, ...picked) =>
     judge([...rules.values()].filter((one) => one === base || picked.includes(one))).filter((why) => !known.includes(why))
   const alone = new Map(base ? others.map(([name, rule]) => [name, beside(always, rule)]) : [])
-  for (const [name, found] of alone) problems.push(...found.map((why) => `under ${name}: ${why}`))
+  for (const [name, found] of alone) problems.push(...found.map((why) => `under ${cut(name)}: ${why}`))
   for (const [i, [name, rule]] of base ? others.entries() : []) {
     for (const [next, other] of others.slice(i + 1)) {
       if (!canMeet(name, next)) continue
       const known = [...always, ...alone.get(name), ...alone.get(next)]
-      problems.push(...beside(known, rule, other).map((why) => `where ${name} and ${next} both match: ${why}`))
+      problems.push(...beside(known, rule, other).map((why) => `where ${cut(name)} and ${cut(next)} both match: ${why}`))
     }
   }
   for (const [name, rule] of rules) {
@@ -172,7 +177,7 @@ try {
       }
     }
     if (hidden !== 'hidden' && onLiveDomain(name) && hides(rule.set.get('x-robots-tag') ?? '')) {
-      problems.push(`under ${name}: X-Robots-Tag takes pages of ${site} out of search`)
+      problems.push(`under ${cut(name)}: X-Robots-Tag takes pages of ${site} out of search`)
     }
   }
 } catch (err) {

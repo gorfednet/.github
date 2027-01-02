@@ -1179,7 +1179,7 @@ worker_header_guard() {
 # of the script: the analytics answers set their own.
 worker_headers() {
   python3 - "${PAGES_TMP}/stage/_headers" "${PAGES_TMP}/work/shared/site.js" "${SITE}" <<'PY' || die "the site's _headers can't be used; nothing was uploaded"
-import json, os, re, sys
+import json, re, sys
 path, module, site = sys.argv[1:]
 # newline="": line ends are kept as they are, so what was checked is what is sent.
 text = open(path, encoding="utf-8", newline="").read()
