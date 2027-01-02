@@ -116,7 +116,9 @@ const resolveNpm = ({ specs, before, flags = [], project = null, overrides = fal
   const picks = projectPicks(project, overrides)
   writeFileSync(join(dir, 'package.json'), JSON.stringify(picks.manifest))
   writeFileSync(join(dir, '.npmrc'), picks.npmrc)
-  const args = ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', ...flags, ...(before ? [`--before=${before}`] : []), '--', ...specs]
+  // npm 12.2.3 takes a part bundled in a package for a download from elsewhere, and resolves nothing (npm/cli 9800). This run only
+  // writes a lockfile, and lockedPackages names every address in it that isn't the registry's.
+  const args = ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', '--allow-remote=all', ...flags, ...(before ? [`--before=${before}`] : []), '--', ...specs]
   const r = await run('npm', args, dir)
   if (r.status !== 0) throw new Error(`npm could not resolve ${specs.map(printable).join(' ')}: ${reason(r.err)}`)
   return [...lockedPackages(readFileSync(join(dir, 'package-lock.json'), 'utf8')).values()]

@@ -18,6 +18,12 @@ function dist(top, major, version, { badSum = false, lie = false, lieViaLink = f
   mkdirSync(dir, { recursive: true })
   const pkg = join(top, 'pkg', `node-${version}-${PLAT}`)
   mkdirSync(join(pkg, 'bin'), { recursive: true })
+  mkdirSync(join(pkg, 'lib'), { recursive: true })
+  for (const t of ['npm', 'npx']) { // as the real tarball has them: links into its own lib
+    writeFileSync(join(pkg, 'lib', `${t}-cli.js`), `#!/bin/sh\necho "node's ${t}"\n`, { mode: 0o755 })
+    rmSync(join(pkg, 'bin', t), { force: true })
+    symlinkSync(`../lib/${t}-cli.js`, join(pkg, 'bin', t))
+  }
   // lieViaLink: runs fine from its own v<version> directory but reports a wrong version when called through the stable <major> link.
   writeFileSync(join(pkg, 'bin', 'node'), lieViaLink ? `#!/bin/sh\ncase "$0" in */${major}/bin/node) echo v0.0.0 ;; *) echo ${version} ;; esac\n` : `#!/bin/sh\necho ${lie ? 'v0.0.0' : version}\n`)
   chmodSync(join(pkg, 'bin', 'node'), 0o755)
@@ -242,6 +248,63 @@ describe('node-update.sh', () => {
       }
     }
     assert.deepEqual(readdirSync(e.root).sort(), ['24', 'v24.22.3', 'v24.22.4', 'v24.22.5', 'v24.22.6'])
+  })
+
+  // Plan row 1.867: an npm in a folder of its own, linked from the shell's bin and from node's.
+  const npm12 = (e, version = '12.2.3') => {
+    const at = join(e.top, 'home', '.local', 'share', 'npm', version, 'node_modules', '.bin')
+    mkdirSync(at, { recursive: true })
+    for (const t of ['npm', 'npx']) writeFileSync(join(at, t), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 })
+    return at
+  }
+  const relink = (to, at) => { rmSync(at, { force: true }); symlinkSync(to, at) }
+  const says = (path) => spawnSync(path, { encoding: 'utf8' }).stdout.trim()
+
+  it('a patch keeps npm and npx that point into ~/.local/share/npm, in the new node folder', () => {
+    const e = env()
+    dist(e.top, 24, 'v24.22.3')
+    assert.equal(e.run('24').status, 0)
+    assert.equal(says(join(e.root, '24', 'bin', 'npm')), "node's npm")
+    for (const t of ['npm', 'npx']) relink(join(npm12(e), t), join(e.root, 'v24.22.3', 'bin', t))
+    dist(e.top, 24, 'v24.22.4')
+    const r = e.run('24')
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(readlinkSync(join(e.root, '24')), 'v24.22.4')
+    for (const t of ['npm', 'npx']) assert.equal(says(join(e.root, '24', 'bin', t)), '12.2.3', t)
+    assert.match(r.stdout, /kept npm -> .*share\/npm\/12\.2\.3/)
+    // A rerun, and a repair of the folder the stable link names, keep them too.
+    assert.equal(e.run('24').status, 0)
+    assert.equal(says(join(e.root, '24', 'bin', 'npm')), '12.2.3')
+    writeFileSync(join(e.root, 'v24.22.4', 'bin', 'node'), '#!/bin/sh\nexit 1\n')
+    assert.equal(e.run('24').status, 0)
+    for (const t of ['npm', 'npx']) assert.equal(says(join(e.root, '24', 'bin', t)), '12.2.3', t)
+  })
+
+  it('--link-shell keeps npm and npx that point into ~/.local/share/npm, and still moves node', () => {
+    const e = env()
+    for (const t of ['npm', 'npx']) relink(join(npm12(e), t), join(e.bin, t))
+    dist(e.top, 22, 'v22.23.5')
+    const r = e.run('22', '--link-shell')
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(readlinkSync(join(e.bin, 'node')), join(e.root, '22', 'bin', 'node'))
+    for (const t of ['npm', 'npx']) assert.equal(says(join(e.bin, t)), '12.2.3', t)
+    assert.equal(says(join(e.root, '22', 'bin', 'npm')), "node's npm", "node's own folder had no such link, so it gets none")
+  })
+
+  it('takes node\'s own npm when the link points elsewhere, or at an npm that is gone', () => {
+    const e = env()
+    dist(e.top, 24, 'v24.22.3')
+    assert.equal(e.run('24').status, 0)
+    const near = join(e.top, 'home', '.local', 'share', 'npm-old') // the near miss: a folder whose name only begins the same
+    mkdirSync(near)
+    writeFileSync(join(near, 'npm'), '#!/bin/sh\necho old\n', { mode: 0o755 })
+    const gone = join(npm12(e), 'gone')
+    for (const at of [e.bin, join(e.root, 'v24.22.3', 'bin')]) { relink(join(near, 'npm'), join(at, 'npm')); relink(gone, join(at, 'npx')) }
+    dist(e.top, 24, 'v24.22.4')
+    const r = e.run('24', '--link-shell')
+    assert.equal(r.status, 0, r.stderr)
+    for (const t of ['npm', 'npx']) for (const at of [e.bin, join(e.root, '24', 'bin')]) assert.equal(says(join(at, t)), `node's ${t}`, join(at, t))
+    assert.doesNotMatch(r.stdout, /kept/)
   })
 
   it('takes only 22 or 24 and never touches /usr/local', () => {

@@ -10,6 +10,10 @@
 #   --link-shell   also point ~/.local/bin/node, npm and npx at the stable <major> link, so a new shell
 #                  follows the patch too.
 #
+# npm and npx that point into $NODE_NPM_ROOT (default ~/.local/share/npm, an npm kept apart from node's:
+# docs/install-settings.md, plan row 1.867) stay there, in ~/.local/bin and in the line's own bin: node's
+# npm is older and ignores the settings in ~/.npmrc without an error. One whose target is gone is not kept.
+#
 # Layout under $NODE_ROOT (default ~/.local/share/node):
 #   v24.22.3/        one directory per installed patch, from the official tarball
 #   24 -> v24.22.3   stable link. Agents and shells name this path, so a patch is one atomic link swap.
@@ -27,6 +31,7 @@ set -euo pipefail
 BASE="${NODE_DIST_BASE:-https://nodejs.org/dist}"
 ROOT="${NODE_ROOT:-${HOME}/.local/share/node}"
 BIN="${NODE_SHELL_BIN:-${HOME}/.local/bin}"
+NPM_ROOT="${NODE_NPM_ROOT:-${HOME}/.local/share/npm}"
 
 usage() {
   echo "usage: node-update.sh <22|24> [--check] [--link-shell]" >&2
@@ -96,6 +101,11 @@ swap_link() { # swap_link <target> <linkpath>
   ln -s "$1" "${tmp}"
   python3 -c 'import os,sys; os.replace(sys.argv[1], sys.argv[2])' "${tmp}" "$2"
 }
+real_of() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1" 2>/dev/null || true; }
+own_npm() { # own_npm <path>: is it a link to a program that is there, under NPM_ROOT?
+  [[ -L "$1" && -x "$1" ]] || return 1
+  case "$(real_of "$1")" in "$(real_of "${NPM_ROOT}")"/*) return 0 ;; *) return 1 ;; esac
+}
 reports() { [[ "$("$1/bin/node" --version 2>/dev/null || true)" == "${latest}" ]]; } # reports <installdir>
 
 # An unpacked directory is reused only when its node really runs and reports this version; a broken
@@ -140,12 +150,19 @@ fi
 
 # npm's global prefix lives in the install's etc/npmrc; keep the line's setting (prefix=~/.local).
 # When the install being repaired is the one the stable link names, its files are in the .bad copy by now.
-npmrc_from="${ROOT}/${previous}"
-[[ "${previous}" == "${latest}" ]] && npmrc_from="${ROOT}/${latest}.bad"
-if [[ -n "${previous}" && -f "${npmrc_from}/etc/npmrc" && ! -e "${ROOT}/${latest}/etc/npmrc" ]]; then
+kept_from="${ROOT}/${previous}"
+[[ "${previous}" == "${latest}" ]] && kept_from="${ROOT}/${latest}.bad"
+if [[ -n "${previous}" && -f "${kept_from}/etc/npmrc" && ! -e "${ROOT}/${latest}/etc/npmrc" ]]; then
   mkdir -p "${ROOT}/${latest}/etc"
-  cp "${npmrc_from}/etc/npmrc" "${ROOT}/${latest}/etc/npmrc"
+  cp "${kept_from}/etc/npmrc" "${ROOT}/${latest}/etc/npmrc"
 fi
+# The npm the line uses, too. The folders sit side by side, so a relative link reads the same in the new one.
+for t in npm npx; do
+  if [[ -n "${previous}" ]] && own_npm "${kept_from}/bin/${t}"; then
+    swap_link "$(readlink "${kept_from}/bin/${t}")" "${ROOT}/${latest}/bin/${t}"
+    echo "kept ${t} -> $(readlink "${ROOT}/${latest}/bin/${t}")"
+  fi
+done
 
 reports "${ROOT}/${latest}" || { echo "node-update: ${ROOT}/${latest} does not report ${latest}. Link not changed." >&2; exit 1; }
 swap_link "${latest}" "${link}"
@@ -158,7 +175,13 @@ fi
 
 if [[ "${link_shell}" -eq 1 ]]; then
   mkdir -p "${BIN}"
-  for t in node npm npx; do swap_link "${link}/bin/${t}" "${BIN}/${t}"; done
+  for t in node npm npx; do
+    if [[ "${t}" != node ]] && own_npm "${BIN}/${t}"; then
+      echo "kept ${BIN}/${t} -> $(readlink "${BIN}/${t}")"
+    else
+      swap_link "${link}/bin/${t}" "${BIN}/${t}"
+    fi
+  done
 fi
 
 rm -rf "${ROOT:?}/${latest}.bad"
@@ -167,7 +190,6 @@ rm -rf "${ROOT:?}/${latest}.bad"
 # bin (resolved, so a relative link counts), another stable link in ROOT, or a LaunchAgent that spells out
 # a versioned path.
 keep=" ${latest} ${previous} ${rollback} "
-real_of() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1" 2>/dev/null || true; }
 root_real="$(real_of "${ROOT}")"
 note_dir() { # note_dir <path>: remember the v<version> directory under ROOT that <path> lives in
   local rp rel
