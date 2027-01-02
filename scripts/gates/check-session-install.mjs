@@ -24,6 +24,9 @@
  * doesn't reach a git address, a URL or a folder, so the hook refuses those and a requirements file is read for them
  * before pip sees it.
  *
+ * What passed both tests is written to the record in known-malware-lib.mjs, by name, version and hash, and isn't asked
+ * about again. The answer says how many were found there (`recorded`) and how many were asked about (`asked`).
+ *
  * `securityFix` waives the age, never the malware test. For an install by name: the packages that advisory names, with
  * what they bring. For a lockfile: the packages it names and no other. The hook logs each use.
  */
@@ -33,7 +36,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkPip, lockedPackages } from './check-new-packages.mjs'
-import { askGitHub, checkVersions, printable, sameName } from './known-malware-lib.mjs'
+import { addToRecord, askGitHub, checkVersions, printable, readRecord, sameName } from './known-malware-lib.mjs'
 
 export const MIN_AGE_DAYS = 7
 const DAY = 86_400_000
@@ -178,7 +181,7 @@ const resolvePip = ({ args, python }) => inTempDir(async (tmp) => {
     throw new Error(`${/no matching distribution|could not find a version/i.test(why) ? 'pip finds no wheels for this Python' : 'pip could not resolve it'}: ${why}`)
   }
   return JSON.parse(readFileSync(report, 'utf8')).install.map(({ metadata, download_info: from }) => {
-    const item = { name: metadata.name, version: metadata.version }
+    const item = { name: metadata.name, version: metadata.version, hash: `sha256:${from.archive_info?.hashes?.sha256}` }
     return from.url.startsWith('https://files.pythonhosted.org/') ? item : { ...item, why: `not from PyPI: ${printable(from.url)}` }
   })
 })
@@ -285,9 +288,46 @@ async function waivedBy(id, young, { kind, specs, args }, ecosystem, ask = askGi
   return other ? { why: `this advisory doesn't name ${printable(other)}. Install the fix by itself` } : { waives: young }
 }
 
+const DATED_IN = 5_000 // for an age that decides only whether a pass is written down
+
+/** Writes down what passed both tests, and takes back every pass of a package an advisory names. */
+function note(record, ecosystem, began, { asked, dated, known, age }) {
+  const at = new Date(began).toISOString()
+  const named = (list) => new Set(list.map((i) => sameName(ecosystem, i.name)))
+  const not = named([...known.malware, ...known.unknown, ...age.young, ...age.unknown])
+  const had = named(record.versions(ecosystem))
+  const passed = dated ? asked.filter((i) => !not.has(sameName(ecosystem, i.name))) : []
+  addToRecord([
+    ...known.malware.filter((m) => had.has(sameName(ecosystem, m.name))).map(({ name }) => ({ at, ecosystem, name, removed: true })),
+    ...passed.map(({ name, version, hash }) => ({ at, ecosystem, name, version, hash })),
+  ], record)
+  record.broken = false // started again: what the next request adds goes after it
+}
+
+/**
+ * For the daily read of every locked version (plan row 1.791), in place of `checkVersions`: asks about the versions it
+ * is given and every one with a pass here, each once. A hit takes the pass away, so the next install is asked about and
+ * refused. When every pass was read, they count for another FRESH_DAYS. Throws when that can't be written down.
+ */
+export async function readAgain(ecosystem, items, options = {}) {
+  const at = new Date().toISOString()
+  const record = readRecord()
+  const passed = record.versions(ecosystem)
+  const key = (i) => `${i.name}@${i.version}`
+  const all = [...new Map([...passed, ...items].map((i) => [key(i), i])).values()]
+  const read = await (ecosystem === 'pip' ? checkPip : (list, o) => checkVersions(ecosystem, list, o))(all, options)
+  const unread = new Set(read.unknown.map((u) => sameName(ecosystem, u.name)))
+  addToRecord([
+    ...read.malware.map(({ name }) => ({ at, ecosystem, name, removed: true })),
+    ...(passed.some((p) => unread.has(sameName(ecosystem, p.name))) ? [] : [{ at, ecosystem, reread: true }]),
+  ], record)
+  return read
+}
+
 export async function checkInstall({ requests, securityFix = null }) {
   const [malware, unknown, young, waived] = [[], [], [], []]
-  let count = 0
+  const [began, record, asked] = [Date.now(), readRecord(), { malware: 0, age: 0 }]
+  let [count, recorded] = [0, 0]
   for (const request of requests) {
     if (['release', 'repository', 'publisher'].includes(request.kind)) {
       try {
@@ -315,10 +355,23 @@ export async function checkInstall({ requests, securityFix = null }) {
     unknown.push(...items.filter((i) => i.why))
     const good = items.filter((i) => !i.why)
     count += good.length
-    const [known, age] = await Promise.all([
-      ecosystem === 'pip' ? checkPip(good) : checkVersions('npm', good),
-      committed ? { young: [], unknown: [] } : checkAge(ecosystem, good),
+    const found = new Map(good.map((i) => [i, record.find(ecosystem, i)]))
+    const [toAsk, toDate] = [good.filter((i) => !found.get(i)?.fresh), good.filter((i) => !found.get(i))]
+    recorded += good.length - toAsk.length
+    asked.malware += toAsk.length
+    asked.age += toDate.length
+    // A pushed commit of ours isn't held to the age test. Its age is read all the same, for the record, if that is quick.
+    const ages = checkAge(ecosystem, toDate)
+    const [known, dated] = await Promise.all([
+      ecosystem === 'pip' ? checkPip(toAsk) : checkVersions('npm', toAsk),
+      committed ? Promise.race([ages, new Promise((done) => setTimeout(done, DATED_IN, null))]) : ages,
     ])
+    try {
+      note(record, ecosystem, began, { asked: toAsk, dated: dated !== null, known, age: dated ?? { young: [], unknown: [] } })
+    } catch {
+      // Not written down, so it is asked about again next time.
+    }
+    const age = committed ? { young: [], unknown: [] } : dated
     malware.push(...known.malware)
     unknown.push(...known.unknown, ...age.unknown)
     if (!securityFix || age.young.length === 0) {
@@ -337,7 +390,7 @@ export async function checkInstall({ requests, securityFix = null }) {
     ...young.map((y) => `${printable(y.name)}${y.version ? `@${printable(y.version)}` : ''} was published ${y.days} day(s) ago, under ${MIN_AGE_DAYS}${y.but ?? ''}`),
   ]
   const code = malware.length > 0 ? 1 : unknown.length > 0 ? 2 : young.length > 0 ? 3 : 0
-  return { code, count, lines, waived: waived.map((w) => `${w.name}@${w.version}`) }
+  return { code, count, recorded, asked, lines, waived: waived.map((w) => `${w.name}@${w.version}`) }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

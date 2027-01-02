@@ -192,7 +192,7 @@ describe('what a lockfile would install', () => {
     const got = read(entry('@a/b', '1.0.0'), { 'node_modules/x/node_modules/y': { version: '2.0.0', inBundle: true } },
       { 'node_modules/nick': { name: 'real', version: '3.0.0', resolved: tarball('real', '3.0.0') } },
       { 'packages/api': { version: '1.0.0' }, 'node_modules/api': { resolved: 'packages/api', link: true } })
-    assert.deepEqual(got, [v('@a/b'), v('y', '2.0.0'), v('real', '3.0.0')])
+    assert.deepEqual(got, [{ ...v('@a/b'), hash: 'sha512-@a/b1.0.0' }, { ...v('y', '2.0.0'), hash: undefined }, { ...v('real', '3.0.0'), hash: undefined }])
   })
 
   it('refuses a package from outside the registry, and one whose address is another package', () => {

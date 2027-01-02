@@ -64,6 +64,7 @@ export const COPIES = [
   { tool: 'install-guard checker', copy: '.claude/hooks/new-packages/check-session-install.mjs', clone: 'gorfednet.github', source: 'scripts/gates/check-session-install.mjs' },
   { tool: 'install-guard lockfile reader', copy: '.claude/hooks/new-packages/check-new-packages.mjs', clone: 'gorfednet.github', source: 'scripts/gates/check-new-packages.mjs' },
   { tool: 'install-guard malware lookup', copy: '.claude/hooks/new-packages/known-malware-lib.mjs', clone: 'gorfednet.github', source: 'scripts/gates/known-malware-lib.mjs' },
+  { tool: 'install-guard downloader', copy: '.claude/hooks/new-packages/checked-download.mjs', clone: 'gorfednet.github', source: 'scripts/gates/checked-download.mjs' },
 ]
 
 /**

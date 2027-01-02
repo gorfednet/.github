@@ -21,12 +21,12 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { accessSync, appendFileSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statfsSync } from 'node:fs'
+import { accessSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statfsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { printable } from './known-malware-lib.mjs'
+import { addToRecord, printable, readRecord } from './known-malware-lib.mjs'
 
 const MAX_BYTES = Number(process.env.CHECKED_DOWNLOAD_MAX) || 8e9
 const SPARE_BYTES = Number(process.env.CHECKED_DOWNLOAD_SPARE ?? 5e9) // left free on the disk, whatever is fetched
@@ -152,8 +152,12 @@ async function fetchTo(address, file, dest) {
   return { came: hash.digest('hex'), most }
 }
 
+/** A file is in the record by its own hash, under the kind it was judged as. */
+const passOf = (file, sha256) => ({ name: extname(file).toLowerCase(), version: '', hash: `sha256:${sha256}` })
+
 /** Why it passes and which file to hand over, or what holds it. */
-async function judge(file, most) {
+async function judge(file, most, came, record) {
+  if (/\.(dmg|pkg)$/i.test(file) && record.find('file', passOf(file, came))?.fresh) return { passed: 'notarized by Apple, which was asked about this same file in the last week', from: file }
   if (/\.(dmg|pkg)$/i.test(file)) return notarized(file) ? { passed: 'notarized by Apple', from: file } : { held: 'this Mac finds no notarization by Apple on it' }
   if (!ARCHIVE.test(file)) return { held: 'nothing vouches for it' }
   const from = join(dirname(file), '.new')
@@ -197,14 +201,18 @@ async function download(address, to) {
   let copying = false
   try {
     ({ came, most } = await fetchTo(address, file, dest));
-    ({ passed, held, from } = await judge(file, most))
+    const record = readRecord()
+    const known = Date.now();
+    ({ passed, held, from } = await judge(file, most, came, record))
     if (passed) {
       sha256 = await hashOf(from) // a stop that came while Apple was asked is heard in this wait, before anything leaves
       copying = true
       copyFileSync(from, dest, constants.COPYFILE_EXCL)
       // As a browser would mark it, so that macOS looks at it again the first time it is opened.
       if (/\.(dmg|pkg)$/i.test(dest) && tool('xattr', ['-w', 'com.apple.quarantine', '0081;00000000;checked-download;', dest]).status !== 0) throw new Error('it could not be marked for macOS to look at again')
-      appendFileSync(join(root, '../passed.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), sha256, came, from: address.replace(/[?#].*/, ''), why: passed })}\n`, { mode: 0o600 })
+      if (!record.find('file', passOf(dest, sha256))?.fresh) {
+        addToRecord([{ at: new Date(known).toISOString(), ecosystem: 'file', ...passOf(dest, sha256), came, from: address.replace(/[?#].*/, ''), why: passed }], record)
+      }
     }
   } catch (err) {
     if (copying && err.code !== 'EEXIST') rmSync(dest, { force: true })
