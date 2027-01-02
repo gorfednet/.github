@@ -88,7 +88,7 @@ _ARCHIVE = re.compile(r"\.(tgz|tar|tar\.\w+|whl|zip|tbz2?|txz|tlz)$", re.I)
 _INSTEAD = {tool: {word: text for words, text in hints for word in words.split()} for tool, hints in {  # what to write for the ones a session is likeliest to try
     "npm": [("-g --global", "Run it with `npx <name>@<version>`, or install it in a folder with `--prefix <folder>`"), ("-w --workspace --workspaces -ws", "`cd` into the workspace's folder and run it there"),
             ("-p --package -c --call", "Write `npx <name>@<version> <arguments>`"), ("--tag", "Write `<name>@<tag>`"), ("--min-release-age", "Write `--before=<date>`"), ("-E", "Write `--save-exact`"), ("--registry", "This hook can check the npm registry only"), ("--no", "Write `npx --no-install <tool>`"),
-            ("--allow-remote", "Only a command with `--package-lock-only`, which installs nothing, takes it, as `--allow-remote=all` after the command's name")],
+            ("--allow-remote", "Write it as `--allow-remote=all`, after `npm install`, `uninstall`, `update`, `dedupe` or `audit fix`, and only with `--package-lock-only`, which installs nothing")],
     "npx": [("-p --package -c --call", "Write `npx <name>@<version> <arguments>`"), ("--no", "Write `--no-install`"), ("--registry", "This hook can check the npm registry only"), ("--min-release-age", "Write `--before=<date>`, before the tool's name")],
     "pip": [("-i --index-url --extra-index-url -f --find-links", "This hook can check PyPI only"), ("-U", "Write `--upgrade`"), ("-t", "Write `--target <folder>`"), ("--requirement", "Write `-r <file>`"), ("--pre", "Name the version: `<name>==<version>`"), ("-c --constraint", "Write the bounds on the names: `'<name>==<version>'`")],
     "curl": [("--output-dir", "Write the folder in `-o <folder>/<file>`"), ("-J --remote-header-name --remote-name-all -Z --parallel", "Name each file with `-o <file>`"),
@@ -189,8 +189,8 @@ _RECORD = "/new-packages/passed.jsonl"  # where the checker writes down what pas
 _READS_RECORD = set("""cat less cut nl column basename dirname grep egrep rg jq head tail tac wc ls du find stat file shasum sha256sum md5 diff cmp awk test [ [[ echo printf for export local declare readonly typeset git gh rm
     hc gate-run xargs ssh""".split())  # without it everything is asked about again, so `rm` may; what hc, gate-run and xargs run is read by itself
 _INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\(({j}|[^,()]*){0}|\bopen\(({j}|([\w.]+\()?[^,()]*){0}[\"']\)?\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)+\.(write|open\([\"'][wax]|(sym|hard)link_to\()"
-                          r"|(\b(copy\w*|move|rename\w*|(sym)?link(Sync)?)|(?<![\w.])(os\.)?replace)\(\s*[^;\n]{0,300}?,\s*{p}[\"'][^\"',\n]{0,300}{0}|\.(replace|rename)\(\s*{p}[\"'][^\"',\n]{0,300}{0}[\"'][\s,)]*\)|(?<![=-])>\s*[\"']?[\w~/.$-]*{0}"
-                          .replace("{p}", r"(\w+=)?((os\.path\.|path\.|pathlib\.)?(expanduser|Path|str)\()*({j}|(\w[\w.]{0,60}(\(\))?\s*/\s*)?([\"'][^\"'\n]{0,99}[\"']\s*/\s*){0,9})[rfbu]{0,2}")  # what may stand before the path of a target
+                          r"|(\b(copy\w*|cp(Sync)?|move|rename\w*|(sym)?link(Sync)?)|(?<![\w.])(os\.)?replace)\(\s*[^;\n]{0,300}?,\s*{p}[\"'][^\"',\n]{0,300}{0}|\.(replace|rename|copy\w*|move|(sym)?link(_to)?)\(\s*{p}[\"'][^\"',\n]{0,300}{0}[\"']([\s,)]*\)|\s*,\s*src=)|(?<![=-])>\s*[\"']?[\w~/.$-]*{0}"
+                          .replace("{p}", r"(\w+=)?\({0,3}((os\.path\.|path\.|pathlib\.)?(expanduser|Path|str)\()*({j}|(\w[\w.]{0,60}(\([^()\n]{0,60}\))?\s*[/+]\s*)?([\"'][^\"'\n]{0,99}[\"']\s*[/+]\s*){0,9})[rfbu]{0,2}")  # what may stand before the path of a target
                           .replace("{j}", r"[\w.]*(join|resolve)\(([^()]|\([^()]*\))*").replace("{0}", r"new-packages/passed\.jsonl(?![\w.])"), re.I)
 # In a program's text. `.replace('a', '<record>')` with 2 words is a string's; a path's takes one, and os.replace is named by its module or imported bare.
 _SINKS = {"-", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
@@ -1952,18 +1952,17 @@ def verdict(command: str, cwd: str) -> str | None:
         return None
     lines = result["lines"][:8] + ([f"and {len(result['lines']) - 8} more"] if len(result["lines"]) > 8 else [])
     dates = [r["before"] or "" for r in reader.requests if r["kind"] == "npm"]  # npm picks these versions, and its own age limit, if the user's file sets one, goes by the date
-    dated = f"`--before={TOMORROW}` (before the tool's name, where there is one)"
-    # npm's words when a date or its age limit leaves a version out. It says the same of one that doesn't exist, so a date that is late enough already isn't the cause.
-    late = result["code"] == 2 and any(d < TOMORROW for d in dates) and any("with a date before" in line for line in lines)
-    older = f"For older versions add `--before={WEEK_AGO}` (npm), or name one. "
-    fix = f"For a security fix that can't wait, put `SECURITY_FIX=<its GHSA id>` before the command{f' and add {dated}' if dates else ''}: it is logged"
+    early = any(d < TOMORROW for d in dates)
+    late = result["code"] == 2 and early and result.get("late")  # npm left a version out for its date. It says the same of one that doesn't exist, so a date that is late enough already isn't the cause
+    use = lambda date: f"{'write' if any(dates) else 'add'} `--before={date}`{' in place of the date on it' if any(dates) else ''}"
+    dated = f"{use(TOMORROW)} (before the tool's name, where there is one)"
+    fix = f"For a security fix that can't wait, put `SECURITY_FIX=<its GHSA id>` before the command{f' and {dated}' if early else ''}: it is logged"
     advice = {
         1: "Do not install it, by any route. Tell the owner the name and version",
-        3: older + fix,
+        3: f"For older versions {use(WEEK_AGO)} (npm), or name one. {fix}",
     }.get(result["code"], "Not checked is not clean. Fix what it names, or try again when the registry answers")
     if late:  # SECURITY_FIX doesn't lift the age limit in the user's .npmrc
-        newer = "npm itself leaves out what is newer than that date, and says the same of a version that doesn't exist. "
-        advice = newer + (f"For this security fix {'write' if any(dates) else 'add'} {dated}{' in place of the date on it' if any(dates) else ''}" if reader.fix else older + fix)
+        advice = "npm itself leaves out what is newer than that date, and says the same of a version that doesn't exist. " + (f"For this security fix {dated}" if reader.fix else f"Name an older version. {fix}")
     if result["code"] == 3 and all(r["kind"] in ("release", "repository", "publisher") for r in reader.requests):
         advice = f"Most malware is found within days. Wait, or ask the owner; for a release, take an older one{'. SECURITY_FIX covers packages, not downloads' * bool(reader.fix)}"
     if reader.bare and (result["code"] == 3 or late):

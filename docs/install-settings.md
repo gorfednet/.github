@@ -81,7 +81,7 @@ None needs its script here. On a machine with no Java `vnu-jar` may, and on a pl
 
 - **The hook's check.** npm 12.2.3 won't resolve a package with bundled parts when it only writes a lockfile, which is how the check works. It says packages of type "remote" are disabled (npm/cli issue 9800). Tailwind 4, which six of our sites use, has such a part, and so has npm itself. The check now passes `--allow-remote=all` to its own trial run, and refuses any address in that lockfile that isn't the npm registry's. `@tailwindcss/vite@4.1.18` and `npm@11.21.3` pass; a URL, asked for by name or brought by an override, is refused. Git addresses stay off.
 - **The command the hook recommends**, `npm install --package-lock-only`, failed the same way. The hook now takes `--allow-remote=all` on a command with `--package-lock-only`, on no other, and has it in its messages. npm 10 ignores the option.
-- **The hook's message for a security fix** now names `--before=<tomorrow>`, and `npx` takes `--before` too, in front of the tool's name. npx on npm 10 and 12 picked by that date, as the check does.
+- **The hook's message for a security fix** now names `--before=<tomorrow>`, and `npx` takes `--before` too, in front of the tool's name. npx on npm 10, 11.19.1 and 12 picked by that date, as the check does.
 - **`node-update.sh`** now keeps npm and npx that point into `~/.local/share/npm`, in `~/.local/bin` under `--link-shell` and in the new node folder on a patch. A link whose npm is gone isn't kept: node's own takes its place, and the script says so.
 
 npm's own fix for the first two was merged on 1 December 2026 and is due in 12.2.4. Once the Mac's npm has it, both uses of `--allow-remote=all` can go.

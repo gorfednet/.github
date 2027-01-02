@@ -12,7 +12,7 @@
 #
 # npm and npx that point into $NODE_NPM_ROOT (default ~/.local/share/npm, an npm kept apart from node's:
 # docs/install-settings.md, plan row 1.867) stay there, in ~/.local/bin and in the line's own bin: node's
-# npm is older and ignores the settings in ~/.npmrc without an error. One whose target is gone is not kept.
+# npm is older and may ignore the settings in ~/.npmrc, npm 10 without an error. One whose target is gone is not kept.
 #
 # Layout under $NODE_ROOT (default ~/.local/share/node):
 #   v24.22.3/        one directory per installed patch, from the official tarball

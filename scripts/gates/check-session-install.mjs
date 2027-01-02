@@ -120,7 +120,7 @@ const resolveNpm = ({ specs, before, flags = [], project = null, overrides = fal
   // writes a lockfile, and lockedPackages names every address in it that isn't the registry's.
   const args = ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', '--allow-remote=all', ...flags, ...(before ? [`--before=${before}`] : []), '--', ...specs]
   const r = await run('npm', args, dir)
-  if (r.status !== 0) throw new Error(`npm could not resolve ${specs.map(printable).join(' ')}: ${reason(r.err)}`)
+  if (r.status !== 0) throw Object.assign(new Error(`npm could not resolve ${specs.map(printable).join(' ')}: ${reason(r.err)}`), { late: /with a date before/.test(r.err) })
   return [...lockedPackages(readFileSync(join(dir, 'package-lock.json'), 'utf8')).values()]
 })
 
@@ -345,7 +345,7 @@ export async function readAgain(ecosystem, items, options = {}) {
 export async function checkInstall({ requests, securityFix = null }) {
   const [malware, unknown, young, waived] = [[], [], [], []]
   const [began, record, asked] = [Date.now(), readRecord(), { malware: 0, age: 0 }]
-  let [count, recorded] = [0, 0]
+  let [count, recorded, late] = [0, 0, false] // late: npm found no version as old as its date, or its own age limit, asks for
   for (const request of requests) {
     if (['release', 'repository', 'publisher'].includes(request.kind)) {
       try {
@@ -365,6 +365,7 @@ export async function checkInstall({ requests, securityFix = null }) {
       else throw new Error(`no such request: ${printable(request.kind)}`)
     } catch (err) {
       unknown.push({ name: request.kind, version: '', why: printable(err.message) })
+      late ||= err.late === true
       // A registry pulls known malware, so it no longer resolves. Asked for by exact version, it is still named.
       const exact = (request.specs ?? request.args ?? []).map((s) => /^(@?[^@=]+)(?:@|==)(\d[^@=]*)$/.exec(s)).filter(Boolean)
       const gone = (await checkVersions(ecosystem, exact.map(([, name, version]) => ({ name, version })))).malware
@@ -405,7 +406,7 @@ export async function checkInstall({ requests, securityFix = null }) {
     ...young.map((y) => `${printable(y.name)}${y.version ? `@${printable(y.version)}` : ''} was published ${y.days} day(s) ago, under ${MIN_AGE_DAYS}${y.but ?? ''}`),
   ]
   const code = malware.length > 0 ? 1 : unknown.length > 0 ? 2 : young.length > 0 ? 3 : 0
-  return { code, count, recorded, asked, lines, waived: waived.map((w) => `${w.name}@${w.version}`) }
+  return { code, count, recorded, asked, late, lines, waived: waived.map((w) => `${w.name}@${w.version}`) }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

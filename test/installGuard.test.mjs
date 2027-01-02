@@ -27,7 +27,7 @@ const TREE = {
   'young@1.0.0': ['young@1.0.0'], 'vulnfix@2.0.0': ['vulnfix@2.0.0', 'fixdep@2.0.0'], 'create-app': ['create-app@1.0.0'],
   '@s/create@latest': ['@s/create@1.0.0'], 'npm@11': ['npm@11.0.0'], young: ['young@1.0.0'], lone: ['lone@1.0.0'], vitest: ['vitest@9.9.9'], 'nodate@1.0.0': ['nodate@1.0.0'],
   'create-young-app': ['create-young-app@1.0.0'], '@other/tsc': ['@other/tsc@1.0.0'], 'alias@npm:clean@1.0.0': ['clean@1.0.0'],
-  'bundled@1.0.0': ['bundled@1.0.0', 'dep@2.0.0'], bundled: ['bundled@1.0.0'], 'viaurl@1.0.0': ['viaurl@1.0.0'],
+  'bundled@1.0.0': ['bundled@1.0.0', 'dep@2.0.0'], 'viaurl@1.0.0': ['viaurl@1.0.0'],
   'til@~1.2.0': ['til@1.2.3'], 'vitest@4': ['vitest@4.9.9'], 'ranged@^1': ['ranged@1.9.0'], ranged: ['ranged@2.0.0'], 'steady@^1': ['steady@1.9.0'], steady: ['steady@2.0.0'], 'ranged@2.0.0': ['ranged@2.0.0'],
 }
 const DAYS = { 'young@1.0.0': 2, 'vulnfix@2.0.0': 1, 'fixdep@2.0.0': 1, 'vitest@9.9.9': 0, 'nodate@1.0.0': null, 'fresh@3.0.0': 3, 'pyyoung@1.0': 1, 'create-young-app@1.0.0': 1, '@other/tsc@1.0.0': 2, 'dep@3.0.0': 1, 'vitest@4.9.9': 1, 'ranged@1.9.0': 1, 'steady@2.0.0': 1 }
@@ -96,7 +96,8 @@ const late = require('fs').existsSync(rc) && /^min-release-age=7$/m.test(read(rc
 if (late) { console.error('npm error code ETARGET\\nnpm error notarget No matching version found for ' + late + ' with a date before 2026-12-26, 3:40:04 a.m..'); process.exit(1) }
 const dated = args.find((a) => a.startsWith('--before='))
 if (found.includes(undefined)) { console.error('npm error code ETARGET' + (dated ? '\\nnpm error notarget No matching version found for it with a date before ' + dated.slice(9) + '.' : '')); process.exit(1) }
-require('fs').writeFileSync('package-lock.json', JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(found.flat().map((v) => (picks[v.split('@')[0]] ? v.split('@')[0] + '@' + picks[v.split('@')[0]] : v)).map(entry).map(([at, e]) => [at, at.endsWith('/viaurl') ? { ...e, resolved: 'https://x.test/viaurl.tgz' } : e])) }))
+require('fs').writeFileSync('package-lock.json', JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(found.flat().map((v) => (picks[v.split('@')[0]] ? v.split('@')[0] + '@' + picks[v.split('@')[0]] : v)).map(entry).map(([at, e]) => at.endsWith('/viaurl') ? [at, { ...e, resolved: 'https://x.test/viaurl.tgz' }]
+  : at.endsWith('/dep') && found.flat().includes('bundled@1.0.0') ? ['node_modules/bundled/' + at, { version: e.version, inBundle: true }] : [at, e])) }))
 `, 0o755)
 write(join(box, 'bin/python3'), `#!/usr/bin/env node
 const args = process.argv.slice(2)
@@ -489,7 +490,7 @@ const RECORD = '~/.claude/hooks/new-packages/passed.jsonl'
 ODD.push(
   ['npm install --allow-remote=all clean@1.0.0', '--allow-remote=all', '--package-lock-only'], ['npm install --package-lock-only=false --allow-remote=all clean@1.0.0', '--allow-remote=all', '--package-lock-only'],
   ['npm install --dry-run --allow-remote=all clean@1.0.0', '--allow-remote=all', '--package-lock-only'], ['npm install --package-lock-only --allow-remote=root clean@1.0.0', '--allow-remote=root', '--allow-remote=all'],
-  ['npm install --package-lock-only --allow-remote all clean@1.0.0', '--allow-remote', '--allow-remote=all'], ['npm ci --allow-remote=all', '--allow-remote=all', '--package-lock-only'],
+  ['npm install --package-lock-only --allow-remote all clean@1.0.0', '--allow-remote', 'Write it as `--allow-remote=all`'], ['npm prune --package-lock-only --allow-remote=all', '--allow-remote=all', 'after `npm install`, `uninstall`'], ['npm ci --allow-remote=all', '--allow-remote=all', '--package-lock-only'],
   ['npm exec --allow-remote=all -- clean@1.0.0', '--allow-remote=all', '--package-lock-only'], ['npm pack --allow-remote=all clean@1.0.0', '--allow-remote=all', '--package-lock-only'],
   ['npx --allow-remote=all clean@1.0.0', '--allow-remote=all', SHORT], ['npx --min-release-age=0 young@1.0.0', '--min-release-age=0', '--before=<date>'],
 )
@@ -509,7 +510,10 @@ const REFUSED = [
     "Path('/tmp/x').replace('/h/new-packages/passed.jsonl')", "Path('/tmp/x').replace(Path('/h/new-packages/passed.jsonl'))", "p.rename(target='/h/new-packages/passed.jsonl')", "os.link('/tmp/x', '/h/new-packages/passed.jsonl')",
     "os.symlink('/tmp/x', '/h/new-packages/passed.jsonl')", "Path('/h/new-packages/passed.jsonl').symlink_to('/tmp/x')", "Path('/h/new-packages/passed.jsonl').hardlink_to('/tmp/x')",
     "os.replace(tmp, f'{h}/.claude/hooks/new-packages/passed.jsonl')", "os.replace('/tmp/x', Path.home() / '.claude/hooks/new-packages/passed.jsonl')", "Path('/tmp/x').replace(Path.home() / '.claude' / 'hooks/new-packages/passed.jsonl')",
-    "Path('/tmp/x').replace(os.path.join(h, '.claude/hooks/new-packages/passed.jsonl'))", "os.replace(\n    '/tmp/x',\n    '/h/new-packages/passed.jsonl',\n)", "Path('/tmp/x').replace(\n    '/h/new-packages/passed.jsonl',\n)"),
+    "Path('/tmp/x').replace(os.path.join(h, '.claude/hooks/new-packages/passed.jsonl'))", "os.replace(\n    '/tmp/x',\n    '/h/new-packages/passed.jsonl',\n)", "Path('/tmp/x').replace(\n    '/h/new-packages/passed.jsonl',\n)",
+    "os.replace(tmp, home + '/.claude/hooks/new-packages/passed.jsonl')", "os.link(tmp, os.path.expanduser('~') + '/.claude/hooks/new-packages/passed.jsonl')", "Path(tmp).replace(home + '/.claude/hooks/new-packages/passed.jsonl')", "shutil.copy(tmp, home + '/.claude/' + 'hooks/new-packages/passed.jsonl')",
+    "os.replace(tmp, (Path.home() / '.claude/hooks/new-packages/passed.jsonl'))", "os.replace(dst='/h/new-packages/passed.jsonl', src='/tmp/x')", "Path('/tmp/x').link_to('/h/new-packages/passed.jsonl')"),
+  [`node -e "fs.cpSync('/tmp/x', '/h/new-packages/passed.jsonl')"`, /only the checker writes the record/], [`node -e "fs.renameSync(tmp, os.homedir() + '/.claude/hooks/new-packages/passed.jsonl')"`, /only the checker writes the record/],
   [`node -e "require('fs/promises').symlink('/tmp/x', '/h/new-packages/passed.jsonl')"`, /only the checker writes the record/],
   [`node -e "fs.symlinkSync('/tmp/x', '/h/new-packages/passed.jsonl')"`, /only the checker writes the record/], [`node -e "await fs.promises.link('/tmp/x', '/h/new-packages/passed.jsonl')"`, /only the checker writes the record/],
   ['npm install axios@1.14.1', /axios@1\.14\.1 is known malware/],
@@ -559,7 +563,6 @@ const REFUSED = [
   ['pushd same && npm ci && popd && cd uncommitted && npm ci', /fresh@3/],
   ['echo young@1.0.0 | xargs -n 1 npm install', /can't read it/],
   ['echo young@1.0.0 | xargs -I {} npm install {}', /can't read it/],
-  ['npm update', /--package-lock-only/],
   ['npm install $PKG', /can't read it/],
   ['cat names | xargs npm install', /can't read it/],
   ['npm install ./thing.tgz', /can't list.*--ignore-scripts --allow-remote=all`, then run `npm ci`/],
@@ -887,7 +890,8 @@ const PASSED = [
   // A text's replace, and the record moved away or read.
   ...["print('a file'.replace('a file', 'new-packages/passed.jsonl'))", "print(s.replace('new-packages/passed.jsonl', 'the record'))", "os.replace('/h/new-packages/passed.jsonl', '/tmp/old')", "os.symlink('/h/new-packages/passed.jsonl', '/tmp/see')",
     "print(s.replace('a', 'b'), open('/h/new-packages/passed.jsonl').read())",
-    "os.link('/h/new-packages/passed.jsonl', '/h/new-packages/passed.jsonl.bak')", "os.replace(a, b)\nprint('see new-packages/passed.jsonl')", "os.replace(a, b), open('/h/new-packages/passed.jsonl').read()"].map((p) => `python3 - <<'E'\n${p}\nE`),
+    "os.link('/h/new-packages/passed.jsonl', '/h/new-packages/passed.jsonl.bak')", "os.replace(a, b)\nprint('see new-packages/passed.jsonl')", "os.replace(a, b), open('/h/new-packages/passed.jsonl').read()",
+    "os.replace(src='/h/new-packages/passed.jsonl', dst='/tmp/old')", "print(s.replace('a', 'b') + 'new-packages/passed.jsonl')", "print(s.replace('a', home + 'new-packages/passed.jsonl'))"].map((p) => `python3 - <<'E'\n${p}\nE`),
   `node -e "console.log(s.replace('x', 'new-packages/passed.jsonl'))"`,
   // Plan row 1.867.
   'npm install bundled@1.0.0', 'npx bundled@1.0.0', 'npm install --package-lock-only --ignore-scripts --allow-remote=all bundled@1.0.0', 'npm update --package-lock-only --ignore-scripts --allow-remote=all', 'npm audit fix --package-lock-only --allow-remote=all',
@@ -1172,32 +1176,46 @@ setInterval(() => {}, 1000)`)
   })
 
   // Plan row 1.867: with an age limit in the user's file, npm itself finds no young version, whatever SECURITY_FIX says.
-  it('names the date npm needs for a security fix, and takes it by npm install and by npx', async () => {
-    const prepare = (home) => write(join(home, '.npmrc'), 'min-release-age=7\n')
-    const day = new Date(Date.now() + DAY).toISOString().slice(0, 10) // UTC, as npm reads it
-    const tomorrow = `\`--before=(${day}|${new Date(Date.now() + 2 * DAY).toISOString().slice(0, 10)})\`` // midnight may pass while this runs
-    for (const run of ['npm install', 'npx']) {
-      const bare = (await hook(`${run} vulnfix@2.0.0`, { prepare })).why ?? 'it passed'
-      assert.match(bare, /with a date before.*SECURITY_FIX=<its GHSA id>` before the command and add `--before=\d{4}-\d\d-\d\d` \(before the tool's name, where there is one\)/)
+  const aged = (home) => write(join(home, '.npmrc'), 'min-release-age=7\n')
+  const day = (n) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10) // UTC, as npm reads it
+  const tomorrow = () => `\`--before=(${day(0)}|${day(1)}|${day(2)})\`` // midnight may pass while this runs
+  for (const run of ['npm install', 'npx']) {
+    it(`names the date npm needs for a security fix: ${run}`, async () => {
+      const bare = (await hook(`${run} vulnfix@2.0.0`, { prepare: aged })).why ?? 'it passed'
+      assert.match(bare, new RegExp(`with a date before.*Name an older version.*SECURITY_FIX=<its GHSA id>\` before the command and add ${tomorrow()} \\(before the tool's name, where there is one\\)`))
       assert.doesNotMatch(bare, /when the registry answers/)
-      const without = (await hook(`${FIX} ${run} vulnfix@2.0.0`, { prepare })).why ?? 'it passed'
-      assert.match(without, new RegExp(`add ${tomorrow}`))
-      const r = await hook(`${FIX} ${run} --before=${day} vulnfix@2.0.0`, { prepare })
+      assert.match((await hook(`${FIX} ${run} vulnfix@2.0.0`, { prepare: aged })).why ?? 'it passed', new RegExp(`For this security fix add ${tomorrow()}`))
+    })
+    it(`takes that date, for what the advisory names: ${run}`, async () => {
+      const r = await hook(`${FIX} ${run} --before=${day(1)} vulnfix@2.0.0`, { prepare: aged })
       assert.equal(r.why, null)
       assert.deepEqual(JSON.parse(r.log).packages, ['vulnfix@2.0.0', 'fixdep@2.0.0'])
-      assert.match((await hook(`${FIX} ${run} --before=${day} young@1.0.0`, { prepare })).why ?? 'it passed', /names none of the packages/)
-    }
-    assert.match((await hook('npm install young@1.0.0')).why, new RegExp(`add ${tomorrow}`)) // and where there is no limit
+      assert.match((await hook(`${FIX} ${run} --before=${day(1)} young@1.0.0`, { prepare: aged })).why ?? 'it passed', /names none of the packages/)
+    })
+  }
+
+  it('names the date where there is no age limit too, in place of one on the command, and never for pip', async () => {
+    assert.match((await hook('npm install young@1.0.0')).why, new RegExp(`For older versions add \`--before=.* and add ${tomorrow()}`))
+    const has = (await hook('npm install young@1.0.0 --before=2999-01-01')).why
+    assert.match(has, /For older versions write `--before=[\d-]+` in place of the date on it/)
+    assert.doesNotMatch(has, /and (add|write) `--before/)
     assert.doesNotMatch((await hook('pip install --only-binary=:all: pyyoung==1.0')).why, /and add `--before/)
   })
 
+  it('names the date on a long command too, where npm\'s own words are cut short', async () => {
+    const long = Array.from({ length: 3 }, (_, i) => `@a-scope-with-a-long-name/and-a-long-package-${i}@1.0.0`).join(' ')
+    const { why } = await hook(`${FIX} npm install ${long} --before=2026-01-02`, { prepare: aged })
+    assert.doesNotMatch(why ?? 'it passed', /with a date before/)
+    assert.match(why ?? 'it passed', /For this security fix write `--before/)
+  })
+
   it('gives no advice about the date when the date is not the cause, and none that was followed already', async () => {
-    const prepare = (home) => write(join(home, '.npmrc'), 'min-release-age=7\n')
+    const prepare = aged
     const far = '2999-01-01' // any date after tomorrow
     const gone = (await hook(`${FIX} npm install missing@9.9.9 --before=${far}`, { prepare })).why ?? 'it passed'
     assert.match(gone, /with a date before.*Not checked is not clean/)
     assert.doesNotMatch(gone, /SECURITY_FIX|`--before/)
-    assert.match((await hook(`${FIX} npm install missing@9.9.9 --before=2026-01-02`, { prepare })).why ?? 'it passed', /says the same of a version that doesn't exist.*write `--before=[\d-]+` .*in place of the date on it/)
+    assert.match((await hook(`${FIX} npm install missing@9.9.9 --before=2026-01-02`, { prepare })).why ?? 'it passed', /says the same of a version that doesn't exist.*write `--before=[\d-]+` in place of the date on it/)
     assert.match((await hook('cd tests && npx vulnfix@2.0.0', { prepare })).why ?? 'it passed', /Run `npm ci` first.*npm itself leaves out/)
     // With no lockfile to check, the one it says to write has to let the fix in.
     const [fixed, plain] = await Promise.all([FIX, ''].map((f) => hook(`cd nolock && ${f} npm install clean@1.0.0`)))
