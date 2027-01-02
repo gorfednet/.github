@@ -42,6 +42,7 @@ LOG = "~/.claude/new-package-exceptions.jsonl"
 MAX_CHOICES = 30  # a loop over more names than this is not followed
 STARTED = time.monotonic()
 WEEK_AGO = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
+TOMORROW = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).strftime("%Y-%m-%d")  # npm reads a date as its first minute in UTC, so today's leaves today out
 CHECK_SECONDS = 50  # for the whole hook, under the 60 in install-guard.settings.json: a hook that runs out of time there lets the command run
 
 # Most commands name none of these, so they cost one search and no parser.
@@ -66,13 +67,15 @@ def _spellings(text: str) -> dict[str, str]:
 _NPM_FLAGS = _spellings("""--no-audit --no-fund --silent:--loglevel=silent -s:--loglevel=silent -q:--loglevel=warn --ignore-scripts --ignore-scripts=false --prefer-offline --package-lock-only --package-lock-only=false --no-package-lock:--package-lock=false --dry-run
     --help -h:--help --save --no-save:--save=false --save-exact --save-exact=false --save-dev -D:--save-dev --legacy-peer-deps --workspaces=false""")
 _NPM_VALUES = _spellings("--prefix --loglevel --include --omit --os --cpu --libc --before --save-prefix")
+_LOCK_REMOTE = _spellings("--allow-remote=all")  # only with --package-lock-only, where npm 12.2.3 needs it for a package with bundled parts (npm/cli 9800)
 _NPM_MORE = {  # for one command only
+    **dict.fromkeys(("install", "uninstall", "update", "dedupe", "audit fix"), _LOCK_REMOTE),
     "ci": _spellings("--workspaces --include-workspace-root"), "version": _spellings("--no-git-tag-version"), "pack": _spellings("--json"),
     "init": _spellings("--yes -y:--yes"), "exec": _spellings("--yes -y:--yes --no-install")}  # only npx knows --no-install: `npm exec` installs all the same
 # Read only to find the command behind them (`npm -w web run build`). On an install they are refused, like any option that isn't above.
 _BEFORE_FLAGS, _BEFORE_VALUES = _spellings("--workspaces -ws --if-present --json --no-color --force -g --global --yes -y --no-install --no-git-tag-version"), _spellings("-w --workspace")
 # npx skips the word after an option it doesn't know, `--no-audit` among them, so its list is its own.
-_NPX_FLAGS, _NPX_VALUES = _spellings("--yes -y:--yes --no-install:--yes=false"), _spellings("--prefix")
+_NPX_FLAGS, _NPX_VALUES = _spellings("--yes -y:--yes --no-install:--yes=false"), _spellings("--prefix --before")
 _PIP_INSTALLS = {"install", "download", "wheel", "lock"}
 _PIP_FLAGS = _spellings("""-q:--quiet --quiet --no-deps --dry-run --ignore-installed --disable-pip-version-check --no-cache-dir --upgrade --user --no-build-isolation --help -h:--help""")
 _PIP_VALUES = _spellings("--only-binary --target -d --report --python -r -e")
@@ -84,8 +87,9 @@ _PIP_NAME = re.compile(rf"[A-Za-z0-9][\w.-]*(\[[\w.,-]+\])?({_BOUND}(,{_BOUND})*
 _ARCHIVE = re.compile(r"\.(tgz|tar|tar\.\w+|whl|zip|tbz2?|txz|tlz)$", re.I)
 _INSTEAD = {tool: {word: text for words, text in hints for word in words.split()} for tool, hints in {  # what to write for the ones a session is likeliest to try
     "npm": [("-g --global", "Run it with `npx <name>@<version>`, or install it in a folder with `--prefix <folder>`"), ("-w --workspace --workspaces -ws", "`cd` into the workspace's folder and run it there"),
-            ("-p --package -c --call", "Write `npx <name>@<version> <arguments>`"), ("--tag", "Write `<name>@<tag>`"), ("--min-release-age", "Write `--before=<date>`"), ("-E", "Write `--save-exact`"), ("--registry", "This hook can check the npm registry only"), ("--no", "Write `npx --no-install <tool>`")],
-    "npx": [("-p --package -c --call", "Write `npx <name>@<version> <arguments>`"), ("--no", "Write `--no-install`"), ("--registry", "This hook can check the npm registry only"), ("--before --min-release-age", "Name the version: `npx <name>@<version>`")],
+            ("-p --package -c --call", "Write `npx <name>@<version> <arguments>`"), ("--tag", "Write `<name>@<tag>`"), ("--min-release-age", "Write `--before=<date>`"), ("-E", "Write `--save-exact`"), ("--registry", "This hook can check the npm registry only"), ("--no", "Write `npx --no-install <tool>`"),
+            ("--allow-remote", "Write it as `--allow-remote=all`, after `npm install`, `uninstall`, `update`, `dedupe` or `audit fix`, and only with `--package-lock-only`, which installs nothing")],
+    "npx": [("-p --package -c --call", "Write `npx <name>@<version> <arguments>`"), ("--no", "Write `--no-install`"), ("--registry", "This hook can check the npm registry only"), ("--min-release-age", "Write `--before=<date>`, before the tool's name")],
     "pip": [("-i --index-url --extra-index-url -f --find-links", "This hook can check PyPI only"), ("-U", "Write `--upgrade`"), ("-t", "Write `--target <folder>`"), ("--requirement", "Write `-r <file>`"), ("--pre", "Name the version: `<name>==<version>`"), ("-c --constraint", "Write the bounds on the names: `'<name>==<version>'`")],
     "curl": [("--output-dir", "Write the folder in `-o <folder>/<file>`"), ("-J --remote-header-name --remote-name-all -Z --parallel", "Name each file with `-o <file>`"),
              ("-K --config", "Write the options on the line"), ("--next -:", "Write 2 commands"), ("--oauth2-bearer", "Write `-H \"Authorization: Bearer $TOKEN\"`")],
@@ -184,20 +188,24 @@ _HELD = "checked-download/held/"  # where checked-download.mjs keeps what hasn't
 _RECORD = "/new-packages/passed.jsonl"  # where the checker writes down what passed, so that it isn't asked about again
 _READS_RECORD = set("""cat less cut nl column basename dirname grep egrep rg jq head tail tac wc ls du find stat file shasum sha256sum md5 diff cmp awk test [ [[ echo printf for export local declare readonly typeset git gh rm
     hc gate-run xargs ssh""".split())  # without it everything is asked about again, so `rm` may; what hc, gate-run and xargs run is read by itself
-_INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\(({j}|[^,()]*){0}|\bopen\(({j}|([\w.]+\()?[^,()]*){0}[\"']\)?\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)+\.(write|open\([\"'][wax])|\b(copy\w*|move|rename\w*)\([^;\n]{0,300}?,\s*[\"'][^\"',\n]{0,300}{0}|(?<![=-])>\s*[\"']?[\w~/.$-]*{0}"
-                          .replace("{j}", r"[\w.]*(join|resolve)\(([^()]|\([^()]*\))*").replace("{0}", r"new-packages/passed\.jsonl"), re.I)  # in a program's text
+_INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\(({j}|[^,()]*){0}|\bopen\(({j}|([\w.]+\()?[^,()]*){0}[\"']\)?\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)+\.(write|open\([\"'][wax]|(sym|hard)link_to\()"
+                          r"|(\b(copy\w*|cp(Sync)?|move|rename\w*|(sym)?link(Sync)?)|(?<![\w.])(os\.)?replace)\(\s*[^;\n]{0,300}?,\s*{p}[\"'`][^\"',\n]{0,300}{0}|\b(replace|copy\w*|move|rename|(sym)?link)\(\s*(?=dst=){p}[\"'][^\"',\n]{0,300}{0}"
+                          r"|\.(replace|rename|link_to)\(\s*{p}[\"'`][^\"',\n]{0,300}{0}[\"'`][\s,)]*\)(?!\s*,\s*[\w\"'(])|(?<![=-])>\s*[\"']?[\w~/.$-]*{0}"
+                          .replace("{p}", r"((?!src=)\w+=)?\({0,3}((os\.path\.|path\.|pathlib\.)?(expanduser|Path|str)\()*({j}|(\w[\w.]{0,60}(\([^()\n]{0,60}\)|\[[^\]\n]{0,60}\])?\s*[/+]\s*)?([\"'][^\"'\n]{0,99}[\"']\s*[/+]\s*){0,9})[rfbu]{0,2}")  # what may stand before the path of a target
+                          .replace("{j}", r"[\w.]*(join|resolve)\(([^()]|\([^()]*\))*").replace("{0}", r"new-packages/passed\.jsonl(?![\w.])"), re.I)
+# In a program's text. `.replace('a', '<record>')` with 2 words is a string's; a path's takes one, and os.replace is named by its module or imported bare.
 _SINKS = {"-", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
 
 NO_CHECK = ("nothing here can check what {tool} installs. npm installs are checked, and so is `pip install --only-binary=:all:` in a venv; for anything else, ask the owner, who can run it himself")
 PIPED = ("it runs a download nobody has read. To read it, `curl -fsSL <url>` by itself. To run it, save it to a file first: a GitHub release is checked as you type it, "
          "and new-packages/checked-download.mjs, beside this hook, holds any other file back until it passes. Prefer the npm or PyPI package, which is checked")
-LOCK_FIRST = ("`{what}` picks new versions as it installs them{why}. Run `npm install --package-lock-only --ignore-scripts --before={week}{names}`, which only writes the lockfile, then `npm ci` as a command of its own, which is checked")
+LOCK_FIRST = ("`{what}` picks new versions as it installs them{why}. Run `npm install --package-lock-only --ignore-scripts --allow-remote=all --before={week}{names}`, which only writes the lockfile, then `npm ci` as a command of its own, which is checked")
 AFTER = "`{what}` before it on this line may change what it installs, and the check reads the files as they are now. Run the install as a command of its own"
 WHEELS = ("without `--only-binary=:all:` pip may pick a release that has no wheel and run its setup.py, which nobody has read. Add `--only-binary=:all:` to the command")
 DIRECT = ("pip runs the setup.py of a folder, an archive or a git address just to see what it needs. Install the PyPI release by name; "
           "for your own project, first `pip install --only-binary=:all: 'pip>=21.3' setuptools wheel <its dependencies>` "
           "(or `-r <requirements file>`), then `pip install --no-deps --no-build-isolation -e <folder>`")
-LOCAL = ("a local folder or tarball brings dependencies this hook can't list. Unpack a tarball first. Add the folder to a package.json as `file:<folder>`, write the lockfile with `npm install --package-lock-only --ignore-scripts`, then run `npm ci` as a command of its own")
+LOCAL = ("a local folder or tarball brings dependencies this hook can't list. Unpack a tarball first. Add the folder to a package.json as `file:<folder>`, write the lockfile with `npm install --package-lock-only --ignore-scripts --allow-remote=all`, then run `npm ci` as a command of its own")
 CLONED = ("npm would fetch `{spec}` from a git address or a URL, which no registry or advisory covers. Install the release by its name on the npm registry")
 NOT_THERE = "{folder} isn't there yet, so its lockfile can't be read. Run the install as a command of its own once it is"
 UNREAD = "{what} comes from `$(...)` or a variable, so the hook can't read it. Write it on the line"
@@ -838,6 +846,8 @@ def _harmless(key: str, value: str) -> bool:
 
 def _npm(args: list[str], cwd: str) -> list[dict]:
     command, options, words = _npm_read(args)
+    if "--allow-remote" in options and not _on(options, "--package-lock-only"):
+        raise Refuse(ODD.format(word="--allow-remote=all", tool="npm", instead=_INSTEAD["npm"]["--allow-remote"]))
     if command == "exec":
         return _run_tool("npm exec", options, words, cwd)
     if command == "explore":
@@ -859,7 +869,7 @@ def _npm(args: list[str], cwd: str) -> list[dict]:
     if _on(options, "--package-lock-only"):
         return [{"kind": "changes", "what": f"npm {command} --package-lock-only"}]
     if command in ("update", "dedupe", "audit fix"):
-        raise Refuse(f"`npm {command}` picks new versions as it installs them. Run `npm {command} --package-lock-only --ignore-scripts`, then `npm ci` as a command of its own, which is checked")
+        raise Refuse(f"`npm {command}` picks new versions as it installs them. Run `npm {command} --package-lock-only --ignore-scripts --allow-remote=all`, then `npm ci` as a command of its own, which is checked")
     if command == "link":
         raise Refuse(LOCAL)
     folder, named = _npm_from(options, cwd), "--prefix" in options
@@ -1816,7 +1826,7 @@ class Reader:
             off = "--no-package-lock" if request.get("unlocked") else "its .npmrc" if _lock_off(root) else None
             why = f"{off} sets the lockfile aside" if off and _lock_name(root) else _out_of_step(root)
             if why:
-                raise Refuse(LOCK_FIRST.format(what=f"npm {'install' if how == 'install' else 'uninstall'}", why=f" ({why})", names=" <names>" * bool(named), week=WEEK_AGO))
+                raise Refuse(LOCK_FIRST.format(what=f"npm {'install' if how == 'install' else 'uninstall'}", why=f" ({why})", names=" <names>" * bool(named), week=TOMORROW if self.fix else WEEK_AGO))
         if subshell and root != self.start and _lock_name(self.start):
             self.add({"kind": "lockfile", "dir": self.start})  # a closed subshell may have put us back there
         if _lock_name(root):  # without one `npm ci` stops, and there is nothing to install
@@ -1942,13 +1952,22 @@ def verdict(command: str, cwd: str) -> str | None:
                 return "the exception could not be logged, so it can't be used"
         return None
     lines = result["lines"][:8] + ([f"and {len(result['lines']) - 8} more"] if len(result["lines"]) > 8 else [])
+    dates = [r["before"] or "" for r in reader.requests if r["kind"] == "npm"]  # npm picks these versions, and its own age limit, if the user's file sets one, goes by the date
+    late = [d for d in result.get("late") or [] if d < TOMORROW] if result["code"] == 2 else []  # the dates npm left a version out for. It says the same of one that doesn't exist, so a date that is late enough already isn't the cause
+    dates = late or dates
+    early = any(d < TOMORROW for d in dates)
+    use = lambda date: f"add `--before={date}`" if not any(dates) else f"write `--before={date}` in place of the date on it" if all(dates) else f"give each npm install `--before={date}`, in place of any date it has"
+    dated = f"{use(TOMORROW)} (before the tool's name, where there is one)"
+    fix = f"For a security fix that can't wait, put `SECURITY_FIX=<its GHSA id>` before the command{f' and {dated}' if early else ''}: it is logged"
     advice = {
         1: "Do not install it, by any route. Tell the owner the name and version",
-        3: f"For older versions add `--before={WEEK_AGO}` (npm), or name one. For a security fix that can't wait, put `SECURITY_FIX=<its GHSA id>` before the command: it is logged",
+        3: f"For older versions {use(WEEK_AGO)} (npm), or name one. {fix}",
     }.get(result["code"], "Not checked is not clean. Fix what it names, or try again when the registry answers")
+    if late:  # SECURITY_FIX doesn't lift the age limit in the user's .npmrc
+        advice = "npm itself leaves out what is newer than that date, and says the same of a version that doesn't exist. " + (f"For this security fix {dated}" if reader.fix else f"Name an older version. {fix}")
     if result["code"] == 3 and all(r["kind"] in ("release", "repository", "publisher") for r in reader.requests):
         advice = f"Most malware is found within days. Wait, or ask the owner; for a release, take an older one{'. SECURITY_FIX covers packages, not downloads' * bool(reader.fix)}"
-    if reader.bare and result["code"] == 3:
+    if reader.bare and (result["code"] == 3 or late):
         advice = "Run `npm ci` first: this project has no node_modules, so npx fetches a new release and not the one its lockfile names. " + advice
     return "; ".join(lines) + ". " + advice
 

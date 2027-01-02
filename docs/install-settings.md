@@ -1,6 +1,6 @@
 # Settings that hold wherever npm and pip run
 
-Plan row 1.795, part 4. Read and tried on 2 January 2027, on the Mac the sessions, ship-bot and the deploys share. Nothing here is switched on by merging this file: the steps at the end are run by hand, and the npm ones not before plan row 1.867 is live.
+Plan row 1.795, part 4. Read and tried on 2 January 2027, on the Mac the sessions, ship-bot and the deploys share. Nothing here is switched on by merging this file: the steps at the end are run by hand, and the npm ones not before the hook files of plan row 1.867 are on the Mac.
 
 `install-guard.py` reads the command a session types. An install inside a script, a Makefile or `npm run` passes it unseen. A setting in the user's own file is read by npm and pip themselves, so it holds there too.
 
@@ -68,7 +68,7 @@ None needs its script here. On a machine with no Java `vnu-jar` may, and on a pl
 | Playwright | `npx playwright install` fetches browsers with its own code, not npm's; the package has no install script. After an npm 12 install its Chromium started | not reached |
 | Dependabot, and the pool's and GitHub's jobs | they run on other machines, with their own npm and home folder | not reached. npm 10 there accepted all 25 lockfiles after npm 12 had rewritten them |
 | A Python app's packaging script (`pip install ".[pyinstaller]"`) | everything it asks for resolved as wheels | works |
-| `install-guard.py` | its check, on npm 11 and npm 12 | works for most packages. On npm 12 it refuses one that carries bundled parts, and with the age limit it refuses a young security fix unless the command has a `--before` date: see below |
+| `install-guard.py` | its check, on npm 11 and npm 12 | works since plan row 1.867. With the age limit, a young security fix needs a `--before` date on the command, and the refusal names it: see below |
 | Sessions a background job starts. They find node 24's own npm, 11.19.1, first: 8 of the 28 running on 2 January 2027 | npm 12.2.3 on node 24, with these settings and an `npm ci` inside `npm run` | works. Left on 11.19.1, the same install fails with `EALLOWSCRIPTS`, and install scripts run with only a warning, so step 3 links npm there too |
 | `npx npm@11 ci` or `npx npm@12 ci` typed while npm 10 is still the Mac's | an install that way, with the `allow-scripts` line there | fails with `EALLOWSCRIPTS`, so steps 2 and 3 go together |
 | `npx npm@11.21.3 ci` once npm 12 is the Mac's | an install that way, with the same settings | works. npm 11 runs the install scripts and only warns |
@@ -77,27 +77,32 @@ None needs its script here. On a machine with no Java `vnu-jar` may, and on a pl
 | Other pip requirements files | looked in our repositories | none |
 | `npm view --json`, `npm pack --json` | npm 12 prints them in another shape | no script of ours reads either |
 
-**What has to be fixed first**, in plan row 1.867:
+**What had to be fixed first** (plan row 1.867, tried on 2 January 2027 with npm 12.2.3; npm 12.2.4 wasn't out):
 
-- **The hook's check.** npm 12.2.3 won't resolve a package with bundled parts when it only writes a lockfile, which is how the check works. It says packages of type "remote" are disabled (npm/cli issue 9800). Tailwind 4, which six of our sites use, has such a part: `@tailwindcss/vite@4.1.18` is refused, and so is npm itself. The install itself works: npm 11 went in by name, and the sites with Tailwind in their lockfile built. The check has to pass `--allow-remote=all` to its own trial run. npm's own fix was merged on 1 December 2026 and is due in 12.2.4, which isn't out.
-- **The command the hook recommends.** It tells a session to run `npm install --package-lock-only`, which fails the same way, so no session could add or raise Tailwind. The hook has to take `--allow-remote=all` on that command and say so. If 12.2.4 is out and 7 days old by then, try it first: if the hook's check then resolves `@tailwindcss/vite@4.1.18`, neither fix is needed, and steps 1 to 3 take its number in place of 12.2.3.
-- **The hook's message for a security fix.** It has to name `--before`, and `npx` needs a way through: the hook takes no date there.
-- **`node-update.sh`.** A node 24 patch brings its own npm back in that folder, and `--link-shell` does the same in `~/.local/bin`. Either way the settings stop counting with no error. `npm install -g npm@<version>`, which Claude Code's documentation suggests, may write over the link in `~/.local/bin` too, with `--force` at least; it wasn't tried.
+- **The hook's check.** npm 12.2.3 won't resolve a package with bundled parts when it only writes a lockfile, which is how the check works. It says packages of type "remote" are disabled (npm/cli issue 9800). Tailwind 4, which six of our sites use, has such a part, and so has npm itself. The check now passes `--allow-remote=all` to its own trial run, and refuses any address in that lockfile that isn't the npm registry's. `@tailwindcss/vite@4.1.18` and `npm@11.21.3` pass; a URL, asked for by name or brought by an override, is refused. Git addresses stay off.
+- **The command the hook recommends**, `npm install --package-lock-only`, failed the same way. The hook now takes `--allow-remote=all` on a command with `--package-lock-only`, on no other, and has it in its messages. npm 10 ignores the option.
+- **The hook's message for a security fix** now names `--before=<tomorrow>`, and `npx` takes `--before` too, in front of the tool's name. npx on npm 10, 11.19.1 and 12 picked by that date, as the check does.
+- **`node-update.sh`** now keeps npm and npx that point into `~/.local/share/npm`, in `~/.local/bin` under `--link-shell` and in the new node folder on a patch. A link whose npm is gone isn't kept: node's own takes its place, and the script says so.
+
+npm's own fix for the first two was merged on 1 December 2026 and is due in 12.2.4. Once the Mac's npm has it, both uses of `--allow-remote=all` can go.
+
+Still open: `npm install -g npm@<version>`, which Claude Code's documentation suggests, may write over the link in `~/.local/bin`, with `--force` at least; it wasn't tried.
 
 ## A security fix under 7 days old
 
 | Setting | The way through |
 |---|---|
 | `min-release-age`, when the fix is in a lockfile | nothing to do: `npm ci` doesn't apply it. A Dependabot pull request, its CI and its deploy all pass |
-| `min-release-age`, when npm picks the version | a date on the command wins over the file: `SECURITY_FIX=<GHSA id> npm install <name>@<version> --before=<tomorrow's date>`. The date lifts the limit for every dependency of that run; the hook still refuses a young one the advisory doesn't bring. In a script: `--before`, for that run only |
+| `min-release-age`, when npm picks the version | a date on the command wins over the file: `SECURITY_FIX=<GHSA id> npm install <name>@<version> --before=<tomorrow's date>`. npm reads the date as its first minute in UTC, so copy the one the hook's refusal prints. The date lifts the limit for every dependency of that run; the hook still refuses a young one the advisory doesn't bring. In a script: `--before`, for that run only |
 | `min-release-age`, with `npm audit fix` | npm keeps the vulnerable version, warns and exits with an error. Install the fixed version by name, as above |
-| `min-release-age`, with `npx <tool>@<version>` | none in a session until row 1.867 |
+| `min-release-age`, with `npx <tool>@<version>` | the same date, in front of the tool: `SECURITY_FIX=<GHSA id> npx --before=<tomorrow's date> <tool>@<version>`. After the tool's name it is the tool's own option, and npx doesn't see it |
+| `min-release-age`, when the command names no exact version | nothing stops it: npm takes an older version without a word, which may be the vulnerable one. Name the fixed version |
 | No install scripts | a fix that needs its script: add the name to `allow-scripts`, after someone reads the script |
 | `only-binary` | a fix with no wheel: `--no-binary <name>` lifts it for that package. The hook refuses it in a session, so the owner decides |
 
 ## Steps
 
-Run on the Mac when no deploy is running. Steps 1, 2, 3 and 5 go in this order, once plan row 1.867 is live. Step 4 can go at any time. Steps 2 and 4 print "exists, stop" and change nothing when their file is already there.
+Run on the Mac when no deploy is running. Steps 1, 2, 3 and 5 go in this order, once the hook files of plan row 1.867 are on the Mac. Step 4 can go at any time. Steps 2 and 4 print "exists, stop" and change nothing when their file is already there.
 
 **1. Put npm 12.2.3 in a folder of its own.** node's own folder is replaced at each node patch, and its npm with it.
 
@@ -109,7 +114,7 @@ mkdir -p ~/.local/share/npm/12.2.3 && echo '{"private":true}' > ~/.local/share/n
 cd ~/.local/share/npm/12.2.3 && npm install --ignore-scripts --no-audit --no-fund npm@12.2.3
 ```
 
-Read back: `~/.local/share/npm/12.2.3/node_modules/.bin/npm --version` prints `12.2.3`. Nothing uses it yet. Undo: remove `~/.local/share/npm/12.2.3`, only after step 3 is undone. A later npm goes in beside it the same way, in a folder named for its version: `node-update.sh` doesn't bring one.
+Read back: `~/.local/share/npm/12.2.3/node_modules/.bin/npm --version` prints `12.2.3`. Nothing uses it yet. Undo: remove `~/.local/share/npm/12.2.3`, only after step 3 is undone: after a node patch the folder kept for a rollback links there too. A later npm goes in beside it the same way, in a folder named for its version: `node-update.sh` doesn't bring one.
 
 **2. Write the npm settings.** `~/.npmrc` didn't exist on 2 January 2027; if it does now, add the lines by hand.
 
@@ -125,12 +130,12 @@ Read back: `~/.local/share/npm/12.2.3/node_modules/.bin/npm config list` shows a
 for d in ~/.local/bin ~/.local/share/node/24/bin; do for t in npm npx; do ln -sfn ~/.local/share/npm/12.2.3/node_modules/.bin/$t $d/$t.new && mv -f $d/$t.new $d/$t; done; done
 ```
 
-Read back: `~/.local/bin/npm --version` and `PATH=~/.local/share/node/24/bin:$PATH npm --version` both print `12.2.3`, and so do the same two with `npx`. `npm config get min-release-age` prints `7`. Read the first four again after any node patch. node 22's own `bin/npm` stays 10.9.9 and ignores the settings; no job or running session had that folder in its PATH on 2 January 2027.
+Read back: `~/.local/bin/npm --version` and `PATH=~/.local/share/node/24/bin:$PATH npm --version` both print `12.2.3`, and so do the same two with `npx`. `npm config get min-release-age` prints `7`. `node-update.sh` keeps both links; read the first four again after any node patch all the same. node 22's own `bin/npm` stays 10.9.9 and ignores the settings; no job or running session had that folder in its PATH on 2 January 2027.
 
-Undo steps 2 and 3 together: an npm 11 or 12 started from npm 10 trips over the `allow-scripts` line, and so does node 24's npm 11.19.1. This takes out every age and `allow-scripts` line and leaves the rest of the file, or removes it when nothing is left. If a link fails, it stops before the settings:
+Undo steps 2 and 3 together: an npm 11 or 12 started from npm 10 trips over the `allow-scripts` line, and so does node 24's npm 11.19.1. This covers every node 24 folder, the one kept for a rollback included. It takes out every age and `allow-scripts` line and leaves the rest of the file, or removes it when nothing is left. If a link fails, it stops before the settings:
 
 ```sh
-( set -e; for t in npm npx; do ln -sfn ~/.local/share/node/22/bin/$t ~/.local/bin/$t.new; mv -f ~/.local/bin/$t.new ~/.local/bin/$t; ln -sfn ../lib/node_modules/npm/bin/$t-cli.js ~/.local/share/node/24/bin/$t.new; mv -f ~/.local/share/node/24/bin/$t.new ~/.local/share/node/24/bin/$t; done; sed -i '' -e '/^min-release-age/d' -e '/^allow-scripts/d' ~/.npmrc; [ -s ~/.npmrc ] || rm ~/.npmrc )
+( set -e; for t in npm npx; do ln -sfn ~/.local/share/node/22/bin/$t ~/.local/bin/$t.new; mv -f ~/.local/bin/$t.new ~/.local/bin/$t; for d in ~/.local/share/node/v24.*/bin; do ln -sfn ../lib/node_modules/npm/bin/$t-cli.js $d/$t.new; mv -f $d/$t.new $d/$t; done; done; sed -i '' -e '/^min-release-age/d' -e '/^allow-scripts/d' ~/.npmrc; [ -s ~/.npmrc ] || rm ~/.npmrc )
 ```
 
 Read back: the first two commands above print npm 10.9.9 and node 24's own, 11.19.1, and `grep -cE '^(min-release-age|allow-scripts)' ~/.npmrc` prints 0 or finds no file.
