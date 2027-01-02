@@ -11,6 +11,7 @@ Both read their secret from `~/.heartbeats/`, never from the repository. An unen
 |-----|-------|-----------------|-------|
 | `ship-bot` | `ship-bot/ship-bot.mjs` after each live or observe pass (`/fail` when the pass throws) | 2 min | 10 min |
 | `capacity` | `capacity/capacity.mjs` after each good run (`/fail` when the run throws); `install.sh` copies the helper into `~/.desk/capacity-app/lib/` | 15 min | 10 min |
+| `actions-spend` | `scripts/actions-spend-meter.mjs` after each run (`/fail` when a push or a save fails, after a memo that could not be read, and while the meter is blind); `docs/actions-spend-meter.md` | 4 hours | 2 hours |
 | `herdr-reconcile` | `gorfednet/ops` `herdr-reconcile` after each finished pass (ops 75), run from ops `tools-main` since 13 November 2026 | 5 min | 10 min |
 | `janitor` | step 9 of `janitor/PROMPT.md` | 1 day | 2 hours |
 

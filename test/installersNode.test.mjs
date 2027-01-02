@@ -9,7 +9,7 @@ import { COPIES, NODE_RECORDS } from '../scripts/lib/installed-tools.mjs'
 
 describe('installers and resolve-node', () => {
   it('ship-bot and capacity installers use it and stop when it refuses', () => {
-    for (const f of ['../ship-bot/install.sh', '../capacity/install.sh', '../scripts/gh-quota-install.sh']) {
+    for (const f of ['../ship-bot/install.sh', '../capacity/install.sh', '../scripts/gh-quota-install.sh', '../capacity/install-spend-meter.sh']) {
       const s = readFileSync(new URL(f, import.meta.url), 'utf8')
       assert.match(s, /source "\$\{HERE\}\/(?:\.\.\/scripts\/)?lib\/resolve-node\.sh"/, f)
       assert.match(s, /NODE_BIN="\$\(resolve_node\)" \|\| \{[^}]*exit 1/, f)
