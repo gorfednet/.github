@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2027-01-02T08:31:13.978Z",
-  "renderedAt": "2027-01-02T08:31:13.978Z",
+  "generatedAt": "2027-01-02T10:31:29.681Z",
+  "renderedAt": "2027-01-02T10:31:29.681Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 20,
+      "openPrCount": 21,
       "lapsedBacklogCount": 23,
       "noPrCount": 110,
       "idlePrCount": 0,
@@ -23,7 +23,7 @@
     {
       "slug": "gorfednet/4thcltr.com",
       "redacted": true,
-      "mainRed": false,
+      "mainRed": true,
       "openPrCount": 6,
       "lapsedBacklogCount": 0,
       "noPrCount": 48,
@@ -195,6 +195,18 @@
       "defaultBranch": "main",
       "mainRed": false,
       "openPrs": [
+        {
+          "number": 524,
+          "title": "site-deploy: a Worker upload without the security headers is refused (row 1.765)",
+          "ageDays": 0,
+          "labels": [],
+          "draft": false,
+          "review": "clean",
+          "headSha": "6fe6fafac9076d37177a08cb155b5e5e54ee81fb",
+          "ci": "pending",
+          "next": "Ship-bot merges once the gates pass.",
+          "author": "gorfednet"
+        },
         {
           "number": 515,
           "title": "build(deps): bump the actions group across 2 directories with 2 updates",
@@ -672,7 +684,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "35599a29c1709be55f654197fff7bc9d7fc4946e",
+      "mainSha": "c042ea96bd1d5aaad683cec90f8aed1b1024aa5d",
       "incidents7d": 3,
       "dependabotRed": 2,
       "updaterFailed": 2,
@@ -693,16 +705,16 @@
       "slug": "gorfednet/MoonMan",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 9,
+      "openPrCount": 8,
       "lapsedBacklogCount": 5,
       "noPrCount": 60,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
       "updaterFailed": 0,
-      "kitVersion": "0.98.0",
+      "kitVersion": "0.108.0",
       "kitPin": {
-        "version": "0.98.0",
+        "version": "0.108.0",
         "vendored": true
       },
       "alertsOverdue": 0
@@ -1026,7 +1038,7 @@
       "slug": "gorfednet/ops",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 10,
+      "openPrCount": 11,
       "lapsedBacklogCount": 0,
       "noPrCount": 51,
       "idlePrCount": 7,
@@ -1126,7 +1138,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 24
+        "ageDays": 25
       },
       {
         "slug": null,
@@ -1180,10 +1192,10 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-02T08:31:13.978Z",
+    "measuredAt": "2027-01-02T10:31:29.681Z",
     "counts": {
       "pr": {
-        "total": 64,
+        "total": 65,
         "orphans": 16
       },
       "session": null,
@@ -1248,8 +1260,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-02T08:31:48.016Z",
-    "branches": 61,
+    "measuredAt": "2027-01-02T10:32:06.358Z",
+    "branches": 62,
     "merged": 1,
     "exposedFiles": 49,
     "rulesNotChecked": [],
