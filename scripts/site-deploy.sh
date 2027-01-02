@@ -69,6 +69,8 @@
 #     then passes the upload guard (pages_guard: what nginx denies and a Worker cannot, plus
 #     the free plan's limits). "allow" exempts paths from it; * is one path segment.
 #   - _headers and _redirects at the root are read by Cloudflare and never sent to nginx.
+#     _headers must send the security headers nginx adds, on every path, and no noindex on
+#     the live domain unless the row says "hidden": true (worker_header_guard).
 #     The engine adds two _headers rules: noindex on workers.dev addresses, and a mark on
 #     the domain (x-site-copy: worker) that shows which copy answered.
 #   - scripts/pages/worker.js runs only for the paths in WORKER_FIRST (analytics, and the
@@ -809,6 +811,7 @@ cat '${SITE_DIR}/current/index.html'" >"${artefact}"
 
 # ---- Cloudflare Worker backend ---------------------------------------------
 
+# When this moves, compare scripts/pages/check-headers.mjs with its parseHeaders.ts again.
 PAGES_WRANGLER_VERSION="4.156.1"
 # Move the pin or this date only with a fresh run of scripts/pages/prove-routing.sh.
 WORKER_COMPAT_DATE="2026-11-01"
@@ -822,6 +825,7 @@ PAGES_WRANGLER=""
 WORKER_NAME=""
 WORKER_ALLOW=()
 WORKER_EXCLUDE=()
+WORKER_HIDDEN=""
 WORKER_ACCOUNT=""
 WORKER_ZONE=""
 WORKER_ROUTE=""
@@ -839,7 +843,8 @@ pages_cleanup() {
 
 # SITE's "worker" key in fleet.json. Prints nothing when the row has none (or the
 # registry file is absent, as for a site outside the fleet): dapyllil only, as before.
-# Otherwise line 1 is the Worker's name, then one "allow <glob>" or "exclude <path>" a line.
+# Otherwise line 1 is the Worker's name, then "hidden" when the site is meant to stay out
+# of search, then one "allow <glob>" or "exclude <path>" a line.
 # A registry that cannot be parsed, or a malformed key, is a refusal, never a default.
 # scripts/check-fleet.mjs holds a pull request to the same rules.
 # Usage: worker_row <fleet-file> <site>
@@ -865,7 +870,7 @@ if not match or "worker" not in match[0]:
 row = match[0]["worker"]
 if not isinstance(row, dict):
     bad("it must be an object")
-unknown = sorted(set(row) - {"allow", "exclude"})
+unknown = sorted(set(row) - {"allow", "exclude", "hidden"})
 if unknown:
     bad("unknown key %s" % ", ".join(unknown))
 # A workers.dev name is at most 63 characters, and the preview adds "-preview".
@@ -885,7 +890,11 @@ for glob in allow:
 for path in exclude:
     if not isinstance(path, str) or not re.fullmatch(r"(/[A-Za-z0-9._-]+)+", path) or ".." in path.split("/"):
         bad("exclude path %s must be /segment/segment of letters, digits and ._-" % json.dumps(path))
+if not isinstance(row.get("hidden", False), bool):
+    bad("hidden must be true or false")
 print(site.replace(".", "-"))
+if row.get("hidden"):
+    print("hidden")
 for glob in allow:
     print("allow " + glob)
 for path in exclude:
@@ -898,11 +907,13 @@ worker_load_row() {
   WORKER_NAME=""
   WORKER_ALLOW=()
   WORKER_EXCLUDE=()
+  WORKER_HIDDEN=""
   out="$(worker_row "${SITE_FLEET_FILE:-${SCRIPT_DIR}/../fleet.json}" "${SITE}")" || return 1
   [[ -n "${out}" ]] || return 0
   while IFS= read -r line; do
     case "${line}" in
       "allow "*) WORKER_ALLOW+=("${line#allow }") ;;
+      hidden) WORKER_HIDDEN=hidden ;;
       "exclude "*) WORKER_EXCLUDE+=("${line#exclude }") ;;
       *) WORKER_NAME="${line}" ;;
     esac
@@ -1145,9 +1156,21 @@ worker_stage() {
   set +f
   rsync "${args[@]}" "${src%/}/" "${PAGES_TMP}/stage/" || die "could not stage ${src} for the Worker; nothing was uploaded"
   pages_guard "${PAGES_TMP}/stage" ${WORKER_ALLOW[@]+"${WORKER_ALLOW[@]}"} || exit 1
-  # Row 1.765: the header guard goes here. The stage is final and its _headers is still
-  # the site's own, and nothing has been uploaded anywhere.
+  # The stage is final, its _headers is still the site's own, and nothing has been
+  # uploaded anywhere.
+  worker_header_guard
   worker_headers
+}
+
+# nginx adds the security headers itself; a Worker sends only what _headers says. So
+# refuse a stage whose "/*" rule lacks one of the six, or where another rule takes one
+# away, and a noindex on the live domain unless the row says "hidden": true. The rules are
+# in scripts/pages/check-headers.mjs. Fails closed, a missing node included. No override.
+worker_header_guard() {
+  command -v node >/dev/null 2>&1 || die "node is not on PATH. It checks the site's _headers; nothing was uploaded."
+  node "${SCRIPT_DIR}/pages/check-headers.mjs" "${PAGES_TMP}/stage/_headers" "${SITE}" "${WORKER_HIDDEN}" && return 0
+  echo "[site-deploy] The \"/*\" rule in _headers must send X-Content-Type-Options: nosniff, Referrer-Policy, X-Frame-Options (or a CSP frame-ancestors), Strict-Transport-Security, Content-Security-Policy and Permissions-Policy. docs/site-deploy.md has a complete one. A site meant to stay out of search says \"hidden\": true under \"worker\" in its fleet.json row. There is no override. Nothing was uploaded." >&2
+  exit 1
 }
 
 # Bake the site's "/*" headers into the staged script, which Cloudflare's _headers never
@@ -1156,15 +1179,16 @@ worker_stage() {
 # of the script: the analytics answers set their own.
 worker_headers() {
   python3 - "${PAGES_TMP}/stage/_headers" "${PAGES_TMP}/work/shared/site.js" "${SITE}" <<'PY' || die "the site's _headers can't be used; nothing was uploaded"
-import json, os, re, sys
+import json, re, sys
 path, module, site = sys.argv[1:]
-text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+# newline="": line ends are kept as they are, so what was checked is what is sent.
+text = open(path, encoding="utf-8", newline="").read()
 rule, seen, headers = None, 0, {}
 ours = {"https://:worker.:account.workers.dev/*": "X-Robots-Tag: noindex", "https://%s/*" % site: "X-Site-Copy: worker"}
 def bad(why):
     sys.stderr.write("[site-deploy] Refusing the site's _headers: %s.\n" % why)
     sys.exit(1)
-for line in map(str.strip, text.splitlines()):
+for line in map(str.strip, text.split("\n")):
     if line.startswith(("/", "https://")):
         rule = line
         # Cloudflare keeps one rule for a path, the last: the engine's would replace the site's.
@@ -1184,7 +1208,7 @@ for line in map(str.strip, text.splitlines()):
             headers[name] = headers[name] + ", " + value if name in headers else value
 with open(module, "w") as out:
     out.write("export const SITE_HEADERS = %s\n" % json.dumps(headers))
-with open(path, "w", encoding="utf-8") as out:
+with open(path, "w", encoding="utf-8", newline="") as out:
     out.write(text + ("\n" if text and not text.endswith("\n") else ""))
     for path, header in ours.items():
         out.write("%s\n  %s\n" % (path, header))

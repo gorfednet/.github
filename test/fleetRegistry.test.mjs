@@ -566,7 +566,7 @@ describe('worker', () => {
   })
 
   it('accepts a well-formed key', () => {
-    for (const worker of [{}, { allow: [] }, { allow: ['/*/spec.json', '/.well-known/security.txt'], exclude: ['/audio/big.mp3', '/drafts'] }]) {
+    for (const worker of [{}, { hidden: true }, { allow: [] }, { allow: ['/*/spec.json', '/.well-known/security.txt'], exclude: ['/audio/big.mp3', '/drafts'] }]) {
       const result = run(withProject(SITE, { worker }))
       assert.equal(result.status, 0, `${JSON.stringify(worker)}\n${result.stderr}`)
     }
@@ -590,6 +590,7 @@ describe('worker', () => {
       [null, /worker: must be an object/],
       [true, /worker: must be an object/],
       [{ live: 'worker' }, /worker: unknown key live/],
+      [{ hidden: 'false' }, /worker: hidden must be true or false/],
       [{ allow: '/x.json' }, /worker: allow must be a list of globs/],
       [{ allow: ['x/spec.json'] }, /worker: allow glob "x\/spec.json"/],
       [{ allow: ['/../x.json'] }, /worker: allow glob/],

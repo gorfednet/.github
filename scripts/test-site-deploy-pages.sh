@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # The Cloudflare Worker backend of site-deploy.sh: which copy serves the domain and what
 # each command then does (the table in docs/site-deploy.md), the fleet.json row, the upload
-# guard, the token file, the config file, previews and the wrangler pin. wrangler, curl,
-# npm and the nginx host's "remote" are stand-ins that share one pretend Cloudflare
-# account (routes, versions, deployments): nothing is contacted, and the token, account
-# and origin below are made up.
+# guard, the headers a site must send, the token file, the config file, previews and the
+# wrangler pin. wrangler, curl, npm and the nginx host's "remote" are stand-ins that share
+# one pretend Cloudflare account (routes, versions, deployments): nothing is contacted, and
+# the token, account and origin below are made up.
 #
 #   bash scripts/test-site-deploy-pages.sh            every part, side by side
-#   bash scripts/test-site-deploy-pages.sh <part>     one of: nginx live routes config guard preview pin
+#   bash scripts/test-site-deploy-pages.sh <part>     one of: nginx live routes config guard headers preview pin
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DEPLOY="${SCRIPT_DIR}/site-deploy.sh"
-PARTS=(nginx live routes config guard preview pin)
+PARTS=(nginx live routes config guard headers preview pin)
 CHECKS=0
 
 fail() {
@@ -37,7 +37,7 @@ if [[ $# -eq 0 ]]; then
     total=$((total + n))
   done
   [[ -z "${bad}" ]] || fail "these parts failed:${bad}"
-  [[ "${total}" -ge 400 ]] || fail "only ${total} checks ran"
+  [[ "${total}" -ge 1100 ]] || fail "only ${total} checks ran"
   echo "site-deploy Worker tests passed (${total} checks)."
   exit 0
 fi
@@ -310,6 +310,17 @@ printf 'body{}' >"${src}/assets/app.css"
 printf 'console.log(1)' >"${src}/js/app.js"
 printf 'secret' >"${src}/.deploy-env"
 printf '%s\n' "${head_sha}" >"${src}/.build-sha"
+# A "/*" rule with every header a Worker must send. Each test that writes its own rules starts from it.
+SAFE="/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Content-Security-Policy: frame-ancestors 'none'
+  Permissions-Policy: camera=()"
+SAFE_JSON='"x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "x-frame-options": "DENY", "strict-transport-security": "max-age=31536000; includeSubDomains", "content-security-policy": "frame-ancestors '"'none'"'", "permissions-policy": "camera=()"'
+headers() { printf '%s\n' "$@" >"${src}/_headers"; }
+headers "${SAFE}"
 
 export SITE_SSH=local SITE_FLEET_FILE="${fleet}" SITE_LIVE_DELAY=0 SITE_LIVE_RETRIES=1
 export SITE_WORKER_LIVE_DELAY=0 SITE_WORKER_LIVE_RETRIES=1 SITE_ON_NGINX="${site_dir}"
@@ -371,7 +382,6 @@ visitor_gets() { assert "$1: a visitor gets \"$2\", not $(visitor)" test "$(visi
 part_nginx() {
   # No "worker" key: nginx only, and not one call to Cloudflare, even with no token or config.
   row
-  printf '/*\n  X-Frame-Options: DENY\n' >"${src}/_headers"
   printf '/old / 301\n' >"${src}/_redirects"
   mkdir -p "${src}/work" "${src}/deep"
   printf 'tier page' >"${src}/work/index.html"
@@ -428,9 +438,9 @@ part_nginx() {
   assert "/work is never uploaded" test ! -e "${snap}/stage/work"
   assert "an excluded path is not uploaded to the Worker" test ! -e "${snap}/stage/big.bin"
   assert "an excluded path is still on nginx" test -f "${site_dir}/current/big.bin"
-  assert "_headers: the site's own, then the noindex on workers.dev and the mark on the domain" test "$(cat "${snap}/stage/_headers")" = "$(printf '/*\n  X-Frame-Options: DENY\nhttps://:worker.:account.workers.dev/*\n  X-Robots-Tag: noindex\nhttps://example.test/*\n  X-Site-Copy: worker')"
+  assert "_headers: the site's own, then the noindex on workers.dev and the mark on the domain" test "$(cat "${snap}/stage/_headers")" = "$(printf '%s\nhttps://:worker.:account.workers.dev/*\n  X-Robots-Tag: noindex\nhttps://example.test/*\n  X-Site-Copy: worker' "${SAFE}")"
   assert "_redirects goes to the Worker" cmp -s "${src}/_redirects" "${snap}/stage/_redirects"
-  assert "the site clone's _headers is left alone" test "$(wc -l <"${src}/_headers" | tr -d ' ')" = 2
+  assert "the site clone's _headers is left alone" test "$(cat "${src}/_headers")" = "${SAFE}"
   assert "the config: no route in it, a 404 page, a pinned date, a list of script paths, workers.dev on" python3 -c '
 import json, sys
 c = json.load(open(sys.argv[1]))
@@ -439,7 +449,7 @@ want = {"name": "example-test", "main": "worker.js", "compatibility_date": "2026
   "assets": {"directory": "../stage", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page"}}
 sys.exit(0 if c == want and first == ["/js/pa-*", "/js/script.js", "/api/event", "/404", "/404/", "/404.html", "/500", "/500/", "/500.html"] else "got %r %r" % (c, first))' "${snap}/work/wrangler.json"
   assert "the origin is baked into the staged script" grep -qFx "export const ORIGIN = \"${ORIGIN}\"" "${snap}/work/shared/origin.js"
-  assert "the site's headers are baked into the staged script" grep -qFx 'export const SITE_HEADERS = {"x-frame-options": "DENY"}' "${snap}/work/shared/site.js"
+  assert "the site's headers are baked into the staged script" grep -qFx "export const SITE_HEADERS = {${SAFE_JSON}}" "${snap}/work/shared/site.js"
   assert "the repository's copies stay empty" bash -c "grep -qFx \"export const ORIGIN = ''\" '${FRESH_HELPER_DIR}/pages/shared/origin.js' && grep -qFx 'export const SITE_HEADERS = {}' '${FRESH_HELPER_DIR}/pages/shared/site.js'"
 
   # rollback acts on nginx, and the Worker keeps what it has.
@@ -873,6 +883,8 @@ part_config() {
   malformed "null" 'null' 'it must be an object'
   malformed "true" 'true' 'it must be an object'
   malformed "unknown key" '{ "live": "worker" }' 'unknown key live'
+  malformed "hidden as a word" '{ "hidden": "false" }' 'hidden must be true or false'
+  malformed "hidden as a number" '{ "hidden": 1 }' 'hidden must be true or false'
   malformed "allow not a list" '{ "allow": "/x.json" }' 'allow must be a list'
   malformed "allow without a leading slash" '{ "allow": ["x/spec.json"] }' 'allow glob'
   malformed "allow with .." '{ "allow": ["/../x.json"] }' 'allow glob'
@@ -893,6 +905,8 @@ part_config() {
   }
   row_reads '{}' 'example-test|'
   row_reads '{ "allow": ["/*/spec.json", "/.well-known/security.txt"], "exclude": ["/a/b.mp3"] }' 'example-test|allow /*/spec.json|allow /.well-known/security.txt|exclude /a/b.mp3|'
+  row_reads '{ "hidden": true, "allow": ["/a.json"] }' 'example-test|hidden|allow /a.json|'
+  row_reads '{ "hidden": false }' 'example-test|'
   row_reads '{}' 'papers-example-test|' papers.example.test
   for site in nodots Upper.test "$(printf 'a%.0s' $(seq 1 51)).test"; do
     printf '{ "projects": [ { "slug": "g/%s", "worker": {} } ] }\n' "${site}" >"${fleet}"
@@ -952,28 +966,28 @@ CLOUDFLARE_ACCOUNT_ID_EXAMPLE_TEST=nope"
 
   # What the staged script carries of _headers: the "/*" rule, a name given twice joined as
   # Cloudflare joins it, Cache-Control and detach lines left out.
-  printf '# a comment: x\n/*\n  X-A: one\n  Cache-Control: no-transform\n  Content-Security-Policy: default-src '"'self'"'; img-src https://x.example\n  ! X-Gone\n  x-a: two\n/js/*\n  X-B: no\nhttps://www.example.test/*\n  X-C: no' >"${src}/_headers"
+  printf '# a comment: x\n%s\n  X-A: one\n  Cache-Control: no-transform\n  Content-Security-Policy: default-src '"'self'"'; img-src https://x.example\n  ! X-Gone\n  x-a: two\n/js/*\n  X-B: no\nhttps://www.example.test/*\n  X-C: no' "${SAFE}" >"${src}/_headers"
   printf 'finder' >"${src}/.DS_Store"
   must_run "a deploy with more headers" deploy dist
   assert "Finder's .DS_Store stays out and stops nothing" test ! -e "${CF}/snap/stage/.DS_Store"
   rm "${src}/.DS_Store"
-  assert "the baked headers" grep -qFx "export const SITE_HEADERS = {\"x-a\": \"one, two\", \"content-security-policy\": \"default-src 'self'; img-src https://x.example\"}" "${CF}/snap/work/shared/site.js"
+  was="'none'" now="'none', default-src 'self'; img-src https://x.example"
+  assert "the baked headers" grep -qFx "export const SITE_HEADERS = {${SAFE_JSON/"${was}"/${now}}, \"x-a\": \"one, two\"}" "${CF}/snap/work/shared/site.js"
   assert "a _headers with no final newline is kept whole" grep -qx '  X-C: no' "${CF}/snap/stage/_headers"
   rm -rf "${site_dir}"
   for line in 'https://example.test/*' 'https://:worker.:account.workers.dev/*'; do
-    printf '%s\n  X-A: one\n' "${line}" >"${src}/_headers"
+    headers "${SAFE}" "${line}" '  X-A: one'
     stopped "a rule on the engine's path ${line}" "is the engine's own; put the site's headers under"
   done
-  for line in 'X Bad: yes' 'X-Empty:' 'X-(a): b' 'X-Name: café'; do
-    printf '/*\n  %s\n' "${line}" >"${src}/_headers"
+  headers "${SAFE}" '  X-Name: café'
+  stopped "a header value that is not ASCII" 'not plain ASCII'
+  for line in 'X Bad: yes' 'X-Empty:' 'X-(a): b'; do
+    headers "${SAFE}" "  ${line}"
     stopped "the header line ${line}" 'is not a header'
   done
-  printf '/*\n  X-A: one\n/*\n  X-A: two\n' >"${src}/_headers"
+  headers "${SAFE}" "${SAFE}"
   stopped "two /* rules" 'it has two "/\*" rules'
-  rm "${src}/_headers"
-  must_run "a deploy with no _headers" deploy dist
-  assert "no _headers: only the engine's rule" test "$(head -1 "${CF}/snap/stage/_headers")" = 'https://:worker.:account.workers.dev/*'
-  assert "no _headers: nothing is baked" grep -qFx 'export const SITE_HEADERS = {}' "${CF}/snap/work/shared/site.js"
+  headers "${SAFE}"
 }
 
 # ---- guard: what may be uploaded ---------------------------------------------------
@@ -1102,6 +1116,211 @@ for n in range(19998): open(os.path.join(sys.argv[1], "f%d.html" % n), "w").clos
   fi
 }
 
+# ---- headers: what a site's _headers must send ----------------------------------------
+part_headers() {
+  row '{}'
+  # End to end, in each command that uploads: refused before nginx or Cloudflare hears of it.
+  headers "$(grep -v Strict-Transport <<<"${SAFE}")"
+  for cmd in "deploy dist" "deploy --dry-run dist" "worker-preview dist"; do
+    reset
+    # shellcheck disable=SC2086
+    refused "${cmd} without HSTS" 'under /\*: Strict-Transport-Security is not served' ${cmd}
+    no_cloudflare "${cmd} without HSTS"
+    nothing_on_nginx "${cmd} without HSTS"
+    no_stage_left "${cmd} without HSTS"
+  done
+  assert "the refusal says there is no override" grep -q 'There is no override. Nothing was uploaded' "${out}"
+  rm "${src}/_headers"
+  reset
+  refused "a deploy with no _headers" 'no _headers file at its root' deploy dist
+  no_cloudflare "a deploy with no _headers"
+  nothing_on_nginx "a deploy with no _headers"
+  headers "${SAFE}"
+  row '{ "exclude": ["/_headers"] }'
+  refused "a row that keeps _headers off the Worker" 'no _headers file at its root' deploy dist
+  # No node, no check, no upload.
+  row '{}'
+  mkdir -p "${tmp}/no-node"
+  for tool in sh touch xargs cmp bash git rsync python3 curl wrangler dirname cat sed grep tr mktemp mkdir cp rm find date readlink cut head tail sort tee wc ls ln mv chmod id env uname shasum awk stat sleep basename; do
+    ! command -v "${tool}" >/dev/null || ln -sf "$(command -v "${tool}")" "${tmp}/no-node/${tool}"
+  done
+  reset
+  PATH="${tmp}/no-node" refused "a machine with no node" 'node is not on PATH' deploy dist
+  no_cloudflare "a machine with no node"
+  nothing_on_nginx "a machine with no node"
+  # A noindex on the domain needs the row to say so, and the row lifts nothing else.
+  headers "${SAFE}" '  X-Robots-Tag: noindex'
+  refused "a noindex on the live domain" 'takes pages of example.test out of search' deploy dist
+  row '{ "hidden": false }'
+  refused "a noindex with hidden false" 'takes pages of example.test out of search' deploy dist
+  row '{ "hidden": true }'
+  must_run "a noindex on a site meant to be hidden" deploy dist
+  headers '/*' '  X-Robots-Tag: noindex'
+  refused "a hidden site without its headers" 'Content-Security-Policy is not served' deploy dist
+  # Without a "worker" key nobody reads the file: nginx adds the headers itself.
+  row
+  PATH="${tmp}/no-node" must_run "a site with no Worker, a poor _headers and no node" deploy dist
+  # What was checked is what is sent: no line end is added or changed on the way.
+  row '{}'
+  headers "${SAFE}" $'  # a note\342\200\250  X-Frame-Options: ALLOWALL'
+  must_run "a comment with a line separator in it" deploy dist
+  assert "a comment is never baked into the script" grep -qFx "export const SITE_HEADERS = {${SAFE_JSON}}" "${CF}/snap/work/shared/site.js"
+  sed $'s/$/\r/' <<<"${SAFE}" >"${src}/_headers"
+  must_run "Windows line ends" deploy dist
+  assert "Windows line ends reach the Worker as they are" cmp -s "${src}/_headers" <(head -c "$(wc -c <"${src}/_headers")" "${CF}/snap/stage/_headers")
+  assert "Windows line ends stay out of the script" grep -qFx "export const SITE_HEADERS = {${SAFE_JSON}}" "${CF}/snap/work/shared/site.js"
+  # The engine's own reading of the file refuses these too, should the check ever let one by.
+  bake() { # bake <pattern> <lines...>
+    local pattern="$1"
+    shift
+    mkdir -p "${tmp}/bake/stage" "${tmp}/bake/work/shared"
+    printf '%s\n' "$@" >"${tmp}/bake/stage/_headers"
+    if (set -euo pipefail; source "${DEPLOY}"; SITE=example.test PAGES_TMP="${tmp}/bake"; worker_headers) >"${out}" 2>&1; then fail "the engine must refuse: ${pattern}"; fi
+    assert "the engine itself says: ${pattern}" grep -q -- "${pattern}" "${out}"
+  }
+  bake 'is not a header' "${SAFE}" '  X-(a): b'
+  bake 'two "/\*" rules' "${SAFE}" "${SAFE}"
+
+  # The rest drive the check directly.
+  file="${tmp}/_headers"
+  check() { node "${SCRIPT_DIR}/pages/check-headers.mjs" "${file}" example.test ${hidden:+"${hidden}"} >"${out}" 2>&1; }
+  ok() { # ok <what> <lines...>
+    local what="$1"
+    shift
+    printf '%s\n' "$@" >"${file}"
+    check || { cat "${out}"; fail "headers: ${what}: expected to pass"; }
+    pass
+  }
+  no() { # no <what> <pattern> <lines...>
+    local what="$1" pattern="$2"
+    shift 2
+    printf '%s\n' "$@" >"${file}"
+    if check; then fail "headers: ${what}: expected a refusal"; fi
+    grep -qF -- "${pattern}" "${out}" || { cat "${out}"; fail "headers: ${what}: the refusal does not say: ${pattern}"; }
+    pass
+  }
+  without() { grep -v "^  $1:" <<<"${SAFE}"; }
+  hidden=""
+  ok "a complete file" "${SAFE}"
+  example="$(sed -n '/^\/\*$/,/^```$/p' "${SCRIPT_DIR}/../docs/site-deploy.md" | grep -v '^```')"
+  assert "the docs hold an example" grep -q '^  Permissions-Policy:' <<<"${example}"
+  ok "the docs' example" "${example}"
+  ok "names in any case, comments and Windows line ends" "# a note: é" "$(tr 'A-Z' 'a-z' <<<"${SAFE}" | sed $'s/$/\r/')"
+  # Each header: left out, commented out, empty, under a narrower path, on another host, detached.
+  for name in X-Content-Type-Options Referrer-Policy Strict-Transport-Security Content-Security-Policy Permissions-Policy; do
+    line="$(grep "^  ${name}:" <<<"${SAFE}")"
+    no "${name} left out" "under /*: ${name}" "$(without "${name}")"
+    no "${name} commented out" "under /*: ${name}" "$(without "${name}")" "  #${line}"
+    no "${name} with no value" "under /*: ${name}" "$(without "${name}")" "  ${name}:"
+    no "${name} with no colon" "under /*: ${name}" "$(without "${name}")" "${line/:/}"
+    no "${name} under a narrower path" "under /*: ${name}" "$(without "${name}")" '/blog/*' "${line}"
+    no "${name} under / only" "under /*: ${name}" "$(without "${name}")" '/' "${line}"
+    no "${name} on another host" "under /*: ${name}" "$(without "${name}")" 'https://www.example.test/*' "${line}"
+    no "${name} under a rule Cloudflare ignores" "Cloudflare ignores the rule \"http://example.test/*\"" "$(without "${name}")" 'http://example.test/*' "${line}"
+    no "${name} before any rule" "under /*: ${name}" "${line}" "$(without "${name}")"
+    no "${name} detached in a later rule" "under /blog/*: ${name}" "${SAFE}" '/blog/*' "  ! ${name}"
+    no "${name} detached lower in the same rule" "both sets and detaches $(tr 'A-Z' 'a-z' <<<"${name}")" "${SAFE}" "  ! ${name}"
+    ok "${name} replaced in a later rule" "${SAFE}" '/blog/*' "  ! ${name}" "${line}"
+  done
+  # The frame guard is either header, and a page needs one that closes it.
+  csp="  Content-Security-Policy: default-src 'self'"
+  no "no frame guard" 'under /*: neither X-Frame-Options nor CSP frame-ancestors' "$(without 'X-Frame-Options' | grep -v Content-Security)" "${csp}"
+  ok "X-Frame-Options alone" "$(without Content-Security-Policy)" "${csp}"
+  ok "frame-ancestors alone" "$(without X-Frame-Options)"
+  no "frame-ancestors open to all" 'lets any site frame the page' "$(without Content-Security-Policy)" '  Content-Security-Policy: frame-ancestors *'
+  no "the only frame guard replaced away" 'under /tool/*: neither X-Frame-Options' "$(without X-Frame-Options)" '/tool/*' '  ! Content-Security-Policy' "${csp}"
+  no "X-Frame-Options detached lower in the same rule" 'both sets and detaches x-frame-options' "${SAFE}" '  ! X-Frame-Options'
+  # Values that switch a header off.
+  no "another value than nosniff" 'X-Content-Type-Options: nosniff is not served' "$(without X-Content-Type-Options)" '  X-Content-Type-Options: sniff'
+  no "HSTS for no time" 'max-age 0 is below' "$(without Strict-Transport-Security)" '  Strict-Transport-Security: max-age=0'
+  no "a referrer policy that leaks" 'sends the full URL' "$(without Referrer-Policy)" '  Referrer-Policy: unsafe-url'
+  no "a leaking policy joined in a later rule" 'under /blog/*: Referrer-Policy: unsafe-url' "${SAFE}" '/blog/*' '  Referrer-Policy: unsafe-url'
+  no "a report-only policy" 'Content-Security-Policy is not served' "$(without Content-Security-Policy)" "  Content-Security-Policy-Report-Only: default-src 'self'"
+  # Two rules on one page can take the frame guard away between them, each harmless alone.
+  both="$(without Content-Security-Policy)"
+  fence="  Content-Security-Policy: frame-ancestors 'self'"
+  app=('/app/*' '  ! X-Frame-Options' "${fence}")
+  plain=('  ! Content-Security-Policy' "${csp}")
+  no "each of two rules drops one frame guard" 'where /app/* and /app/docs/* both match: neither X-Frame-Options' "${both}" "${csp}" "${app[@]}" '/app/docs/*' "${plain[@]}"
+  no "the same, on one page" 'where /app/* and /app/x both match' "${both}" "${csp}" "${app[@]}" '/app/x' "${plain[@]}"
+  no "the same, one of them naming the host" 'both match: neither X-Frame-Options' "${both}" "${csp}" "${app[@]}" 'https://example.test/app/x' "${plain[@]}"
+  no "the same, one of them a placeholder" 'both match: neither X-Frame-Options' "${both}" "${csp}" "${app[@]}" '/:page/x' "${plain[@]}"
+  no "a second rule opens the frames the first unlocked" 'where /app/* and /app/x/* both match: CSP frame-ancestors lets any site' "${SAFE}" '/app/*' "${plain[@]}" '/app/x/*' '  Content-Security-Policy: frame-ancestors *'
+  for path in '/docs/*' '/apple' '/app'; do
+    ok "two such rules that never meet: ${path}" "${both}" "${csp}" "${app[@]}" "${path}" "${plain[@]}"
+  done
+  # A * in the host reaches into the path: https://*/x matches /app/x.
+  no "a wildcard host" 'has a * in its host' "${both}" "${csp}" "${app[@]}" 'https://*/x' "${plain[@]}"
+  no "a noindex under a wildcard host" 'has a * in its host' "${SAFE}" 'https://*s/kit' '  X-Robots-Tag: noindex'
+  # Cloudflare puts what matched into the value.
+  no "a noindex spelled by the address" 'the value of x-robots-tag holds :tag' "${SAFE}" '/:tag/*' '  X-Robots-Tag: :tag'
+  no "a policy that holds :splat" 'the value of content-security-policy holds :splat' "${SAFE}" '/app/*' '  Content-Security-Policy: img-src https://x.example/:splat'
+  ok "a placeholder in another header, and a word like one" "${SAFE}" '/:page/*' '  X-A: :page' '  Content-Security-Policy: img-src https://x.example:8080'
+  no "a noindex under two placeholders side by side" 'two placeholders side by side in its host' "${SAFE}" 'https://:a:b/*' '  X-Robots-Tag: noindex'
+  no "a placeholder that begins a later one" 'Cloudflare ignores the rule "/:post/:postId"' "${SAFE}" '/:post/:postId' '  X-A: b'
+  ok "the longer name first" "${SAFE}" '/:postId/:post' '  X-A: b'
+  no "a long rule" "under /$(printf 'x%.0s' $(seq 1 79))...: Permissions-Policy" "${SAFE}" "/$(printf 'x%.0s' $(seq 1 1900))" '  ! Permissions-Policy'
+  no "a placeholder named twice" 'Cloudflare ignores the rule "/:a/:a"' "${SAFE}" '/:a/:a' '  X-A: b'
+  # Rules apply in file order, the ones before "/*" included.
+  no "a value spoiled by a rule before /*" 'under /app/*: Strict-Transport-Security max-age 0' '/app/*' '  Strict-Transport-Security: max-age=0' "${SAFE}"
+  ok "a detach before /*, which then sets the header" '/app/*' '  ! Content-Security-Policy' "${SAFE}"
+  # A line that does not do what it seems to.
+  for line in '!X-Frame-Options' '! X-Frame-Options:' '!  X-Frame-Options' '! X Frame'; do
+    no "the detach ${line}" 'does not detach a header' "${SAFE}" '/app/*' "  ${line}"
+  done
+  for line in 'X-(a): b' 'X Bad: b' 'X-Empty:' ': b' 'no colon'; do
+    no "the line ${line} under another rule" 'is not a header' "${SAFE}" '/app/*' "  ${line}"
+  done
+  no "a header before any rule" 'it stands before any rule' '  X-A: b' "${SAFE}"
+  no "a lone CR in a comment" 'a lone CR' "${SAFE}" $'# x\r/blog/*\r  ! Content-Security-Policy'
+  # A rule Cloudflare drops, rewrites or replaces.
+  no "no /* rule" 'it has no "/*" rule' "/index.html${SAFE#/\*}"
+  no "a /* rule on the domain's own name only" 'it has no "/*" rule' "https://example.test${SAFE}"
+  no "two wildcards" 'Cloudflare ignores the rule "/*/*"' "/*${SAFE}"
+  no "a wildcard with :splat" 'Cloudflare ignores the rule "/:splat/*"' "${SAFE}" '/:splat/*' '  X-A: b'
+  no "a rule read as /*" 'Cloudflare reads the rule "/*#x" as "/*"' "${SAFE}" '/*#x' '  X-A: b'
+  no "a port" 'Cloudflare ignores the rule "https://example.test:8080/*"' "${SAFE}" 'https://example.test:8080/*' '  X-A: b'
+  no "a path given twice" 'it has two "/blog/*" rules' "${SAFE}" '/blog/*' '  X-A: b' '/blog/*' '  X-B: c'
+  ok "98 rules, indented" "${SAFE}" "$(for n in $(seq 1 97); do printf '  /p%s\n  X-A: b\n' "${n}"; done)"
+  no "99 rules, indented" 'it has 99 rules' "${SAFE}" "$(for n in $(seq 1 98); do printf '  /p%s\n  X-A: b\n' "${n}"; done)"
+  no "a line over 2,000 characters" 'a line over 2,000 characters' "${SAFE}" "  X-A: $(printf 'x%.0s' $(seq 1 2000))"
+  printf '\357\273\277%s\n' "${SAFE}" >"${file}"
+  if check; then fail "headers: a byte order mark: expected a refusal"; fi
+  assert "headers: a byte order mark is refused by name" grep -q 'an invisible one: U+FEFF' "${out}"
+  printf '%s\n# \377\n' "${SAFE}" >"${file}"
+  if check; then fail "headers: a file that is not UTF-8: expected a refusal"; fi
+  assert "headers: a file that is not UTF-8 is refused" grep -q 'could not be read' "${out}"
+  : >"${file}"
+  if check; then fail "headers: an empty file: expected a refusal"; fi
+  assert "headers: an empty file is refused" grep -qF 'it has no "/*" rule' "${out}"
+  rm "${file}"; mkdir "${file}"
+  if check; then fail "headers: a directory: expected a refusal"; fi
+  assert "headers: a directory named _headers is refused" grep -q 'could not be read' "${out}"
+  rmdir "${file}"
+  # Other rules a site may well have.
+  ok "cache rules" "${SAFE}" '  Cache-Control: no-cache' '/assets/*' '  ! Cache-Control' '  Cache-Control: public, max-age=31536000, immutable'
+  ok "a second policy beside the first" "${SAFE}" '/app/*' "${csp}"
+  # noindex: on the domain in any form, and nowhere else.
+  hide='out of search'
+  for value in noindex NoIndex 'nofollow, noindex' none 'noindex; nofollow' 'nofollow;none' 'googlebot: noindex' 'googlebot: none'; do
+    no "X-Robots-Tag: ${value}" "${hide}" "${SAFE}" "  X-Robots-Tag: ${value}"
+  done
+  for rule in '/blog/*' '/' 'https://example.test/blog/*' 'https://EXAMPLE.test/blog/*' 'https://:site.test/*'; do
+    no "a noindex under ${rule}" "${hide}" "${SAFE}" "${rule}" '  X-Robots-Tag: noindex'
+  done
+  for rule in 'https://:project.pages.dev/*' 'https://preview.example.test/*' 'https://examplestest/*'; do
+    ok "a noindex under ${rule}" "${SAFE}" "${rule}" '  X-Robots-Tag: noindex'
+  done
+  for value in all nofollow 'max-image-preview: none' 'max-image-preview:none, nofollow'; do
+    ok "X-Robots-Tag: ${value}" "${SAFE}" "  X-Robots-Tag: ${value}"
+  done
+  hidden=hidden
+  ok "a noindex on a hidden site" "${SAFE}" '  X-Robots-Tag: noindex'
+  hidden=yes
+  no "a third argument that is not hidden" 'usage: check-headers.mjs' "${SAFE}"
+  hidden=""
+}
+
 # ---- preview: a second Worker, never the site's ------------------------------------
 part_preview() {
   row '{}'
@@ -1225,6 +1444,8 @@ SHIM
   no_npm="${tmp}/shim-no-npm"
   mkdir -p "${no_npm}"
   cp "${shim}/rsync" "${shim}/curl" "${no_npm}/"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v node)" >"${no_npm}/node" # often beside npm, and the header check needs it
+  chmod +x "${no_npm}/node"
   if PATH="${no_npm}:/usr/bin:/bin" command -v npm >/dev/null 2>&1; then
     echo "note: the no-npm case is skipped: this machine has npm in /usr/bin or /bin."
   else
