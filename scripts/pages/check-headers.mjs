@@ -13,8 +13,10 @@
  *
  * Each other rule is judged with "/*", and so is each two that can match one page: the
  * frame guard is either of two headers, so one rule can take the first away and another
- * the second. No third rule is needed for that: a header goes by its last detach alone,
- * and anything joined after it only adds.
+ * the second. Two are enough to open a page: a header goes by its last detach alone. A
+ * third can still join values that contradict each other, which browsers read as "deny".
+ *
+ * When the wrangler pin moves, compare this file with parseHeaders.ts again.
  */
 import { readFileSync } from 'node:fs'
 import { judgeHeaders } from '../../templates/verification-kit/lib/securityHeaders.mjs'
@@ -46,13 +48,16 @@ function asCloudflareReads(line) {
   }
 }
 
+const short = (line) => JSON.stringify(line.slice(0, 80))
+const placeholders = (rule) => [...rule.matchAll(/:([A-Za-z]\w*)/g)].map(([, name]) => name)
+
 /** Whether a rule can match a page of the live domain. One with no host matches every host. */
 function onLiveDomain(rule) {
   const host = /^https:\/\/([^/]+)/.exec(rule)
   if (!host) return true
   const pattern = host[1]
-    .split(/(\*|:[A-Za-z]\w*)/)
-    .map((part, i) => (i % 2 === 0 ? part.replace(/[^\w-]/g, '\\$&') : part === '*' ? '.*' : '[^/.]+'))
+    .split(/(:[A-Za-z]\w*)/)
+    .map((part, i) => (i % 2 === 0 ? part.replace(/[^\w-]/g, '\\$&') : '[^/.]+'))
     .join('')
   return new RegExp(`^${pattern}$`, 'i').test(site)
 }
@@ -78,30 +83,43 @@ function read(text) {
   for (const raw of text.split('\n')) {
     const line = raw.trim()
     if (line === '' || line.startsWith('#')) continue
-    if (/[^\t\x20-\x7e]/.test(raw.replace(/\r$/, ''))) {
-      problems.push(`${JSON.stringify(line.slice(0, 80))} holds a character that is not plain ASCII`)
+    const odd = /[^\t\x20-\x7e]/u.exec(raw.replace(/\r$/, ''))
+    if (odd) {
+      const code = odd[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')
+      problems.push(`${short(line)} holds a character that is not plain ASCII, maybe an invisible one: U+${code}`)
     } else if (line.length > 2000) {
       problems.push('it has a line over 2,000 characters, which Cloudflare ignores')
     } else if (/^(\S+:\/\/|\/)/.test(line)) {
       rule = { set: new Map(), unset: [] }
       const kept = asCloudflareReads(line)
-      if (kept === null) problems.push(`Cloudflare ignores the rule ${line}`)
-      else if (kept !== line) problems.push(`Cloudflare reads the rule ${line} as ${kept}; write it that way`)
-      else if (rules.has(line)) problems.push(`it has two "${line}" rules, and Cloudflare keeps only the last`)
+      const names = placeholders(line)
+      if (kept === null || new Set(names).size < names.length) problems.push(`Cloudflare ignores the rule ${short(line)}`)
+      else if (kept !== line) problems.push(`Cloudflare reads the rule ${short(line)} as ${short(kept)}; write it that way`)
+      // There it reaches past the host into the path, so the rule matches pages it doesn't seem to.
+      else if (/^https:\/\/[^/]*\*/.test(line)) problems.push(`the rule ${short(line)} has a * in its host; use a placeholder such as :name`)
+      else if (rules.has(line)) problems.push(`it has two ${short(line)} rules, and Cloudflare keeps only the last`)
       else rules.set(line, rule)
     } else if (!rule) {
-      problems.push(`Cloudflare ignores ${JSON.stringify(line.slice(0, 80))}: it stands before any rule`)
+      problems.push(`Cloudflare ignores ${short(line)}: it stands before any rule`)
     } else if (line.startsWith('!')) {
       const gone = /^! ([\w!#$%&'*+.^`|~-]+)$/.exec(line)
       if (gone) rule.unset.push(gone[1].toLowerCase())
-      else problems.push(`${JSON.stringify(line.slice(0, 80))} does not detach a header; write "! Name"`)
+      else problems.push(`${short(line)} does not detach a header; write "! Name"`)
     } else {
       const pair = /^([\w!#$%&'*+.^`|~-]+)[ \t]*:[ \t]*(.+)$/.exec(line)
       if (pair) {
         const name = pair[1].toLowerCase()
         rule.set.set(name, rule.set.has(name) ? `${rule.set.get(name)}, ${pair[2]}` : pair[2])
       } else {
-        problems.push(`${JSON.stringify(line.slice(0, 80))} is not a header; write "Name: value"`)
+        problems.push(`${short(line)} is not a header; write "Name: value"`)
+      }
+    }
+  }
+  // Cloudflare puts what a wildcard or placeholder matched into the value, so nobody can say what would be sent.
+  for (const [name, { set }] of rules) {
+    for (const part of [...placeholders(name), ...(name.includes('*') ? ['splat'] : [])]) {
+      for (const header of [...NEEDED, 'x-robots-tag'].filter((one) => set.get(one)?.includes(`:${part}`))) {
+        problems.push(`under ${short(name)}: the value of ${header} holds :${part}, which Cloudflare replaces`)
       }
     }
   }
@@ -123,8 +141,11 @@ function judge(matching) {
   return out
 }
 
+if (!path || !site || ![undefined, '', 'hidden'].includes(hidden)) {
+  console.error('usage: check-headers.mjs <_headers file> <site> [hidden]')
+  process.exit(2)
+}
 try {
-  if (!path || !site || ![undefined, '', 'hidden'].includes(hidden)) throw new Error('bad arguments')
   read(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(path)))
   const base = rules.get('/*')
   if (!base) problems.push('it has no "/*" rule, the one that covers every path')

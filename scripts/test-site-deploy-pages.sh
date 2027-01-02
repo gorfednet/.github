@@ -2,10 +2,9 @@
 # The Cloudflare Worker backend of site-deploy.sh: which copy serves the domain and what
 # each command then does (the table in docs/site-deploy.md), the fleet.json row, the upload
 # guard, the headers a site must send, the token file, the config file, previews and the
-# wrangler pin. wrangler, curl,
-# npm and the nginx host's "remote" are stand-ins that share one pretend Cloudflare
-# account (routes, versions, deployments): nothing is contacted, and the token, account
-# and origin below are made up.
+# wrangler pin. wrangler, curl, npm and the nginx host's "remote" are stand-ins that share
+# one pretend Cloudflare account (routes, versions, deployments): nothing is contacted, and
+# the token, account and origin below are made up.
 #
 #   bash scripts/test-site-deploy-pages.sh            every part, side by side
 #   bash scripts/test-site-deploy-pages.sh <part>     one of: nginx live routes config guard headers preview pin
@@ -38,7 +37,7 @@ if [[ $# -eq 0 ]]; then
     total=$((total + n))
   done
   [[ -z "${bad}" ]] || fail "these parts failed:${bad}"
-  [[ "${total}" -ge 400 ]] || fail "only ${total} checks ran"
+  [[ "${total}" -ge 1100 ]] || fail "only ${total} checks ran"
   echo "site-deploy Worker tests passed (${total} checks)."
   exit 0
 fi
@@ -1142,7 +1141,7 @@ part_headers() {
   # No node, no check, no upload.
   row '{}'
   mkdir -p "${tmp}/no-node"
-  for tool in bash git rsync python3 curl wrangler dirname cat sed grep tr mktemp mkdir cp rm find date readlink cut head tail sort tee wc ls ln mv chmod id env uname shasum awk stat sleep basename; do
+  for tool in sh touch xargs cmp bash git rsync python3 curl wrangler dirname cat sed grep tr mktemp mkdir cp rm find date readlink cut head tail sort tee wc ls ln mv chmod id env uname shasum awk stat sleep basename; do
     ! command -v "${tool}" >/dev/null || ln -sf "$(command -v "${tool}")" "${tmp}/no-node/${tool}"
   done
   reset
@@ -1160,7 +1159,27 @@ part_headers() {
   refused "a hidden site without its headers" 'Content-Security-Policy is not served' deploy dist
   # Without a "worker" key nobody reads the file: nginx adds the headers itself.
   row
-  must_run "a site with no Worker and a poor _headers" deploy dist
+  PATH="${tmp}/no-node" must_run "a site with no Worker, a poor _headers and no node" deploy dist
+  # What was checked is what is sent: no line end is added or changed on the way.
+  row '{}'
+  headers "${SAFE}" $'  # a note\342\200\250  X-Frame-Options: ALLOWALL'
+  must_run "a comment with a line separator in it" deploy dist
+  assert "a comment is never baked into the script" grep -qFx "export const SITE_HEADERS = {${SAFE_JSON}}" "${CF}/snap/work/shared/site.js"
+  sed $'s/$/\r/' <<<"${SAFE}" >"${src}/_headers"
+  must_run "Windows line ends" deploy dist
+  assert "Windows line ends reach the Worker as they are" cmp -s "${src}/_headers" <(head -c "$(wc -c <"${src}/_headers")" "${CF}/snap/stage/_headers")
+  assert "Windows line ends stay out of the script" grep -qFx "export const SITE_HEADERS = {${SAFE_JSON}}" "${CF}/snap/work/shared/site.js"
+  # The engine's own reading of the file refuses these too, should the check ever let one by.
+  bake() { # bake <pattern> <lines...>
+    local pattern="$1"
+    shift
+    mkdir -p "${tmp}/bake/stage" "${tmp}/bake/work/shared"
+    printf '%s\n' "$@" >"${tmp}/bake/stage/_headers"
+    if (set -euo pipefail; source "${DEPLOY}"; SITE=example.test PAGES_TMP="${tmp}/bake"; worker_headers) >"${out}" 2>&1; then fail "the engine must refuse: ${pattern}"; fi
+    assert "the engine itself says: ${pattern}" grep -q -- "${pattern}" "${out}"
+  }
+  bake 'is not a header' "${SAFE}" '  X-(a): b'
+  bake 'two "/\*" rules' "${SAFE}" "${SAFE}"
 
   # The rest drive the check directly.
   file="${tmp}/_headers"
@@ -1183,6 +1202,9 @@ part_headers() {
   without() { grep -v "^  $1:" <<<"${SAFE}"; }
   hidden=""
   ok "a complete file" "${SAFE}"
+  example="$(sed -n '/^\/\*$/,/^```$/p' "${SCRIPT_DIR}/../docs/site-deploy.md" | grep -v '^```')"
+  assert "the docs hold an example" grep -q '^  Permissions-Policy:' <<<"${example}"
+  ok "the docs' example" "${example}"
   ok "names in any case, comments and Windows line ends" "# a note: é" "$(tr 'A-Z' 'a-z' <<<"${SAFE}" | sed $'s/$/\r/')"
   # Each header: left out, commented out, empty, under a narrower path, on another host, detached.
   for name in X-Content-Type-Options Referrer-Policy Strict-Transport-Security Content-Security-Policy Permissions-Policy; do
@@ -1194,7 +1216,7 @@ part_headers() {
     no "${name} under a narrower path" "under /*: ${name}" "$(without "${name}")" '/blog/*' "${line}"
     no "${name} under / only" "under /*: ${name}" "$(without "${name}")" '/' "${line}"
     no "${name} on another host" "under /*: ${name}" "$(without "${name}")" 'https://www.example.test/*' "${line}"
-    no "${name} under a rule Cloudflare ignores" "Cloudflare ignores the rule http://example.test/*" "$(without "${name}")" 'http://example.test/*' "${line}"
+    no "${name} under a rule Cloudflare ignores" "Cloudflare ignores the rule \"http://example.test/*\"" "$(without "${name}")" 'http://example.test/*' "${line}"
     no "${name} before any rule" "under /*: ${name}" "${line}" "$(without "${name}")"
     no "${name} detached in a later rule" "under /blog/*: ${name}" "${SAFE}" '/blog/*' "  ! ${name}"
     no "${name} detached lower in the same rule" "both sets and detaches $(tr 'A-Z' 'a-z' <<<"${name}")" "${SAFE}" "  ! ${name}"
@@ -1227,6 +1249,14 @@ part_headers() {
   for path in '/docs/*' '/apple' '/app'; do
     ok "two such rules that never meet: ${path}" "${both}" "${csp}" "${app[@]}" "${path}" "${plain[@]}"
   done
+  # A * in the host reaches into the path: https://*/x matches /app/x.
+  no "a wildcard host" 'has a * in its host' "${both}" "${csp}" "${app[@]}" 'https://*/x' "${plain[@]}"
+  no "a noindex under a wildcard host" 'has a * in its host' "${SAFE}" 'https://*s/kit' '  X-Robots-Tag: noindex'
+  # Cloudflare puts what matched into the value.
+  no "a noindex spelled by the address" 'the value of x-robots-tag holds :tag' "${SAFE}" '/:tag/*' '  X-Robots-Tag: :tag'
+  no "a policy that holds :splat" 'the value of content-security-policy holds :splat' "${SAFE}" '/app/*' '  Content-Security-Policy: img-src https://x.example/:splat'
+  ok "a placeholder in another header, and a word like one" "${SAFE}" '/:page/*' '  X-A: :page' '  Content-Security-Policy: img-src https://x.example:8080'
+  no "a placeholder named twice" 'Cloudflare ignores the rule "/:a/:a"' "${SAFE}" '/:a/:a' '  X-A: b'
   # Rules apply in file order, the ones before "/*" included.
   no "a value spoiled by a rule before /*" 'under /app/*: Strict-Transport-Security max-age 0' '/app/*' '  Strict-Transport-Security: max-age=0' "${SAFE}"
   ok "a detach before /*, which then sets the header" '/app/*' '  ! Content-Security-Policy' "${SAFE}"
@@ -1242,17 +1272,17 @@ part_headers() {
   # A rule Cloudflare drops, rewrites or replaces.
   no "no /* rule" 'it has no "/*" rule' "/index.html${SAFE#/\*}"
   no "a /* rule on the domain's own name only" 'it has no "/*" rule' "https://example.test${SAFE}"
-  no "two wildcards" 'Cloudflare ignores the rule /*/*' "/*${SAFE}"
-  no "a wildcard with :splat" 'Cloudflare ignores the rule /:splat/*' "${SAFE}" '/:splat/*' '  X-A: b'
-  no "a rule read as /*" 'Cloudflare reads the rule /*#x as /*' "${SAFE}" '/*#x' '  X-A: b'
-  no "a port" 'Cloudflare ignores the rule https://example.test:8080/*' "${SAFE}" 'https://example.test:8080/*' '  X-A: b'
+  no "two wildcards" 'Cloudflare ignores the rule "/*/*"' "/*${SAFE}"
+  no "a wildcard with :splat" 'Cloudflare ignores the rule "/:splat/*"' "${SAFE}" '/:splat/*' '  X-A: b'
+  no "a rule read as /*" 'Cloudflare reads the rule "/*#x" as "/*"' "${SAFE}" '/*#x' '  X-A: b'
+  no "a port" 'Cloudflare ignores the rule "https://example.test:8080/*"' "${SAFE}" 'https://example.test:8080/*' '  X-A: b'
   no "a path given twice" 'it has two "/blog/*" rules' "${SAFE}" '/blog/*' '  X-A: b' '/blog/*' '  X-B: c'
   ok "98 rules, indented" "${SAFE}" "$(for n in $(seq 1 97); do printf '  /p%s\n  X-A: b\n' "${n}"; done)"
   no "99 rules, indented" 'it has 99 rules' "${SAFE}" "$(for n in $(seq 1 98); do printf '  /p%s\n  X-A: b\n' "${n}"; done)"
   no "a line over 2,000 characters" 'a line over 2,000 characters' "${SAFE}" "  X-A: $(printf 'x%.0s' $(seq 1 2000))"
   printf '\357\273\277%s\n' "${SAFE}" >"${file}"
   if check; then fail "headers: a byte order mark: expected a refusal"; fi
-  assert "headers: a byte order mark is refused" grep -q 'not plain ASCII' "${out}"
+  assert "headers: a byte order mark is refused by name" grep -q 'an invisible one: U+FEFF' "${out}"
   printf '%s\n# \377\n' "${SAFE}" >"${file}"
   if check; then fail "headers: a file that is not UTF-8: expected a refusal"; fi
   assert "headers: a file that is not UTF-8 is refused" grep -q 'could not be read' "${out}"
@@ -1283,7 +1313,7 @@ part_headers() {
   hidden=hidden
   ok "a noindex on a hidden site" "${SAFE}" '  X-Robots-Tag: noindex'
   hidden=yes
-  no "a third argument that is not hidden" 'bad arguments' "${SAFE}"
+  no "a third argument that is not hidden" 'usage: check-headers.mjs' "${SAFE}"
   hidden=""
 }
 

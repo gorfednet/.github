@@ -626,6 +626,30 @@
       "replace": ")"
     },
     {
+      "id": "site-deploy-skips-the-header-guard",
+      "guards": "A Worker sends only the headers the site's _headers names, so an upload without the six nginx adds is refused before anything is sent.",
+      "command": "bash scripts/test-site-deploy-pages.sh headers",
+      "file": "scripts/site-deploy.sh",
+      "find": "  worker_header_guard\n  worker_headers\n",
+      "replace": "  worker_headers\n"
+    },
+    {
+      "id": "site-deploy-judges-header-rules-alone",
+      "guards": "Two _headers rules that match one page are judged together: each can take away one of the two frame guards and pass alone.",
+      "command": "bash scripts/test-site-deploy-pages.sh headers",
+      "file": "scripts/pages/check-headers.mjs",
+      "find": "of base ? others.entries() : []",
+      "replace": "of []"
+    },
+    {
+      "id": "site-deploy-uploads-a-noindex",
+      "guards": "A noindex on the live domain is refused unless the site's row says hidden: it would take the site out of search.",
+      "command": "bash scripts/test-site-deploy-pages.sh headers",
+      "file": "scripts/pages/check-headers.mjs",
+      "find": "if (hidden !== 'hidden' && ",
+      "replace": "if (false && "
+    },
+    {
       "id": "links-ignores-a-missing-fragment",
       "guards": "check-links fails a #fragment the target page has no id for. A page that exists answers 200 for any fragment, so a renamed heading id breaks every contents list and cross-link pointing at it with nothing else noticing.",
       "command": "node --test 'templates/verification-kit/test/links.test.mjs'",

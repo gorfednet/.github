@@ -110,8 +110,8 @@ nginx adds the security headers itself. A Worker sends only what the site's `_he
 - CSP `frame-ancestors` can stand in for `X-Frame-Options`. When both are there, browsers read `frame-ancestors`, so it can't be open to any site.
 - The values are held to the kit's live header check (`securityHeaders.mjs`): HSTS lasts at least 180 days, and the referrer policy isn't one that sends full addresses to other sites. Any Content-Security-Policy and Permissions-Policy will do.
 - Another rule may replace a header for its own path, with `! Name` and then the new value. It is refused if it leaves that path without one of the six, alone or together with another rule that matches the same page.
-- A line Cloudflare would ignore, rewrite or replace is refused: a rule with two wildcards, a port or `http://`, the same path twice, a header with no value, a detach that isn't `! Name`.
-- `X-Robots-Tag` with `noindex` or `none` is refused under any rule that matches the live domain, a single path included, because it takes pages out of search. Under another host, such as a preview's, it is fine. For one page, use a robots `meta` tag in the page. For a whole site that is meant to be hidden, set `"hidden": true` in its row.
+- A line Cloudflare would ignore, rewrite or replace is refused: a rule with two wildcards, a wildcard in the host, a port or `http://`, the same path twice, a header with no value, a detach that isn't `! Name`.
+- `X-Robots-Tag` with `noindex` or `none` is refused under any rule that matches the live domain, a single path included, because it takes pages out of search. Under another host, such as a preview's, it is fine. For one page, use a robots `meta` tag in the page. A PDF or a feed can't carry one. For a whole site that is meant to be hidden, set `"hidden": true` in its row: that allows a `noindex`, and adds none.
 
 A site with no `worker` key isn't checked: its `_headers` is never read.
 
@@ -132,6 +132,7 @@ Cloudflare applies `_headers` to files, and to the 404 page, but not to what the
 
 The stand-in can't show these. The first site's move checks them:
 
+- The six headers arrive as `_headers` says, on a page, on the 404 page and on a path where a rule replaces one with `! Name`. The check reads the file by the pinned wrangler's source and never asks Cloudflare.
 - A route laid over a proxied tunnel record takes effect, and how long adding and removing one takes.
 - Cloudflare keeps the fail-open setting sent with the route. Its API reference doesn't list that field. `route-on` prints a note if it isn't there.
 - The 404 result of `prove-routing.sh`: request a made-up path, then read the Worker's request count.

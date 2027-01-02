@@ -811,6 +811,7 @@ cat '${SITE_DIR}/current/index.html'" >"${artefact}"
 
 # ---- Cloudflare Worker backend ---------------------------------------------
 
+# When this moves, compare scripts/pages/check-headers.mjs with its parseHeaders.ts again.
 PAGES_WRANGLER_VERSION="4.156.1"
 # Move the pin or this date only with a fresh run of scripts/pages/prove-routing.sh.
 WORKER_COMPAT_DATE="2026-11-01"
@@ -1161,7 +1162,7 @@ worker_stage() {
   worker_headers
 }
 
-# nginx adds the security headers on dapyllil; a Worker sends only what _headers says. So
+# nginx adds the security headers itself; a Worker sends only what _headers says. So
 # refuse a stage whose "/*" rule lacks one of the six, or where another rule takes one
 # away, and a noindex on the live domain unless the row says "hidden": true. The rules are
 # in scripts/pages/check-headers.mjs. Fails closed, a missing node included. No override.
@@ -1181,7 +1182,7 @@ worker_headers() {
 import json, os, re, sys
 path, module, site = sys.argv[1:]
 # newline="": line ends are kept as they are, so what was checked is what is sent.
-text = open(path, encoding="utf-8", newline="").read() if os.path.exists(path) else ""
+text = open(path, encoding="utf-8", newline="").read()
 rule, seen, headers = None, 0, {}
 ours = {"https://:worker.:account.workers.dev/*": "X-Robots-Tag: noindex", "https://%s/*" % site: "X-Site-Copy: worker"}
 def bad(why):
