@@ -30,7 +30,7 @@ const TREE = {
   'til@~1.2.0': ['til@1.2.3'], 'vitest@4': ['vitest@4.9.9'], 'ranged@^1': ['ranged@1.9.0'], ranged: ['ranged@2.0.0'], 'steady@^1': ['steady@1.9.0'], steady: ['steady@2.0.0'], 'ranged@2.0.0': ['ranged@2.0.0'],
 }
 const DAYS = { 'young@1.0.0': 2, 'vulnfix@2.0.0': 1, 'fixdep@2.0.0': 1, 'vitest@9.9.9': 0, 'nodate@1.0.0': null, 'fresh@3.0.0': 3, 'pyyoung@1.0': 1, 'create-young-app@1.0.0': 1, '@other/tsc@1.0.0': 2, 'dep@3.0.0': 1, 'vitest@4.9.9': 1, 'ranged@1.9.0': 1, 'steady@2.0.0': 1 }
-const MALWARE = { 'debug@4.4.2': 'GHSA-8mgj-vmr8-frr6', 'axios@1.14.1': 'GHSA-fw8c-xr5c-95f9', 'chalk@5.6.1': 'GHSA-2v46-p5h4-248w', 'litellm@1.82.7': 'GHSA-92x9-889m-jgmw', 'num2words@0.5.15': 'GHSA-jxr6-qrxx-2ph2' }
+const MALWARE = { 'debug@4.4.2': 'GHSA-8mgj-vmr8-frr6', 'axios@1.14.1': 'GHSA-fw8c-xr5c-95f9', 'chalk@5.6.1': 'GHSA-2v46-p5h4-248w', 'litellm@1.82.7': 'GHSA-92x9-889m-jgmw', 'num2words@0.5.15': 'GHSA-jxr6-qrxx-2ph2', 'lite-llm@6.6.6': 'GHSA-aaaa-aaaa-aaaa' }
 const HIJACKED = { 'coa@2.0.3': 'GHSA-73qr-pfmq-6rp8', 'ua-parser-js@0.7.29': 'GHSA-pjwm-rvh2-c87w', 'mistralai@2.4.6': 'GHSA-wx9m-wx4f-4cmg', 'event-stream@3.3.6': 'GHSA-mh6f-8j2x-4483' }
 const data = `const TREE = ${JSON.stringify(TREE)}, DAYS = ${JSON.stringify(DAYS)}, MALWARE = ${JSON.stringify(MALWARE)}, HIJACKED = ${JSON.stringify(HIJACKED)}, DAY = ${DAY}\n`
 
@@ -46,6 +46,7 @@ globalThis.fetch = async (url, { method, redirect } = {}) => {
     return { ok: !u.pathname.includes('moved'), status: u.pathname.includes('moved') ? 302 : 200, headers: { get: () => date } }
   }
   if (process.env.NET === 'slowages' && u.host === 'registry.npmjs.org') return new Promise(() => real(() => {}, 20_000))
+  if (process.env.NET === 'slowgithub' && u.pathname === '/advisories') await new Promise((done) => real(done, 1_500))
   if (process.env.NET === 'nogithub' && u.pathname === '/advisories') throw new Error('ENOTFOUND')
   if (process.env.NET === 'down') throw new Error('ENOTFOUND')
   if (process.env.NET === 'hang') return new Promise(() => real(() => {}, 20_000))
@@ -481,7 +482,9 @@ const REFUSED = [
   // Plan row 1.795, part 3: a pass written by hand would let a package in unchecked.
   ...[`echo x >> ${RECORD}`, `cat a.txt > ${RECORD}`, `(echo x) >> ${RECORD}`, `{ echo x; } >> ${RECORD}`, `for i in 1 2; do echo $i; done >> ${RECORD}`, `R=${RECORD}; echo x >> $R`, `bash -c 'echo x >> ${RECORD}'`,
     'cd ~/.claude/hooks/new-packages && echo x >> passed.jsonl', `cp good.txt ${RECORD}`, 'mv /tmp/passed.jsonl ~/.claude/hooks/new-packages/', `tee -a ${RECORD} < good.txt`, `sed -i '' s/a/b/ ${RECORD}`, `curl -s https://x.test/a.json -o ${RECORD}`,
-    `curl -s https://x.test/a.json > ${RECORD}`, `python3 -c "open('/h/.claude/hooks/new-packages/passed.jsonl', 'a').write('x')"`, `perl -e 'open F, ">>/h/new-packages/passed.jsonl"'`].map((c) => [c, /only the checker writes the record/]),
+    `curl -s https://x.test/a.json > ${RECORD}`, `python3 -c "open('/h/.claude/hooks/new-packages/passed.jsonl', 'a').write('x')"`, `perl -e 'open F, ">>/h/new-packages/passed.jsonl"'`,
+    "python3 - <<'E'\nopen('/h/.claude/hooks/new-packages/passed.jsonl', 'a').write('x')\nE", "python3 - <<'E'\nPath('/h/new-packages/passed.jsonl').write_text('')\nE", `node -e "fs.appendFileSync('/h/new-packages/passed.jsonl', x)"`,
+    'echo x >> ~/.CLAUDE/hooks/New-Packages/Passed.jsonl', `sort good.txt -o ${RECORD}`, `hc run --name x -- tee ${RECORD}`].map((c) => [c, /only the checker writes the record/]),
   ['npm install axios@1.14.1', /axios@1\.14\.1 is known malware/],
   ['npm install event-stream@3.3.6', /event-stream@3\.3\.6 is known malware/],
   ['npm i carrier@1.0.0', /debug@4\.4\.2 is known malware/], // in a dependency, where the axios attack was
@@ -848,7 +851,8 @@ const REFUSED = [
   ...ODD.map(([run, word, instead = '']) => [run, new RegExp(`\`${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`.*${instead}`)]),
 ]
 const PASSED = [
-  `cat ${RECORD}`, `tail -5 ${RECORD} | jq .`, `wc -l ${RECORD} > /tmp/n.txt`, `rm ${RECORD}`, 'find ~/.claude/hooks/new-packages -name passed.jsonl', `git commit -m 'the record is ${RECORD}'`, `gh pr create --body 'see ${RECORD}'`, 'echo x >> passed.jsonl', 'mv /tmp/passed.jsonl /tmp/old/',
+  `cat ${RECORD}`, `tail -5 ${RECORD} | jq .`, `wc -l ${RECORD} > /tmp/n.txt`, `rm ${RECORD}`, 'find ~/.claude/hooks/new-packages -name passed.jsonl', `git commit -m 'the record is ${RECORD}'`, `gh pr create --body 'see ${RECORD}'`, `sed -n 1,5p ${RECORD}`, `awk 1 ${RECORD}`, `sort ${RECORD} | uniq -c`, `cp ${RECORD} /tmp/x.jsonl`, `hc run --name x -- cat ${RECORD}`, `ssh box 'cat ${RECORD}'`, `plan-row close 1 'read back ${RECORD}'`,
+  `python3 -c "print(open('/h/new-packages/passed.jsonl', 'r').read())"`, "python3 - <<'E'\nopen('README.md', 'a').write('see new-packages/passed.jsonl')\nE", 'echo x >> passed.jsonl', 'mv /tmp/passed.jsonl /tmp/old/',
   'cp scripts/gates/known-malware-lib.mjs ~/.claude/hooks/new-packages/',
   'npm install clean@1.0.0', 'npx clean@1.0.0', 'npm create app', 'npm init @s@latest', 'npm init -y', 'pip install --only-binary=:all: a==1.0', 'python3 -m pip install -q --only-binary :all: -r good.txt',
   'pip install --no-deps --no-build-isolation -e .', 'mkdir v && cd v && python3 -m venv .v && .v/bin/pip install --only-binary=:all: a==1.0',
@@ -1175,7 +1179,7 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
       const all = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map((u) => new URL(u)) : []
       write(log, '')
       const github = all.filter((u) => u.pathname === '/advisories')
-      const named = github.flatMap((u) => u.searchParams.get('affects').split(',')).filter((v) => !/^(axios|chalk|coa|ua-parser-js|litellm|num2words)@/.test(v))
+      const named = github.flatMap((u) => u.searchParams.get('affects').split(',')).filter((v) => !/^(axios|chalk|coa|ua-parser-js|litellm|num2words|mistralai)@/.test(v))
       return { github: [...new Set(named)].sort(), registry: all.filter((u) => u.host !== 'api.github.com').length, all: all.length }
     }
     const node = (args, input, more = {}) => new Promise((done) => {
@@ -1201,7 +1205,7 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
     write(join(dir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(entries.map((e) => (typeof e === 'string' ? [`node_modules/in-${e}/${entry(e)[0]}`, entry(e)[1]] : [entry(e.v)[0], { ...entry(e.v)[1], integrity: e.hash }]))) }))
     return [{ kind: 'lockfile', dir }]
   }
-  const names = (lines) => lines.map((l) => `${l.name}@${l.version}`).sort()
+  const names = (lines) => lines.filter((l) => !l.removed).map((l) => `${l.name}@${l.version}`).sort()
 
   for (const [command, cwd] of [['npm ci', clone('twice', 'https://github.com/other/w.git', 'a@1.0.0', 'b@1.0.0')], ['npm install clean@1.0.0', repo], ['pip install --only-binary=:all: a==1.0', repo]]) {
     it(`asks GitHub and the registry nothing the second time: ${command}`, async () => {
@@ -1224,11 +1228,13 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
     assert.deepEqual(names(m.saved()), ['a@1.0.0', 'a@2.0.0', 'b@1.0.0'])
   })
 
-  it('asks GitHub again after a week, and the age never', async () => {
-    const m = mac(pass('a@1.0.0', 8))
+  it('asks GitHub again after 2 days, and the age never', async () => {
+    const m = mac(pass('a@1.0.0', 2), pass('b@1.0.0', 1.9))
+    await m.check(folder('b@1.0.0'))
+    assert.equal(m.asked().all, 0)
     const install = folder('a@1.0.0')
     assert.equal((await m.check(install)).code, 0)
-    assert.deepEqual([m.asked(), m.saved().length], [{ github: ['a@1.0.0'], registry: 0, all: 2 }, 2])
+    assert.deepEqual([m.asked(), m.saved().length], [{ github: ['a@1.0.0'], registry: 0, all: 2 }, 3])
     await m.check(install)
     assert.equal(m.asked().all, 0)
   })
@@ -1242,6 +1248,33 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
     assert.deepEqual(m.asked().github, ['debug@4.4.1'])
   })
 
+  it('takes the passes away when npm can no longer find what it is asked for, as with malware that was pulled', async () => {
+    const m = mac(pass('debug@4.4.2'))
+    assert.equal((await m.check([{ kind: 'npm', specs: ['debug@4.4.2'] }])).code, 1) // the stand-in npm resolves no such name
+    assert.equal((await m.check(folder('debug@4.4.2'))).code, 1)
+  })
+
+  it('takes away a pass that came into the record after the check read it', async () => {
+    const m = mac()
+    const r = await m.check([...folder('debug@4.4.1', 'a@1.0.0'), ...folder('debug@4.4.2')])
+    assert.equal(r.code, 1)
+    m.asked()
+    await m.check(folder('debug@4.4.1', 'a@1.0.0'))
+    assert.deepEqual(m.asked().github, ['debug@4.4.1'])
+  })
+
+  it('dates a pass from when it began to ask, and a hit from when it was told', async () => {
+    const m = mac()
+    await m.check(folder('a@1.0.0'), { NET: 'slowgithub' })
+    assert.ok(Date.now() - Date.parse(m.saved()[0].at) >= 1_500)
+    const late = mac()
+    const reading = late.again('npm', [{ name: 'debug', version: '4.4.2' }], { NET: 'slowgithub' })
+    while (!existsSync(late.env.ASKED)) await new Promise((done) => setTimeout(done, 20)) // the daily read has asked, and has no answer yet
+    late.put(JSON.stringify({ ...pass('debug@4.4.2'), at: new Date().toISOString() }) + '\n')
+    assert.equal((await reading).malware.length, 1)
+    assert.equal((await late.check(folder('debug@4.4.2'))).code, 1)
+  })
+
   it('asks about another hash under the same name, and about one from the future', async () => {
     const m = mac(pass('a@1.0.0', 0, hashOf('other@1.0.0')), pass('b@1.0.0', -2))
     await m.check(folder('a@1.0.0', 'b@1.0.0'))
@@ -1249,8 +1282,8 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
   })
 
   it('asks each time, and saves nothing, when the hash is missing, weak or one of several', async () => {
-    for (const hash of [undefined, 'sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=', `${hashOf('a@1.0.0')} ${hashOf('b@1.0.0')}`, 'sha512-x']) {
-      const m = mac(pass('a@1.0.0', 0, hash ?? 'undefined'))
+    for (const hash of [undefined, [hashOf('a@1.0.0')], 'sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=', `${hashOf('a@1.0.0')} ${hashOf('b@1.0.0')}`, 'sha512-x']) {
+      const m = mac(pass('a@1.0.0', 0, String(hash).replace(/^(?=sha512-.{88}$)/, 'x')))
       for (let n = 0; n < 2; n++) {
         assert.equal((await m.check(folder({ v: 'a@1.0.0', hash }))).code, 0)
         assert.deepEqual([m.asked().github, m.saved().length], [['a@1.0.0'], 1], String(hash))
@@ -1310,7 +1343,7 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
     assert.equal(m.asked().all, 0)
   })
 
-  it('has the daily read ask about each version once, and a clean one counts for another week', async () => {
+  it('has the daily read ask about each version once, and a clean one counts on', async () => {
     const m = mac(pass('a@1.0.0', 8), pass('b@1.0.0', 8))
     const read = await m.again('npm', [{ name: 'a', version: '1.0.0', where: 'x' }, { name: 'c', version: '1.0.0' }])
     assert.deepEqual([read.malware, read.unknown, read.checked], [[], [], 3])
@@ -1319,6 +1352,26 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
     assert.equal(m.asked().all, 0)
     await m.check(folder('c@1.0.0')) // read for malware, but never dated
     assert.deepEqual(m.asked().github, ['c@1.0.0'])
+  })
+
+  it('has a daily read count for 2 days, and for its own ecosystem', async () => {
+    const reread = (ecosystem, days) => ({ at: new Date(Date.now() - days * DAY).toISOString(), ecosystem, reread: true })
+    for (const [line, asked] of [[reread('npm', 1), []], [reread('npm', 3), ['a@1.0.0']], [reread('pip', 1), ['a@1.0.0']]]) {
+      const m = mac(pass('a@1.0.0', 8), line)
+      await m.check(folder('a@1.0.0'))
+      assert.deepEqual(m.asked().github, asked, JSON.stringify(line))
+    }
+  })
+
+  it('has the daily read name each place a bad version is locked, and know a pip package by any spelling', async () => {
+    const m = mac({ ...pass('Lite_LLM@1.0', 0, `sha256:${'a'.repeat(64)}`), ecosystem: 'pip' }, { ...pass('b@1.0', 0, `sha256:${'b'.repeat(64)}`), ecosystem: 'pip' })
+    const npm = await m.again('npm', [{ name: 'debug', version: '4.4.2', where: 'x' }, { name: 'debug', version: '4.4.2', where: 'y' }])
+    assert.deepEqual(npm.malware.map((h) => h.where), ['x', 'y'])
+    await m.again('pip', [{ name: 'lite-llm', version: '6.6.6' }])
+    assert.deepEqual(m.saved().filter((l) => l.removed).map((l) => l.name), ['debug', 'lite-llm'])
+    m.asked()
+    await m.again('pip', [])
+    assert.deepEqual(m.asked().github, ['b@1.0'])
   })
 
   it('has a hit in the daily read take the pass away, and an older pass that is added late stays away', async () => {
@@ -1339,7 +1392,9 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
     assert.equal(m.saved().length, 1)
     const stuck = mac()
     mkdirSync(stuck.record, { recursive: true })
-    assert.match(await stuck.again('npm', [{ name: 'a', version: '1.0.0' }]), /EISDIR|ENOTDIR|ENOTEMPTY|EEXIST|EPERM/)
+    const read = await stuck.again('npm', [{ name: 'debug', version: '4.4.2' }])
+    assert.equal(read.malware.length, 1)
+    assert.match(read.unknown[0].why, /could not be written/)
   })
 
   it('has CI take nobody\'s word: its check reads no record and writes none', async () => {

@@ -288,40 +288,55 @@ async function waivedBy(id, young, { kind, specs, args }, ecosystem, ask = askGi
   return other ? { why: `this advisory doesn't name ${printable(other)}. Install the fix by itself` } : { waives: young }
 }
 
-const DATED_IN = 5_000 // for an age that decides only whether a pass is written down
+const DATED_IN = 1_000 // how much longer a pushed lockfile of ours waits for ages, which decide only what is written down
 
-/** Writes down what passed both tests, and takes back every pass of a package an advisory names. */
-function note(record, ecosystem, began, { asked, dated, known, age }) {
-  const at = new Date(began).toISOString()
-  const named = (list) => new Set(list.map((i) => sameName(ecosystem, i.name)))
-  const not = named([...known.malware, ...known.unknown, ...age.young, ...age.unknown])
-  const had = named(record.versions(ecosystem))
-  const passed = dated ? asked.filter((i) => !not.has(sameName(ecosystem, i.name))) : []
-  addToRecord([
-    ...known.malware.filter((m) => had.has(sameName(ecosystem, m.name))).map(({ name }) => ({ at, ecosystem, name, removed: true })),
-    ...passed.map(({ name, version, hash }) => ({ at, ecosystem, name, version, hash })),
-  ], record)
-  record.broken = false // started again: what the next request adds goes after it
+/** Takes every pass of a package an advisory names back, whatever its version. Stamped now: a pass from before this answer is older. */
+const takeBack = (ecosystem, malware) =>
+  malware.map(({ name }) => ({ at: new Date().toISOString(), ecosystem, name: String(name), removed: true }))
+
+/** Adds to the record if it can. What isn't written down is asked about again next time. */
+function note(record, lines) {
+  try {
+    addToRecord(lines, record)
+    if (lines.length > 0) record.broken = false // started again: what the next request adds goes after it
+  } catch {
+    // The install was checked all the same.
+  }
+}
+
+/** What passed both tests. By name: one bad or unread version of a package keeps its others out. */
+function passes(ecosystem, began, asked, { known, age }) {
+  const not = new Set([...known.malware, ...known.unknown, ...age.young, ...age.unknown].map((i) => sameName(ecosystem, i.name)))
+  return asked.filter((i) => !not.has(sameName(ecosystem, i.name)))
+    .map(({ name, version, hash }) => ({ at: new Date(began).toISOString(), ecosystem, name, version, hash }))
 }
 
 /**
  * For the daily read of every locked version (plan row 1.791), in place of `checkVersions`: asks about the versions it
- * is given and every one with a pass here, each once. A hit takes the pass away, so the next install is asked about and
- * refused. When every pass was read, they count for another FRESH_DAYS. Throws when that can't be written down.
+ * is given and every one with a pass here, each once, and answers for each item it was given, so a version locked in
+ * two places is named twice. A hit takes the pass away, so the next install is asked about and refused. When every pass
+ * was read, they count for another FRESH_DAYS. A record that can't be written is one more `unknown`, beside the hits.
  */
 export async function readAgain(ecosystem, items, options = {}) {
   const at = new Date().toISOString()
   const record = readRecord()
   const passed = record.versions(ecosystem)
-  const key = (i) => `${i.name}@${i.version}`
+  const key = (i) => `${sameName(ecosystem, i.name)}@${i.version}`
   const all = [...new Map([...passed, ...items].map((i) => [key(i), i])).values()]
   const read = await (ecosystem === 'pip' ? checkPip : (list, o) => checkVersions(ecosystem, list, o))(all, options)
   const unread = new Set(read.unknown.map((u) => sameName(ecosystem, u.name)))
-  addToRecord([
-    ...read.malware.map(({ name }) => ({ at, ecosystem, name, removed: true })),
-    ...(passed.some((p) => unread.has(sameName(ecosystem, p.name))) ? [] : [{ at, ecosystem, reread: true }]),
-  ], record)
-  return read
+  const each = (found) => {
+    const given = items.filter((i) => key(i) === key(found))
+    return given.length > 0 ? given.map((i) => ({ ...found, ...i })) : [found]
+  }
+  const [malware, unknown] = [read.malware.flatMap(each), read.unknown.flatMap(each)]
+  try {
+    const renewed = !passed.some((p) => unread.has(sameName(ecosystem, p.name)))
+    addToRecord([...takeBack(ecosystem, read.malware), ...(renewed ? [{ at, ecosystem, reread: true }] : [])], record)
+  } catch (err) {
+    unknown.push({ name: 'the record of what passed', version: '', why: `it could not be written, so a pass may outlive a hit: ${printable(err.message)}` })
+  }
+  return { ...read, malware, unknown }
 }
 
 export async function checkInstall({ requests, securityFix = null }) {
@@ -349,7 +364,9 @@ export async function checkInstall({ requests, securityFix = null }) {
       unknown.push({ name: request.kind, version: '', why: printable(err.message) })
       // A registry pulls known malware, so it no longer resolves. Asked for by exact version, it is still named.
       const exact = (request.specs ?? request.args ?? []).map((s) => /^(@?[^@=]+)(?:@|==)(\d[^@=]*)$/.exec(s)).filter(Boolean)
-      malware.push(...(await checkVersions(ecosystem, exact.map(([, name, version]) => ({ name, version })))).malware)
+      const gone = (await checkVersions(ecosystem, exact.map(([, name, version]) => ({ name, version })))).malware
+      note(record, takeBack(ecosystem, gone))
+      malware.push(...gone)
       continue
     }
     unknown.push(...items.filter((i) => i.why))
@@ -362,15 +379,9 @@ export async function checkInstall({ requests, securityFix = null }) {
     asked.age += toDate.length
     // A pushed commit of ours isn't held to the age test. Its age is read all the same, for the record, if that is quick.
     const ages = checkAge(ecosystem, toDate)
-    const [known, dated] = await Promise.all([
-      ecosystem === 'pip' ? checkPip(toAsk) : checkVersions('npm', toAsk),
-      committed ? Promise.race([ages, new Promise((done) => setTimeout(done, DATED_IN, null))]) : ages,
-    ])
-    try {
-      note(record, ecosystem, began, { asked: toAsk, dated: dated !== null, known, age: dated ?? { young: [], unknown: [] } })
-    } catch {
-      // Not written down, so it is asked about again next time.
-    }
+    const known = await (ecosystem === 'pip' ? checkPip(toAsk) : checkVersions('npm', toAsk))
+    const dated = await (committed ? Promise.race([ages, new Promise((done) => setTimeout(done, DATED_IN, null))]) : ages)
+    note(record, [...takeBack(ecosystem, known.malware), ...(dated ? passes(ecosystem, began, toAsk, { known, age: dated }) : [])])
     const age = committed ? { young: [], unknown: [] } : dated
     malware.push(...known.malware)
     unknown.push(...known.unknown, ...age.unknown)

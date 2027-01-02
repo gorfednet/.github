@@ -189,7 +189,7 @@ describe('checked-download', () => {
       assert.doesNotMatch(readFileSync(r.to, 'latin1'), /run\.sh|I RAN|DS_Store/)
     })
   }
-  it('asks Apple about one file once a week, and about another file under the same name at once', () => {
+  it('asks Apple about one file once in 2 days, and about another file under the same name at once', () => {
     const home = join(box, 'again')
     const record = join(home, '.claude/hooks/new-packages/passed.jsonl')
     const asked = (address, name, env = APPLE) => {
@@ -201,8 +201,8 @@ describe('checked-download', () => {
     assert.deepEqual(asked('https://app.test/app.dmg', '2.dmg', {}), [0, 0])
     assert.deepEqual(asked('https://app.test/app.dmg', '3.pkg', {}), [1, 1], 'judged as another kind')
     assert.deepEqual(asked('https://app.test/app.pkg', '4.dmg', {}), [1, 1], 'another file')
-    writeFileSync(record, readFileSync(record, 'utf8').replace(/"at":"[^"]+"/, `"at":"${new Date(Date.now() - 8 * 86_400_000).toISOString()}"`))
-    assert.deepEqual(asked('https://app.test/app.dmg', '5.dmg', {}), [1, 1], 'a week on')
+    writeFileSync(record, readFileSync(record, 'utf8').replace(/"at":"[^"]+"/, `"at":"${new Date(Date.now() - 2 * 86_400_000).toISOString()}"`))
+    assert.deepEqual(asked('https://app.test/app.dmg', '5.dmg', {}), [1, 1], '2 days on')
   })
   for (const [what, address, name, how, why] of HELD) {
     it(`holds ${what}`, () => {

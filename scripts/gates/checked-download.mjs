@@ -157,7 +157,7 @@ const passOf = (file, sha256) => ({ name: extname(file).toLowerCase(), version: 
 
 /** Why it passes and which file to hand over, or what holds it. */
 async function judge(file, most, came, record) {
-  if (/\.(dmg|pkg)$/i.test(file) && record.find('file', passOf(file, came))?.fresh) return { passed: 'notarized by Apple, which was asked about this same file in the last week', from: file }
+  if (/\.(dmg|pkg)$/i.test(file) && record.find('file', passOf(file, came))?.fresh) return { passed: 'notarized by Apple, which was asked about this same file in the last 2 days', from: file }
   if (/\.(dmg|pkg)$/i.test(file)) return notarized(file) ? { passed: 'notarized by Apple', from: file } : { held: 'this Mac finds no notarization by Apple on it' }
   if (!ARCHIVE.test(file)) return { held: 'nothing vouches for it' }
   const from = join(dirname(file), '.new')
