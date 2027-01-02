@@ -250,7 +250,10 @@ describe('checked-download', () => {
       child.kill('SIGTERM')
       assert.equal(await closed, 2)
       assert.deepEqual([readdirSync(held), existsSync(join(home, name))], [[], false])
-      if (slow === 'python3') assert.throws(() => process.kill(Number(readFileSync(join(home, 'started'), 'utf8')), 0), /ESRCH/)
+      // Killed isn't yet gone: the system still has to collect it once the script has ended. One that lives sleeps for a minute.
+      const lives = () => { try { return process.kill(Number(readFileSync(join(home, 'started'), 'utf8')), 0) } catch (err) { return err.code !== 'ESRCH' } }
+      for (const end = Date.now() + 5000; slow === 'python3' && lives() && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20))
+      if (slow === 'python3') assert.equal(lives(), false)
     })
   }
 })
