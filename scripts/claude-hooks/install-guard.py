@@ -153,7 +153,7 @@ _CHECKERS = {"vitest", "playwright", "playwright-core", "jest", "mocha", "tsc", 
 # Downloads (plan row 1.795). A file passes unasked only under one of these endings: things that are read. Never one an interpreter runs (js, py, sh).
 _READ = re.compile(r"\.(html?|json|jsonl|ndjson|geojson|txt|xml|rss|csv|tsv|pdf|svg|jpe?g|png|gif|webp|avif|ico|tiff?|css|md|ttf|otf|woff2?|pbf?|gpkg|docx|xlsx|safetensors|body|out|tmp|dat|log|sha256|asc|sig|ya?ml|toml|ics|srt|mp[34]|map|diff|patch)$", re.I)
 # Nor in a place a session, npm or a build tool loads from, nor when the address says it is an archive or an installer.
-_LOADED = re.compile(r"(^|/)(\.claude/(settings[^/]*|((skills|commands|agents|rules|hooks|output-styles|plugins)|projects/.*/memory)/.*)|\.claude\.json|\.cursor/mcp\.json|\.mcp\.json|(CLAUDE|CLAUDE\.local|AGENTS)\.md"
+_LOADED = re.compile(r"(^|/)(\.claude/(settings[^/]*|((skills|commands|agents|rules|hooks|output-styles|plugins)|projects/.*/memory)/.*)|\.claude\.json|\.cursor/mcp\.json|\.vscode/(tasks|mcp)\.json|\.claude-plugin/.*|claude_desktop_config\.json|\.mcp\.json|(CLAUDE|CLAUDE\.local|AGENTS)\.md"
                      r"|package\.json|\.github/((workflows|actions)/.*|[^/]*\.ya?ml)|\.[^/]*\.(ya?ml|toml)|((docker-)?compose[^/]*|action|lefthook[^/]*|taskfile[^/]*|mkdocs|config|pnpm-workspace)\.ya?ml|(pyproject|cargo|mise|bunfig|wrangler|netlify|config)\.toml)$", re.I)
 _PACKED = re.compile(r"\.(tgz|tar|tar\.\w+|t[bx]z2?|zip|7z|rar|whl|gem|crx|xpi|vsix|jar|apk|ipa|dmg|iso|m?pkg|exe|msi|deb|rpm|AppImage)(/download)?$|/(tar|zip)ball(/|$)", re.I)
 _GITHUB = re.compile(r"(?:https://(?:[^@/?#]+@)?(?:www\.)?github\.com/|ssh://(?:git@)?github\.com(?::22)?/|(?:git@)?github\.com:|https://(?:raw\.githubusercontent|codeload\.github)\.com/|https://api\.github\.com/repos/)"
@@ -554,8 +554,8 @@ def _source(url: str) -> dict | None:
     if not found or re.search(r"(^|/)\.{1,2}(/|$)|%2e|\\", found[1] + (found[2] or ""), re.I):  # curl follows `..` out of our own address
         return {}
     repo, rest = found[1], path[found.end(1) :]
-    if repo.lower().startswith("gorfednet/"):
-        return None
+    if repo.lower().startswith("gorfednet/"):  # but by commit or pull request it may be a fork's, `/files/` is anyone's upload, and `%`, `{` or `[` can spell either
+        return {} if re.match(r"(\.git)?(/+(raw|blob|tree|archive|tarball|zipball|tar\.gz|zip|legacy\.[\w.]+|git/blobs))?/+([0-9a-f]{7,40}(\.zip|\.tar\.gz)?|refs/pull|pull|files|compare|commit|suites)([/?#]|$)|.*([?&]ref=([0-9a-f]{7,40}([&#]|$)|(refs/)?pull/)|[%{}\[\]])", url[found.end(1) :], re.I) else None
     if not re.fullmatch(r"[\w-]+/[\w.-]+|\{owner\}/\{repo\}", repo) or rest.startswith("/releases/assets") or re.search(r"[{}\[\]]", rest):  # curl reads {a,b} as 2 addresses
         return {}
     release = re.search(r"/releases/(?:latest/download|download/(.+))/[^/]*$", rest)
@@ -1353,7 +1353,7 @@ class Reader:
             files, urls = [f for each in named for f in each], urls + seen.get("--url", [])
             paired = len(named) == 1 and len(files) == len(urls) and ("--url" not in seen or len(urls) == 1)  # the first file is for the first address, and so on
         unproved, moved = _ANY_SERVER & set(seen), self.proxied or {"--resolve", "--doh-url"} & set(seen)  # `https` proves who answers, unless told not to
-        each = [["-x " * bool(_ELSEWHERE & set(seen) or moved and (unproved or not v.startswith("https://"))) + "-k " * bool(unproved) + re.sub(r"\{([^{},]*)\}", r"\1", v) for v in self.spelled(a, cwds)] for a in urls]
+        each = [["-x " * bool(_ELSEWHERE & set(seen) or moved and (unproved or not v.startswith("https://"))) + "-k " * bool(unproved) + v for s in self.spelled(a, cwds) for s in [re.sub(r"\{([^{},]*)\}", r"\1", s)] for v in (s.lower().startswith("file:") and _once(self.fed, self.origin(s), self.landed) or [s])] for a in urls]  # a file here holds what the line fetched
         every, whole = _once(*each), not {"-I", "--head", "-T", "--upload-file"} & set(seen) and not {"PUT", "DELETE", "HEAD"} & {*seen.get("-X", []), *seen.get("--request", [])}
         self.pours = every if len(files) < len(urls) or _SINKS & set(files) - {"/dev/null"} else []
         for n, f in enumerate(files):
@@ -1391,9 +1391,9 @@ class Reader:
             files += [a.partition("=")[2] for a in args if a.startswith("--file=")] + plain + stdin
         elif name == "chmod" and re.match(r".*[+=][rwst]*x|[0-7]*[1357]", "".join(plain[:1])):
             files += plain[1:]
-        elif name in ("cp", "mv", "ln", "install", "ditto", "rsync") and plain and not re.match(r"[^/]+:", plain[-1]):
+        elif name in ("cp", "mv", "ln", "install", "ditto", "rsync", "scp") and plain and not (far := re.compile(r"[^/]+:" if name in ("rsync", "scp") else r"(?!)")).match(plain[-1]):
             *sources, to = [v for a in plain for v in self.spelled(a, cwds)]
-            lands = [(s, os.path.join(to, os.path.basename(s)) if to.endswith(("/", ".")) or any(os.path.isdir(f) or f in self.fresh for f in self.folders(to, cwds)) else to) for s in sources]
+            lands = [(s, os.path.join(to, os.path.basename(s)) if to.endswith(("/", ".")) or any(os.path.isdir(f) or f in self.fresh for f in self.folders(to, cwds)) else to) for s in sources if not far.match(s)]
             self.saves([f for s, f in lands if s in ("/dev/stdin", "/dev/fd/0")], fed, cwds, True)
             files += [s for s, f in lands if name == "install" or not self.reads(f, cwds)]
             loads = next((s for s, f in lands if self.loaded(f, cwds)), None)  # a folder too, whose files have names of their own
