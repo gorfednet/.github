@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2027-01-02T02:31:43.215Z",
-  "renderedAt": "2027-01-02T02:31:43.215Z",
+  "generatedAt": "2027-01-02T04:31:43.413Z",
+  "renderedAt": "2027-01-02T04:31:43.413Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 17,
+      "openPrCount": 20,
       "lapsedBacklogCount": 23,
       "noPrCount": 110,
-      "idlePrCount": 4,
+      "idlePrCount": 0,
       "duplicatePrCount": 0,
       "dependabotRedCount": 3,
       "updaterFailed": 0,
@@ -29,7 +29,7 @@
       "noPrCount": 48,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
-      "dependabotRedCount": 0,
+      "dependabotRedCount": 1,
       "updaterFailed": 0,
       "kitVersion": "0.88.0",
       "kitPin": {
@@ -199,14 +199,12 @@
           "number": 518,
           "title": "install-guard: ask about a download before the first byte (row 1.795, part 2 of 4)",
           "ageDays": 0,
-          "labels": [
-            "hold"
-          ],
-          "draft": true,
-          "review": "not-run",
-          "headSha": "e7a270c79b71cac3c1fc209ec46300f0bb1621a5",
-          "ci": "pending",
-          "next": "Fix what the Fable read of e7a270c7 finds, quote it above, mark this ready, take `hold` off, read the review, label. The scratch tools are in the worktree `.claude/wt-1-795/.tmp/795/`.",
+          "labels": [],
+          "draft": false,
+          "review": "findings",
+          "headSha": "c53e80a6312190627b20e4cd10640705f610737b",
+          "ci": "green",
+          "next": "Stopped: 3-head. Desk: one design read of the whole diff, then a fresh brief and session for row 1.795 part 2. This session has ended and labelled nothing.",
           "author": "gorfednet"
         },
         {
@@ -254,7 +252,7 @@
         {
           "number": 499,
           "title": ".github: D3: Group updates, ship-bot labels green bumps, protect-branches on six repos",
-          "ageDays": 5,
+          "ageDays": 6,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -706,8 +704,8 @@
     {
       "slug": "gorfednet/MoonMan",
       "redacted": true,
-      "mainRed": false,
-      "openPrCount": 11,
+      "mainRed": true,
+      "openPrCount": 10,
       "lapsedBacklogCount": 5,
       "noPrCount": 60,
       "idlePrCount": 2,
@@ -1060,7 +1058,7 @@
     "gorfednet/wychwood"
   ],
   "branchesReadAt": "2027-01-02T02:31:43.215Z",
-  "carried": false,
+  "carried": true,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1194,11 +1192,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-02T02:31:43.215Z",
+    "measuredAt": "2027-01-02T04:31:43.413Z",
     "counts": {
       "pr": {
-        "total": 64,
-        "orphans": 17
+        "total": 66,
+        "orphans": 20
       },
       "session": null,
       "worktree": null,
@@ -1234,7 +1232,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 14,
+    "hiddenPrivate": 17,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1262,7 +1260,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-02T02:33:55.158Z",
+    "measuredAt": "2027-01-02T04:32:33.024Z",
     "branches": 62,
     "merged": 1,
     "exposedFiles": 49,
