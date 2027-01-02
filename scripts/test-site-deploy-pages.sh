@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The Cloudflare Worker backend of site-deploy.sh: which copy serves the domain and what
 # each command then does (the table in docs/site-deploy.md), the fleet.json row, the upload
-# guard, the headers a site must send, the token file, the config file, previews and the wrangler pin. wrangler, curl,
+# guard, the headers a site must send, the token file, the config file, previews and the
+# wrangler pin. wrangler, curl,
 # npm and the nginx host's "remote" are stand-ins that share one pretend Cloudflare
 # account (routes, versions, deployments): nothing is contacted, and the token, account
 # and origin below are made up.
@@ -1213,13 +1214,40 @@ part_headers() {
   no "a referrer policy that leaks" 'sends the full URL' "$(without Referrer-Policy)" '  Referrer-Policy: unsafe-url'
   no "a leaking policy joined in a later rule" 'under /blog/*: Referrer-Policy: unsafe-url' "${SAFE}" '/blog/*' '  Referrer-Policy: unsafe-url'
   no "a report-only policy" 'Content-Security-Policy is not served' "$(without Content-Security-Policy)" "  Content-Security-Policy-Report-Only: default-src 'self'"
+  # Two rules on one page can take the frame guard away between them, each harmless alone.
+  both="$(without Content-Security-Policy)"
+  fence="  Content-Security-Policy: frame-ancestors 'self'"
+  app=('/app/*' '  ! X-Frame-Options' "${fence}")
+  plain=('  ! Content-Security-Policy' "${csp}")
+  no "each of two rules drops one frame guard" 'where /app/* and /app/docs/* both match: neither X-Frame-Options' "${both}" "${csp}" "${app[@]}" '/app/docs/*' "${plain[@]}"
+  no "the same, on one page" 'where /app/* and /app/x both match' "${both}" "${csp}" "${app[@]}" '/app/x' "${plain[@]}"
+  no "the same, one of them naming the host" 'both match: neither X-Frame-Options' "${both}" "${csp}" "${app[@]}" 'https://example.test/app/x' "${plain[@]}"
+  no "the same, one of them a placeholder" 'both match: neither X-Frame-Options' "${both}" "${csp}" "${app[@]}" '/:page/x' "${plain[@]}"
+  no "a second rule opens the frames the first unlocked" 'where /app/* and /app/x/* both match: CSP frame-ancestors lets any site' "${SAFE}" '/app/*' "${plain[@]}" '/app/x/*' '  Content-Security-Policy: frame-ancestors *'
+  for path in '/docs/*' '/apple' '/app'; do
+    ok "two such rules that never meet: ${path}" "${both}" "${csp}" "${app[@]}" "${path}" "${plain[@]}"
+  done
+  # Rules apply in file order, the ones before "/*" included.
+  no "a value spoiled by a rule before /*" 'under /app/*: Strict-Transport-Security max-age 0' '/app/*' '  Strict-Transport-Security: max-age=0' "${SAFE}"
+  ok "a detach before /*, which then sets the header" '/app/*' '  ! Content-Security-Policy' "${SAFE}"
+  # A line that does not do what it seems to.
+  for line in '!X-Frame-Options' '! X-Frame-Options:' '!  X-Frame-Options' '! X Frame'; do
+    no "the detach ${line}" 'does not detach a header' "${SAFE}" '/app/*' "  ${line}"
+  done
+  for line in 'X-(a): b' 'X Bad: b' 'X-Empty:' ': b' 'no colon'; do
+    no "the line ${line} under another rule" 'is not a header' "${SAFE}" '/app/*' "  ${line}"
+  done
+  no "a header before any rule" 'it stands before any rule' '  X-A: b' "${SAFE}"
+  no "a lone CR in a comment" 'a lone CR' "${SAFE}" $'# x\r/blog/*\r  ! Content-Security-Policy'
   # A rule Cloudflare drops, rewrites or replaces.
   no "no /* rule" 'it has no "/*" rule' "/index.html${SAFE#/\*}"
   no "a /* rule on the domain's own name only" 'it has no "/*" rule' "https://example.test${SAFE}"
   no "two wildcards" 'Cloudflare ignores the rule /*/*' "/*${SAFE}"
+  no "a wildcard with :splat" 'Cloudflare ignores the rule /:splat/*' "${SAFE}" '/:splat/*' '  X-A: b'
   no "a rule read as /*" 'Cloudflare reads the rule /*#x as /*' "${SAFE}" '/*#x' '  X-A: b'
   no "a port" 'Cloudflare ignores the rule https://example.test:8080/*' "${SAFE}" 'https://example.test:8080/*' '  X-A: b'
   no "a path given twice" 'it has two "/blog/*" rules' "${SAFE}" '/blog/*' '  X-A: b' '/blog/*' '  X-B: c'
+  ok "98 rules, indented" "${SAFE}" "$(for n in $(seq 1 97); do printf '  /p%s\n  X-A: b\n' "${n}"; done)"
   no "99 rules, indented" 'it has 99 rules' "${SAFE}" "$(for n in $(seq 1 98); do printf '  /p%s\n  X-A: b\n' "${n}"; done)"
   no "a line over 2,000 characters" 'a line over 2,000 characters' "${SAFE}" "  X-A: $(printf 'x%.0s' $(seq 1 2000))"
   printf '\357\273\277%s\n' "${SAFE}" >"${file}"
@@ -1240,7 +1268,7 @@ part_headers() {
   ok "a second policy beside the first" "${SAFE}" '/app/*' "${csp}"
   # noindex: on the domain in any form, and nowhere else.
   hide='out of search'
-  for value in noindex NoIndex 'nofollow, noindex' none 'googlebot: noindex' 'googlebot: none'; do
+  for value in noindex NoIndex 'nofollow, noindex' none 'noindex; nofollow' 'nofollow;none' 'googlebot: noindex' 'googlebot: none'; do
     no "X-Robots-Tag: ${value}" "${hide}" "${SAFE}" "  X-Robots-Tag: ${value}"
   done
   for rule in '/blog/*' '/' 'https://example.test/blog/*' 'https://EXAMPLE.test/blog/*' 'https://:site.test/*'; do

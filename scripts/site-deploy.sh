@@ -1180,7 +1180,8 @@ worker_headers() {
   python3 - "${PAGES_TMP}/stage/_headers" "${PAGES_TMP}/work/shared/site.js" "${SITE}" <<'PY' || die "the site's _headers can't be used; nothing was uploaded"
 import json, os, re, sys
 path, module, site = sys.argv[1:]
-text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+# newline="": line ends are kept as they are, so what was checked is what is sent.
+text = open(path, encoding="utf-8", newline="").read() if os.path.exists(path) else ""
 rule, seen, headers = None, 0, {}
 ours = {"https://:worker.:account.workers.dev/*": "X-Robots-Tag: noindex", "https://%s/*" % site: "X-Site-Copy: worker"}
 def bad(why):
@@ -1206,7 +1207,7 @@ for line in map(str.strip, text.split("\n")):
             headers[name] = headers[name] + ", " + value if name in headers else value
 with open(module, "w") as out:
     out.write("export const SITE_HEADERS = %s\n" % json.dumps(headers))
-with open(path, "w", encoding="utf-8") as out:
+with open(path, "w", encoding="utf-8", newline="") as out:
     out.write(text + ("\n" if text and not text.endswith("\n") else ""))
     for path, header in ours.items():
         out.write("%s\n  %s\n" % (path, header))

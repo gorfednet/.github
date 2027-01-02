@@ -8,11 +8,13 @@
  * The file is read as Cloudflare reads it (workers-sdk parseHeaders.ts and the asset
  * worker's headers.ts, at the wrangler version pinned here): rules apply in file order;
  * inside a rule detaches run before sets, wherever the "! Name" line stands; a header set
- * by two matching rules is sent joined. A line Cloudflare would drop counts for nothing,
- * and a rule it would drop or rewrite is refused.
+ * by two matching rules is sent joined. A line or a rule it would drop or rewrite is
+ * refused, so what the file says is what is sent.
  *
- * A header can only go missing beside "/*" through a detach, and can only be spoiled by a
- * value joined to it, so each other rule is judged once, together with "/*".
+ * Each other rule is judged with "/*", and so is each two that can match one page: the
+ * frame guard is either of two headers, so one rule can take the first away and another
+ * the second. No third rule is needed for that: a header goes by its last detach alone,
+ * and anything joined after it only adds.
  */
 import { readFileSync } from 'node:fs'
 import { judgeHeaders } from '../../templates/verification-kit/lib/securityHeaders.mjs'
@@ -55,12 +57,24 @@ function onLiveDomain(rule) {
   return new RegExp(`^${pattern}$`, 'i').test(site)
 }
 
+/** Whether two rules can match one page, going by what stands before the first wildcard or placeholder. */
+function canMeet(one, other) {
+  const [a, b] = [one, other].map((rule) => {
+    const path = rule.replace(/^https:\/\/[^/]+/, '')
+    const fixed = path.split(/\*|:[A-Za-z]/)[0]
+    return { fixed, open: fixed !== path }
+  })
+  return (b.fixed.startsWith(a.fixed) && (a.open || a.fixed === b.fixed)) || (a.fixed.startsWith(b.fixed) && b.open)
+}
+
 /** noindex, or none (which means noindex, nofollow), alone or after a crawler's name. */
 const hides = (value) =>
-  /(^|[\s,:])(noindex|none)(?=$|[\s,])/i.test(value.replace(/max-image-preview\s*:\s*none/gi, ''))
+  /(^|[\s,:;])(noindex|none)(?=$|[\s,;])/i.test(value.replace(/max-image-preview\s*:\s*none/gi, ''))
 
 function read(text) {
   let rule
+  // A lone CR ends no line for Cloudflare, but does for other readers, the engine's Python among them.
+  if (/\r(?!\n)/.test(text)) problems.push('it has a line end that is a lone CR (old Mac style); use LF')
   for (const raw of text.split('\n')) {
     const line = raw.trim()
     if (line === '' || line.startsWith('#')) continue
@@ -75,13 +89,20 @@ function read(text) {
       else if (kept !== line) problems.push(`Cloudflare reads the rule ${line} as ${kept}; write it that way`)
       else if (rules.has(line)) problems.push(`it has two "${line}" rules, and Cloudflare keeps only the last`)
       else rules.set(line, rule)
-    } else if (rule && line.startsWith('!')) {
-      rule.unset.push(line.slice(1).split(':')[0].trim().toLowerCase())
-    } else if (rule && line.includes(':')) {
-      const name = line.split(':')[0].trim().toLowerCase()
-      const value = line.slice(line.indexOf(':') + 1).trim()
-      if (name === '' || name.includes(' ') || value === '') continue
-      rule.set.set(name, rule.set.has(name) ? `${rule.set.get(name)}, ${value}` : value)
+    } else if (!rule) {
+      problems.push(`Cloudflare ignores ${JSON.stringify(line.slice(0, 80))}: it stands before any rule`)
+    } else if (line.startsWith('!')) {
+      const gone = /^! ([\w!#$%&'*+.^`|~-]+)$/.exec(line)
+      if (gone) rule.unset.push(gone[1].toLowerCase())
+      else problems.push(`${JSON.stringify(line.slice(0, 80))} does not detach a header; write "! Name"`)
+    } else {
+      const pair = /^([\w!#$%&'*+.^`|~-]+)[ \t]*:[ \t]*(.+)$/.exec(line)
+      if (pair) {
+        const name = pair[1].toLowerCase()
+        rule.set.set(name, rule.set.has(name) ? `${rule.set.get(name)}, ${pair[2]}` : pair[2])
+      } else {
+        problems.push(`${JSON.stringify(line.slice(0, 80))} is not a header; write "Name: value"`)
+      }
     }
   }
   // The engine adds two, and Cloudflare stops reading at 100.
@@ -109,11 +130,20 @@ try {
   if (!base) problems.push('it has no "/*" rule, the one that covers every path')
   const always = base ? judge([base]) : []
   problems.push(...always.map((why) => `under /*: ${why}`))
-  for (const [name, rule] of rules) {
-    if (base && rule !== base) {
-      const pair = [...rules.values()].filter((one) => one === base || one === rule)
-      problems.push(...judge(pair).filter((why) => !always.includes(why)).map((why) => `under ${name}: ${why}`))
+  const others = [...rules].filter(([, rule]) => rule !== base)
+  /** What goes wrong where "/*" and these rules all match, in file order, that isn't already known. */
+  const beside = (known, ...picked) =>
+    judge([...rules.values()].filter((one) => one === base || picked.includes(one))).filter((why) => !known.includes(why))
+  const alone = new Map(base ? others.map(([name, rule]) => [name, beside(always, rule)]) : [])
+  for (const [name, found] of alone) problems.push(...found.map((why) => `under ${name}: ${why}`))
+  for (const [i, [name, rule]] of base ? others.entries() : []) {
+    for (const [next, other] of others.slice(i + 1)) {
+      if (!canMeet(name, next)) continue
+      const known = [...always, ...alone.get(name), ...alone.get(next)]
+      problems.push(...beside(known, rule, other).map((why) => `where ${name} and ${next} both match: ${why}`))
     }
+  }
+  for (const [name, rule] of rules) {
     // Cloudflare would still send it, but a detach of a header "/*" must send is a mistake either way.
     if (rule === base) {
       for (const gone of rule.unset.filter((one) => rule.set.has(one) && NEEDED.includes(one))) {
