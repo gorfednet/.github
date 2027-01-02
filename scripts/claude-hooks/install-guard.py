@@ -1167,9 +1167,8 @@ class Reader:
     def keep_record(self, words: list[str], name: str, args: list[str], cwds: list[str], text: str = "") -> None:
         """A pass written by hand would let a package in unchecked."""
         paths = lambda w: [v := re.sub(r"^(-[^=/]*|\w+)=", "", w), *self.folders(v, cwds)]
-        stdin = list(getattr(words, "stdin", None) or ())
-        elsewhere = getattr(words, "scripted", False) or getattr(words, "piped", False) or any("$" in a or self.guard.DYN in a for a in [*args, *stdin])
-        program = " ".join([*args, *stdin, text * bool(elsewhere)])  # the whole line only where the program may be in a heredoc, a pipe or a variable: another command on it may quote one
+        elsewhere = getattr(words, "scripted", False) or getattr(words, "piped", False) or "<<<" in text or any("$" in a or self.guard.DYN in a for a in args)
+        program = " ".join([*args, text * bool(elsewhere)])  # the whole line only where the program may be in a heredoc, a pipe or a variable: another command on it may quote one
         args = [a for a in args if not re.search(r"\s", a)]  # a message, or a script that is read by itself
         reads = name in _READS_RECORD or name == "sed" and not any(re.match(r"-\w*i|--in-place", a) for a in args) or name == "sort" and not any(re.match(r"-\w*o|--output", a) for a in args)
         last = [a for a in args if not a.startswith("-")][-1:]
