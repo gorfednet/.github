@@ -3,7 +3,7 @@
   "private": true,
   "description": "Weekly mutation run on ship-bot (plan row 1.35). A report, never a gate.",
   "devDependencies": {
-    "@stryker-mutator/core": "10.1.1"
+    "@stryker-mutator/core": "10.3.0"
   },
   "overrides": {
     "minimatch": "11.0.25",
