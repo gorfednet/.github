@@ -39,6 +39,7 @@ export const MIN_AGE_DAYS = 7
 const DAY = 86_400_000
 const PIP_VALUES = new Set(['-r', '-c', '--platform', '--python-version', '--implementation', '--abi', '--uploaded-prior-to']) // the hook passes these on with their value
 
+const ON_GITHUB = /^(?:https:\/\/(?:[^@/]+@)?|(?:ssh:\/\/)?git@)github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i
 const OURS = /^(https:\/\/([^@/]+@)?github\.com\/|(ssh:\/\/)?git@github\.com[:/])gorfednet\/[\w.-]+?(\.git)?\/?$/i
 
 const open = { children: new Set(), dirs: new Set() } // what to clear away when the time is up
@@ -197,10 +198,12 @@ async function readPublisher({ url }) {
  */
 async function readGitHub({ kind, repo, dir, tag }, ask = askGitHub) {
   if (!repo) {
-    const origin = (await run('git', ['remote', 'get-url', 'origin'], dir)).out.trim()
-    if (OURS.test(origin)) return []
-    repo = /github\.com[:/]([\w-]+\/[\w.-]+?)(\.git)?\/?$/.exec(origin)?.[1]
-    if (!repo) throw new Error('the folder names no GitHub repository. Name it with -R <owner>/<name>')
+    // gh prefers a remote named `upstream`, which it adds to a fork, so each one on GitHub counts and not only origin.
+    const urls = (await run('git', ['remote', '-v'], dir)).out.split('\n').map((line) => line.split(/\s/)[1] ?? '')
+    const named = new Set(urls.map((url) => ON_GITHUB.exec(url)?.[1].toLowerCase()).filter(Boolean))
+    if (named.size > 0 && [...named].every((name) => name.startsWith('gorfednet/'))) return []
+    if (named.size !== 1) throw new Error(`the folder names ${named.size ? 'more than one' : 'no'} GitHub repository. Name it with -R <owner>/<name>`)
+    ;[repo] = named
   }
   const about = await ask(`repos/${repo}`)
   // A name its owner gave up can be taken by anyone, and GitHub follows a move without a word.
@@ -208,7 +211,9 @@ async function readGitHub({ kind, repo, dir, tag }, ask = askGitHub) {
   const dates = [{ name: repo, version: '', at: about.created_at }]
   if (kind === 'release') {
     const release = await ask(`repos/${repo}/releases/${tag ? `tags/${encodeURIComponent(decodeURIComponent(tag))}` : 'latest'}`)
-    for (const at of [release.published_at, ...(release.assets ?? []).map((a) => a.updated_at)]) dates.push({ name: repo, version: release.tag_name, at })
+    if (!Array.isArray(release.assets)) throw new Error(`GitHub lists no files for that release of ${repo}`)
+    if (tag && release.tag_name !== decodeURIComponent(tag)) throw new Error(`GitHub answered with another release of ${repo}`)
+    for (const at of [release.published_at, ...release.assets.map((a) => a.updated_at)]) dates.push({ name: repo, version: release.tag_name, at })
   }
   return dates.map(({ name, version, at }) => {
     const days = (Date.now() - Date.parse(at)) / DAY
