@@ -48,24 +48,14 @@ CHECK_SECONDS = 50  # for the whole hook, under the 60 in install-guard.settings
 # Most commands name none of these, so they cost one search and no parser.
 _MENTIONS = re.compile(r"\b(npm|npx|pnpm|pnpx|corepack|yarn|bun|bunx|pip[\d.]*|pipx|uv|uvx|poetry|pipenv|conda|mamba|micromamba|pdm|easy_install|brew|curl|wget|setup\.py)\b"
                        r"|\s-\w*m\s*[\"']?(pip|pipx|pipenv|build|uv|poetry|conda|pdm|easy_install)\b|--upgrade-deps\b"
-                       r"|\bclone\b|\bgh\W+(release|run|repo|api|gist|ext\w*|skill)\b|\bgem\s+(install|i|update|fetch)\b|\bclaude\W+plugins?\b|checked-download")
+                       r"|\bclone\b|\bgh\s+-|\bgh\W+(release|run|repo|api|gist|ext\w*|skill)\b|\bgem\s+(install|i|update|fetch)\b|\bclaude\W+plugins?\b|checked-download")
 
 # npm's commands that install, each with the other names npm's own table gives it. Cut short (`upd`) npm takes them too; the hook refuses those.
-_NPM_COMMANDS = {alias: line.split()[0] for line in """install i in ins inst insta instal isnt isnta isntal isntall add install-test it
-    ci clean-install ic install-clean isntall-clean install-ci-test cit clean-install-test sit
-    uninstall unlink remove rm r un
-    prune
-    update up upgrade udpate
-    dedupe ddp
-    link ln
-    exec x
-    init create innit
-    version verison
-    pack""".split("\n") for alias in line.split()}
+_NPM_COMMANDS = {alias: line.split()[0] for line in """install i in ins inst insta instal isnt isnta isntal isntall add install-test it; ci clean-install ic install-clean isntall-clean install-ci-test cit clean-install-test sit;
+    uninstall unlink remove rm r un; prune; update up upgrade udpate; dedupe ddp; link ln; exec x; init create innit; version verison; pack""".split(";") for alias in line.split()}
 # npm's other commands: these install nothing. _npm reads what `explore`, `config`, `pkg` and `cache` are told to do.
-_NPM_QUIET = set("""access adduser add-user audit bugs issues cache completion config c deprecate undeprecate diff dist-tag dist-tags docs home doctor edit explain why explore
-    find-dupes fund get help hlep help-search hook ll la login logout ls list org ogr outdated owner author ping pkg prefix profile publish query rebuild rb repo
-    restart root run-script run rum urn sbom search find s se set shrinkwrap star stars start stop team test tst t token trust unpublish unstar view info show v whoami""".split())
+_NPM_QUIET = set("""access adduser add-user audit bugs issues cache completion config c deprecate undeprecate diff dist-tag dist-tags docs home doctor edit explain why explore find-dupes fund get help hlep help-search hook ll la login logout ls list org ogr outdated
+    owner author ping pkg prefix profile publish query rebuild rb repo restart root run-script run rum urn sbom search find s se set shrinkwrap star stars start stop team test tst t token trust unpublish unstar view info show v whoami""".split())
 
 
 def _spellings(text: str) -> dict[str, str]:
@@ -74,9 +64,8 @@ def _spellings(text: str) -> dict[str, str]:
 
 
 # The options an install may have, spelled as here: those our own 61,622 saved commands use, with `--before` and `--help`. Any other is refused.
-_NPM_FLAGS = _spellings("""--no-audit --no-fund --silent:--loglevel=silent -s:--loglevel=silent -q:--loglevel=warn --ignore-scripts --ignore-scripts=false --prefer-offline
-    --package-lock-only --package-lock-only=false --no-package-lock:--package-lock=false --dry-run --help -h:--help --save --no-save:--save=false
-    --save-exact --save-exact=false --save-dev -D:--save-dev --legacy-peer-deps --workspaces=false""")
+_NPM_FLAGS = _spellings("""--no-audit --no-fund --silent:--loglevel=silent -s:--loglevel=silent -q:--loglevel=warn --ignore-scripts --ignore-scripts=false --prefer-offline --package-lock-only --package-lock-only=false --no-package-lock:--package-lock=false --dry-run
+    --help -h:--help --save --no-save:--save=false --save-exact --save-exact=false --save-dev -D:--save-dev --legacy-peer-deps --workspaces=false""")
 _NPM_VALUES = _spellings("--prefix --loglevel --include --omit --os --cpu --libc --before --save-prefix")
 _NPM_MORE = {  # for one command only
     "ci": _spellings("--workspaces --include-workspace-root"), "version": _spellings("--no-git-tag-version"), "pack": _spellings("--json"),
@@ -87,10 +76,9 @@ _BEFORE_FLAGS, _BEFORE_VALUES = _spellings("--workspaces -ws --if-present --json
 # npx skips the word after an option it doesn't know, `--no-audit` among them, so its list is its own.
 _NPX_FLAGS, _NPX_VALUES = _spellings("--yes -y:--yes --no-install:--yes=false"), _spellings("--prefix")
 _PIP_INSTALLS = {"install", "download", "wheel", "lock"}
-_PIP_FLAGS = _spellings("""-q:--quiet --quiet --no-deps --dry-run --ignore-installed --disable-pip-version-check --no-cache-dir --upgrade --user --no-build-isolation
-    --help -h:--help""")
+_PIP_FLAGS = _spellings("""-q:--quiet --quiet --no-deps --dry-run --ignore-installed --disable-pip-version-check --no-cache-dir --upgrade --user --no-build-isolation --help -h:--help""")
 _PIP_VALUES = _spellings("--only-binary --target -d --report --python -r -e")
-_MAY_REPEAT = {"-r", "--omit", "--include", "--pattern", "--name"}  # these add up
+_MAY_REPEAT = {"-r", "-c", "--omit", "--include", "--pattern", "--name"}  # these add up
 _VERSION = r"[~^<>=v]*[\w*][\w.*+-]*"  # one version, range or tag
 _NPM_NAME = re.compile(rf"(@[\w~-][\w.~-]*/)?[\w~][\w.~-]*(@{_VERSION}|@npm:(@[\w~-][\w.~-]*/)?[\w~][\w.~-]*(@{_VERSION})?)?")
 _BOUND = r"(===?|~=|!=|[<>]=?)[\w.*+!-]+"
@@ -109,9 +97,8 @@ _INSTEAD = {tool: {word: text for words, text in hints for word in words.split()
     "git clone": [("--recurse-submodules --recursive", "Clone it, then clone each submodule you need by its own address"), ("-c --config", "Set it in the clone afterwards")],
 }.items()}
 # Settings that don't change which release npm or pip picks, or where from. Any other one set on the line refuses an install after it.
-_NPM_HARMLESS = set("""loglevel fund audit audit-level progress update-notifier cache color yes prefer-offline prefer-online offline fetch-retries fetch-timeout
-    fetch-retry-factor fetch-retry-mintimeout fetch-retry-maxtimeout maxsockets ignore-scripts foreground-scripts unicode logs-dir logs-max timing save save-exact
-    save-prefix json prefix omit include production engine-strict user-agent script-shell node-options init-author-name init-author-email init-license""".split())
+_NPM_HARMLESS = set("""loglevel fund audit audit-level progress update-notifier cache color yes prefer-offline prefer-online offline fetch-retries fetch-timeout fetch-retry-factor fetch-retry-mintimeout fetch-retry-maxtimeout maxsockets ignore-scripts foreground-scripts
+    unicode logs-dir logs-max timing save save-exact save-prefix json prefix omit include production engine-strict user-agent script-shell node-options init-author-name init-author-email init-license""".split())
 _PIP_HARMLESS = {"REQUIRE_VIRTUALENV", "NO_INPUT", "DISABLE_PIP_VERSION_CHECK", "CACHE_DIR", "NO_CACHE_DIR", "ONLY_BINARY", "ROOT_USER_ACTION", "BREAK_SYSTEM_PACKAGES",
                  "PROGRESS_BAR", "QUIET", "VERBOSE", "NO_COLOR", "TIMEOUT", "DEFAULT_TIMEOUT", "RETRIES", "NO_WARN_SCRIPT_LOCATION"}
 _NPM_REGISTRY = "https://registry.npmjs.org"
@@ -152,8 +139,8 @@ _MANIFEST_NAME = re.compile(r"package(?:-lock)?\.json")
 _WRITES = re.compile(r"writeFile|(?<!stdout)(?<!stderr)\.write\(|json\.dump\(|write_text")
 _WRITES_MANIFEST = re.compile(r"writeFile\w*\([^,)]{0,300}package(?:-lock)?\.json|open\([^)]{0,300}package(?:-lock)?\.json[\"']\s*,\s*[\"'][wax]")
 # Commands that write nothing, or whose writes note_writes records. Any other may have put a lockfile in a new folder.
-_CALM = _PRINTS | set("""ls curl wget bsdtar patch tr comm cp mv rsync ditto scp tee rm ln tar unzip degit touch chmod gh cd date pwd true false : set unset sleep which type export local
-    declare readonly typeset for mkdir trap exit return read pip deactivate eval xargs dirname basename""".split())
+_CALM = _PRINTS | set("""ls curl wget bsdtar patch tr comm cp mv rsync ditto scp tee rm ln tar unzip degit touch chmod gh cd date pwd true false : set unset sleep which type export local declare readonly typeset for mkdir trap exit return read pip deactivate eval xargs
+    dirname basename""".split())
 _CALM_GIT = {"init", "status", "log", "rev-parse", "diff", "show", "branch", "config", "add", "commit", "push", "fetch", "ls-files", "remote", "rev-list", "merge-base", "ls-remote",
              "clone", "worktree", "pull", "am", "apply", "stash", "checkout", "switch", "merge", "rebase", "reset", "restore", "cherry-pick", "revert"}  # what these write, git() records
 _CALM_NPM = {"install", "ci", "uninstall", "prune", "link", "view", "v", "info", "config", "c", "get", "ls", "list", "outdated", "root", "prefix", "ping", "whoami", "search", "s", "help", ""}
@@ -164,53 +151,52 @@ _CHECKERS = {"vitest", "playwright", "playwright-core", "jest", "mocha", "tsc", 
              "markdownlint", "cspell", "knip", "actionlint", "@action-validator/cli", "vite", "serve", "http-server", "wait-on"}  # `npx` tools that leave package.json alone
 
 # Downloads (plan row 1.795). A file passes unasked only under one of these endings: things that are read. Never one an interpreter runs (js, py, sh).
-_READ = re.compile(r"\.(html?|json|jsonl|ndjson|geojson|txt|xml|rss|csv|tsv|pdf|svg|jpe?g|png|gif|webp|avif|ico|tiff?|css|md|ttf|otf|woff2?|pbf?|gpkg|docx|xlsx|safetensors|body|out|tmp|dat|log)$", re.I)
-# Nor in a place a session or npm loads from, nor when the address says it is an archive or an installer.
-_LOADED = re.compile(r"(^|/)(\.claude/(settings[^/]*|(skills|commands|agents|rules|hooks|output-styles|plugins)/.*)|\.mcp\.json|(CLAUDE|CLAUDE\.local|AGENTS)\.md|package\.json)$", re.I)
+_READ = re.compile(r"\.(html?|json|jsonl|ndjson|geojson|txt|xml|rss|csv|tsv|pdf|svg|jpe?g|png|gif|webp|avif|ico|tiff?|css|md|ttf|otf|woff2?|pbf?|gpkg|docx|xlsx|safetensors|body|out|tmp|dat|log|sha256|asc|sig|ya?ml|toml|ics|srt|mp[34]|map|diff|patch)$", re.I)
+# Nor in a place a session, npm or a build tool loads from, nor when the address says it is an archive or an installer.
+_LOADED = re.compile(r"(^|/)(\.claude/(settings[^/]*|((skills|commands|agents|rules|hooks|output-styles|plugins)|projects/.*/memory)/.*)|\.claude\.json|\.cursor/mcp\.json|\.mcp\.json|(CLAUDE|CLAUDE\.local|AGENTS)\.md"
+                     r"|package\.json|\.github/.*|\.[^/]*\.(ya?ml|toml)|((docker-)?compose[^/]*|action|lefthook|taskfile|pnpm-workspace)\.ya?ml|(pyproject|cargo|mise|bunfig)\.toml)$", re.I)
 _PACKED = re.compile(r"\.(tgz|tar|tar\.\w+|t[bx]z2?|zip|7z|rar|whl|gem|crx|xpi|vsix|jar|apk|ipa|dmg|iso|m?pkg|exe|msi|deb|rpm|AppImage)(/download)?$|/(tar|zip)ball(/|$)", re.I)
-_GITHUB = re.compile(r"(?:https://(?:[^@/]+@)?(?:www\.)?github\.com/|ssh://(?:git@)?github\.com(?::22)?/|(?:git@)?github\.com:|https://(?:raw\.githubusercontent|codeload\.github)\.com/|https://api\.github\.com/repos/)"
+_GITHUB = re.compile(r"(?:https://(?:[^@/?#]+@)?(?:www\.)?github\.com/|ssh://(?:git@)?github\.com(?::22)?/|(?:git@)?github\.com:|https://(?:raw\.githubusercontent|codeload\.github)\.com/|https://api\.github\.com/repos/)"
                      r"((?:[\w-]+|\{owner\})/[^/?#]+?)(?:\.git)?(/.*)?$", re.I)
 # Servers a project publishes its own releases on: asked how old the file is. To add one, show the command that needs it. Then this Mac's own servers and files, and our sites.
 _PUBLISHER = re.compile(r"https://(nginx\.org|ftp\.gnu\.org|nodejs\.org|www\.python\.org|ftp\.postgresql\.org|releases\.ubuntu\.com)/", re.I)
-_OURS = re.compile(r"(-k )?(https?://)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:[^/@?#]*)?([/?#]|$)|file://"
-                   r"|https://([\w-]+\.)*(gorfed\.net|4thcltr\.com|bindercurve\.com|playmoonman\.com|promptboi\.com|denseware\.com|ssatcy\.com)([/?#]|$)", re.I)
+_OURS = re.compile(r"(-k )?(https?://)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:[^/@?#]*)?([/?#]|$)|file://" r"|https://([\w-]+\.)*(gorfed\.net|4thcltr\.com|bindercurve\.com|playmoonman\.com|promptboi\.com|denseware\.com|ssatcy\.com)([/?#]|$)", re.I)
 # The options our 95,346 saved commands use, with the long names of the short ones and a few that only make a fetch stricter. Any other is refused.
-_CURL_FLAGS = set("""-s -S -L -f -O -I -G -i -v -k -g -4 -6 -# -V -h -N --silent --show-error --location --fail --remote-name --head --get --include --verbose --insecure --globoff --ipv4 --ipv6 --progress-bar
-    --version --help --no-buffer --compressed --http1.1 --http2 --tlsv1.2 --retry-connrefused --retry-all-errors --fail-with-body --create-dirs --no-progress-meter""".split())
-_CURL_VALUES = set("""-o -w -A -m -H -d -D -X -C -u -r -e -b -c -F -T --output --write-out --user-agent --max-time --header --data --dump-header --request --continue-at --user --range --referer --cookie --cookie-jar --form
-    --upload-file --connect-timeout --interface --data-urlencode --data-binary --data-raw --json --form-string --doh-url --resolve --retry --retry-delay --retry-max-time --max-redirs --max-filesize --proto --url""".split())
-_CLONE_FLAGS = _spellings("-q --quiet --shared --no-checkout --bare --mirror --local --no-local --no-hardlinks --sparse --single-branch --no-single-branch")
-_CLONE_VALUES = _spellings("--depth --branch -b --filter")
+_CURL_FLAGS = set("""-s -S -L -f -O -I -G -i -v -k -g -4 -6 -# -V -h -N --silent --show-error --location --fail --remote-name --head --get --include --verbose --insecure --globoff --ipv4 --ipv6 --progress-bar --version --help --no-buffer --compressed --http1.1 --http2
+    --tlsv1.2 --tlsv1.3 --http3 -n --netrc --retry-connrefused --retry-all-errors --fail-with-body --create-dirs --no-progress-meter""".split())
+_CURL_VALUES = set("""-o -w -A -m -H -d -D -X -C -u -r -e -b -c -F -T --output --write-out --user-agent --max-time --header --data --dump-header --request --continue-at --user --range --referer --cookie --cookie-jar --form --upload-file --connect-timeout --interface
+    --data-urlencode --data-binary --data-raw --json --form-string --doh-url --resolve --retry --retry-delay --retry-max-time --max-redirs --max-filesize --proto --url --cacert --limit-rate -x --proxy --connect-to --unix-socket""".split())
+_ANY_SERVER = {"-k", "--insecure", "-x", "--proxy", "--connect-to", "--unix-socket", "--cacert"}  # with one of these it may be any server that answers, so nobody can be asked
+_CLONE_FLAGS = _spellings("-q --quiet --shared --no-checkout --bare --mirror --local --no-local --no-hardlinks --sparse --single-branch --no-single-branch --no-tags -n -l -s -v --verbose --progress")
+_CLONE_VALUES = _spellings("--depth --branch -b --filter --origin -o --reference")
+_CLONE_SETTINGS = re.compile(r"(http\.(lowSpeed(Limit|Time)|postBuffer|version)|protocol\.version|init\.defaultBranch|advice\.\w+|color\.\w+|fetch\.parallel|gc\.auto|user\.(name|email))=|credential\.helper=$", re.I)
 _GH_VALUES = _spellings("-R:--repo --repo -p:--pattern --pattern -D:--dir --dir -n:--name --name -O:--output --output")
 _GH_FILES = re.compile(r"(^|/)(tarball|zipball|contents|assets|blobs|readme)([/?]|$)|/zip$")  # what `gh api` can be asked for that is a file
-# Programs that only read what a pipe gives them, with the shell's own. A download goes into nothing else.
-_FILTERS = (_PRINTS - {"stat"}) | set("""fgrep yq paste tr shuf tee comm column fold nl rev strings xxd od hexdump base64 iconv xmllint plutil pbcopy sha1sum sha256sum sha512sum openssl
-    gunzip gzip zcat ssh-keygen tar bsdtar unzip curl xargs read cd : true set export local sleep exit return break continue""".split())
-_OWN_OUTPUT = {"base64", "sort", "shuf", "iconv", "less", "xmllint", "plutil", "openssl"}  # these have an option that names a file to write
-_LOOKS = (_FILTERS - {"gunzip", "gzip", "xargs", "curl"}) | {"ls", "rm", "stat", "du", "pwd", "mkdir", "codesign", "spctl", "pkgutil", "find", "xattr"}  # what may touch a held file
+# Programs that only read what a pipe gives them. A download goes into nothing else.
+_SUMS = set("wc md5 md5sum cksum shasum sha1sum sha256sum sha512sum".split())  # a sum or a count holds nothing of the download
+_FILTERS = (_PRINTS - {"stat"}) | _SUMS | set("""fgrep tac textutil pandoc xz zstd yq paste tr shuf tee comm column fold nl rev strings xxd od hexdump base64 iconv xmllint plutil pbcopy openssl gunzip gzip zcat ssh-keygen tar bsdtar unzip curl xargs read""".split())
+_DEAF = set(""": true false cd pwd set unset export local declare typeset readonly sleep wait exit return break continue trap for case select mkdir touch ls rm du stat date echo printf which type basename dirname""".split())  # these never read their input, whatever a pipe or the loop around them brings
+_OWN_OUTPUT = {"base64", "sort", "shuf", "iconv", "less", "pandoc", "zstd", "xmllint", "plutil", "openssl", "textutil"}  # these have an option that names a file to write
+_LOOKS = (_FILTERS - {"gunzip", "gzip", "xz", "zstd", "xargs", "curl"}) | _DEAF | {"codesign", "spctl", "pkgutil", "find", "xattr"}  # what may touch a held file
 _HELD = "checked-download/held/"  # where checked-download.mjs keeps what hasn't passed
-_SINKS = {"-", "/dev/null", "/dev/stdout", "/dev/stderr"}
+_SINKS = {"-", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
 
 NO_CHECK = ("nothing here can check what {tool} installs. npm installs are checked, and so is `pip install --only-binary=:all:` in a venv; for anything else, ask the owner, who can run it himself")
 PIPED = ("it runs a download nobody has read. To read it, `curl -fsSL <url>` by itself. To run it, save it to a file first: a GitHub release is checked as you type it, "
          "and new-packages/checked-download.mjs, beside this hook, holds any other file back until it passes. Prefer the npm or PyPI package, which is checked")
-LOCK_FIRST = ("`{what}` picks new versions as it installs them{why}. Run `npm install --package-lock-only --ignore-scripts --before={week}{names}`, "
-              "which only writes the lockfile, then `npm ci` as a command of its own, which is checked")
+LOCK_FIRST = ("`{what}` picks new versions as it installs them{why}. Run `npm install --package-lock-only --ignore-scripts --before={week}{names}`, which only writes the lockfile, then `npm ci` as a command of its own, which is checked")
 AFTER = "`{what}` before it on this line may change what it installs, and the check reads the files as they are now. Run the install as a command of its own"
 WHEELS = ("without `--only-binary=:all:` pip may pick a release that has no wheel and run its setup.py, which nobody has read. Add `--only-binary=:all:` to the command")
 DIRECT = ("pip runs the setup.py of a folder, an archive or a git address just to see what it needs. Install the PyPI release by name; "
           "for your own project, first `pip install --only-binary=:all: 'pip>=21.3' setuptools wheel <its dependencies>` "
           "(or `-r <requirements file>`), then `pip install --no-deps --no-build-isolation -e <folder>`")
-LOCAL = ("a local folder or tarball brings dependencies this hook can't list. Unpack a tarball first. Add the folder to a package.json as `file:<folder>`, "
-         "write the lockfile with `npm install --package-lock-only --ignore-scripts`, then run `npm ci` as a command of its own")
+LOCAL = ("a local folder or tarball brings dependencies this hook can't list. Unpack a tarball first. Add the folder to a package.json as `file:<folder>`, write the lockfile with `npm install --package-lock-only --ignore-scripts`, then run `npm ci` as a command of its own")
 CLONED = ("npm would fetch `{spec}` from a git address or a URL, which no registry or advisory covers. Install the release by its name on the npm registry")
 NOT_THERE = "{folder} isn't there yet, so its lockfile can't be read. Run the install as a command of its own once it is"
 UNREAD = "{what} comes from `$(...)` or a variable, so the hook can't read it. Write it on the line"
 BEHIND = "`{what}` runs `{tool}` in a way this hook can't follow. Run the install as a command of its own, not behind `{what}`"
-SETUP = ("`setup.py {verb}` fetches what the project needs, unchecked. First `pip install --only-binary=:all: 'pip>=21.3' setuptools wheel <its dependencies>`, "
-         "then `pip install --no-deps --no-build-isolation -e <folder>`")
-NOBODY = ("{what}, and nobody can be asked about {url} before it lands. {read}To open or run it, fetch it with `node {tool} <url> <file>`, which takes https and holds it back until it passes. "
-          "A GitHub release, or a package from npm or PyPI, is checked as you type it")
+SETUP = ("`setup.py {verb}` fetches what the project needs, unchecked. First `pip install --only-binary=:all: 'pip>=21.3' setuptools wheel <its dependencies>`, then `pip install --no-deps --no-build-isolation -e <folder>`")
+NOBODY = ("{what}, and nobody can be asked about {url} before it lands. {read}To open or run it, fetch it with `node {tool} <url> <file>`, which takes https and holds it back until it passes. A GitHub release, or a package from npm or PyPI, is checked as you type it")
 DARK = "{what}, and its address comes from `$(...)` or a variable, so the hook can't read it. {read}To open or run it, write the address on the line"
 TO_READ = "To read it, end its name in `.txt`, or in what it is (`.html`, `.json`). "
 POURED = "`{name}` isn't one of the programs this hook knows only read what a pipe gives them. Save the download under a name that ends in `.txt`, then give `{name}` the file"
@@ -219,10 +205,8 @@ WGET = "this hook reads wget only as `wget -qO- <address>` and `wget --spider <a
 CLONES = "{url} isn't on GitHub, so nobody can be asked about it before it lands. Ask the owner, who can clone it himself"
 ADDED = "`{what}` adds code that runs with this session's own access, and nothing here can check it. Ask the owner, who can add it himself"
 STILL_HELD = "{path} hasn't passed its check. Read it where it is; don't run, unpack or move it. checked-download.mjs says what would let it pass"
-PARSER = ("{path} is missing, so no command that names an installer or a download tool can be read. Copy scripts/claude-hooks/argv-guard.py from the .github repository there, "
-          "at the commit install-guard.py came from")
-DRIFT = ("{path} isn't the parser install-guard.py was written for, so no command that names an installer or a download tool can be read. "
-         "Copy install-guard.py and the 5 files of new-packages/ again, all from one commit")
+PARSER = ("{path} is missing, so no command that names an installer or a download tool can be read. Copy scripts/claude-hooks/argv-guard.py from the .github repository there, at the commit install-guard.py came from")
+DRIFT = ("{path} isn't the parser install-guard.py was written for, so no command that names an installer or a download tool can be read. Copy install-guard.py and the 5 files of new-packages/ again, all from one commit")
 ODD = "`{word}` isn't one of the {tool} options this hook reads. {instead}"
 TWICE = "`{name}` is on it twice. Write it once, or as two commands"
 NO_NAME = ("`{word}` isn't a package name this hook reads. Write each package as a word of its own: {form}")
@@ -242,8 +226,7 @@ class Unknown(Refuse):
     """A word that is no npm command. After another program's name it is only a word: `report.mjs npm axios`."""
 
 
-_USED = ("DYN", "MAX_DEPTH", "Unparsed", "_HEREDOC", "_SHELLS", "_split_head", "_shell_script", "_CLOSERS", "_close_paren", "_close_tick", "_close_ansi", "_close_dquote",
-         "_close_dollar", "_brace_end", "_arith_end", "parse")
+_USED = ("DYN", "MAX_DEPTH", "Unparsed", "_HEREDOC", "_SHELLS", "_split_head", "_shell_script", "_CLOSERS", "_close_paren", "_close_tick", "_close_ansi", "_close_dquote", "_close_dollar", "_brace_end", "_arith_end", "parse", "_KEYWORDS")
 
 
 def _argv_guard():
@@ -312,7 +295,8 @@ def _unwrap(g, words: list[str]) -> tuple[str, list[str], list[str]]:
         name, args = g._split_head(inner)
 
 
-SUBSHELL, VALUE, END, SCRIPT, OUT = "\x02(", "\x02$", "\x02)", "\x02<", "\x02>"  # words _marked puts in a line
+SUBSHELL, VALUE, END, SCRIPT, OUT, ERRORS = "\x02(", "\x02$", "\x02)", "\x02<", "\x02>", "\x02!"  # words _marked puts in a line; the last stands before the name of a `2>` file
+_OPENS, _ERRORS = {"{", "if", "while", "until", "for", "case", "select"}, re.compile(r"2>[>|]?[ \t]*(?![&\s<>|(])")
 _NO_LIST, _REDIRECT = re.compile(r"\(\s*\)"), re.compile(r"\s*(\d*|&)>")  # matched in place: a copy of the rest for every `(` is slow on a long line
 _QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", re.S)
 
@@ -340,7 +324,7 @@ def _marked(g, text: str) -> str:
     """
     out: list[str] = []
     heredocs: list[tuple[str, bool, str | None, bool]] = []  # its last line, `<<-`, what a shell that reads it does first (None: no shell does), with `$( )` left for this shell to run
-    i, n, first = 0, len(text), 0  # first: where this command starts
+    i, n, first, apart = 0, len(text), 0, ">&2" not in text  # first: where this command starts; apart: what goes to `2>` is errors and no output
 
     def inside(start: int, kind: str) -> int:
         end = g._close_paren(text, start)
@@ -410,6 +394,9 @@ def _marked(g, text: str) -> str:
             step = n if step < 0 else step
         elif text.startswith("<<<", i):
             step = i + 3
+        elif c == "2" and apart and (i == 0 or text[i - 1] in " \t\n;&|()") and (m := _ERRORS.match(text, i)):
+            out.append(f"{m[0]}'{ERRORS}'")
+            i = step = m.end()
         elif text.startswith("<<", i) and (m := g._HEREDOC.match(text, i)):
             runs = _fed_shell(g, text[first:i].split())
             heredocs.append((m[2] or m[3] or m[5] or "", m[1] == "-", runs, m[2] is None and m[3] is None and not m[4]))
@@ -542,8 +529,7 @@ def _command(args: list[str], flags: dict[str, str], values: dict[str, str], ins
     while i < len(args) and args[i].startswith("-"):
         if args[i] not in flags and args[i].partition("=")[0] not in values:
             # After another program's name `npm` is only a word, unless an install follows.
-            raise (Refuse if any(a in installs for a in args[i:]) else Unknown)(
-                ODD.format(word=args[i][:60], tool=tool, instead="Leave it out, or write it after the command"))
+            raise (Refuse if any(a in installs for a in args[i:]) else Unknown)(ODD.format(word=args[i][:60], tool=tool, instead="Leave it out, or write it after the command"))
         i += 2 if args[i] in values else 1
     return "".join(args[i : i + 1]), args[:i], args[i + 1 :]
 
@@ -573,16 +559,17 @@ def _unpacks(name: str, args: list[str]) -> bool:
         return any(re.match(r"-[A-Za-z]*x(?!\w*O)|--(extract|get)$", a) for a in args[1:] + [a for a in args[:1] if a.startswith("-")] + ["-" + a for a in args[:1]]) and "--to-stdout" not in args and "-O" not in args
     if name == "unzip":
         return not any(re.match(r"-\w*[lptvzZ]", a) for a in args)
-    return name in ("installer", "cpio", "xar") or name in ("hdiutil", "7z", "7zz", "unrar") and args[:1] in (["attach"], ["mount"], ["x"], ["e"]) or name == "ditto" and any(re.match(r"-\w*x", a) for a in args)
+    return name in ("installer", "cpio", "xar", "patch") or name == "git" and not {"apply", "am"}.isdisjoint(args) or name in ("hdiutil", "7z", "7zz", "unrar") and args[:1] in (["attach"], ["mount"], ["x"], ["e"]) or name == "ditto" and any(re.match(r"-\w*x", a) for a in args)
 
 
 def _program(name: str, args: list[str]) -> tuple[list[str], list[str]]:
     """(the files a shell or an interpreter takes its program from, `-` for its input; the scripts on the line). Neither for a module, or a file that is only checked (`bash -n`)."""
+    args = ["-" if a in ("/dev/stdin", "/dev/fd/0") else a for a in args]
     if name in ("eval", "source", "."):
-        return ([], args[:1]) if name == "eval" else (args[:1], [])
+        return ([], args) if name == "eval" else (args[:1], [])
     files, rest = [], list(args)
     loads, skips, script, quiet = (r"--(rcfile|init-file)", r"[-+]\w*[oO]", r"-\w*c.*", r"-\w*n\w*") if name in _SHELLS else \
-        ("-f" if name == "php" else r"-r|--(require|import|loader)", r"-[WX]|-l" if name == "osascript" else r"-[WX]", r"-\w*[ce].*|-[pr]|--(eval|print)", r"-\w*[mnp].*|--(check|test)")
+        ("(?!)" if name == "php" else r"-r|--(require|import|loader)", r"-[WX]|-l" if name == "osascript" else r"-[WX]", r"-\w*[ce].*|-[pr]|--(eval|print)", r"-\w*[mnp].*|--(check|test)")
     while rest:
         a = rest.pop(0)
         if re.fullmatch(f"{loads}|{skips}", a):
@@ -590,16 +577,21 @@ def _program(name: str, args: list[str]) -> tuple[list[str], list[str]]:
             rest = rest[1:]
         elif re.fullmatch(f"{script}|{quiet}", a):
             return (files, rest[:1]) if re.fullmatch(script, a) else ([], [])
-        elif a in ("-", "/dev/stdin") or name in _SHELLS and re.match(r"-\w*s", a):
+        elif a == "-" or name in _SHELLS and re.match(r"-\w*s", a):
             break
         elif not a.startswith(("-", "+")) and (name, a) != ("deno", "run"):
             return [*files, a], []
     return [*files, "-"], []
 
 
+def _once(*lists: list[str]) -> list[str]:
+    """These addresses, each once: a line of 25 greps would double them 25 times."""
+    return list(dict.fromkeys(itertools.chain(*lists)))
+
+
 def _shown(url: str) -> str:
     """An address without the login or the query, either of which may hold a token."""
-    return re.sub(r"[?#].*", "", re.sub(r"//[^/@]*@", "//", url))[:120]
+    return re.sub(r"[?#].*", "", re.sub(r"//[^/@?#]*@", "//", url))[:120]
 
 
 def _is_local(spec: str) -> bool:
@@ -649,10 +641,8 @@ def _npm_read(args: list[str]) -> tuple[str, dict[str, list[str]], list[str]]:
 def _satisfies(version: str, asked: str) -> bool:
     """Does an installed version fit `1.2.3`, `1`, `1.2`, `1.x`, `^1.2` or `~1.2`? Anything else is no: npm would look it up."""
     m = re.fullmatch(r"([\^~]?)v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?", asked)
-    if version == asked:
-        return True
-    if not m or not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        return False
+    if version == asked or not m or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        return version == asked
     have, low = [int(p) for p in version.split(".")], [int(p) for p in m.groups()[1:] if p and p.isdigit()]
     if m[1] == "^":
         fixed = next((i + 1 for i, p in enumerate(low) if p), len(low))
@@ -671,11 +661,9 @@ def _read_json(path: str) -> dict | None:
 
 
 def _above(folder: str):
-    while True:
-        yield folder
-        if os.path.dirname(folder) == folder:
-            return
-        folder = os.path.dirname(folder)
+    yield folder
+    if os.path.dirname(folder) != folder:
+        yield from _above(os.path.dirname(folder))
 
 
 def _top(folder: str) -> str | None:
@@ -688,9 +676,8 @@ def _members(root: str, manifest: dict | None) -> set[str]:
     found: set[str] = set()
     spaces = (manifest or {}).get("workspaces") or []
     for pattern in (p for p in (spaces.get("packages") or [] if isinstance(spaces, dict) else spaces) if isinstance(p, str)):
-        out = pattern.startswith("!")
         hits = {os.path.normpath(p) for p in glob.glob(os.path.join(root, pattern.lstrip("!")), recursive=True) if os.path.exists(os.path.join(p, "package.json"))}
-        found = found - hits if out else found | hits
+        found = found - hits if pattern.startswith("!") else found | hits
     return {f for f in found if "/node_modules/" not in f}
 
 
@@ -741,8 +728,7 @@ def _out_of_step(root: str) -> str | None:
             have = {k: v for k, v in (held.get(w) or {}).items() if w == "optionalDependencies" or k not in optional}
             if want != have:
                 return f"{os.path.join(at, 'package.json')} asks for something the lockfile doesn't hold"
-    committed = subprocess.run(["git", "-c", "core.fsmonitor=false", "show", "HEAD:./package.json"], cwd=root, capture_output=True,
-                               timeout=min(5, _seconds_left()), env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+    committed = subprocess.run(["git", "-c", "core.fsmonitor=false", "show", "HEAD:./package.json"], cwd=root, capture_output=True, timeout=min(5, _seconds_left()), env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
     if committed.returncode == 0 and json.loads(committed.stdout).get("overrides") != manifest.get("overrides"):
         return "its overrides changed"
     return None
@@ -854,22 +840,18 @@ def _npm(args: list[str], cwd: str) -> list[dict]:
             _need_name(w)
         if names and not _on(options, "--dry-run"):
             return [_npm_request(names, options, _project(cwd)) | {"flags": ["--force"]}]  # packed, not installed: another system's build is fine
-    if command not in _NPM_COMMANDS.values() and command != "audit fix" or command == "pack":
-        return []
-    if _on(options, "--dry-run") or _on(options, "--help"):
+    if command not in _NPM_COMMANDS.values() and command != "audit fix" or command == "pack" or _on(options, "--dry-run") or _on(options, "--help"):
         return []
     if _on(options, "--package-lock-only"):
         return [{"kind": "changes", "what": f"npm {command} --package-lock-only"}]
     if command in ("update", "dedupe", "audit fix"):
-        raise Refuse(f"`npm {command}` picks new versions as it installs them. Run `npm {command} --package-lock-only --ignore-scripts`, which only writes the lockfile, "
-                     "then `npm ci` as a command of its own, which is checked")
+        raise Refuse(f"`npm {command}` picks new versions as it installs them. Run `npm {command} --package-lock-only --ignore-scripts`, then `npm ci` as a command of its own, which is checked")
     if command == "link":
         raise Refuse(LOCAL)
     folder, named = _npm_from(options, cwd), "--prefix" in options
     if options.get("--workspaces") == ["false"] and not named and os.path.isdir(folder):  # in a workspace's folder npm then reads that folder's own lockfile
         folder, named = _near(folder) or folder, True
-    here = {"kind": "lockfile", "dir": folder, "exact": named, "how": {"ci": "ci", "uninstall": "remove", "prune": "remove"}.get(command, "install"),
-            "unlocked": options.get("--package-lock") == ["false"]}
+    here = {"kind": "lockfile", "dir": folder, "exact": named, "how": {"ci": "ci", "uninstall": "remove", "prune": "remove"}.get(command, "install"), "unlocked": options.get("--package-lock") == ["false"]}
     if command == "version" or command == "init" and not words:
         return [here] if (words or command == "init") and not named and os.path.isdir(folder) and _near(folder) not in (None, _project(folder)) else []  # in a workspace's folder these install its tree
     if command == "init":  # `npm init app` runs create-app, `npm init @scope` runs @scope/create
@@ -1006,14 +988,10 @@ def _run_python(args: list[str], cwd: str) -> list[dict]:
 
 
 def _simple(name: str, args: list[str], cwd: str) -> list[dict]:
-    if name == "npm":
-        return _npm(args, cwd)
-    if name == "npx":
-        return _run_tool("npx", *_npx_read(args), cwd)
-    if re.fullmatch(r"pip[\d.]*", name):
-        return _pip(args, cwd)
-    if re.fullmatch(r"python[\d.]*", name):
-        return _run_python(args, cwd)
+    if name in ("npm", "npx"):
+        return _npm(args, cwd) if name == "npm" else _run_tool("npx", *_npx_read(args), cwd)
+    if re.fullmatch(r"(pip|python)[\d.]*", name):
+        return (_pip if name.startswith("pip") else _run_python)(args, cwd)
     if name == "corepack" and args:
         if args[0] in ("use", "up", "prepare", "install", "hydrate"):
             raise Refuse(NO_CHECK.format(tool=name))
@@ -1038,23 +1016,19 @@ def _locked(folder: str) -> set[str]:
 
 
 class Reader:
-    """Walks every command a line runs, through the wrappers argv-guard reads.
-
-    `cwds` is every folder a command may run in: a loop over plain names gives one each. A `cd` inside `( )` or `$( )`
-    ends with it. Where _marked can't tell (a `case` in one), a `cd` that leads nowhere is tried from the line's own folder too.
-    """
+    """Walks every command a line runs, through the wrappers argv-guard reads. `cwds` is every folder a command may run in: a loop over plain names gives one each.
+    A `cd` inside `( )` or `$( )` ends with it. Where _marked can't tell (a `case` in one), a `cd` that leads nowhere is tried from the line's own folder too."""
 
     def __init__(self, guard, start: str):
-        self.guard = guard
-        self.start = start
+        self.guard, self.start = guard, start
         self.requests: list[dict] = []
         self.fix: str | None = None
         self.variables: dict[str, list[str] | None] = {"HOME": [os.path.expanduser("~")], "TMPDIR": [os.environ.get("TMPDIR", "/tmp").rstrip("/")]}
         # Where a download came from goes with it, as a list of addresses (plan row 1.795): the input of the command about to be read, its `$( )`, and its output.
         self.fed, self.given, self.pours = [], [], []
         self.fetched: dict[str, list[str]] = {}  # what a variable holds
+        self.functions: dict[str, tuple[list, bool, list[str]]] = {}  # the line's functions: their commands, were their subshells known, and the downloads they print
         self.landed: list[str] = []  # files this line saved to be read, from an address nobody was asked about
-        self.saved: list[str] = []  # the names of the files the last curl wrote
         self.elsewhere: str | None = None  # a setting this line changes before an install: what it says
         self.bare = False  # npx fetches a program in a project with a lockfile and no node_modules
         self.trees: dict[str, tuple[str, str]] = {}  # folders this line gives another commit's files: folder -> (repository, ref)
@@ -1075,13 +1049,18 @@ class Reader:
 
     def known(self, word: str, cwds: list[str]) -> list[str]:
         """Every value a word can have, from the variables this line sets to plain text; [DYN] when only the shell knows."""
+        values = self.filled_in(word, cwds)
+        return [self.guard.DYN] if any(self.guard.DYN in v for v in values) else values
+
+    def filled_in(self, word: str, cwds: list[str]) -> list[str]:
+        """The same, with DYN only for the part that isn't known."""
         values = [word]
         for name in dict.fromkeys(re.findall(r"\$([A-Za-z_]\w*)", word)):
-            choices = cwds if name == "PWD" else self.variables.get(name)
-            if not choices:
-                return [self.guard.DYN]
+            choices = (cwds if name == "PWD" else self.variables.get(name)) or [self.guard.DYN]
             values = [re.sub(rf"\${name}(?!\w)", lambda _: c, v) for v in values for c in choices]
-        return [self.guard.DYN] if len(values) > MAX_CHOICES or any(self.guard.DYN in v for v in values) else values
+            if len(values) > MAX_CHOICES:
+                return [re.sub(r"\$\w+", self.guard.DYN, word)]
+        return values
 
     def folders(self, word: str, cwds: list[str]) -> list[str]:
         out = []
@@ -1112,35 +1091,55 @@ class Reader:
         except g.Unparsed:
             commands, self.marked = [], False
             g.parse(text, commands, depth)
+        cwds = self.run(commands, cwds, depth, text)
+        self.marked = outside
+        return cwds
+
+    def run(self, commands: list, cwds: list[str], depth: int, text: str) -> list[str]:
+        """Reads these commands in turn. A `( )`, `$( )`, `{ }`, `if`, `case` or loop is a frame: each command in it gets its input, and its output is all of theirs."""
         fed, self.fed = self.fed, []
         feeds: list[str] = []  # the last command's output
-        got: list[str] = []  # all that this subshell lets out
+        got: list[str] = []  # all that this frame lets out
         given: list[str] = []  # the same of each `$( )` in the command being read
-        frames: list[tuple] = []  # the subshells and substitutions we are in
+        frames: list[tuple] = []
         others: dict[int, list[str]] = {}  # where the commands of a backtick or a heredoc stand
-        group = None
-        for words in commands:
-            if words[0] in (SUBSHELL, VALUE):
-                frames.append((words[0], cwds, group, feeds, got, given, fed, dict(self.variables), self.active, self.before, list(self.stack)))
-                group = words.group
-                fed = [] if words[0] == VALUE else feeds if words.piped else fed
-                feeds, got, given = [], [], []
+        group, defines, leads, closes = None, "", self.guard._KEYWORDS | _OPENS, self.guard._CLOSERS | {"esac"}
+        defined = set(re.findall(r"(?<![\w.:-])([\w.:-]+)\s*\(\s*\)", text)) if "(" in text else ()
+        for at, words in enumerate(commands):
+            if len(words) == 1 and words[0] in defined and words[0] not in self.functions and at + 1 < len(commands) and commands[at + 1][0] in ("{", SUBSHELL) and not commands[at + 1].piped:
+                defines = words[0]  # `f() {`: what comes next is its body
                 continue
-            if words[0] == END and frames:
-                inner = got
-                kind, cwds, group, feeds, got, given, fed, self.variables, self.active, self.before, self.stack = frames.pop()
-                feeds, got, given = (feeds, got, given + inner) if kind == VALUE else (inner, got + inner, given)
+            shell, ends = words[0] in (SUBSHELL, VALUE), words[0] == END or words[0] in closes
+            if feeds and (ends or not words.piped and words[0] not in (VALUE, OUT)):  # nothing takes the last output in a pipe, so the frame lets it out
+                got, feeds = _once(got, feeds), []
+            for kind in words[:1] if shell else [w for w in itertools.takewhile(leads.__contains__, words) if w in _OPENS]:
+                frames.append((kind, at, defines, fed, got, feeds, given, cwds, group, dict(self.variables), self.active, self.before, list(self.stack)))
+                fed, got, defines = [] if kind == VALUE or defines else feeds if words.piped else fed, [], ""
+                if shell:
+                    feeds, given, group = [], [], words.group
+            if shell:
                 continue
-            if words[0] == OUT or words[0] in g._CLOSERS:  # `( ... ) > file`, `done > file`
-                feeds, given = feeds if words[0] == OUT else got, []
-                self.wrote("a redirect", list(words.writes), cwds)
-                self.saves(list(words.writes), feeds, cwds)
+            if ends or words[0] == OUT:
+                while words[0] == END and frames and frames[-1][0] in _OPENS:
+                    frames.pop()
+                if frames and ends and (words[0] == END) != (frames[-1][0] in _OPENS):
+                    kind, start, name, fed, outer, *was = frames.pop()
+                    if name:
+                        self.functions[name] = (commands[start : at + 1], self.marked, got)
+                    if words[0] == END:
+                        feeds, given, cwds, group, self.variables, self.active, self.before, self.stack = was
+                    given = _once(given, got) if kind == VALUE else given
+                    feeds, got = feeds if kind == VALUE else [] if name else got, outer
+                if words[0] != END:  # `( ... ) > file`, `done > file`
+                    given = []
+                    self.wrote("a redirect", list(words.writes), cwds)
+                    self.saves(list(words.writes), feeds, cwds)
                 continue
-            scripted = SCRIPT in words if self.marked else bool(_HEREDOC_SCRIPT.search(text))
+            words.scripted = scripted = getattr(words, "scripted", False) or (SCRIPT in words if self.marked else bool(_HEREDOC_SCRIPT.search(text)))  # kept: a function is read again
             words[:] = [w for w in words if w != SCRIPT]
-            loose = [] if any(g.DYN in w for w in words) else given  # `bash <<< "$(curl x)"`, `done < <(curl x)`
-            self.fed = [] if scripted else (feeds if words.piped else fed) + loose
-            self.given, self.pours, given = given if self.marked else got, [], []
+            loose = [] if any(self.guard.DYN in w for w in words) else given  # `bash <<< "$(curl x)"`, `done < <(curl x)`
+            self.fed = [] if scripted else _once(feeds if words.piped else fed, loose)
+            self.given, self.pours, given = given if self.marked else _once(got, feeds), [], []
             if not self.marked:  # a `cd` may have ended with its subshell: every folder named so far stays in play
                 cwds = list(dict.fromkeys([*cwds, *self.words(words, cwds, depth, subshell="(" in text, text=text)]))[-MAX_CHOICES:]
             elif words.group is group:
@@ -1148,8 +1147,7 @@ class Reader:
             else:
                 others[id(words.group)] = self.words(words, others.get(id(words.group), cwds), depth, text=text)
             feeds = self.pours
-            got = got + feeds
-        self.marked, self.pours = outside, got
+        self.pours = _once(got, feeds)
         return cwds
 
     def nested(self, script: str, cwds: list[str], depth: int) -> list[str]:
@@ -1182,6 +1180,14 @@ class Reader:
         if depth > g.MAX_DEPTH:
             return cwds
         name, args, scripts = _unwrap(g, words)
+        name = "bash" if name in ("$SHELL", "$BASH") and name[1:] not in self.variables else name
+        if name == "gh":  # its options may stand before the verb
+            first: list[str] = []
+            for at in (0, 1):
+                while args[at:] and args[at].startswith("-"):
+                    n = at + (2 if args[at] in ("-R", "--repo", "--hostname") else 1)
+                    first, args = first + args[at:n], args[:at] + args[n:]
+            args = args[:2] + first + args[2:]
         for i, w in ((i, w) for i, w in enumerate(words[: len(words) - len(args)]) if re.match(r"-[CD]$|--chdir(=|$)", w)):  # `env -C folder npm ci`
             wrappers = {b.rsplit("/", 1)[-1] for b in words[:i]}
             if "env" in wrappers and w == "-C" or "sudo" in wrappers and w == "-D" or wrappers & {"env", "sudo"} and w.startswith("--"):
@@ -1213,11 +1219,8 @@ class Reader:
                 for value in values:
                     self.words([*value.split(), *args], cwds, depth + 1, text=text)
                 return cwds
-        if not name:
-            for w in words:
-                self.set_variable(w, cwds)
-        elif name in ("export", "local", "declare", "readonly", "typeset"):
-            for w in args:
+        if not name or name in ("export", "local", "declare", "readonly", "typeset"):
+            for w in args if name else words:
                 self.set_variable(w, cwds)
         elif name == "for" and args[1:2] == ["in"]:
             values = [v for a in args[2:] for v in self.listed(a, cwds)]
@@ -1233,16 +1236,14 @@ class Reader:
         elif name in _SHELLS:
             script = g._shell_script(args)
             if script:
+                fetched = dict(self.fetched)  # its variables end with it
                 self.nested(script, cwds, depth)
+                self.fetched = fetched
             _behind(name, self.plain(args, cwds), cwds[0])  # what it is given: `sh -c '"$@"' _ npm install x`, `bash run.sh npm ci`
         elif name == "eval":
             return self.nested(" ".join(args), cwds, depth)
-        elif name in ("source", "."):
-            if args and args[0].endswith("/bin/activate"):
-                self.active = next(iter(self.folders(args[0], cwds)))
-                self.active = g.DYN if g.DYN in self.active else self.active[: -len("/bin/activate")]
-        elif name == "deactivate":
-            self.active = None
+        elif name == "deactivate" or name in ("source", ".") and args and args[0].endswith("/bin/activate"):
+            self.active = None if name == "deactivate" else self.folders(args[0][: -len("bin/activate")], cwds)[0]
         elif name in ("hc", "gate-run"):
             if name == "hc" and args[:1] != ["run"]:
                 return cwds
@@ -1268,8 +1269,6 @@ class Reader:
                 if a in ("-exec", "-execdir", "-ok", "-okdir"):
                     inner = list(itertools.takewhile(lambda w: w not in (";", "+"), args[i + 1 :]))
                     self.words([w.replace("{}", g.DYN) for w in inner], [g.DYN] if a.endswith("dir") else cwds, depth + 1, text=text)
-        elif name == "function":  # `function f { npm install x; }`
-            return self.words(args[1:], cwds, depth + 1, text=text) if args[1:] else cwds
         elif name == "link-modules":
             self.filled.update({c: c for c in cwds})
         elif name == "mkdir":
@@ -1308,13 +1307,16 @@ class Reader:
                 raise Refuse(refuse.format(what=what, url=f"`{_shown(url)}`", read=read, tool=_beside("checked-download.mjs")))
             here = source is not None and source.get("repo") == "{owner}/{repo}"  # the folder's own repository
             if here and any(self.guard.DYN in c for c in cwds):
-                raise Refuse(UNREAD.format(what="the folder it runs in") + ", or name the repository with `-R <owner>/<name>`")
+                raise Refuse(UNREAD.format(what="the folder it runs in") + ", or write the repository's name")
             for request in [{**source, "repo": None, "dir": c} for c in cwds] if here else [source] if source else []:
                 self.add(request)
 
     def reads(self, file: str, cwds: list[str]) -> bool:
         """Is a file of this name only read?"""
-        return bool(_READ.search(file)) and not any(_LOADED.search(p) for p in [file, *self.folders(file, cwds)])
+        return bool(_READ.search(file)) and not self.loaded(file, cwds)
+
+    def loaded(self, file: str, cwds: list[str]) -> bool:
+        return any(_LOADED.search(p) for p in [file, *self.folders(file, cwds)])
 
     def origin(self, word: str) -> list[str]:
         """Where the download in this word comes from: `$(curl x)`, or a variable that holds one."""
@@ -1322,14 +1324,14 @@ class Reader:
 
     def saves(self, files: list[str], urls: list[str], cwds: list[str], whole: bool = False) -> None:
         """A download from these addresses is written to these files. Only a name that says it is read passes unasked. `whole`: as it comes, not through a filter."""
-        for f in (v for f in files if urls for v in self.spelled(f, cwds) if v not in _SINKS):
-            shown = f"`{f.replace(self.guard.DYN, '...')}`"
+        for f in (v for f in files if urls and not f.startswith(ERRORS) for v in self.spelled(f, cwds) if v not in _SINKS):
+            shown = f"`{f}`"
             if not self.reads(f, cwds):
                 self.bring(urls, f"{shown} isn't named as a file that is only read", cwds, read=TO_READ)
             elif whole and any(_PACKED.search(re.sub(r"[?#].*", "", u)) for u in urls):
                 self.bring(urls, f"{shown} is an archive or an installer by its address", cwds)
             else:
-                self.landed += [u for u in urls if _source(u) is not None]
+                self.landed = _once(self.landed, [u for u in urls if _source(u) is not None])
 
     def fetch(self, words: list[str], name: str, args: list[str], cwds: list[str]) -> None:
         """curl and wget: where from, and what is written."""
@@ -1346,46 +1348,54 @@ class Reader:
             named = [[f if o in _CURL_VALUES else None for f in seen[o]] for o in ("-o", "--output", "-O", "--remote-name") if o in seen]
             files, urls = [f for each in named for f in each], urls + seen.get("--url", [])
             paired = len(named) == 1 and len(files) == len(urls) and ("--url" not in seen or len(urls) == 1)  # the first file is for the first address, and so on
-        each = [["-k " * ("-k" in seen or "--insecure" in seen) + v for v in self.spelled(a, cwds)] for a in urls]  # with -k it may be any server, so nobody can be asked
+        each = [["-k " * bool(_ANY_SERVER & set(seen)) + v for v in self.spelled(a, cwds)] for a in urls]
         every = list(dict.fromkeys(v for values in each for v in values))
         whole = not {"-I", "--head", "-T", "--upload-file"} & set(seen) and not {"PUT", "DELETE", "HEAD"} & {*seen.get("-X", []), *seen.get("--request", [])}
         self.pours = every if len(files) < len(urls) or _SINKS & set(files) - {"/dev/null"} else []
-        self.saved = []
         for n, f in enumerate(files):
             source = each[n] if paired else every
             names = [re.sub(r"[?#].*", "", u).rsplit("/", 1)[-1] for u in source] if f is None else [f]
-            self.saved += names
+            self.wrote(name, names, cwds)
             self.saves(names, source, cwds, whole)
         self.saves(list(getattr(words, "writes", ())), self.pours, cwds, whole)
 
     def uses(self, words: list[str], name: str, args: list[str], cwds: list[str], depth: int, text: str) -> None:
         """A download may reach a command as its input, in `$( )` or a variable, or as a file. It may be read, and the output is then a download too, but not run, unpacked or renamed."""
-        fed, DYN = self.fed, self.guard.DYN
+        DYN, writes = self.guard.DYN, list(getattr(words, "writes", ()))
+        fed = [] if name in _DEAF or name == "git" and {"apply", "am"}.isdisjoint(args) else self.fed
+        if name in self.functions:  # read again when it is fed, and without itself
+            body, marked, self.functions = self.functions[name], self.marked, {k: v for k, v in self.functions.items() if k != name}
+            self.marked, self.pours = body[1:]
+            if fed:
+                self.run(body[0], cwds, depth + 1, text)
+            self.marked, self.functions = marked, {**self.functions, name: body}
+            return self.saves(writes, self.pours, cwds, True)
         typed = [w for w in words[: len(words) - len(args)][-1:] if name and "/" in w]  # `./tool`
         plain, stdin = [a for a in args if not a.startswith("-")], list(getattr(words, "stdin", None) or ())
-        runs = name in _SHELLS | {"eval", "source", "."} or bool(_RUNTIME.fullmatch(name))
-        files, scripts = _program(name, args) if runs else ([], [])
-        if "-" in files and fed or any(re.match(r"\s*[\x00$]", w) and self.origin(w) for w in [*files, *scripts, *([name] if name == DYN and "=(" not in text else [])]):
+        runs, loads = name in _SHELLS | {"eval", "source", "."} or bool(_RUNTIME.fullmatch(name)), None
+        files, scripts = _program(name, args) if runs else ([], [name] if (name == DYN or "$" in name) and "=(" not in text and args[:1] not in (["=="], ["="], ["!="], ["=~"]) else [])  # `[[ a || $X == b ]]` is cut at its `||`
+        if "-" in files and fed or any(self.origin(w) for w in files if re.match(r"\s*[\x00$]", w)) or any(self.origin(w) for w in scripts):
             raise Refuse(PIPED)
         files = typed + [f for f in files if f != "-"] + (stdin if "-" in files else [])
         if _unpacks(name, args):
-            self.bring(fed + (self.given if DYN in args else []), f"`{name}` unpacks what it is given", cwds)
-            files += [a.partition("=")[2] for a in args if a.startswith("--file=")] + [a for a in plain if "." in a][:1] + stdin
+            self.bring(fed + (self.given if DYN in args else []), f"`{name}` unpacks or applies what it is given", cwds)
+            files += [a.partition("=")[2] for a in args if a.startswith("--file=")] + plain + stdin
         elif name == "chmod" and re.match(r".*[+=][rwst]*x|[0-7]*[1357]", "".join(plain[:1])):
             files += plain[1:]
-        elif name in ("cp", "mv", "ln", "install", "ditto") and plain and not self.reads(plain[-1], cwds) and not plain[-1].endswith(("/", ".")) and not any(os.path.isdir(f) or f in self.fresh for f in self.folders(plain[-1], cwds)):
-            files += plain[:-1]
-        elif name and fed and not runs and name not in _FILTERS and "$" not in name and not (name == "gpg" and {"--show-keys", "--verify", "--list-packets"} & set(args)):
-            body = re.search(rf"(?:^|[\s;|&({{])(?:function\s+)?{re.escape(name)}\s*(?:\(\))?\s*\{{(.*?)[;\n]\s*\}}", text, re.S)
-            if body:  # a function this line defines: read again, with its input
-                self.nested(body[1], cwds, depth)
-            elif any(_source(u) is not None for u in fed):
-                raise Refuse(POURED.format(name=name.replace(DYN, "...")))
+        elif name in ("cp", "mv", "ln", "install", "ditto", "rsync") and plain and not re.match(r"[^/]+:", plain[-1]):
+            *sources, to = [v for a in plain for v in self.spelled(a, cwds)]
+            into = to.endswith(("/", ".")) or any(os.path.isdir(f) or f in self.fresh for f in self.folders(to, cwds))
+            lands = [(s, os.path.join(to, os.path.basename(s)) if into else to) for s in sources]
+            files += [s for s, f in lands if name == "install" or not self.reads(f, cwds)]
+            loads = next((s for s, f in lands if self.loaded(f, cwds)), None)  # a folder too, whose files have names of their own
+        elif name and fed and not runs and name not in _FILTERS and ("$" not in name or DYN in self.known(name, cwds)[0]) and not (name == "gh" and args[:1] != ["alias"]) \
+                and not (name == "gpg" and {"--show-keys", "--verify", "--list-packets"} & set(args)) and any(_source(u) is not None for u in fed):
+            raise Refuse(POURED.format(name=name))
         data = [v for a in [*files, *plain, *stdin] for v in self.spelled(a, cwds) if _READ.search(v)] if self.landed else []
-        run = next((v for f in files for v in self.spelled(f, cwds) if v in data), None)
+        run = next((v for f in files for v in self.spelled(f, cwds) if v in data), loads if self.landed else None)
         if run:
             raise Refuse(NOT_DATA.format(file=run, tool=_beside("checked-download.mjs")))
-        inputs = fed + [u for a in args for u in self.origin(a)] + (self.landed if data else [])
+        inputs = _once(fed, *(self.origin(a) for a in args), self.landed if data else [])
         if self.near:
             held = lambda f: next((p for p in [f, *self.folders(f, cwds)] if _HELD in p + "/"), None)
             touched = [p for a in [*typed, *args, *stdin] if (p := held(re.sub(r"^-[^=/]*=?", "", a)))]
@@ -1395,28 +1405,30 @@ class Reader:
             inputs += touched
         if name == "read":
             self.fetched.update({a: fed for a in plain})
-        elif inputs and name not in ("curl", "wget") and (fed or name in _FILTERS):
-            own = _options(args, {"-o", "-O", "-out", "--output"}, attached=name not in ("xmllint", "plutil", "openssl"))[0] if name in _OWN_OUTPUT else {}
-            outputs = plain if name == "tee" else [a for a in args if a == "-" or a in plain][1:] if name == "uniq" or name == "xxd" and "-r" in args else [f for o in ("-o", "-O", "-out", "--output") for f in own.get(o, [])]
+        elif inputs and name not in {"curl", "wget", "gh"} | _SUMS and (fed or name in _FILTERS) and not (name.endswith("grep") and any(re.match(r"-[bhHilLnoqsvwxEFGP]*c|--count$", a) for a in args)):
+            own = _options(args, {"-o", "-O", "-out", "-output", "--output"}, attached=name not in ("xmllint", "plutil", "openssl", "textutil"))[0] if name in _OWN_OUTPUT else {}
+            outputs = plain if name == "tee" else [a for a in args if a == "-" or a in plain][1:] if name == "uniq" or name == "xxd" and "-r" in args else [f for o in ("-o", "-O", "-out", "-output", "--output") for f in own.get(o, [])]
             self.pours = inputs
-            self.saves([*getattr(words, "writes", ()), *outputs], inputs, cwds, name in ("cat", "tee"))
+            self.saves([*writes, *outputs], inputs, cwds, name in ("cat", "tee"))
 
     def gh(self, words: list[str], args: list[str], cwds: list[str]) -> None:
         """What gh downloads. What it prints is someone's text: read anywhere, and run nowhere."""
         group, verb = (*args[:2], "", "")[:2]
         plain = lambda v: re.sub(r"^(https://)?(api\.)?github\.com/", "", v)
-        self.pours = ["file://"] if group != "completion" else []
+        files = [f"https://api.github.com/{plain(v).lstrip('/')}" for a in args[1:] if _GH_FILES.search(a) for v in self.spelled(a, cwds)] if group == "api" else []
+        gist = (group, verb) == ("gist", "view") or group == "api" and any(re.match(r"/?gists/", plain(a)) for a in args)
+        self.pours = files or (["https://gist.github.com/"] if gist else ["file://"] if group != "completion" else [])
+        if args[2:] in (["--help"], ["-h"]):
+            return
         if group in ("extension", "extensions", "ext", "skill") and verb in ("install", "upgrade") and args[2:3] != ["."]:
             raise Refuse(ADDED.format(what=f"gh {group} {verb}"))
         if group == "gist" and verb == "clone" or group == "repo" and verb == "fork" and any(a.startswith("--clone") and a != "--clone=false" for a in args):
             raise Refuse(CLONES.format(url="a gist") if group == "gist" else "fork it with `--clone=false`, then `gh repo clone` the one you forked from, which is checked")
-        if group in ("release", "run", "repo") and verb.startswith("-") and {"download", "clone"} & set(args):
-            raise Refuse(ODD.format(word=verb, tool="gh", instead=f"Write it after `gh {group} download`"))
-        if verb == "download" and ("GH_REPO" in self.variables or any(w.startswith(("GH_REPO=", "GH_HOST=")) for w in words)):
-            raise Refuse(ODD.format(word="GH_REPO", tool="gh", instead="Write `-R <owner>/<name>`"))
-        if group == "api":
-            self.pours = [f"https://api.github.com/{plain(v).lstrip('/')}" for a in args[1:] if _GH_FILES.search(a) for v in self.spelled(a, cwds)] or self.pours
-            self.saves(list(getattr(words, "writes", ())), self.pours, cwds)
+        other = next((v for v in ("GH_REPO", "GH_HOST") if v in self.variables or any(w.startswith(v + "=") for w in words)), "--hostname" if any(a.startswith("--hostname") for a in args) else None)
+        if other and (files or verb in ("download", "clone")):
+            raise Refuse(ODD.format(word=other, tool="gh", instead="Write `-R <owner>/<name>`" if other == "GH_REPO" else "It can ask github.com only, so leave it out"))
+        if group == "api" or gist:
+            self.saves(list(getattr(words, "writes", ())), self.pours, cwds, whole=True)
         elif (group, verb) == ("repo", "clone"):
             at = args.index("--") if "--" in args else len(args)
             repo, *to = _read(args[2:at], {}, {}, "git clone")[1] or ["."]
@@ -1469,18 +1481,15 @@ class Reader:
 
     def spelled(self, word: str, cwds: list[str]) -> list[str]:
         """Every value a word can have, with DYN only for the part the shell alone knows: `n/$f.md` keeps its folder and its ending."""
-        values = self.known(word, cwds)
-        if values == [self.guard.DYN]:
-            values = [re.sub(r"\$\w+", self.guard.DYN, word)]
-        return [b for v in values for b in _braces(v)]
+        return [b for v in self.filled_in(word, cwds) for b in _braces(re.sub(r"\$\w+", self.guard.DYN, v) if self.guard.DYN in v else v)]
 
     def wrote(self, what: str, files: list[str], cwds: list[str], removes: bool = False) -> None:
         """A command writes, moves or removes these files: does one decide what an install brings?"""
         DYN = self.guard.DYN
-        for f in (v for f in files for v in self.spelled(f, cwds)):
-            name = os.path.basename(f)
+        for f in (v for f in files for v in self.spelled(f.replace(ERRORS, "", 1), cwds)):
+            name = os.path.basename(f)  # with a part only the shell knows, `$f` may be a manifest and `$f.md` can't
             self.written.setdefault(name, what)
-            if not _may_be_manifest(f) or DYN in name and removes:
+            if not _is_manifest(re.sub(r"\x00\x01?|\$\w+", "*", f)) or DYN in name and removes:
                 continue
             if DYN in name and (DYN in os.path.dirname(f) or f == DYN):  # it could be any file anywhere: only a new folder is in doubt
                 self.doubt()
@@ -1526,22 +1535,16 @@ class Reader:
         """Remembers what an install later on this line would find changed."""
         self.wrote(name or "a redirect", list(getattr(words, "writes", ())), cwds)
         files = [a.partition("=")[2] if re.match(r"--[\w-]+=", a) else a for a in args if not a.startswith("-") or re.match(r"--[\w-]+=", a)]
-        if name == "ln" and len(files) == 1:
-            files.append(".")
+        files += ["."] * (name == "ln" and len(files) == 1)
         if name in ("cp", "mv", "rsync", "ditto", "scp", "ln") and len(files) > 1:
             if not (name in ("rsync", "scp") and re.match(r"[^/]+:", files[-1])):  # to another host
                 for dest in self.spelled(files[-1], cwds):
                     self.copied(name, args, [v for f in files[:-1] for v in self.spelled(f, cwds)], dest, cwds)
-        elif name == "tee":
-            self.wrote(name, files, cwds)
-        elif name in ("sed", "perl"):
-            if any(re.match(r"-\w*i", a) for a in args):
-                self.wrote(name, _edited(name, args), cwds, removes=True)
-        elif name == "rm":
-            self.wrote(name, files, cwds, removes=True)
-            self.take(files, cwds)
-        elif name in ("curl", "wget"):
-            self.wrote(name, self.saved, cwds)
+        elif name in ("sed", "perl") and any(re.match(r"-\w*i", a) for a in args):
+            self.wrote(name, _edited(name, args), cwds, removes=True)
+        elif name in ("tee", "rm"):
+            self.wrote(name, files, cwds, removes=name == "rm")
+            self.take(files if name == "rm" else [], cwds)
         elif name in ("tar", "bsdtar", "unzip") and _unpacks(name, args) or name == "patch" and "--dry-run" not in args:
             self.fill(name, _value(args, "-C" if "tar" in name else "-d", "--directory") or ".", cwds)
         elif name == "gh" and args[1:2] == ["download"]:
@@ -1585,8 +1588,10 @@ class Reader:
             i += 2 if args[i] in ("-C", "-c", "--git-dir", "--work-tree") else 1
         verb = args[i] if i < len(args) else ""
         options, rest = _options(args[i + 1 :], {"-b", "-B", "-c", "-C", "--reason", "--orphan", "-m", "-X", "-s", "--strategy"})
-        if verb == "clone":
-            _read(args[:i], {}, {"-C": "-C"}, "git clone")
+        if verb == "clone" and args[i + 1 :] not in (["--help"], ["-h"]):
+            odd = next((c for c in _read(args[:i], {}, {"-C": "-C", "-c": "-c"}, "git clone")[0].get("-c", []) if not _CLONE_SETTINGS.match(c)), None)
+            if odd:
+                raise Refuse(ODD.format(word=f"-c {odd.partition('=')[0]}", tool="git clone", instead="Leave it out. It may name a program, or another server"))
             rest = _read(args[i + 1 :], _CLONE_FLAGS, _CLONE_VALUES, "git clone")[1]
             if rest:  # a path, and one that starts with a variable, is a folder here
                 self.bring([v for v in self.spelled(rest[0], home) if re.search(r"://|^([\w.-]+@)?[\w.-]+:|^[\x00\x01]+$", v)], f"`{by}` brings files that can be run", home, CLONES)
@@ -1622,7 +1627,6 @@ class Reader:
                 self.changes.append((os.path.normpath(os.path.join(repo, p)), f"git {verb}", "tree"))
 
     def install(self, words: list[str], name: str, args: list[str], cwds: list[str], subshell: bool) -> None:
-        g = self.guard
         if re.fullmatch(r"python[\d.]*", name) and _python(args)[0] == "venv":
             _simple(name, args, cwds[0])
             made = [a for a in _python(args)[1] if not a.startswith("-")]
@@ -1652,7 +1656,7 @@ class Reader:
                         self.lockfile(request, subshell)
                         continue
                     self.bare |= request.pop("bare", False)
-                    if any(g.DYN in w or "$" in w for w in request.get("specs", request.get("args", []))):
+                    if any(self.guard.DYN in w or "$" in w for w in request.get("specs", request.get("args", []))):
                         raise Refuse(UNREAD.format(what="a name, version or file"))
                     settings = self.written.get(".npmrc" if request["kind"] == "npm" else "pip.conf")
                     if settings:
@@ -1805,11 +1809,6 @@ def _is_manifest(path: str) -> bool:
     return name in _DECIDES or not re.search(r"[\s()|;]", name) and any(_matches(m, name) for m in _DECIDES)
 
 
-def _may_be_manifest(path: str) -> bool:
-    """The same for a name with a part only the shell knows: `$f` may be, `$f.md` can't."""
-    return _is_manifest(re.sub(r"\x00\x01?|\$\w+", "*", path))
-
-
 @functools.lru_cache(maxsize=8)
 def _writes_manifest(text: str) -> bool:
     """Does a script on this line write a package.json or its lockfile? Each search is bounded, for a long one."""
@@ -1857,7 +1856,8 @@ FRESH = "/.new-temporary-folder"  # with a number, stands for one `$(mktemp -d)`
 def _plain(text: str, start: str) -> str:
     """The line with what can be read ahead written out: `${X}`, `$(pwd)`, `$(mktemp -d)`, the repository's top."""
     text = re.sub(r"\$\{([A-Za-z_]\w*)\}(?!\w)", r"$\1", text)
-    text = text.replace("$(pwd)", "$PWD")
+    text = re.sub(r"\$\(\s*<\s*(?![<(\s])", "$(cat ", text.replace("$(pwd)", "$PWD"))
+    text = re.sub(r"\bfunction\s+([\w.:-]+)\s*(?:\(\s*\)\s*)?\{", r"\1() {", text)
     count = itertools.count(1)
     text = re.sub(r"\$\(mktemp -d[^()$`]*\)", lambda _: f"{FRESH}-{next(count)}", text)
     top = _top(start)
@@ -1874,8 +1874,7 @@ def _check(requests: list[dict], fix: str | None) -> dict:
         return {"code": 2, "lines": ["the checker or node is missing, so nothing was checked"]}
     left = _seconds_left()
     space = tempfile.mkdtemp(prefix="check-install-")  # everything the checker writes: gone with it, killed or not
-    p = subprocess.Popen([node, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True,
-                         env={**os.environ, "TMPDIR": space})
+    p = subprocess.Popen([node, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True, env={**os.environ, "TMPDIR": space})
     try:
         # The checker gives up first, and ends npm and pip with it. The kill is for a checker that hangs; what it had started ends by itself.
         out, _ = p.communicate(json.dumps({"requests": requests, "securityFix": fix, "seconds": max(1, left - 3)}), timeout=left)
@@ -1907,10 +1906,9 @@ def verdict(command: str, cwd: str) -> str | None:
     result = _check(reader.requests, reader.fix)
     if result["code"] == 0:
         if result.get("waived"):
-            at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             try:
                 with open(os.path.expanduser(LOG), "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"at": at, "advisory": reader.fix or "", "packages": result["waived"], "cwd": cwd, "command": command[:300]}) + "\n")
+                    f.write(json.dumps({"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "advisory": reader.fix or "", "packages": result["waived"], "cwd": cwd, "command": command[:300]}) + "\n")
             except OSError:
                 return "the exception could not be logged, so it can't be used"
         return None
@@ -1942,6 +1940,7 @@ def main() -> int:
     except Exception as err:  # the line names an installer or a download tool, and what it does isn't known
         why = f"the check itself failed ({type(err).__name__})"
     if why:
+        why = re.sub(r"\x00\x01?", "...", why)
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",

@@ -39,8 +39,8 @@ export const MIN_AGE_DAYS = 7
 const DAY = 86_400_000
 const PIP_VALUES = new Set(['-r', '-c', '--platform', '--python-version', '--implementation', '--abi', '--uploaded-prior-to']) // the hook passes these on with their value
 
-const ON_GITHUB = /^(?:https:\/\/(?:[^@/]+@)?|(?:ssh:\/\/)?git@)github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i
-const OURS = /^(https:\/\/([^@/]+@)?github\.com\/|(ssh:\/\/)?git@github\.com[:/])gorfednet\/[\w.-]+?(\.git)?\/?$/i
+const ON_GITHUB = /^(?:https:\/\/(?:[^@/?#]+@)?|(?:ssh:\/\/)?git@)github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i
+const OURS = /^(https:\/\/([^@/?#]+@)?github\.com\/|(ssh:\/\/)?git@github\.com[:/])gorfednet\/[\w.-]+?(\.git)?\/?$/i
 
 const open = { children: new Set(), dirs: new Set() } // what to clear away when the time is up
 
