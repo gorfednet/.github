@@ -116,9 +116,9 @@ _INSTEAD = {tool: {word: text for words, text in hints for word in words.split()
     "npx": [("-p --package -c --call", "Write `npx <name>@<version> <arguments>`"), ("--no", "Write `--no-install`"), ("--registry", "This hook can check the npm registry only"), ("--before --min-release-age", "Name the version: `npx <name>@<version>`")],
     "pip": [("-i --index-url --extra-index-url -f --find-links", "This hook can check PyPI only"), ("-U", "Write `--upgrade`"), ("-t", "Write `--target <folder>`"), ("--requirement", "Write `-r <file>`"),
             ("--pre", "Name the version: `<name>==<version>`"), ("-c --constraint", "Write the bounds on the names: `'<name>==<version>'`")],
-    "curl": [("--output-dir --create-dirs", "Write the folder in `-o <folder>/<file>`"), ("-J --remote-header-name --remote-name-all -Z --parallel", "Name each file with `-o <file>`"), ("-K --config", "Write the options on the line"),
+    "curl": [("--output-dir", "Write the folder in `-o <folder>/<file>`"), ("-J --remote-header-name --remote-name-all -Z --parallel", "Name each file with `-o <file>`"), ("-K --config", "Write the options on the line"), ("--next -:", "Write 2 commands"),
              ("--oauth2-bearer", "Write `-H \"Authorization: Bearer $TOKEN\"`")],
-    "gh": [("-O --output", "Leave it out: the file keeps its name"), ("-A --archive", "Write `gh api repos/<owner>/<name>/tarball/<tag> > <file>.tgz`")],
+    "gh": [("-A --archive", "Write `gh api repos/<owner>/<name>/tarball/<tag> > <file>.tgz`")],
     "git clone": [("--recurse-submodules --recursive", "Clone it, then clone each submodule you need by its own address"), ("-c --config", "Set it in the clone afterwards")],
     "claude plugin": [],
 }.items()}
@@ -154,11 +154,8 @@ _ONE_WORD = {"doppler": ("--command",), "mise": ("--command", "-c"), "op": ()}  
 
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
 _RUNTIME = re.compile(r"python[\d.]*|node|perl|ruby|php|osascript|deno")
-_INTERPRETER = r"(?:bash|sh|zsh|dash|ksh|fish|eval|source|\.|python[\d.]*|node|perl|ruby|php|osascript|deno)"
 _LOOKED_UP = r"(?:(?:\$\(|`)\s*(?:which|command\s+-[vV]|type\s+-[pP]|whence(?:\s+-p)?)\s+(?:-a\s+)?[\"']?|\$\{\w+:?-)(?:[^\s\"'`)}]*/)?(npm|npx|pnpm|yarn|bun|uv|brew|pip[\d.]*)\b"
 _FOUND_TOOL, _FOUND_IN = re.compile(r"(?<!=)(?<!=[\"'])" + _LOOKED_UP), r"\bNAME=[\"']?" + _LOOKED_UP  # `$(which npm) ci`; `NPM=$(which npm)`, by the variable's name
-_FETCHED_SCRIPT = re.compile(rf"(?:^|[\s;|&(/]){_INTERPRETER}(?:\s+-\S+)*\s+(?:<<<\s*)?[\"']?(?:\$\(|`|<\()\s*(?:curl|wget)\b")
-_FETCHED_VALUE = re.compile(r"(?:^|[\s;|&(])([A-Za-z_]\w*)=[\"']?(?:\$\(|`)\s*(?:curl|wget)\b[^|]*?(?:\)|`)")
 _HEREDOC_SCRIPT = re.compile(r"\|\s*(?:python[\d.]*|node|perl|ruby)\s+(?:-\s*)?<<")  # the heredoc is the script and the pipe is lost
 
 _MANIFESTS = {"package.json", "package-lock.json", "npm-shrinkwrap.json"}
@@ -184,26 +181,31 @@ _CHECKERS = {"vitest", "playwright", "playwright-core", "jest", "mocha", "tsc", 
 
 # Downloads (plan row 1.795). A file passes unasked only under one of these endings: things that are read. Never one an interpreter runs (js, py, sh).
 _READ = re.compile(r"\.(html?|json|jsonl|ndjson|geojson|txt|xml|rss|csv|tsv|pdf|svg|jpe?g|png|gif|webp|avif|ico|tiff?|css|md|ttf|otf|woff2?|pbf?|gpkg|docx|xlsx|safetensors|body|out|tmp|dat|log)$", re.I)
+# Nor in a place a session or npm loads from, nor when the address says it is an archive or an installer.
+_LOADED = re.compile(r"(^|/)(\.claude/(settings[^/]*|(skills|commands|agents|rules|hooks|output-styles|plugins)/.*)|\.mcp\.json|(CLAUDE|CLAUDE\.local|AGENTS)\.md|package\.json)$", re.I)
+_PACKED = re.compile(r"\.(tgz|tar|tar\.\w+|t[bx]z2?|zip|7z|rar|whl|gem|crx|xpi|vsix|jar|apk|ipa|dmg|iso|m?pkg|exe|msi|deb|rpm|AppImage)(/download)?$|/(tar|zip)ball(/|$)", re.I)
 _GITHUB = re.compile(r"(?:https://(?:[^@/]+@)?(?:www\.)?github\.com/|ssh://(?:git@)?github\.com(?::22)?/|(?:git@)?github\.com:|https://(?:raw\.githubusercontent|codeload\.github)\.com/|https://api\.github\.com/repos/)"
                      r"((?:[\w-]+|\{owner\})/[^/?#]+?)(?:\.git)?(/.*)?$", re.I)
 # Servers a project publishes its own releases on. The server is asked how old the file is. To add one, show the command that needs it.
 _PUBLISHER = re.compile(r"https://(nginx\.org|ftp\.gnu\.org|nodejs\.org|www\.python\.org|ftp\.postgresql\.org|releases\.ubuntu\.com)/", re.I)
 # This Mac's own servers and files, and our sites.
-_OURS = re.compile(r"(https?://)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:[^/@?#]*)?([/?#]|$)|file://"
+_OURS = re.compile(r"(-k )?(https?://)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:[^/@?#]*)?([/?#]|$)|file://"
                    r"|https://([\w-]+\.)*(gorfed\.net|4thcltr\.com|bindercurve\.com|playmoonman\.com|promptboi\.com|denseware\.com|ssatcy\.com)([/?#]|$)", re.I)
-# The options our 95,346 saved commands use. When curl writes a file, any other is refused.
-_CURL_FLAGS = set("""-s -S -L -f -O -I -G -i -v -k -g -4 -6 -# --silent --show-error --location --fail --remote-name --head --get --include --compressed --http1.1 --globoff
-    --retry-connrefused""".split())
-_CURL_VALUES = set("""-o -w -A -m -H -d -D -X -C -u -r -e -b -c -F --output --write-out --user-agent --max-time --connect-timeout --header --data --data-urlencode --data-binary
-    --request --doh-url --resolve --retry --retry-delay --max-redirs --max-filesize --url --range""".split())
+# The options our 95,346 saved commands use, with the long names of the short ones and a few that only make a fetch stricter. Any other is refused.
+_CURL_FLAGS = set("""-s -S -L -f -O -I -G -i -v -k -g -4 -6 -# -V -h -N --silent --show-error --location --fail --remote-name --head --get --include --verbose --insecure --globoff --ipv4 --ipv6
+    --progress-bar --version --help --no-buffer --compressed --http1.1 --http2 --tlsv1.2 --retry-connrefused --retry-all-errors --fail-with-body --create-dirs --no-progress-meter""".split())
+_CURL_VALUES = set("""-o -w -A -m -H -d -D -X -C -u -r -e -b -c -F -T --output --write-out --user-agent --max-time --header --data --dump-header --request --continue-at --user --range --referer --cookie
+    --cookie-jar --form --upload-file --connect-timeout --interface --data-urlencode --data-binary --data-raw --json --form-string --doh-url --resolve --retry --retry-delay --retry-max-time --max-redirs
+    --max-filesize --proto --url""".split())
 _CLONE_FLAGS = _spellings("-q --quiet --shared --no-checkout --bare --mirror --local --no-local --no-hardlinks --sparse --single-branch --no-single-branch")
 _CLONE_VALUES = _spellings("--depth --branch -b --filter")
-_GH_VALUES = _spellings("-R:--repo --repo -p:--pattern --pattern -D:--dir --dir -n:--name --name")
+_GH_VALUES = _spellings("-R:--repo --repo -p:--pattern --pattern -D:--dir --dir -n:--name --name -O:--output --output")
 _GH_FILES = re.compile(r"(^|/)(tarball|zipball|contents|assets|blobs|readme)([/?]|$)|/zip$")  # what `gh api` can be asked for that is a file
 # Programs that only read what a pipe gives them, with the shell's own. A download goes into nothing else.
-_FILTERS = set("""grep egrep fgrep rg head tail sed jq yq cut paste tr awk sort uniq wc cat tee cmp diff comm column fold nl rev strings xxd od hexdump base64 iconv xmllint file md5 shasum sha256sum
-    gunzip gzip zcat gpg ssh-keygen tar bsdtar unzip curl xargs read cd echo printf test [ [[ : true set export local sleep exit return break continue""".split())
-_LOOKS = (_FILTERS - {"gunzip", "gzip", "xargs", "curl"}) | {"ls", "rm", "stat", "du", "less", "pwd", "mkdir", "codesign", "spctl", "pkgutil", "plutil"}  # what may touch a held file
+_FILTERS = set("""grep egrep fgrep rg head tail less sed jq yq cut paste tr awk sort shuf uniq wc cat tee cmp diff comm column fold nl rev strings xxd od hexdump base64 iconv xmllint plutil file pbcopy
+    md5 shasum sha1sum sha256sum sha512sum openssl gunzip gzip zcat ssh-keygen tar bsdtar unzip curl xargs read cd echo printf test [ [[ : true set export local sleep exit return break continue""".split())
+_OWN_OUTPUT = {"base64", "sort", "shuf", "iconv", "xmllint", "plutil", "openssl", "less"}  # these have an option that names a file to write
+_LOOKS = (_FILTERS - {"gunzip", "gzip", "xargs", "curl"}) | {"ls", "rm", "stat", "du", "pwd", "mkdir", "codesign", "spctl", "pkgutil", "find", "xattr"}  # what may touch a held file
 _HELD = "checked-download/held/"  # where checked-download.mjs keeps what hasn't passed
 _SINKS = {"-", "/dev/null", "/dev/stdout", "/dev/stderr"}
 
@@ -235,7 +237,7 @@ TO_READ = "To read it, end its name in `.txt`, or in what it is (`.html`, `.json
 POURED = "`{name}` isn't one of the programs this hook knows only read what a pipe gives them. Save the download under a name that ends in `.txt`, then give `{name}` the file"
 NOT_DATA = ("`{file}` is named as a file that is only read, on a line that downloads one, so it isn't run, unpacked or given another ending here. "
             "Fetch what is to be run with `node {tool} <url> <file>`")
-WGET = "this hook reads wget only where it saves nothing. Write `curl -fsSL -o <file> <address>`"
+WGET = "this hook reads wget only as `wget -qO- <address>` and `wget --spider <address>`, which save nothing. Write `curl -fsSL -o <file> <address>`"
 CLONES = "{url} isn't on GitHub, so nobody can be asked about it before it lands. Ask the owner, who can clone it himself"
 ADDED = "`{what}` adds code that runs with this session's own access, and nothing here can check it. Ask the owner, who can add it himself"
 STILL_HELD = "{path} hasn't passed its check. Read it where it is; don't run, unpack or move it. checked-download.mjs says what would let it pass"
@@ -257,7 +259,7 @@ class Unknown(Refuse):
     """A word that is no npm command. After another program's name it is only a word: `report.mjs npm axios`."""
 
 
-_USED = ("DYN", "MAX_DEPTH", "Unparsed", "_HEREDOC", "_SHELLS", "_split_head", "_shell_script", "_close_paren", "_close_tick", "_close_ansi", "_close_dquote",
+_USED = ("DYN", "MAX_DEPTH", "Unparsed", "_HEREDOC", "_SHELLS", "_split_head", "_shell_script", "_CLOSERS", "_close_paren", "_close_tick", "_close_ansi", "_close_dquote",
          "_close_dollar", "_brace_end", "_arith_end", "parse")
 
 
@@ -412,8 +414,8 @@ def _marked(g, text: str) -> str:
             step = g._brace_end(text, i + 2) or i + 2
         elif text.startswith("$((", i) and g._arith_end(text, i + 3):
             step = g._arith_end(text, i + 3)
-        elif text.startswith("$(", i) or text.startswith("<(", i) or text.startswith(">(", i):
-            out.append(text[i : i + 2])
+        elif text.startswith(("$(", "<(", ">("), i):
+            out.append(">(" if c == ">" else "$(")  # `bash <(curl x)` is then read as `bash "$(curl x)"`: what is inside comes first
             i = inside(i + 2, VALUE)
             continue
         elif text.startswith("((", i) and g._arith_end(text, i + 2):
@@ -548,7 +550,7 @@ def _read(args: list[str], flags: dict[str, str], values: dict[str, str], tool: 
             if not eq:
                 value = args[i] if i < len(args) else ""
                 i += 1
-            if not value or value.startswith("-") and (name, value) != ("--report", "-"):
+            if not value or value.startswith("-") and (name, value) not in (("--report", "-"), ("--output", "-")):
                 raise Refuse(ODD.format(word=a, tool=tool, instead="It needs a value after it"))
         else:
             known = " ".join(sorted({*flags, *values}))
@@ -595,29 +597,28 @@ def _source(url: str) -> dict | None:
     return {"kind": "release", "repo": repo, "tag": release[1]} if release else {"kind": "repository", "repo": repo}
 
 
-def _curl(args: list[str]) -> tuple[list[str | None], list[str], str | None]:
-    """(the files it writes, None for one named after its address; the addresses; the first option that isn't on the list). Letters are read one by one, as curl does."""
-    files, urls, odd, rest = [], [], None, list(args)
+def _curl(args: list[str]) -> tuple[list[str | None], list[str], dict[str, str]]:
+    """(the files it writes, None for one named after its address; the addresses; its options). Letters are read one by one, as curl does."""
+    files, urls, seen, rest = [], [], {}, list(args)
     while rest:
         a = rest.pop(0)
         if a == "-" or not a.startswith("-"):
             urls.append(a)
             continue
-        names = [a] if a.startswith("--") else ["-" + c for c in a[1:]]
-        for n, name in enumerate(names, 1):
-            if name in _CURL_VALUES:
-                value = a[n + 1 :] if a[1] != "-" else ""
-                value = value or (rest.pop(0) if rest else "")
-                if name in ("-o", "--output"):
-                    files.append(value)
-                elif name == "--url":
-                    urls.append(value)
+        for n, name in enumerate([a] if a.startswith("--") else ["-" + c for c in a[1:]], 1):
+            takes = name in _CURL_VALUES
+            value = (a[n + 1 :] if a[1] != "-" else "") or (rest.pop(0) if rest else "") if takes else ""
+            if name not in _CURL_FLAGS | _CURL_VALUES or "%output{" in value:
+                known = f"Leave it out, or use one of these: {' '.join(sorted(_CURL_FLAGS | _CURL_VALUES))}"
+                raise Refuse(ODD.format(word=name.partition("=")[0], tool="curl", instead=_INSTEAD["curl"].get(name.partition("=")[0], known)))
+            seen[name] = value
+            if name in ("-o", "--output", "-O", "--remote-name"):
+                files.append(value if takes else None)
+            elif name == "--url":
+                urls.append(value)
+            if takes:
                 break
-            if name in ("-O", "--remote-name"):
-                files.append(None)
-            elif name not in _CURL_FLAGS:
-                odd = odd or name.partition("=")[0]
-    return files, urls, odd
+    return files, urls, seen
 
 
 def _unpacks(name: str, args: list[str]) -> bool:
@@ -628,21 +629,36 @@ def _unpacks(name: str, args: list[str]) -> bool:
     return name in ("installer", "cpio", "xar") or name in ("hdiutil", "7z", "7zz", "unrar") and args[:1] in (["attach"], ["mount"], ["x"], ["e"]) or name == "ditto" and any(re.match(r"-\w*x", a) for a in args)
 
 
-def _program(name: str, args: list[str]) -> list[str]:
-    """The files a shell or an interpreter takes its program from. None when it is on the line (`-c`), a module, or only checked (`bash -n`)."""
-    out, rest = [], list(args)
+def _program(name: str, args: list[str]) -> tuple[list[str], list[str]]:
+    """(the files a shell or an interpreter takes its program from, `-` for its input; the scripts on the line). Neither for a module, or a file that is only checked (`bash -n`)."""
+    shell, files, rest = name in _SHELLS, [], list(args)
+    if name in ("eval", "source", "."):
+        return ([], args[:1]) if name == "eval" else (args[:1], [])
     while rest:
         a = rest.pop(0)
         if a in ("-r", "--require", "--import", "--loader", "--rcfile", "--init-file") and name != "php" or a == "-f" and name == "php":
-            out += rest[:1]
+            files += rest[:1]
             rest = rest[1:]
-        elif re.match(r"[-+]\w*[oO]$", a) and name in _SHELLS or a in ("-W", "-X") or a == "-l" and name == "osascript":
+        elif shell and re.match(r"[-+]\w*[oO]$", a) or a in ("-W", "-X") or a == "-l" and name == "osascript":  # `-o pipefail`
             rest = rest[1:]
-        elif a == "-" or re.match(r"-\w*[cn]" if name in _SHELLS else r"-\w*[cemnpr]|--(eval|print|check)", a) and not a.startswith("--") or a in ("--eval", "--print", "--check"):
-            return out
+        elif re.match(r"-\w*c" if shell else r"-\w*[ce]|-[pr]$|--(eval|print)", a) and not (shell and a.startswith("--")):
+            return files, rest[:1]
+        elif re.match(r"-\w*n" if shell else r"-\w*[mnp]|--(check|test)", a) and not (shell and a.startswith("--")):
+            return [], []
+        elif a in ("-", "/dev/stdin") or shell and re.match(r"-\w*s", a):
+            return [*files, "-"], []
         elif not a.startswith(("-", "+")) and (name, a) != ("deno", "run"):
-            return out + [a]
-    return out
+            return [*files, a], []
+    return [*files, "-"], []
+
+
+def _outputs(name: str, args: list[str]) -> list[str]:
+    """The files a program that reads a pipe writes by itself: `tee f`, `base64 -d -o f`, `uniq - f`, `xxd -r - f`."""
+    plain = [a for a in args if a == "-" or not a.startswith("-")]
+    if name == "tee" or name == "uniq" or name == "xxd" and any(re.match(r"-\w*r", a) for a in args):
+        return plain[name != "tee" :]
+    found = [(re.match(r"(?:--output|-out|-o|-O)=?(.*)|-[A-Za-z]{1,3}[oO]$", a), after) for a, after in zip(args, [*args[1:], ""])]
+    return [m[1] or after for m, after in found if m] if name in _OWN_OUTPUT else []
 
 
 def _shown(url: str) -> str:
@@ -1094,21 +1110,6 @@ def _locked(folder: str) -> set[str]:
     return names
 
 
-def _runs_stdin(name: str, args: list[str]) -> bool:
-    """Does this shell or interpreter take its script from the pipe?"""
-    if name == "deno":
-        return "-" in args
-    if name in _SHELLS:
-        args = [a for i, a in enumerate(args) if not i or not re.match(r"^[-+]\w*[oO]$|^--(rcfile|init-file)$", args[i - 1])]  # `-o pipefail`
-        return "-s" in args or not any(re.match(r"^-\w*c", a) or not a.startswith("-") and a != "/dev/stdin" for a in args)
-    for a in args:
-        if a in ("-", "/dev/stdin"):
-            return True
-        if not a.startswith("-") or re.match(r"^-\w*[cemp]|^--(eval|print|test|check)", a):
-            return False
-    return True
-
-
 class Reader:
     """Walks every command a line runs, through the wrappers argv-guard reads.
 
@@ -1122,7 +1123,13 @@ class Reader:
         self.requests: list[dict] = []
         self.fix: str | None = None
         self.variables: dict[str, list[str] | None] = {"HOME": [os.path.expanduser("~")], "TMPDIR": [os.environ.get("TMPDIR", "/tmp").rstrip("/")]}
-        self.fetched: set[str] = set()  # variables that hold a download
+        # Where a download came from goes with it, as a list of addresses (plan row 1.795).
+        self.fed: list[str] = []  # the input of the command, or the script, about to be read
+        self.given: list[str] = []  # what its `$( )` hold
+        self.pours: list[str] = []  # the output of the last command
+        self.fetched: dict[str, list[str]] = {}  # what a variable holds
+        self.landed: list[str] = []  # files this line saved to be read, from an address nobody was asked about
+        self.saved: list[str] = []  # the names of the files the last curl wrote
         self.elsewhere: str | None = None  # a setting this line changes before an install: what it says
         self.bare = False  # npx fetches a program in a project with a lockfile and no node_modules
         self.trees: dict[str, tuple[str, str]] = {}  # folders this line gives another commit's files: folder -> (repository, ref)
@@ -1140,12 +1147,6 @@ class Reader:
         self.inited: set[str] = set()  # new folders with a package.json of their own
         self.before: list[str] = [start]  # where `cd -` goes
         self.stack: list[list[str]] = []
-        self.pulled: list[str] = []  # where the last download came from
-        self.pours = False  # the last command's output is a download
-        self.feeding = False  # the script about to be read has a download as its input
-        self.landed = False  # this line saved something to be read, from an address nobody was asked about
-        self.odd: str | None = None  # an option of the last curl that isn't on the list
-        self.saved: list[str] = []  # the files the last curl wrote
         self.near = "checked-download" in start  # the line may touch a held file
 
     def known(self, word: str, cwds: list[str]) -> list[str]:
@@ -1187,62 +1188,47 @@ class Reader:
         except g.Unparsed:
             commands, self.marked = [], False
             g.parse(text, commands, depth)
-        downloads = got = False  # this pipeline, and anything in this subshell, began with curl or wget
-        fetches = any(_unwrap(g, c)[0] in ("curl", "wget") for c in commands)
-        if fetches:
-            self.fetched |= set(_FETCHED_VALUE.findall(text))
-        fed, self.feeding = self.feeding, False  # this subshell's own input is a download
+        fed, self.fed = self.fed, []
+        feeds: list[str] = []  # the last command's output
+        got: list[str] = []  # all that this subshell lets out
+        given: list[str] = []  # the same of each `$( )` in the command being read
         frames: list[tuple] = []  # the subshells and substitutions we are in
         others: dict[int, list[str]] = {}  # where the commands of a backtick or a heredoc stand
         group = None
         for words in commands:
             if words[0] in (SUBSHELL, VALUE):
-                frames.append((words[0], cwds, group, downloads, got, fed, dict(self.variables), self.active, self.before, list(self.stack)))
+                frames.append((words[0], cwds, group, feeds, got, given, fed, dict(self.variables), self.active, self.before, list(self.stack)))
                 group = words.group
-                fed = words[0] == SUBSHELL and (downloads if words.piped else fed)
-                downloads = got = False
+                fed = [] if words[0] == VALUE else feeds if words.piped else fed
+                feeds, got, given = [], [], []
                 continue
             if words[0] == END and frames:
-                kind, cwds, group, before, had, fed, self.variables, self.active, self.before, self.stack = frames.pop()
-                downloads = downloads or got if kind == SUBSHELL else before
-                got = had or got and kind == SUBSHELL
+                inner = got
+                kind, cwds, group, feeds, got, given, fed, self.variables, self.active, self.before, self.stack = frames.pop()
+                feeds, got, given = (feeds, got, given + inner) if kind == VALUE else (inner, got + inner, given)
+                continue
+            if words[0] == OUT or words[0] in g._CLOSERS:  # `( ... ) > file`, `done > file`
+                feeds, given = feeds if words[0] == OUT else got, []
+                self.wrote("a redirect", list(words.writes), cwds)
+                self.saves(list(words.writes), feeds, cwds)
                 continue
             scripted = SCRIPT in words if self.marked else bool(_HEREDOC_SCRIPT.search(text))
             words[:] = [w for w in words if w != SCRIPT]
-            name, args, _ = _unwrap(g, words)
-            if words[0] == OUT:
-                self.wrote("a redirect", list(words.writes), cwds)
-                if downloads:
-                    self.saves(list(words.writes), self.pulled, cwds)
-                continue
-            fetched = downloads if words.piped else fed
-            runs = name in _SHELLS or bool(_RUNTIME.fullmatch(name))
-            if runs and fetched and _runs_stdin(name, args) and not scripted:
-                raise Refuse(PIPED)
-            if fetched and _unpacks(name, args):
-                self.bring(self.pulled, f"`{name}` unpacks what it is given", cwds)
-            elif fetched and name and not runs and name not in _FILTERS and not re.search(rf"(^|[\s;&|({{]){re.escape(name)}\s*\(\)|\bfunction\s+{re.escape(name)}\b", text):
-                raise Refuse(POURED.format(name=name.replace(g.DYN, "...")))
-            if fetches and (runs or name in ("eval", "source", ".")) and _FETCHED_SCRIPT.search(text) and (not args or any(g.DYN in a or a.startswith("-") for a in args)):
-                raise Refuse(PIPED)
-            if (name == "eval" or runs and any(re.match(r"^-\w*[ce]", a) for a in args)) and any(a[1:] in self.fetched for a in args if a.startswith("$")):
-                raise Refuse(PIPED)
+            self.fed, self.given, self.pours = feeds if words.piped else fed, given if self.marked else got, []
+            if given and not any(g.DYN in w for w in words):  # `bash <<< "$(curl x)"`, `done < <(curl x)`
+                self.fed = self.fed + given
+            if scripted:
+                self.fed = []
+            given = []
             subshell = not self.marked and "(" in text
-            self.pours, self.feeding = False, fetched and not scripted and name != "xargs"
-            before, here = self.pulled if frames and got else [], cwds
             if not self.marked:  # a `cd` may have ended with its subshell: every folder named so far stays in play
                 cwds = list(dict.fromkeys([*cwds, *self.words(words, cwds, depth, subshell=subshell, text=text)]))[-MAX_CHOICES:]
             elif words.group is group:
                 cwds = self.words(words, cwds, depth, text=text)
             else:
                 others[id(words.group)] = self.words(words, others.get(id(words.group), cwds), depth, text=text)
-            self.feeding = False
-            if fetched:
-                self.saves([*getattr(words, "writes", ()), *(a for a in args if name == "tee" and not a.startswith("-"))], self.pulled, here)
-            elif self.pours:
-                self.pulled = before + self.pulled
-            downloads = fetched or self.pours
-            got = got or downloads
+            feeds = self.pours
+            got = got + feeds
         self.marked, self.pours = outside, got
         return cwds
 
@@ -1260,6 +1246,7 @@ class Reader:
         if m:
             values = self.known(m[2], cwds)
             self.variables[m[1]] = None if self.guard.DYN in values[0] else values
+            self.fetched[m[1]] = self.origin(m[2])
             self.set_elsewhere(m[1], m[2])
             if m[1] == "PATH":
                 self.path = [f for part in m[2].split("$PATH")[0].split(":") if part for f in self.folders(part, cwds)] + (self.path if "$PATH" in m[2] else [])
@@ -1291,7 +1278,7 @@ class Reader:
                 self.set_variable(w, cwds)
         for script in scripts:
             self.nested(script, cwds, depth)
-        self.opened(words, name, args, cwds)
+        self.uses(words, name, args, cwds, depth, text)
         if name == "gh":
             self.gh(words, args, cwds)
         if _RUNTIME.fullmatch(name) and args and g.DYN in self.known(args[0], cwds)[0]:  # `node $(which npm) install x`
@@ -1315,6 +1302,7 @@ class Reader:
         elif name == "for" and args[1:2] == ["in"]:
             values = [v for a in args[2:] for v in self.listed(a, cwds)]
             self.variables[args[0]] = None if any(g.DYN in v for v in values) or not 0 < len(values) <= MAX_CHOICES else values
+            self.fetched[args[0]] = [u for a in args[2:] for u in self.origin(a)]
         elif name in ("cd", "pushd", "popd"):
             to = [a for a in args if a == "-" or not a.startswith("-")]
             if name == "pushd":
@@ -1352,6 +1340,7 @@ class Reader:
             options, _ = _options(args, _XARGS_VALUES, attached=True)
             inner = self.xargs(args)
             put = options.get("-I", options.get("-J", [None]))[-1]
+            self.given, self.fed = self.given + self.fed, []
             if inner:
                 self.words([w.replace(put, g.DYN) for w in inner] if put else inner + [g.DYN], cwds, depth + 1, text=text)
         elif name == "find":
@@ -1391,7 +1380,7 @@ class Reader:
 
     def bring(self, urls: list[str], what: str, cwds: list[str], refuse: str = NOBODY, read: str = "") -> None:
         """Something that can be opened or run comes from here: has GitHub or its publisher asked about it, or refuses it."""
-        for url in urls or [self.guard.DYN]:
+        for url in urls:
             if _HELD in url:
                 raise Refuse(STILL_HELD.format(path=url))
             source = _source(url)
@@ -1410,65 +1399,87 @@ class Reader:
                     raise Refuse(UNREAD.format(what="the folder it runs in") + ", or name the repository with `-R <owner>/<name>`")
                 self.add({k: v for k, v in source.items() if k != "repo"} | {"dir": cwd})
 
-    def saves(self, files: list[str], urls: list[str], cwds: list[str]) -> None:
-        """A download from these addresses is written to these files. Only a name that says it is read passes unasked."""
-        for f in (v for f in files for v in self.spelled(f, cwds) if v not in _SINKS):
-            if self.odd:
-                raise Refuse(ODD.format(word=self.odd, tool="curl", instead=_INSTEAD["curl"].get(self.odd) or f"Leave it out where a file is written, or use one of these: {' '.join(sorted(_CURL_FLAGS | _CURL_VALUES))}"))
-            if _READ.search(f):
-                self.landed = self.landed or any(_source(u) is not None for u in urls)
+    def reads(self, file: str, cwds: list[str]) -> bool:
+        """Is a file of this name only read?"""
+        return bool(_READ.search(file)) and not any(_LOADED.search(p) for p in [file, *self.folders(file, cwds)])
+
+    def origin(self, word: str) -> list[str]:
+        """Where the download in this word comes from: `$(curl x)`, or a variable that holds one."""
+        return (self.given if self.guard.DYN in word else []) + [u for name in re.findall(r"\$(\w+)", word) for u in self.fetched.get(name, [])]
+
+    def saves(self, files: list[str], urls: list[str], cwds: list[str], whole: bool = False) -> None:
+        """A download from these addresses is written to these files. Only a name that says it is read passes unasked. `whole`: as it comes, not through a filter."""
+        for f in (v for f in files if urls for v in self.spelled(f, cwds) if v not in _SINKS):
+            shown = f"`{f.replace(self.guard.DYN, '...')}`"
+            if not self.reads(f, cwds):
+                self.bring(urls, f"{shown} isn't named as a file that is only read", cwds, read=TO_READ)
+            elif whole and any(_PACKED.search(re.sub(r"[?#].*", "", u)) for u in urls):
+                self.bring(urls, f"{shown} is an archive or an installer by its address", cwds)
             else:
-                self.bring(urls, f"`{f.replace(self.guard.DYN, '...')}` isn't named as a file that is only read", cwds, read=TO_READ)
+                self.landed += [u for u in urls if _source(u) is not None]
 
     def fetch(self, words: list[str], name: str, args: list[str], cwds: list[str]) -> None:
         """curl and wget: where from, and what is written."""
-        self.odd, self.saved = None, []
         if name == "wget":
-            out = re.search(r"(?:^| )(?:-[A-Za-z]*O|--output-document=?) ?(?:-|/dev/stdout|/dev/null)(?: |$)", " ".join(args))
-            if not out and not {"--spider", "--version", "--help"} & set(args):
+            files, typed, seen = ["-"], [a for a in args if not a.startswith("-")], {a: "" for a in args if a.startswith("-")}
+            if not {"-qO-", "-O-", "--spider", "--version", "--help"} & set(seen) or set(seen) - {"-qO-", "-O-", "--spider", "--version", "--help", "-q", "-S", "-nv"}:
                 raise Refuse(WGET)
-            files, typed = ["-"], [a for a in args if not a.startswith("-") and a not in _SINKS]
         else:
-            args = [w for a in args for v in [self.known(a, cwds)[0]] for w in (v.split() if re.fullmatch(r"\$\w+", a) and v.startswith("-") else [a])]  # `D="--doh-url x"; curl $D`
-            files, typed, self.odd = _curl(args)
-            if self.odd in ("-K", "--config"):
-                raise Refuse(ODD.format(word=self.odd, tool="curl", instead=_INSTEAD["curl"][self.odd]))
-        each = [self.spelled(a, cwds) for a in typed]
-        self.pulled = [v for values in each for v in values]
-        self.pours = len(files) < len(typed) or any(f in ("-", "/dev/stdout") for f in files)
+            args = [w for a in args for v in [self.known(a, cwds)[0]] for w in ((v.split() if a[0] == "$" else [v]) if re.match(r"-?\$\w+$", a) and v.startswith("-") else [a])]  # `D="--doh-url x"; curl $D -$i`
+            files, typed, seen = _curl(args)
+        each = [["-k " * bool({"-k", "--insecure"} & set(seen)) + v for v in self.spelled(a, cwds)] for a in typed]  # with -k it may be any server, so nobody can be asked
+        every = [v for values in each for v in values]
+        whole = not {"-I", "--head", "-T", "--upload-file"} & set(seen) and not {"PUT", "DELETE", "HEAD"} & {seen.get("-X"), seen.get("--request")}
+        self.pours = every if len(files) < len(typed) or any(f in ("-", "/dev/stdout") for f in files) else []
+        self.saved = []
         for n, f in enumerate(files):
-            urls = each[n] if len(files) == len(typed) else self.pulled
+            urls = each[n] if len(files) == len(typed) else every
             named = [re.sub(r"[?#].*", "", u).rsplit("/", 1)[-1] for u in urls] if f is None else [f]
             self.saved += named
-            self.saves(named, urls, cwds)
-        if self.pours:
-            self.saves(list(getattr(words, "writes", ())), self.pulled, cwds)
+            self.saves(named, urls, cwds, whole)
+        self.saves(list(getattr(words, "writes", ())), self.pours, cwds, whole)
 
-    def opened(self, words: list[str], name: str, args: list[str], cwds: list[str]) -> None:
-        """Does this command run, unpack or rename what this line downloaded to be read, or do more than read a held file?"""
+    def uses(self, words: list[str], name: str, args: list[str], cwds: list[str], depth: int, text: str) -> None:
+        """A download may reach a command as its input, in `$( )` or a variable, as a file this line saved to be read, or as one that is held. The command may
+        read it, and its own output is then a download too. It may not run, unpack or rename it."""
+        fed, DYN = self.fed, self.guard.DYN
         typed = [w for w in words[: len(words) - len(args)][-1:] if name and "/" in w]  # `./tool`
         plain, stdin = [a for a in args if not a.startswith("-")], list(getattr(words, "stdin", None) or ())
-        files = list(typed)
-        if name in _SHELLS or name in ("source", ".") or _RUNTIME.fullmatch(name):
-            files += _program(name, args) + (stdin if _runs_stdin(name, args) else [])
-        elif _unpacks(name, args):
+        runs = name in _SHELLS | {"eval", "source", "."} or bool(_RUNTIME.fullmatch(name))
+        files, scripts = _program(name, args) if runs else ([], [])
+        if "-" in files and fed or any(re.match(r"\s*[\x00$]", w) and self.origin(w) for w in [*files, *scripts, *([name] if name == DYN and "=(" not in text else [])]):
+            raise Refuse(PIPED)
+        files = typed + [f for f in files if f != "-"] + (stdin if "-" in files else [])
+        if _unpacks(name, args):
+            self.bring(fed + (self.given if DYN in args else []), f"`{name}` unpacks what it is given", cwds)
             files += [a.partition("=")[2] for a in args if a.startswith("--file=")] + [a for a in plain if "." in a][:1] + stdin
         elif name == "chmod" and re.match(r".*[+=][rwst]*x|[0-7]*[1357]", "".join(plain[:1])):
             files += plain[1:]
-        elif name in ("cp", "mv", "ln", "install", "ditto") and plain and not _READ.search(plain[-1]) and not plain[-1].endswith(("/", ".")) and not any(os.path.isdir(f) or f in self.fresh for f in self.folders(plain[-1], cwds)):
+        elif name in ("cp", "mv", "ln", "install", "ditto") and plain and not self.reads(plain[-1], cwds) and not plain[-1].endswith(("/", ".")) and not any(os.path.isdir(f) or f in self.fresh for f in self.folders(plain[-1], cwds)):
             files += plain[:-1]
-        file = next((v for f in files for v in self.spelled(f, cwds) if _READ.search(v)), None) if self.landed else None
-        if file:
-            raise Refuse(NOT_DATA.format(file=file, tool=os.path.join(HERE, "new-packages", "checked-download.mjs")))
-        if not self.near:
-            return
-        held = lambda f: next((p for p in [f, *self.folders(f, cwds)] if _HELD in p + "/"), None)
-        touched = [p for a in [*typed, *args, *stdin] if (p := held(re.sub(r"^-[^=/]*=?", "", a)))]
-        if touched and (any(held(f) for f in files) or name not in _LOOKS and not (_RUNTIME.fullmatch(name) or name in _SHELLS)):
-            raise Refuse(STILL_HELD.format(path=touched[0]))
-        if touched and name in _FILTERS:
-            self.pulled, self.pours = touched, True
-            self.saves(list(getattr(words, "writes", ())), self.pulled, cwds)
+        elif name and fed and not runs and name not in _FILTERS and "$" not in name and not (name == "gpg" and {"--show-keys", "--verify", "--list-packets"} & set(args)):
+            body = re.search(rf"(?:^|[\s;|&({{])(?:function\s+)?{re.escape(name)}\s*(?:\(\))?\s*\{{(.*?)[;\n]\s*\}}", text, re.S)
+            if body:  # a function this line defines: read again, with its input
+                self.nested(body[1], cwds, depth)
+            elif any(_source(u) is not None for u in fed):
+                raise Refuse(POURED.format(name=name.replace(DYN, "...")))
+        data = [v for a in [*files, *plain, *stdin] for v in self.spelled(a, cwds) if _READ.search(v)] if self.landed else []
+        run = next((v for f in files for v in self.spelled(f, cwds) if v in data), None)
+        if run:
+            raise Refuse(NOT_DATA.format(file=run, tool=os.path.join(HERE, "new-packages", "checked-download.mjs")))
+        inputs = fed + [u for a in args for u in self.origin(a)] + (self.landed if data else [])
+        if self.near:
+            held = lambda f: next((p for p in [f, *self.folders(f, cwds)] if _HELD in p + "/"), None)
+            touched = [p for a in [*typed, *args, *stdin] if (p := held(re.sub(r"^-[^=/]*=?", "", a)))]
+            changes = name in ("find", "xattr") and any(re.match(r"-(exec|ok|delete|\w*[wdc]$)", a) for a in args)
+            if touched and (any(held(f) for f in files) or changes or name not in _LOOKS and not runs):
+                raise Refuse(STILL_HELD.format(path=touched[0]))
+            inputs += touched
+        if name == "read":
+            self.fetched.update({a: fed for a in plain})
+        elif inputs and name not in ("curl", "wget") and (fed or name in _FILTERS):
+            self.pours = inputs
+            self.saves([*getattr(words, "writes", ()), *_outputs(name, args)], inputs, cwds, name in ("cat", "tee"))
 
     def gh(self, words: list[str], args: list[str], cwds: list[str]) -> None:
         """What gh downloads."""
@@ -1478,10 +1489,10 @@ class Reader:
         if group == "gist" and verb == "clone" or group == "repo" and verb == "fork" and any(a.startswith("--clone") and a != "--clone=false" for a in args):
             raise Refuse(CLONES.format(url="a gist") if group == "gist" else "fork it with `--clone=false`, then `gh repo clone` the one you forked from, which is checked")
         plain = lambda v: re.sub(r"^(https://)?(api\.)?github\.com/", "", v)
+        self.pours = ["file://"] if group != "completion" else []  # what it prints is someone's text: read anywhere, and run nowhere
         if group == "api":
-            self.odd, self.pulled = None, [f"https://api.github.com/{plain(v).lstrip('/')}" for a in args[1:] if _GH_FILES.search(a) for v in self.spelled(a, cwds)]
-            self.pours = bool(self.pulled)
-            self.saves(list(getattr(words, "writes", ())) if self.pours else [], self.pulled, cwds)
+            self.pours = [f"https://api.github.com/{plain(v).lstrip('/')}" for a in args[1:] if _GH_FILES.search(a) for v in self.spelled(a, cwds)] or self.pours
+            self.saves(list(getattr(words, "writes", ())), self.pours, cwds)
             return
         if (group, verb) not in (("release", "download"), ("run", "download"), ("repo", "clone")):
             if group in ("release", "run", "repo") and verb.startswith("-") and {"download", "clone"} & set(args):
@@ -1490,11 +1501,11 @@ class Reader:
         if "GH_REPO" in self.variables or any(w.startswith(("GH_REPO=", "GH_HOST=")) for w in words):
             raise Refuse(ODD.format(word="GH_REPO", tool="gh", instead="Write `-R <owner>/<name>`"))
         at = args.index("--") if verb == "clone" and "--" in args else len(args)
-        options, rest = _read(args[2:at], _CLONE_FLAGS if verb == "clone" else _spellings("--clobber"), _CLONE_VALUES if verb == "clone" else _GH_VALUES, "git clone" if verb == "clone" else "gh")
+        options, rest = _read(args[2:at], *((_CLONE_FLAGS, _CLONE_VALUES, "git clone") if verb == "clone" else (_spellings("--clobber --skip-existing"), _GH_VALUES, "gh")))
         what = f"`gh {group} {verb}` brings files that can be opened or run"
         if verb == "clone":
             _read(args[at + 1 :], _CLONE_FLAGS, _CLONE_VALUES, "git clone")
-            self.bring([v if "://" in plain(v) or ":" in v.partition("/")[0] else f"https://github.com/{plain(v)}" for a in rest[:1] if "/" in a or "$" in a or self.guard.DYN in a for v in self.spelled(a, cwds)] or ["file://"], what, cwds, CLONES)
+            self.bring([v if "://" in plain(v) or ":" in v.partition("/")[0] else f"https://github.com/{plain(v)}" for a in rest[:1] if "/" in a or "$" in a or self.guard.DYN in a for v in self.spelled(a, cwds)], what, cwds, CLONES)
             return
         tag = f"download/{self.spelled(rest[0], cwds)[0]}/" if rest else "latest/download/"
         named = [plain(v) for r in options.get("--repo", ["{owner}/{repo}"])[-1:] for v in self.spelled(r, cwds)]
@@ -1672,7 +1683,7 @@ class Reader:
             _read(args[:i], {}, {"-C": "-C"}, "git clone")
             rest = _read(args[i + 1 :], _CLONE_FLAGS, _CLONE_VALUES, "git clone")[1]
             if rest:  # a path, and one that starts with a variable, is a folder here
-                self.bring([v for v in self.spelled(rest[0], home) if re.search(r"://|^([\w.-]+@)?[\w.-]+:|^[\x00\x01]+$", v)] or ["file://"], "`git clone` brings files that can be run", home, CLONES)
+                self.bring([v for v in self.spelled(rest[0], home) if re.search(r"://|^([\w.-]+@)?[\w.-]+:|^[\x00\x01]+$", v)], "`git clone` brings files that can be run", home, CLONES)
                 self.fill("git clone", rest[1] if len(rest) > 1 else re.sub(r"(/?\.git)?/*$", "", rest[0]).rsplit("/", 1)[-1].rsplit(":", 1)[-1] or ".", home)
         elif verb == "worktree" and rest[:1] == ["add"] and len(rest) > 1:
             for repo in home:
