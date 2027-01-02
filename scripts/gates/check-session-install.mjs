@@ -248,8 +248,8 @@ async function publishedAt(ecosystem, { name, version }) {
   return Math.max(...urls.map((u) => Date.parse(u.upload_time_iso_8601)))
 }
 
-/** Splits versions into too young and undated. */
-export async function checkAge(ecosystem, items, { published = publishedAt, now = Date.now() } = {}) {
+/** Splits versions into too young and undated, and adds the others to `old` as it goes. */
+export async function checkAge(ecosystem, items, { published = publishedAt, now = Date.now(), old = new Set() } = {}) {
   const [young, unknown, queue] = [[], [], [...items]]
   const worker = async () => {
     for (let item = queue.shift(); item; item = queue.shift()) {
@@ -258,6 +258,7 @@ export async function checkAge(ecosystem, items, { published = publishedAt, now 
         if (!Number.isFinite(at)) throw new Error('the registry gives no publish time')
         const days = (now - at) / DAY
         if (days < MIN_AGE_DAYS) young.push({ ...item, days: Math.max(0, Math.floor(days)) })
+        else old.add(item)
       } catch (err) {
         unknown.push({ ...item, why: `its age could not be read: ${printable(err.message)}` })
       }
@@ -297,22 +298,22 @@ const takeBack = (ecosystem, malware) =>
 /** Adds to the record if it can. What isn't written down is asked about again next time. */
 function note(record, lines) {
   try {
-    addToRecord(lines, record)
-    if (lines.length > 0) record.broken = false // started again: what the next request adds goes after it
+    if (addToRecord(lines, record)) record.broken = false // started again: what the next request adds goes after it
   } catch {
     // The install was checked all the same.
   }
 }
 
-/** What passed both tests. By name: one bad or unread version of a package keeps its others out. */
-function passes(ecosystem, began, asked, { known, age }) {
-  const not = new Set([...known.malware, ...known.unknown, ...age.young, ...age.unknown].map((i) => sameName(ecosystem, i.name)))
-  return asked.filter((i) => !not.has(sameName(ecosystem, i.name)))
+/** What passed both tests: `old` holds those whose age is known and enough. One bad or unread version of a package keeps its others out. */
+function passes(ecosystem, began, old, known) {
+  const not = new Set([...known.malware, ...known.unknown].map((i) => sameName(ecosystem, i.name)))
+  return old.filter((i) => !not.has(sameName(ecosystem, i.name)))
     .map(({ name, version, hash }) => ({ at: new Date(began).toISOString(), ecosystem, name, version, hash }))
 }
 
 /**
- * For the daily read of every locked version (plan row 1.791), in place of `checkVersions`: asks about the versions it
+ * For the daily read of every locked version (plan row 1.791), in place of `checkVersions`, called once a day for each
+ * ecosystem with all its versions, since each call reads the whole record again: asks about the versions it
  * is given and every one with a pass here, each once, and answers for each item it was given, so a version locked in
  * two places is named twice. A hit takes the pass away, so the next install is asked about and refused. When every pass
  * was read, they count for another FRESH_DAYS. A record that can't be written is one more `unknown`, beside the hits.
@@ -377,11 +378,12 @@ export async function checkInstall({ requests, securityFix = null }) {
     recorded += good.length - toAsk.length
     asked.malware += toAsk.length
     asked.age += toDate.length
-    // A pushed commit of ours isn't held to the age test. Its age is read all the same, for the record, if that is quick.
-    const ages = checkAge(ecosystem, toDate)
+    // A pushed commit of ours isn't held to the age test. Its age is read all the same, for the record: what comes in time is saved.
+    const old = new Set(good.filter((i) => found.get(i)))
+    const ages = checkAge(ecosystem, toDate, { old })
     const known = await (ecosystem === 'pip' ? checkPip(toAsk) : checkVersions('npm', toAsk))
     const dated = await (committed ? Promise.race([ages, new Promise((done) => setTimeout(done, DATED_IN, null))]) : ages)
-    note(record, [...takeBack(ecosystem, known.malware), ...(dated ? passes(ecosystem, began, toAsk, { known, age: dated }) : [])])
+    note(record, [...takeBack(ecosystem, known.malware), ...passes(ecosystem, began, toAsk.filter((i) => old.has(i)), known)])
     const age = committed ? { young: [], unknown: [] } : dated
     malware.push(...known.malware)
     unknown.push(...known.unknown, ...age.unknown)

@@ -182,9 +182,10 @@ _DEAF |= {"cp", "mv", "ln", "chmod", "open", "kill", "let", "sips"}  # these nev
 _OWN_OUTPUT = {"base64", "sort", "shuf", "iconv", "less", "pandoc", "zstd", "xmllint", "plutil", "openssl", "textutil"}  # these have an option that names a file to write
 _HELD = "checked-download/held/"  # where checked-download.mjs keeps what hasn't passed
 _RECORD = "/new-packages/passed.jsonl"  # where the checker writes down what passed, so that it isn't asked about again
-_READS_RECORD = set("""cat cut grep egrep rg jq head tail tac wc ls du find stat file shasum sha256sum md5 diff cmp awk test [ [[ echo printf for git gh rm
+_READS_RECORD = set("""cat less cut nl column basename dirname grep egrep rg jq head tail tac wc ls du find stat file shasum sha256sum md5 diff cmp awk test [ [[ echo printf for export local declare readonly typeset git gh rm
     hc gate-run xargs ssh""".split())  # without it everything is asked about again, so `rm` may; what hc, gate-run and xargs run is read by itself
-_INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\([^,()]*{0}|\bopen\([^,()]*{0}[\"']\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)\.(write|open\([\"'][wax])|>\s*[\w~/.$-]*{0}".replace("{0}", r"new-packages/passed\.jsonl"), re.I)  # in a program's text
+_INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\(({j}|[^,()]*){0}|\bopen\(({j}|([\w.]+\()?[^,()]*){0}[\"']\)?\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)+\.(write|open\([\"'][wax])|\b(copy\w*|move|rename\w*)\([^;\n]*{0}|>\s*[\"']?[\w~/.$-]*{0}"
+                          .replace("{j}", r"[\w.]*(join|resolve)\(([^()]|\([^()]*\))*").replace("{0}", r"new-packages/passed\.jsonl"), re.I)  # in a program's text
 _SINKS = {"-", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
 
 NO_CHECK = ("nothing here can check what {tool} installs. npm installs are checked, and so is `pip install --only-binary=:all:` in a venv; for anything else, ask the owner, who can run it himself")
@@ -1165,14 +1166,15 @@ class Reader:
 
     def keep_record(self, words: list[str], name: str, args: list[str], cwds: list[str], text: str = "") -> None:
         """A pass written by hand would let a package in unchecked."""
-        paths = lambda w: [w, *self.folders(re.sub(r"^-[^=/]*=", "", w), cwds)]
+        paths = lambda w: [v := re.sub(r"^(-[^=/]*|\w+)=", "", w), *self.folders(v, cwds)]
+        program = text if getattr(words, "scripted", False) else " ".join(args)  # its heredoc, or what is on its own command
         args = [a for a in args if not re.search(r"\s", a)]  # a message, or a script that is read by itself
         reads = name in _READS_RECORD or name == "sed" and not any(re.match(r"-\w*i|--in-place", a) for a in args) or name == "sort" and not any(re.match(r"-\w*o|--output", a) for a in args)
         last = [a for a in args if not a.startswith("-")][-1:]
-        given = [] if reads else [p for a in (last if name in ("cp", "ditto", "rsync", "scp") else args) for p in paths(a)]
+        given = [] if reads else [p for a in (last if name in ("cp", "mv", "ditto", "rsync", "scp") else args) for p in paths(a)]
         given += [os.path.join(p, os.path.basename(a)) for a in args for p in given if p.lower().endswith("/new-packages")]  # `mv passed.jsonl new-packages/`
         found = next((p for p in [*(p for w in getattr(words, "writes", ()) for p in paths(w)), *given] if ("/" + p).lower().endswith(_RECORD)), None)
-        if found or _RUNTIME.fullmatch(name) and _INTO_RECORD.search(text):
+        if found or (_RUNTIME.fullmatch(name) or name == "awk") and _INTO_RECORD.search(program):
             raise Refuse(RECORDED.format(path=found or "~/.claude/hooks" + _RECORD))
 
     def nested(self, script: str, cwds: list[str], depth: int) -> list[str]:

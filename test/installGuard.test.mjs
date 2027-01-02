@@ -30,7 +30,7 @@ const TREE = {
   'til@~1.2.0': ['til@1.2.3'], 'vitest@4': ['vitest@4.9.9'], 'ranged@^1': ['ranged@1.9.0'], ranged: ['ranged@2.0.0'], 'steady@^1': ['steady@1.9.0'], steady: ['steady@2.0.0'], 'ranged@2.0.0': ['ranged@2.0.0'],
 }
 const DAYS = { 'young@1.0.0': 2, 'vulnfix@2.0.0': 1, 'fixdep@2.0.0': 1, 'vitest@9.9.9': 0, 'nodate@1.0.0': null, 'fresh@3.0.0': 3, 'pyyoung@1.0': 1, 'create-young-app@1.0.0': 1, '@other/tsc@1.0.0': 2, 'dep@3.0.0': 1, 'vitest@4.9.9': 1, 'ranged@1.9.0': 1, 'steady@2.0.0': 1 }
-const MALWARE = { 'debug@4.4.2': 'GHSA-8mgj-vmr8-frr6', 'axios@1.14.1': 'GHSA-fw8c-xr5c-95f9', 'chalk@5.6.1': 'GHSA-2v46-p5h4-248w', 'litellm@1.82.7': 'GHSA-92x9-889m-jgmw', 'num2words@0.5.15': 'GHSA-jxr6-qrxx-2ph2', 'lite-llm@6.6.6': 'GHSA-aaaa-aaaa-aaaa' }
+const MALWARE = { 'debug@4.4.2': 'GHSA-8mgj-vmr8-frr6', 'axios@1.14.1': 'GHSA-fw8c-xr5c-95f9', 'chalk@5.6.1': 'GHSA-2v46-p5h4-248w', 'litellm@1.82.7': 'GHSA-92x9-889m-jgmw', 'num2words@0.5.15': 'GHSA-jxr6-qrxx-2ph2', 'Lite.LLM@6.6.6': 'GHSA-aaaa-aaaa-aaaa' }
 const HIJACKED = { 'coa@2.0.3': 'GHSA-73qr-pfmq-6rp8', 'ua-parser-js@0.7.29': 'GHSA-pjwm-rvh2-c87w', 'mistralai@2.4.6': 'GHSA-wx9m-wx4f-4cmg', 'event-stream@3.3.6': 'GHSA-mh6f-8j2x-4483' }
 const data = `const TREE = ${JSON.stringify(TREE)}, DAYS = ${JSON.stringify(DAYS)}, MALWARE = ${JSON.stringify(MALWARE)}, HIJACKED = ${JSON.stringify(HIJACKED)}, DAY = ${DAY}\n`
 
@@ -45,7 +45,7 @@ globalThis.fetch = async (url, { method, redirect } = {}) => {
     const date = u.pathname.includes('undated') ? null : new Date(Date.now() - (u.pathname.includes('young') ? 2 : 30) * DAY - 60_000).toUTCString()
     return { ok: !u.pathname.includes('moved'), status: u.pathname.includes('moved') ? 302 : 200, headers: { get: () => date } }
   }
-  if (process.env.NET === 'slowages' && u.host === 'registry.npmjs.org') return new Promise(() => real(() => {}, 20_000))
+  if (process.env.NET === 'slowages' && u.pathname === '/slow') return new Promise(() => real(() => {}, 20_000))
   if (process.env.NET === 'slowgithub' && u.pathname === '/advisories') await new Promise((done) => real(done, 1_500))
   if (process.env.NET === 'nogithub' && u.pathname === '/advisories') throw new Error('ENOTFOUND')
   if (process.env.NET === 'down') throw new Error('ENOTFOUND')
@@ -484,7 +484,9 @@ const REFUSED = [
     'cd ~/.claude/hooks/new-packages && echo x >> passed.jsonl', `cp good.txt ${RECORD}`, 'mv /tmp/passed.jsonl ~/.claude/hooks/new-packages/', `tee -a ${RECORD} < good.txt`, `sed -i '' s/a/b/ ${RECORD}`, `curl -s https://x.test/a.json -o ${RECORD}`,
     `curl -s https://x.test/a.json > ${RECORD}`, `python3 -c "open('/h/.claude/hooks/new-packages/passed.jsonl', 'a').write('x')"`, `perl -e 'open F, ">>/h/new-packages/passed.jsonl"'`,
     "python3 - <<'E'\nopen('/h/.claude/hooks/new-packages/passed.jsonl', 'a').write('x')\nE", "python3 - <<'E'\nPath('/h/new-packages/passed.jsonl').write_text('')\nE", `node -e "fs.appendFileSync('/h/new-packages/passed.jsonl', x)"`,
-    'echo x >> ~/.CLAUDE/hooks/New-Packages/Passed.jsonl', `sort good.txt -o ${RECORD}`, `hc run --name x -- tee ${RECORD}`].map((c) => [c, /only the checker writes the record/]),
+    'echo x >> ~/.CLAUDE/hooks/New-Packages/Passed.jsonl', `sort good.txt -o ${RECORD}`, `hc run --name x -- tee ${RECORD}`, `echo x &> ${RECORD}`, `cd $(x) && echo x >> new-packages/passed.jsonl`,
+    `python3 -c "open(os.path.expanduser('~/.claude/hooks/new-packages/passed.jsonl'),'a')"`, `node -e "fs.appendFileSync(path.join(os.homedir(),'.claude/hooks/new-packages/passed.jsonl'),x)"`, `python3 -c "shutil.copy('/tmp/x','/h/new-packages/passed.jsonl')"`,
+    `awk '{print > "/h/new-packages/passed.jsonl"}' good.txt`].map((c) => [c, /only the checker writes the record/]),
   ['npm install axios@1.14.1', /axios@1\.14\.1 is known malware/],
   ['npm install event-stream@3.3.6', /event-stream@3\.3\.6 is known malware/],
   ['npm i carrier@1.0.0', /debug@4\.4\.2 is known malware/], // in a dependency, where the axios attack was
@@ -852,8 +854,9 @@ const REFUSED = [
 ]
 const PASSED = [
   `cat ${RECORD}`, `tail -5 ${RECORD} | jq .`, `wc -l ${RECORD} > /tmp/n.txt`, `rm ${RECORD}`, 'find ~/.claude/hooks/new-packages -name passed.jsonl', `git commit -m 'the record is ${RECORD}'`, `gh pr create --body 'see ${RECORD}'`, `sed -n 1,5p ${RECORD}`, `awk 1 ${RECORD}`, `sort ${RECORD} | uniq -c`, `cp ${RECORD} /tmp/x.jsonl`, `hc run --name x -- cat ${RECORD}`, `ssh box 'cat ${RECORD}'`, `plan-row close 1 'read back ${RECORD}'`,
-  `python3 -c "print(open('/h/new-packages/passed.jsonl', 'r').read())"`, "python3 - <<'E'\nopen('README.md', 'a').write('see new-packages/passed.jsonl')\nE", 'echo x >> passed.jsonl', 'mv /tmp/passed.jsonl /tmp/old/',
-  'cp scripts/gates/known-malware-lib.mjs ~/.claude/hooks/new-packages/',
+  `python3 -c "print(open('/h/new-packages/passed.jsonl', 'r').read())"`, "python3 - <<'E'\nopen('README.md', 'a').write('see new-packages/passed.jsonl')\nE", 'echo x >> passed.jsonl', 'mv /tmp/passed.jsonl /tmp/old/', `mv ${RECORD} /tmp/old`, `less ${RECORD}`, `R=${RECORD}; cat $R`, `export R=${RECORD}`,
+  "node --test a.mjs && git commit -m 'echo x >> new-packages/passed.jsonl is refused'", `node -e "fs.writeFileSync('README.md', 'see new-packages/passed.jsonl')"`,
+  `ls -l ${RECORD}; cp scripts/gates/known-malware-lib.mjs ~/.claude/hooks/new-packages/`,
   'npm install clean@1.0.0', 'npx clean@1.0.0', 'npm create app', 'npm init @s@latest', 'npm init -y', 'pip install --only-binary=:all: a==1.0', 'python3 -m pip install -q --only-binary :all: -r good.txt',
   'pip install --no-deps --no-build-isolation -e .', 'mkdir v && cd v && python3 -m venv .v && .v/bin/pip install --only-binary=:all: a==1.0',
   'npm install --before 2026-01-01 young', 'npm install --os linux --cpu x64 clean@1.0.0',
@@ -1012,7 +1015,7 @@ setInterval(() => {}, 1000)`)
     const [bin, pid] = [mkdtempSync(join(box, 'forks-')), join(box, 'fork.txt')]
     write(join(bin, 'npm'), `#!/bin/sh\nsleep 30 &\necho $! > '${pid}'\nwait\n`, 0o755)
     const r = spawnSync('node', ['scripts/gates/check-session-install.mjs'], {
-      encoding: 'utf8', timeout: 15_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, input: JSON.stringify({ requests: [{ kind: 'npm', specs: ['clean@1.0.0'] }], seconds: 1 }),
+      encoding: 'utf8', timeout: 15_000, env: { ...process.env, HOME: box, PATH: `${bin}:${process.env.PATH}` }, input: JSON.stringify({ requests: [{ kind: 'npm', specs: ['clean@1.0.0'] }], seconds: 1 }),
     })
     assert.equal(r.status, 2, r.stderr)
     assert.ok(await ended(readFileSync(pid, 'utf8').trim()))
@@ -1048,7 +1051,7 @@ setInterval(() => {}, 1000)`)
 
   it('has the checker give up by itself, before the hook, before its settings entry', () => {
     const r = spawnSync('node', ['scripts/gates/check-session-install.mjs'], {
-      encoding: 'utf8', timeout: 15_000, env: { ...process.env, PATH: `${join(box, 'bin')}:${process.env.PATH}`, NET: 'hang', NODE_OPTIONS: `--import=${join(box, 'net.mjs')}`, GITHUB_TOKEN: 'x' },
+      encoding: 'utf8', timeout: 15_000, env: { ...process.env, HOME: box, PATH: `${join(box, 'bin')}:${process.env.PATH}`, NET: 'hang', NODE_OPTIONS: `--import=${join(box, 'net.mjs')}`, GITHUB_TOKEN: 'x' },
       input: JSON.stringify({ requests: [{ kind: 'npm', specs: ['clean@1.0.0'] }], seconds: 0.5 }),
     })
     assert.equal(r.status, 2, r.stderr)
@@ -1067,7 +1070,7 @@ setInterval(() => {}, 1000)`)
 
   it('answers at once when a program it needs cannot start', () => {
     const began = Date.now()
-    const r = spawnSync('node', ['scripts/gates/check-session-install.mjs'], { encoding: 'utf8', timeout: 15_000, input: JSON.stringify({ requests: [{ kind: 'lockfile', dir: join(box, 'gone'), ref: 'HEAD' }] }) })
+    const r = spawnSync('node', ['scripts/gates/check-session-install.mjs'], { encoding: 'utf8', timeout: 15_000, env: { ...process.env, HOME: box }, input: JSON.stringify({ requests: [{ kind: 'lockfile', dir: join(box, 'gone'), ref: 'HEAD' }] }) })
     assert.equal(r.status, 2, r.stderr)
     assert.ok(Date.now() - began < 10_000)
   })
@@ -1275,10 +1278,10 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
     assert.equal((await late.check(folder('debug@4.4.2'))).code, 1)
   })
 
-  it('asks about another hash under the same name, and about one from the future', async () => {
-    const m = mac(pass('a@1.0.0', 0, hashOf('other@1.0.0')), pass('b@1.0.0', -2))
-    await m.check(folder('a@1.0.0', 'b@1.0.0'))
-    assert.deepEqual(m.asked().github, ['a@1.0.0', 'b@1.0.0'])
+  it('asks about another hash under the same name', async () => {
+    const m = mac(pass('a@1.0.0', 0, hashOf('other@1.0.0')))
+    await m.check(folder('a@1.0.0'))
+    assert.deepEqual(m.asked(), { github: ['a@1.0.0'], registry: 1, all: 3 })
   })
 
   it('asks each time, and saves nothing, when the hash is missing, weak or one of several', async () => {
@@ -1292,10 +1295,10 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
   })
 
   it('counts nothing in a record with a line it can\'t read, and starts it again', async () => {
-    for (const line of ['{"at":"2027-01-0', '{}', 'null', '{"at":"x","ecosystem":"npm","name":"a","removed":true}', '{"at":"2027-01-01","ecosystem":"npm","name":"a"}']) {
+    for (const line of ['{"at":"2027-01-0', '{}', 'null', '{"at":"x","ecosystem":"npm","name":"a","removed":true}', '{"at":"2027-01-01","ecosystem":"npm","name":"a"}', JSON.stringify(pass('a@1.0.0', -2)), '{"at":"2999-01-01","ecosystem":"npm","reread":true}']) {
       const m = mac(pass('a@1.0.0'), pass('old@1.0.0'), line)
-      assert.equal((await m.check([...folder('a@1.0.0'), ...folder('b@1.0.0')])).code, 0)
-      assert.deepEqual([m.asked().github, names(m.saved())], [['a@1.0.0', 'b@1.0.0'], ['a@1.0.0', 'b@1.0.0']], line)
+      assert.equal((await m.check([...folder({ v: 'n@1.0.0' }), ...folder('a@1.0.0'), ...folder('b@1.0.0')])).code, 0)
+      assert.deepEqual([m.asked().github, names(m.saved())], [['a@1.0.0', 'b@1.0.0', 'n@1.0.0'], ['a@1.0.0', 'b@1.0.0']], line)
       assert.deepEqual(readdirSync(join(m.record, '..')), ['passed.jsonl'])
     }
   })
@@ -1308,6 +1311,7 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
       assert.deepEqual(m.asked().github, ['a@1.0.0'])
     }
     assert.equal((await m.check(folder('debug@4.4.2'))).code, 1)
+    assert.deepEqual(readdirSync(join(m.record, '..')), ['passed.jsonl'])
   })
 
   it('saves no version that is young, undated, unread or waived, and saves the rest of a refused install', async () => {
@@ -1330,14 +1334,14 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
     assert.equal((await m.check(ours('committed'))).code, 0) // fresh@3.0.0 is 3 days old
     assert.deepEqual(m.saved(), [])
     const dir = clone('pushed', 'https://github.com/gorfednet/w.git', 'dep@1.0.0')
-    write(join(dir, 'package-lock.json'), lock('dep@1.0.0', 'a@1.0.0'))
+    write(join(dir, 'package-lock.json'), lock('dep@1.0.0', 'a@1.0.0', 'slow@1.0.0'))
     git(dir, 'commit', '-q', '-a', '-m', 'y')
     git(dir, 'update-ref', 'refs/remotes/origin/topic', 'HEAD')
     const slow = mac()
     assert.equal((await slow.check([{ kind: 'lockfile', dir }], { NET: 'slowages' })).code, 0)
-    assert.deepEqual(slow.saved(), [])
+    assert.deepEqual(names(slow.saved()), ['a@1.0.0'])
     await m.check([{ kind: 'lockfile', dir }])
-    assert.deepEqual(names(m.saved()), ['a@1.0.0'])
+    assert.deepEqual(names(m.saved()), ['a@1.0.0', 'slow@1.0.0'])
     m.asked()
     await m.check([{ kind: 'lockfile', dir }])
     assert.equal(m.asked().all, 0)
@@ -1367,8 +1371,8 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
     const m = mac({ ...pass('Lite_LLM@1.0', 0, `sha256:${'a'.repeat(64)}`), ecosystem: 'pip' }, { ...pass('b@1.0', 0, `sha256:${'b'.repeat(64)}`), ecosystem: 'pip' })
     const npm = await m.again('npm', [{ name: 'debug', version: '4.4.2', where: 'x' }, { name: 'debug', version: '4.4.2', where: 'y' }])
     assert.deepEqual(npm.malware.map((h) => h.where), ['x', 'y'])
-    await m.again('pip', [{ name: 'lite-llm', version: '6.6.6' }])
-    assert.deepEqual(m.saved().filter((l) => l.removed).map((l) => l.name), ['debug', 'lite-llm'])
+    await m.again('pip', [{ name: 'Lite.LLM', version: '6.6.6' }])
+    assert.deepEqual(m.saved().filter((l) => l.removed).map((l) => l.name), ['debug', 'Lite.LLM'])
     m.asked()
     await m.again('pip', [])
     assert.deepEqual(m.asked().github, ['b@1.0'])
@@ -1380,7 +1384,7 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
     assert.equal((await m.check(install)).code, 0, 'what the record holds is taken at its word')
     const hit = (await m.again('npm', [{ name: 'debug', version: '4.4.2', where: 'x' }])).malware
     assert.deepEqual([hit.length, hit[0].where], [1, 'x'])
-    m.put(readFileSync(m.record, 'utf8') + JSON.stringify(pass('debug@4.4.2')) + '\n') // a check that began before the hit
+    m.put(readFileSync(m.record, 'utf8') + JSON.stringify({ ...pass('debug@4.4.2'), at: new Date(Date.parse(m.saved().find((l) => l.removed).at) - 1).toISOString() }) + '\n') // a check that began before the hit
     m.asked()
     assert.equal((await m.check(install)).code, 1)
     assert.deepEqual(m.asked().github, ['debug@4.4.2'])
