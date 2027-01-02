@@ -48,7 +48,7 @@ NODE_BIN="$(resolve_node)" || { echo "install-spend-meter.sh: no usable Node. No
 # The billing read needs gh, which launchd's bare PATH lacks.
 # shellcheck source=launchd-path.sh
 source "${HERE}/launchd-path.sh"
-LAUNCHD_PATH="$(capacity_launchd_path)" || exit 1
+LAUNCHD_PATH="$(capacity_launchd_path 2>/dev/null)" || { echo "install-spend-meter.sh: gh is not on PATH, so the billing read could never run. Nothing was installed." >&2; exit 1; }
 # Its tests must pass on the Node it will run on, and enough must run (a skipped suite exits 0).
 MIN_TESTS=65
 status=0

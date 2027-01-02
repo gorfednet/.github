@@ -595,6 +595,9 @@ describe('the private job', () => {
       assert.equal(JSON.parse(readFileSync(join(dir, MEMO_FILES[1]), 'utf8')).savedAt, at(h).toISOString())
     }
   })
+  it('something that is not a reading ends the run as a failure, never as a quiet one', async () => {
+    await assert.rejects(run({ dir: withCap(folder()), now: NOW, read: () => ({ month: '2026-11', readAt: NOW.toISOString() }), push: async () => true }), /no month to date figure/)
+  })
   it('the log line holds no figure', async () => {
     const dir = withCap(folder())
     const { sent, ...out } = await job(dir, 0, 72)
@@ -620,8 +623,11 @@ describe('the private job', () => {
   })
   it('a threshold never goes to the off-box topic, and a line that does carries no figure or reason', async () => {
     const n = ntfy({ status: 500 })
-    for (const t of [70, 90, 100]) await n.push('US$72.00', t)
-    assert.deepEqual([...new Set(n.posts.map((x) => x[0]))], ['ntfy.gorfed.net'])
+    for (const t of [70, 90, 100]) assert.equal(await n.push('US$72.00', t), false, 'the off-box line is not a delivery')
+    assert.deepEqual(n.posts.filter((x) => x[0] === 'ntfy.sh').map((x) => x[1]), Array(3).fill(OFFBOX.undelivered))
+    const up = ntfy()
+    await up.push('US$72.00', 70)
+    assert.deepEqual(up.posts.map((x) => x[0]), ['ntfy.gorfed.net'], 'delivered: nothing off-box')
     assert.equal(await n.push('blind since x (401)', 'blind'), true, 'either one delivering counts')
     assert.deepEqual(n.posts.at(-1), ['ntfy.sh', OFFBOX.blind, 'gorfednet'])
     for (const text of Object.values(OFFBOX)) assert.doesNotMatch(text, /\$|%|cap|40\d/)
@@ -664,6 +670,49 @@ describe('the private job', () => {
     assert.match(broken.stderr, /spend meter: ntfy failed: Error: offline/)
     assert.deepEqual(calls(), ['https://ntfy.gorfed.net/ops-report', 'https://ping.invalid/x/fail'])
   })
+  /** The installer in a scratch tree and home, on any system: fake uname, plutil, gh and launchctl, and a stub test file of `tests` tests. */
+  const scratch = (tests = 65) => {
+    const root = mkdtempSync(join(tmpdir(), 'spend-install-'))
+    const put = (rel, text, mode = 0o644) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text, { mode }) }
+    for (const f of [...files, 'capacity/install-spend-meter.sh', 'capacity/launchd-path.sh', 'scripts/lib/resolve-node.sh']) { mkdirSync(dirname(join(root, 'tree', f)), { recursive: true }); cpSync(new URL(`../${f}`, import.meta.url), join(root, 'tree', f)) }
+    put('tree/test/actionsSpend.test.mjs', `import { test } from 'node:test'\nfor (let i = 0; i < ${tests}; i++) test('t' + i, () => {})\n`)
+    put('bin/uname', '#!/bin/sh\necho Darwin\n', 0o755)
+    for (const f of ['plutil', 'gh', 'sleep']) put(`bin/${f}`, '#!/bin/sh\nexit 0\n', 0o755)
+    // `refuse` makes bootstrap fail and `stuck` makes bootout do nothing.
+    put('bin/launchctl', `#!/bin/sh\ncd '${root}'\ncase "$1" in\n  bootstrap) [ -f refuse ] && exit 5; touch loaded ;;\n  bootout) [ -f stuck ] || rm -f loaded ;;\n  print) [ -f loaded ] ;;\nesac\n`, 0o755)
+    mkdirSync(join(root, 'home'))
+    const go = (...args) => spawnSync('bash', [join(root, 'tree/capacity/install-spend-meter.sh'), ...args], { encoding: 'utf8', env: { HOME: join(root, 'home'), PATH: `${join(root, 'bin')}:/usr/bin:/bin`, NODE_BIN: process.execPath, SPEND_METER_INSTALL_ANY_CHECKOUT: '1' } })
+    const has = (rel) => existsSync(join(root, rel))
+    return { root, put, go, has }
+  }
+  const PLIST = 'home/Library/LaunchAgents/net.gorfed.actions-spend.plist'
+  it('installs, says what is still missing, and uninstalls without taking the private files', () => {
+    const s = scratch()
+    const on = s.go()
+    assert.equal(on.status, 0, on.stderr)
+    assert.match(on.stdout, /No .*cap\.json yet[\s\S]*No .*actions-spend\.url yet/)
+    assert.ok(s.has('loaded') && s.has(PLIST))
+    for (const f of files) assert.ok(s.has(`home/.desk/actions-spend-app/${f}`), f)
+    const plist = readFileSync(join(s.root, PLIST), 'utf8')
+    assert.equal(plist.match(/<key>Hour<\/key>/g).length, 6)
+    assert.doesNotMatch(plist, /TOKEN|ghp_|gho_/)
+    s.put('home/.desk/actions-spend/cap.json', '{}')
+    s.put('stuck', '')
+    const stuck = s.go('--uninstall')
+    assert.deepEqual([stuck.status, /still loaded/.test(stuck.stderr)], [1, true])
+    rmSync(join(s.root, 'stuck'))
+    assert.equal(s.go('--uninstall').status, 0)
+    assert.deepEqual([s.has('loaded'), s.has(PLIST), s.has('home/.desk/actions-spend-app'), s.has('home/.desk/actions-spend/cap.json')], [false, false, false, true])
+  })
+  it('the installer says so when launchd refuses the job and when too few tests ran', () => {
+    const refused = scratch()
+    refused.put('refuse', '')
+    const r = refused.go()
+    assert.deepEqual([r.status, /NOT running/.test(r.stderr)], [1, true])
+    const few = scratch(3)
+    const f = few.go()
+    assert.deepEqual([f.status, /3 passed.*Nothing was installed/.test(f.stderr), few.has(PLIST)], [1, true, false])
+  })
   it('the installed-tools check has a row for each of them, and for the Node they run on', () => {
     const rows = COPIES.filter((c) => c.copy?.startsWith('.desk/actions-spend-app/'))
     assert.deepEqual(rows.map((c) => c.source).sort(), [...files].sort())
@@ -682,7 +731,7 @@ describe('the private job', () => {
  */
 describe('nothing about the spend reaches a public output', () => {
   const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
-  const SPEND = 'actions[-_ ]?spend|ci[-_ ]spend|spend.?meter|hosted actions|billing/usage|spend_memo|spend-out|spendUsd|usedPct|BILLING_READ_TOKEN'
+  const SPEND = 'actions[-_ ]?spend|ci[-_ ]spend|spend.?meter|hosted actions|settings/billing|spend_memo|spend-out|spendUsd|usedPct|BILLING_READ_TOKEN'
   const ROOT = fileURLToPath(new URL('..', import.meta.url))
   // Every tracked file that mentions the meter, each with why it may. None of them runs in a workflow or writes a public file.
   const MAY_MENTION = [
@@ -692,6 +741,7 @@ describe('nothing about the spend reaches a public output', () => {
     'scripts/actions-spend-meter.mjs', // the private job
     'capacity/install-spend-meter.sh', // its installer
     'test/installersNode.test.mjs', // which reads that installer
+    'test/fixtures/argv-guard/cases.json', // a sample command for the argv guard, which runs nothing
     'docs/heartbeats.md', // its dead-man ping
     'scripts/lib/installed-tools.mjs', // its copies, whose being behind STATUS.md reports: the next test holds it to those rows
   ]
@@ -706,7 +756,7 @@ describe('nothing about the spend reaches a public output', () => {
   }
   it('no tracked file mentions the meter but the ones named here, so a new public file that does is caught', () => {
     // Equal, not "no extras": a search that found nothing would otherwise pass.
-    assert.deepEqual(mentions(ROOT).sort(), [...MAY_MENTION].sort())
+    assert.deepEqual(mentions(ROOT).sort(), [...MAY_MENTION].sort(), 'reword the new file, or list it with its reason and hold its own lines to a pattern, as installed-tools.mjs is below')
   })
   it('installed-tools, which a public report prints, names the copies and the Node record and nothing else', () => {
     const lines = read('scripts/lib/installed-tools.mjs').split('\n').filter((l) => new RegExp(SPEND, 'i').test(l))
@@ -724,10 +774,11 @@ describe('nothing about the spend reaches a public output', () => {
     put('b.json', '{"actions_spend": 12}')
     put('c.md', 'CI spend so far')
     put('d.sh', 'gh api users/x/settings/billing/usage')
+    put('e.sh', 'gh api orgs/x/settings/billing/actions')
     put('docs/near.md', 'We spend time on actions. Usage is 40% of the week. A hosted runner.')
     execFileSync('git', ['init', '-q', dir])
     execFileSync('git', ['-C', dir, 'add', '-A'])
-    assert.deepEqual(mentions(dir).sort(), ['.github/workflows/report.yml', 'a.md', 'b.json', 'c.md', 'd.sh', 'scripts/new-report.mjs', 'site/page.html'])
+    assert.deepEqual(mentions(dir).sort(), ['.github/workflows/report.yml', 'a.md', 'b.json', 'c.md', 'd.sh', 'e.sh', 'scripts/new-report.mjs', 'site/page.html'])
   })
   it('a status.json that carries an `actions` field renders nothing from it, in STATUS.md or the digest', () => {
     const status = { ...structuredClone(fixture), actions: { month: '2026-11', readAt: 'x', state: 'alert', spendUsd: 123.45, usedPct: 77, minutes: 99999 } }
@@ -737,7 +788,7 @@ describe('nothing about the spend reaches a public output', () => {
     assert.equal(digest(status), digest(fixture))
   })
   // Money, minutes or a percentage that is not a threshold. A shell's $1 is not money.
-  const FIGURE = /US\$\s?\d|\$\s?\d[\d,.]*\d|\$\s?\d\s+(?:a|per)\s+month|capUsd"?\s*[:=]\s*\d|\d\s+(?:hosted |included )?minutes|(?<![\d.])(?!(?:70|90|100)%)\d+(?:\.\d+)?%/i
+  const FIGURE = /US\$\s?\d|\$\s?\d[\d,.]*\d|\$\s?\d\s+(?:a|per)\s+month|capUsd"?\s*[:=]\s*\d|\d\s+(?:\w+ )?minutes|(?<![\d.])(?!(?:70|90|100)%)\d+(?:\.\d+)?%/i
   it('no cap or account figure is kept in a public file that names the meter', () => {
     const shared = ['docs/heartbeats.md', 'scripts/lib/installed-tools.mjs'] // other tools' files: only the meter's own lines
     for (const rel of MAY_MENTION.filter((f) => !f.startsWith('test/'))) {
@@ -747,7 +798,7 @@ describe('nothing about the spend reaches a public output', () => {
     }
   })
   it('the figure check knows each form of one, and leaves thresholds and shell arguments alone', () => {
-    for (const bad of ['US$1,200', 'US$5', '$50 a month', '$5 a month', '3,000 minutes', '12 hosted minutes', '72% of the cap', 'at 99.5%', '"capUsd": 40', 'capUsd = 40']) assert.match(bad, FIGURE)
+    for (const bad of ['US$1,200', 'US$5', '$50 a month', '$5 a month', '3,000 minutes', '12 hosted minutes', '3,000 Actions minutes', '72% of the cap', 'at 99.5%', '"capUsd": 40', 'capUsd = 40']) assert.match(bad, FIGURE)
     for (const fine of ['70%, 90% and 100% of the cap', 'awk \'{print $3}\'', 'local top; top="$1"', 'after 24 hours', '"capUsd": <number>']) assert.doesNotMatch(fine, FIGURE)
   })
 })

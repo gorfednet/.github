@@ -19,8 +19,8 @@ const OWNER = 'gorfednet'
 export const JOB = 'actions-spend'
 /** The memo is kept twice, so one damaged file stops neither the clock nor the thresholds. */
 export const MEMO_FILES = ['memo.json', 'memo.copy.json']
-/** What the off-box topic gets, which is on a public service: no figure, no reason, and never a threshold. */
-export const OFFBOX = { blind: 'spend meter: no usable reading for 24 hours', save: 'spend meter: it cannot save a file on the Mac' }
+/** What the off-box topic gets, which is on a public service: no figure, no reason, and never which threshold. */
+export const OFFBOX = { undelivered: 'spend meter: a line could not be delivered on the box', blind: 'spend meter: no usable reading for 24 hours', save: 'spend meter: it cannot save a file on the Mac' }
 
 /** The newest good copy of the memo; null when there is no copy at all; `{}`, which no memo is, when there is one and none is good. */
 export function readCopies(dir) {
@@ -76,13 +76,18 @@ export async function run({ dir, now = new Date(), read, push }) {
   }
 }
 
-/** ntfy `ops-report` on the box. Lines with no figure go to the off-box topic too, and either delivering counts. */
+/**
+ * ntfy `ops-report` on the box. Lines with no figure go to the off-box topic too, and either delivering counts. A threshold
+ * line goes to the box alone: when that fails, the off-box topic hears that something waits, which is not a delivery.
+ */
 export function makePush({ home, fetchImpl = fetch, err = console.error }) {
   const titled = (url, init) => fetchImpl(url, { ...init, headers: { ...init.headers, Title: 'spend meter' } })
   return async (text, kind) => {
     const ops = (await opsPush(text, { tokenFile: join(home, '.ship-bot', 'ntfy.token'), fetchImpl: titled, err: (line) => err(line.replace('capacity: ', 'spend meter: ')) })) !== false
-    if (!(kind in OFFBOX)) return ops
-    return (await pushOffbox(OFFBOX[kind], { home, fetchImpl, log: err })).sent === true || ops
+    const offbox = async (line) => (await pushOffbox(line, { home, fetchImpl, log: err })).sent === true
+    if (kind in OFFBOX) return (await offbox(OFFBOX[kind])) || ops
+    if (!ops) await offbox(OFFBOX.undelivered)
+    return ops
   }
 }
 

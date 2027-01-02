@@ -14,12 +14,12 @@ It runs as a private job on the Mac (plan row 1.863): `scripts/actions-spend-met
 | `memo.json`, `memo.copy.json` | the memo, twice |
 | `reading.json` | the last reading, or why there is none |
 
-All are readable by the owner's account only. The log, `~/.desk/logs/actions-spend.log`, says what each run did and never a figure. Lines with figures go to the box's ntfy topic `ops-report` alone. The blind line and the "can't save" line go there, and to the off-box topic in a fixed wording with no figure or reason.
+All are readable by the owner's account only. The log, `~/.desk/logs/actions-spend.log`, says what each run did and never a figure. Lines with figures go to the box's ntfy topic `ops-report` alone. The blind line and the "can't save" line go there, and to the off-box topic in a fixed wording with no figure or reason: `reading.json` has the reason. When a threshold line can't be delivered on the box, the off-box topic gets "a line could not be delivered on the box" each run until it is.
 
 ## Turning it on and off
 
 - On, or to update it: `capacity/install-spend-meter.sh`, from the gates-main worktree. It runs the tests first.
-- Off: `capacity/install-spend-meter.sh --uninstall`. The files above stay.
+- Off: `capacity/install-spend-meter.sh --uninstall`. The files above stay. Pause the `actions-spend` dead-man check too, or it reports the job as down.
 - Try the alert: `node ~/.desk/actions-spend-app/scripts/actions-spend-meter.mjs --test-alert` sends one line marked TEST, from invented numbers, and leaves the real memo alone.
 - Dead-man check: `docs/heartbeats.md`, job `actions-spend`. Until `~/.heartbeats/actions-spend.url` exists, a job that stops running tells nobody.
 
@@ -31,7 +31,7 @@ The memo is two private copies, each dated and replaced by rename. Every run wri
 |---|---------|------|-----------|------|-------|------|
 | 1 | known | good | none due, or already sent | none | thresholds as they were; clock and blind mark cleared, as in rows 2 to 6 | 0 |
 | 2 | known | good | new | sent | it and every lower one | 0 |
-| 3 | known | good | new | failed | not recorded: the next run tries again | 1 |
+| 3 | known | good | new | failed: off-box hears only that a line waits | not recorded: the next run tries again | 1 |
 | 4 | known | good | dropped 5 points under | none (a lower one due: rows 2, 3) | removed, so it can fire again | 0 |
 | 5 | known | missing, or last month's | any | rows 1 to 3, nothing sent yet | this month's memo | 0, or 1 as row 3 |
 | 6 | known | unreadable | any passed | the highest, sent once more at worst | repaired, as row 2 or 3 | 1 |
