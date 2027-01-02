@@ -552,61 +552,69 @@ describe('buildStamp', () => {
 })
 
 /*
- * pages: site-deploy.sh reads this key to choose the nginx host, Cloudflare Pages or both,
- * and refuses a malformed one at deploy time. The registry check applies the same
+ * worker: site-deploy.sh reads this key to publish to a Cloudflare Worker beside the nginx
+ * host, and refuses a malformed one at deploy time. The registry check applies the same
  * rules, so a bad row fails its pull request and never a release.
  */
-describe('pages', () => {
+describe('worker', () => {
   const SITE = REGISTRY.projects.findIndex((p) => p.archetype === 'static-no-npm')
-  const GOOD = { project: 'example-site', targets: ['nginx', 'pages'], live: 'pages', allow: ['/*/spec.json', '/.well-known/security.txt'] }
+  const NOT_A_HOST = REGISTRY.projects.findIndex((p) => !p.slug.split('/').pop().includes('.'))
 
-  it('no real row carries the key in this change, and the registry passes without it', () => {
+  it('no real row carries the key yet: every site deploys to nginx alone', () => {
     assert.notEqual(SITE, -1)
-    assert.deepEqual(REGISTRY.projects.filter((p) => p.pages !== undefined).map((p) => p.slug), [])
+    assert.deepEqual(REGISTRY.projects.filter((p) => p.worker !== undefined || p.pages !== undefined).map((p) => p.slug), [])
   })
 
-  it('accepts a well-formed key: either target, both, and no allow list', () => {
-    for (const pages of [GOOD, { ...GOOD, live: 'nginx' }, { project: 'ab', targets: ['pages'] }, { project: 'ab', targets: ['pages'], live: 'pages' }, { project: 'a'.repeat(58), targets: ['nginx'] }]) {
-      const result = run(withProject(SITE, { pages }))
-      assert.equal(result.status, 0, `${JSON.stringify(pages)}\n${result.stderr}`)
+  it('accepts a well-formed key', () => {
+    for (const worker of [{}, { allow: [] }, { allow: ['/*/spec.json', '/.well-known/security.txt'], exclude: ['/audio/big.mp3', '/drafts'] }]) {
+      const result = run(withProject(SITE, { worker }))
+      assert.equal(result.status, 0, `${JSON.stringify(worker)}\n${result.stderr}`)
     }
+  })
+
+  it('fails on two sites whose Workers would share one name', () => {
+    const file = withProject(SITE, { worker: {} })
+    const doc = JSON.parse(readFileSync(file, 'utf8'))
+    const first = doc.projects[SITE]
+    const [owner, site] = first.slug.split('/')
+    doc.projects.push({ ...first, slug: `${owner}/${site.replace('.', '-')}` })
+    writeFileSync(file, JSON.stringify(doc))
+    const result = run(file)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /its Worker would have the same name as the one of/)
   })
 
   it('fails on a malformed key, naming the rule', () => {
     const cases = [
-      [['pages'], /pages: must be an object/],
-      [null, /pages: must be an object/],
-      [{ ...GOOD, branch: 'main' }, /pages: unknown key branch/],
-      [{ targets: ['pages'] }, /pages: project must match/],
-      [{ ...GOOD, project: 'Example_Site' }, /pages: project must match/],
-      [{ ...GOOD, project: 'example-' }, /pages: project must match/],
-      [{ ...GOOD, project: 'a'.repeat(59) }, /pages: project must match/],
-      [{ project: 'example-site' }, /pages: targets must be a non-empty list/],
-      [{ ...GOOD, targets: [] }, /pages: targets must be a non-empty list/],
-      [{ ...GOOD, targets: 'pages' }, /pages: targets must be a non-empty list/],
-      [{ ...GOOD, targets: ['nginx', 's3'] }, /pages: targets may only name/],
-      [{ ...GOOD, targets: ['pages', 'pages'] }, /pages: targets names a backend twice/],
-      [{ ...GOOD, allow: '/x.json' }, /pages: allow must be a list of globs/],
-      [{ ...GOOD, allow: ['x/spec.json'] }, /pages: allow glob "x\/spec.json"/],
-      [{ ...GOOD, allow: ['/../x.json'] }, /pages: allow glob/],
-      [{ ...GOOD, allow: [7] }, /pages: allow glob 7/],
+      [['x'], /worker: must be an object/],
+      [null, /worker: must be an object/],
+      [true, /worker: must be an object/],
+      [{ live: 'worker' }, /worker: unknown key live/],
+      [{ allow: '/x.json' }, /worker: allow must be a list of globs/],
+      [{ allow: ['x/spec.json'] }, /worker: allow glob "x\/spec.json"/],
+      [{ allow: ['/../x.json'] }, /worker: allow glob/],
+      [{ allow: [7] }, /worker: allow glob 7/],
       // An allow entry lifts the upload guard, so none may lift it wholesale or for a dotfile.
-      [{ ...GOOD, allow: ['/*'] }, /pages: allow glob "\/\*" must end in a full file name/],
-      [{ ...GOOD, allow: ['/.*'] }, /pages: allow glob "\/\.\*" must end in a full file name/],
-      [{ ...GOOD, allow: ['/x/*.json'] }, /must end in a full file name/],
-      [{ ...GOOD, allow: ['/x/spec*'] }, /must end in a full file name/],
-      [{ ...GOOD, allow: ['/.env'] }, /must end in a full file name/],
-      [{ ...GOOD, allow: ['/x/.htaccess'] }, /must end in a full file name/],
-      [{ ...GOOD, live: 'cloudflare' }, /pages: live must be "nginx" or "pages"/],
-      [{ ...GOOD, live: true }, /pages: live must be/],
-      [{ project: 'example-site', targets: ['pages'], live: 'nginx' }, /pages: live must be .* one of the targets/],
-      [{ project: 'example-site', targets: ['nginx'], live: 'pages' }, /pages: live must be .* one of the targets/],
+      [{ allow: ['/*'] }, /worker: allow glob "\/\*" must end in a full file name/],
+      [{ allow: ['/x/*.json'] }, /must end in a full file name/],
+      [{ allow: ['/x/.htaccess'] }, /must end in a full file name/],
+      [{ exclude: '/x' }, /worker: exclude must be a list of paths/],
+      [{ exclude: ['/*'] }, /worker: exclude path "\/\*"/],
+      [{ exclude: ['work'] }, /worker: exclude path "work"/],
+      [{ exclude: ['/../x'] }, /worker: exclude path/],
     ]
-    for (const [pages, message] of cases) {
-      const result = run(withProject(SITE, { pages }))
-      assert.equal(result.status, 1, JSON.stringify(pages))
+    for (const [worker, message] of cases) {
+      const result = run(withProject(SITE, { worker }))
+      assert.equal(result.status, 1, JSON.stringify(worker))
       assert.match(result.stderr, message)
     }
+  })
+
+  it('fails on a repository that is not named for a host', () => {
+    assert.notEqual(NOT_A_HOST, -1)
+    const result = run(withProject(NOT_A_HOST, { worker: {} }))
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /worker: the repository must be named for a lower-case host name/)
   })
 })
 

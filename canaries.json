@@ -594,6 +594,38 @@
       "replace": "  if false; then\n"
     },
     {
+      "id": "site-deploy-guesses-the-live-copy",
+      "guards": "An answer about the routes that isn't one of the two known ones stops every command. Read as \"no route\", a deploy or rollback acts on nginx while the Worker serves visitors.",
+      "command": "bash scripts/test-site-deploy-pages.sh routes",
+      "file": "scripts/site-deploy.sh",
+      "find": "    *) WORKER_WHY=\"the routes on its home page are not this engine's: ${found#other }\"; return 1 ;;\n",
+      "replace": "    *) WORKER_LIVE=nginx ;;\n"
+    },
+    {
+      "id": "site-deploy-rolls-back-to-a-bad-version",
+      "guards": "A rollback of the Worker with no id picks only a release marked as good, and a rollback of either copy takes the marks off what it steps back from. Without it a release nginx was rolled back from comes back on the Worker.",
+      "command": "bash scripts/test-site-deploy-pages.sh live",
+      "file": "scripts/site-deploy.sh",
+      "find": " && grep -qxF -- \"${release}\" <<<\"${marked}\"; then\n",
+      "replace": "; then\n"
+    },
+    {
+      "id": "site-deploy-uploads-work",
+      "guards": "/work never reaches a Worker: nginx doesn't serve it from this tree, and a Worker serves whatever is uploaded.",
+      "command": "bash scripts/test-site-deploy-pages.sh nginx",
+      "file": "scripts/site-deploy.sh",
+      "find": "  local args=(-rl --exclude=/work --exclude=.deploy-env",
+      "replace": "  local args=(-rl --exclude=.deploy-env"
+    },
+    {
+      "id": "site-deploy-publishes-cloudflare-files-on-nginx",
+      "guards": "_headers and _redirects are Cloudflare's configuration and never reach nginx, which would serve them as pages.",
+      "command": "bash scripts/test-site-deploy-pages.sh nginx",
+      "file": "scripts/site-deploy.sh",
+      "find": " --exclude=/_headers --exclude=/_redirects)",
+      "replace": ")"
+    },
+    {
       "id": "links-ignores-a-missing-fragment",
       "guards": "check-links fails a #fragment the target page has no id for. A page that exists answers 200 for any fragment, so a renamed heading id breaks every contents list and cross-link pointing at it with nothing else noticing.",
       "command": "node --test 'templates/verification-kit/test/links.test.mjs'",
