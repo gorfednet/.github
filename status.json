@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2027-01-02T00:41:46.932Z",
-  "renderedAt": "2027-01-02T00:41:46.932Z",
+  "generatedAt": "2027-01-02T02:31:43.215Z",
+  "renderedAt": "2027-01-02T02:31:43.215Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 20,
+      "openPrCount": 17,
       "lapsedBacklogCount": 23,
-      "noPrCount": 109,
+      "noPrCount": 110,
       "idlePrCount": 4,
       "duplicatePrCount": 0,
       "dependabotRedCount": 3,
@@ -196,18 +196,6 @@
       "mainRed": false,
       "openPrs": [
         {
-          "number": 519,
-          "title": "Spend meter: run it as a private job on the Mac (row 1.863)",
-          "ageDays": 0,
-          "labels": [],
-          "draft": false,
-          "review": "clean",
-          "headSha": "592bc375b61f73f3f79b1f2b7436c64986ba9f4e",
-          "ci": "pending",
-          "next": "Merge: this session labels it after a clean review.",
-          "author": "gorfednet"
-        },
-        {
           "number": 518,
           "title": "install-guard: ask about a download before the first byte (row 1.795, part 2 of 4)",
           "ageDays": 0,
@@ -216,9 +204,9 @@
           ],
           "draft": true,
           "review": "not-run",
-          "headSha": "32b179026cad3c7d727cb19730627b563ed7a75d",
-          "ci": "green",
-          "next": "Desk: start a fresh Opus session on this branch from `control/briefs/gh-1-795-b-downloads-by-list.md` (ops `desk-log`), rewritten on 1 January 2027.",
+          "headSha": "e7a270c79b71cac3c1fc209ec46300f0bb1621a5",
+          "ci": "pending",
+          "next": "Fix what the Fable read of e7a270c7 finds, quote it above, mark this ready, take `hold` off, read the review, label. The scratch tools are in the worktree `.claude/wt-1-795/.tmp/795/`.",
           "author": "gorfednet"
         },
         {
@@ -693,12 +681,12 @@
         },
         {
           "number": 382,
-          "idleDays": 25
+          "idleDays": 26
         }
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "0f895589bfb7972530a834b9f7b69851917f2933",
+      "mainSha": "eec6159b46c9a0a7ea8dbcdc72b0b3952ea133aa",
       "incidents7d": 3,
       "dependabotRed": 2,
       "updaterFailed": 2,
@@ -721,7 +709,7 @@
       "mainRed": false,
       "openPrCount": 11,
       "lapsedBacklogCount": 5,
-      "noPrCount": 61,
+      "noPrCount": 60,
       "idlePrCount": 2,
       "duplicatePrCount": 0,
       "dependabotRedCount": 2,
@@ -783,7 +771,7 @@
         "homepage": false,
         "topics": 17,
         "release": "v0.2.0",
-        "unreleasedDays": 73
+        "unreleasedDays": 74
       }
     },
     {
@@ -1071,8 +1059,8 @@
     "gorfednet/TowIt",
     "gorfednet/wychwood"
   ],
-  "branchesReadAt": "2027-01-01T02:32:31.142Z",
-  "carried": true,
+  "branchesReadAt": "2027-01-02T02:31:43.215Z",
+  "carried": false,
   "localCounts": {
     "rows": {
       "dirtyClones": {
@@ -1206,11 +1194,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-02T00:41:46.932Z",
+    "measuredAt": "2027-01-02T02:31:43.215Z",
     "counts": {
       "pr": {
-        "total": 67,
-        "orphans": 18
+        "total": 64,
+        "orphans": 17
       },
       "session": null,
       "worktree": null,
@@ -1246,16 +1234,20 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 15,
+    "hiddenPrivate": 14,
     "privateReposNotItemised": 17,
     "planRead": true
   },
   "aiUseTags": {
-    "readAt": "2027-01-01T02:33:48.663Z",
+    "readAt": "2027-01-02T02:32:50.236Z",
     "read": 12,
     "gaps": [
       {
         "slug": "gorfednet/gorfed.net",
+        "count": 1
+      },
+      {
+        "slug": "gorfednet/subrythm.com",
         "count": 1
       },
       {
@@ -1270,8 +1262,8 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-02T00:42:24.197Z",
-    "branches": 63,
+    "measuredAt": "2027-01-02T02:33:55.158Z",
+    "branches": 62,
     "merged": 1,
     "exposedFiles": 49,
     "rulesNotChecked": [],
