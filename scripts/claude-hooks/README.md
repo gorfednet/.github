@@ -294,7 +294,7 @@ A `PreToolUse` hook on Bash and Monitor. Nothing new is installed in a session b
 | Container image, `cargo`, `go`, VS Code extension, `ollama` | none of these programs is on this Mac (1 January 2027) | | on another host: row 1.791 |
 | App or file through a browser or WebFetch | the browser's own check | macOS, the first time it is opened | this hook never sees it |
 | `scp` or `rsync` from our hosts, artifacts of our runs | passes: ours, by the repository's name | | an artifact made by a fork's pull request |
-| npm or pip inside a script, a Makefile or `npm run`, once the Mac's own settings are on (`docs/install-settings.md`, by hand) | age, where npm picks the version; pip takes wheels only | npm runs no package's install script but Claude Code's, and takes nothing from a git address, or from a URL off the registry | malware; the age of what a lockfile names, and of anything pip takes; a folder, a git address or a URL given to pip |
+| npm or pip inside a script, a Makefile or `npm run`, once the Mac's own settings are on (`docs/install-settings.md`, by hand) | age, where npm picks the version; pip takes wheels only | npm runs no package's install script but Claude Code's, and takes nothing from a git address, or from a URL off the registry | malware; an older npm called by `npx npm@11`; the age of what a lockfile names, and of anything pip takes; a folder, a git address or a URL given to pip |
 | Any other install or download inside a script | | | all of it |
 
 ## checked-download.mjs (plan row 1.795)

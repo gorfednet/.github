@@ -8,7 +8,7 @@ Plan row 1.795, part 4. Read and tried on 2 January 2027, on the Mac the session
 
 | | Setting | Needs | File |
 |---|---|---|---|
-| npm | npm 12.2.3 (18 November 2026). By default it runs no package's install script, and takes nothing from a git address or a URL | node 22.22.2 or later in the 22 line, 24.15.0 in the 24 line; here 22.23.5 and 24.22.3 | its own folder, linked from `~/.local/bin` and from node 24's `bin` |
+| npm | npm 12.2.3 (18 November 2026). By default it runs no package's install script, and takes nothing from a git address, or from a URL off the registry | node 22.22.2 or later in the 22 line, 24.15.0 in the 24 line; here 22.23.5 and 24.22.3 | its own folder, linked from `~/.local/bin` and from node 24's `bin` |
 | npm | `min-release-age=7` | npm 11.10 | `~/.npmrc` |
 | npm | `min-release-age-exclude[]=@anthropic-ai/claude-code` and `min-release-age-exclude[]=@anthropic-ai/claude-code-*` | npm 11.17 | `~/.npmrc` |
 | npm | `allow-scripts=@anthropic-ai/claude-code` | npm 11.16; 12.1 or later when an `npm run` script installs | `~/.npmrc` |
@@ -29,7 +29,7 @@ Once the steps below are done:
 | In a script, a Makefile or `npm run` | Covered by | Still open |
 |---|---|---|
 | `npm install <name>`, `npx <name>`: npm picks the version | the age limit, dependencies included; no install script runs | known malware older than 7 days |
-| `npm ci`, or `npm install` with a lockfile that fits | no install script runs | **the age limit does not apply**: npm takes what the lockfile names. In our repositories CI checks the lockfile for malware |
+| `npm ci`, or `npm install` with a lockfile that fits | no install script runs | **the age limit does not apply**: npm takes what the lockfile names. In our repositories CI checks the lockfile for malware. And `npx npm@11 ci` in a script still runs every install script |
 | A git address or a URL as a dependency | npm 12 refuses it | a local folder or tarball; by npm's documentation, a URL on the registry's own host, and nobody tried whether the age limit holds there |
 | `pip install <name>` | wheels only, so no package's `setup.py` runs | its age, and known malware |
 | `pip install .` or `-e .`, a git address, a URL | nothing: pip ran a local folder's `setup.py` with the setting on | all of it. What the folder asks for still has to come as wheels |
@@ -80,9 +80,9 @@ None needs its script here. On a machine with no Java `vnu-jar` may, and on a pl
 **What has to be fixed first**, in plan row 1.867:
 
 - **The hook's check.** npm 12.2.3 won't resolve a package with bundled parts when it only writes a lockfile, which is how the check works. It says packages of type "remote" are disabled (npm/cli issue 9800). Tailwind 4, which six of our sites use, has such a part: `@tailwindcss/vite@4.1.18` is refused, and so is npm itself. The install itself works: npm 11 went in by name, and the sites with Tailwind in their lockfile built. The check has to pass `--allow-remote=all` to its own trial run. npm's own fix was merged on 1 December 2026 and is due in 12.2.4, which isn't out.
-- **The command the hook recommends.** It tells a session to run `npm install --package-lock-only`, which fails the same way, so no session could add or raise Tailwind. The hook has to take `--allow-remote=all` on that command and say so. If 12.2.4 is out and 7 days old by then, use it in the steps instead, and neither fix is needed.
+- **The command the hook recommends.** It tells a session to run `npm install --package-lock-only`, which fails the same way, so no session could add or raise Tailwind. The hook has to take `--allow-remote=all` on that command and say so. If 12.2.4 is out and 7 days old by then, try it first: if the hook's check then resolves `@tailwindcss/vite@4.1.18`, neither fix is needed, and steps 1 to 3 take its number in place of 12.2.3.
 - **The hook's message for a security fix.** It has to name `--before`, and `npx` needs a way through: the hook takes no date there.
-- **`node-update.sh`.** A node 24 patch brings its own npm back in that folder, and `--link-shell` does the same in `~/.local/bin`. Either way the settings stop counting with no error. So does `npm install -g npm@<version>`, which Claude Code's documentation suggests: it writes over the link in `~/.local/bin`.
+- **`node-update.sh`.** A node 24 patch brings its own npm back in that folder, and `--link-shell` does the same in `~/.local/bin`. Either way the settings stop counting with no error. `npm install -g npm@<version>`, which Claude Code's documentation suggests, may write over the link in `~/.local/bin` too, with `--force` at least; it wasn't tried.
 
 ## A security fix under 7 days old
 
@@ -127,11 +127,13 @@ for d in ~/.local/bin ~/.local/share/node/24/bin; do for t in npm npx; do ln -sf
 
 Read back: `~/.local/bin/npm --version` and `PATH=~/.local/share/node/24/bin:$PATH npm --version` both print `12.2.3`, and so do the same two with `npx`. `npm config get min-release-age` prints `7`. Read the first four again after any node patch. node 22's own `bin/npm` stays 10.9.9 and ignores the settings; no job or running session had that folder in its PATH on 2 January 2027.
 
-Undo steps 2 and 3 together: an npm 11 or 12 started from npm 10 trips over the `allow-scripts` line, and so does node 24's npm 11.19.1. This takes out the lines step 2 added and leaves any others. If a link fails, it stops before the settings:
+Undo steps 2 and 3 together: an npm 11 or 12 started from npm 10 trips over the `allow-scripts` line, and so does node 24's npm 11.19.1. This takes out every age and `allow-scripts` line and leaves the rest of the file, or removes it when nothing is left. If a link fails, it stops before the settings:
 
 ```sh
-( set -e; for t in npm npx; do ln -sfn ~/.local/share/node/22/bin/$t ~/.local/bin/$t.new; mv -f ~/.local/bin/$t.new ~/.local/bin/$t; ln -sfn ../lib/node_modules/npm/bin/$t-cli.js ~/.local/share/node/24/bin/$t.new; mv -f ~/.local/share/node/24/bin/$t.new ~/.local/share/node/24/bin/$t; done; sed -i '' -e '/^min-release-age/d' -e '/^allow-scripts=@anthropic-ai\/claude-code$/d' ~/.npmrc )
+( set -e; for t in npm npx; do ln -sfn ~/.local/share/node/22/bin/$t ~/.local/bin/$t.new; mv -f ~/.local/bin/$t.new ~/.local/bin/$t; ln -sfn ../lib/node_modules/npm/bin/$t-cli.js ~/.local/share/node/24/bin/$t.new; mv -f ~/.local/share/node/24/bin/$t.new ~/.local/share/node/24/bin/$t; done; sed -i '' -e '/^min-release-age/d' -e '/^allow-scripts/d' ~/.npmrc; [ -s ~/.npmrc ] || rm ~/.npmrc )
 ```
+
+Read back: the first two commands above print npm 10.9.9 and node 24's own, 11.19.1, and `grep -cE '^(min-release-age|allow-scripts)' ~/.npmrc` prints 0 or finds no file.
 
 **4. Write pip's setting.**
 
@@ -145,5 +147,6 @@ Read back: `python3 -m pip config list` prints `global.only-binary=':all:'`. Und
 
 - Claude Code, in a shell where `npm config get prefix` prints `~/.local` in full: `claude update`, then `claude --version` prints a version. If there was nothing newer, read it again after the next update. If it says "native binary not installed":
   1. `node ~/.local/lib/node_modules/@anthropic-ai/claude-code/install.cjs`, which puts the program in place if it was downloaded.
-  2. If that finds no program, undo steps 2 and 3, then `npm install -g @anthropic-ai/claude-code@latest` in a terminal, by hand: the hook refuses `-g` in a session.
+  2. Undo steps 2 and 3 either way, until the cause is known: the next update can break it again.
+  3. If 1 found no program: `npm install -g @anthropic-ai/claude-code@latest` in a terminal where the prefix reads the same, by hand, since the hook refuses `-g` in a session.
 - ship-bot: the next deploy of a site that installs packages is green in its log.
