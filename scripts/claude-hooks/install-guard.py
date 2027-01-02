@@ -188,8 +188,10 @@ _HELD = "checked-download/held/"  # where checked-download.mjs keeps what hasn't
 _RECORD = "/new-packages/passed.jsonl"  # where the checker writes down what passed, so that it isn't asked about again
 _READS_RECORD = set("""cat less cut nl column basename dirname grep egrep rg jq head tail tac wc ls du find stat file shasum sha256sum md5 diff cmp awk test [ [[ echo printf for export local declare readonly typeset git gh rm
     hc gate-run xargs ssh""".split())  # without it everything is asked about again, so `rm` may; what hc, gate-run and xargs run is read by itself
-_INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\(({j}|[^,()]*){0}|\bopen\(({j}|([\w.]+\()?[^,()]*){0}[\"']\)?\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)+\.(write|open\([\"'][wax])|(\b(copy\w*|move|rename\w*|(sym)?linkSync)|\bfs\w*\.(promises\.)?(sym)?link|(?<![\w.])(os\.)?(replace|(sym)?link))\([^;\n]{0,300}?,\s*{p}[\"'][^\"',\n]{0,300}{0}|\.(replace|rename)\(\s*{p}[\"'][^\"',\n]{0,300}{0}[\"']\)*\s*\)|{0}[\"']\)+\.(sym|hard)link_to\(|(?<![=-])>\s*[\"']?[\w~/.$-]*{0}"
-                          .replace("{j}", r"[\w.]*(join|resolve)\(([^()]|\([^()]*\))*").replace("{p}", r"(\w+=)?((os\.path\.|path\.|pathlib\.)?(expanduser|Path|str)\()*").replace("{0}", r"new-packages/passed\.jsonl"), re.I)
+_INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\(({j}|[^,()]*){0}|\bopen\(({j}|([\w.]+\()?[^,()]*){0}[\"']\)?\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)+\.(write|open\([\"'][wax]|(sym|hard)link_to\()"
+                          r"|(\b(copy\w*|move|rename\w*|(sym)?link(Sync)?)|(?<![\w.])(os\.)?replace)\(\s*[^;\n]{0,300}?,\s*{p}[\"'][^\"',\n]{0,300}{0}|\.(replace|rename)\(\s*{p}[\"'][^\"',\n]{0,300}{0}[\"'][\s,)]*\)|(?<![=-])>\s*[\"']?[\w~/.$-]*{0}"
+                          .replace("{p}", r"(\w+=)?((os\.path\.|path\.|pathlib\.)?(expanduser|Path|str)\()*({j}|(\w[\w.]{0,60}(\(\))?\s*/\s*)?([\"'][^\"'\n]{0,99}[\"']\s*/\s*){0,9})[rfbu]{0,2}")  # what may stand before the path of a target
+                          .replace("{j}", r"[\w.]*(join|resolve)\(([^()]|\([^()]*\))*").replace("{0}", r"new-packages/passed\.jsonl(?![\w.])"), re.I)
 # In a program's text. `.replace('a', '<record>')` with 2 words is a string's; a path's takes one, and os.replace is named by its module or imported bare.
 _SINKS = {"-", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
 
@@ -1823,7 +1825,7 @@ class Reader:
             off = "--no-package-lock" if request.get("unlocked") else "its .npmrc" if _lock_off(root) else None
             why = f"{off} sets the lockfile aside" if off and _lock_name(root) else _out_of_step(root)
             if why:
-                raise Refuse(LOCK_FIRST.format(what=f"npm {'install' if how == 'install' else 'uninstall'}", why=f" ({why})", names=" <names>" * bool(named), week=WEEK_AGO))
+                raise Refuse(LOCK_FIRST.format(what=f"npm {'install' if how == 'install' else 'uninstall'}", why=f" ({why})", names=" <names>" * bool(named), week=TOMORROW if self.fix else WEEK_AGO))
         if subshell and root != self.start and _lock_name(self.start):
             self.add({"kind": "lockfile", "dir": self.start})  # a closed subshell may have put us back there
         if _lock_name(root):  # without one `npm ci` stops, and there is nothing to install
@@ -1949,20 +1951,22 @@ def verdict(command: str, cwd: str) -> str | None:
                 return "the exception could not be logged, so it can't be used"
         return None
     lines = result["lines"][:8] + ([f"and {len(result['lines']) - 8} more"] if len(result["lines"]) > 8 else [])
-    by_name = any(r["kind"] == "npm" for r in reader.requests)  # npm picks the version, and its own age limit, if the user's file sets one, goes by the date
-    dated = f"`--before={TOMORROW}` (for npx, before the tool's name)"
-    late = result["code"] == 2 and by_name and any("with a date before" in line for line in lines)  # npm's words for a version its date or its age limit leaves out
+    dates = [r["before"] or "" for r in reader.requests if r["kind"] == "npm"]  # npm picks these versions, and its own age limit, if the user's file sets one, goes by the date
+    dated = f"`--before={TOMORROW}` (before the tool's name, where there is one)"
+    # npm's words when a date or its age limit leaves a version out. It says the same of one that doesn't exist, so a date that is late enough already isn't the cause.
+    late = result["code"] == 2 and any(d < TOMORROW for d in dates) and any("with a date before" in line for line in lines)
     older = f"For older versions add `--before={WEEK_AGO}` (npm), or name one. "
-    fix = f"For a security fix that can't wait, put `SECURITY_FIX=<its GHSA id>` before the command{f' and add {dated}' if by_name else ''}: it is logged"
+    fix = f"For a security fix that can't wait, put `SECURITY_FIX=<its GHSA id>` before the command{f' and add {dated}' if dates else ''}: it is logged"
     advice = {
         1: "Do not install it, by any route. Tell the owner the name and version",
         3: older + fix,
     }.get(result["code"], "Not checked is not clean. Fix what it names, or try again when the registry answers")
-    if late:  # the age limit in the user's .npmrc, which SECURITY_FIX doesn't lift
-        advice = f"npm itself leaves out what is newer than that date. Add {dated}, for this security fix" if reader.fix else "npm itself leaves out what is newer than that date. " + older + fix
+    if late:  # SECURITY_FIX doesn't lift the age limit in the user's .npmrc
+        newer = "npm itself leaves out what is newer than that date, and says the same of a version that doesn't exist. "
+        advice = newer + (f"For this security fix {'write' if any(dates) else 'add'} {dated}{' in place of the date on it' if any(dates) else ''}" if reader.fix else older + fix)
     if result["code"] == 3 and all(r["kind"] in ("release", "repository", "publisher") for r in reader.requests):
         advice = f"Most malware is found within days. Wait, or ask the owner; for a release, take an older one{'. SECURITY_FIX covers packages, not downloads' * bool(reader.fix)}"
-    if reader.bare and result["code"] == 3:
+    if reader.bare and (result["code"] == 3 or late):
         advice = "Run `npm ci` first: this project has no node_modules, so npx fetches a new release and not the one its lockfile names. " + advice
     return "; ".join(lines) + ". " + advice
 

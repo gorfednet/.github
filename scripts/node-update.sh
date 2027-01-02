@@ -106,6 +106,10 @@ own_npm() { # own_npm <path>: is it a link to a program that is there, under NPM
   [[ -L "$1" && -x "$1" ]] || return 1
   case "$(real_of "$1")" in "$(real_of "${NPM_ROOT}")"/*) return 0 ;; *) return 1 ;; esac
 }
+say_lost() { # say_lost <path>: node's npm takes the place of a link whose npm is gone, so say what stops with it
+  [[ -L "$1" && ! -x "$1" ]] || return 0
+  case "$(real_of "$1")" in "$(real_of "${NPM_ROOT}")"/*) echo "node-update: $1 named an npm that is gone ($(readlink "$1")). node's own takes its place, and may ignore the settings in ~/.npmrc." >&2 ;; esac
+}
 reports() { [[ "$("$1/bin/node" --version 2>/dev/null || true)" == "${latest}" ]]; } # reports <installdir>
 
 # An unpacked directory is reused only when its node really runs and reports this version; a broken
@@ -158,7 +162,9 @@ if [[ -n "${previous}" && -f "${kept_from}/etc/npmrc" && ! -e "${ROOT}/${latest}
 fi
 # The npm the line uses, too. The folders sit side by side, so a relative link reads the same in the new one.
 for t in npm npx; do
-  if [[ -n "${previous}" ]] && own_npm "${kept_from}/bin/${t}"; then
+  [[ -n "${previous}" ]] || break
+  say_lost "${kept_from}/bin/${t}"
+  if own_npm "${kept_from}/bin/${t}"; then
     swap_link "$(readlink "${kept_from}/bin/${t}")" "${ROOT}/${latest}/bin/${t}"
     echo "kept ${t} -> $(readlink "${ROOT}/${latest}/bin/${t}")"
   fi
@@ -179,6 +185,7 @@ if [[ "${link_shell}" -eq 1 ]]; then
     if [[ "${t}" != node ]] && own_npm "${BIN}/${t}"; then
       echo "kept ${BIN}/${t} -> $(readlink "${BIN}/${t}")"
     else
+      [[ "${t}" == node ]] || say_lost "${BIN}/${t}"
       swap_link "${link}/bin/${t}" "${BIN}/${t}"
     fi
   done

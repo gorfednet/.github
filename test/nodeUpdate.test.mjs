@@ -305,6 +305,8 @@ describe('node-update.sh', () => {
     assert.equal(r.status, 0, r.stderr)
     for (const t of ['npm', 'npx']) for (const at of [e.bin, join(e.root, '24', 'bin')]) assert.equal(says(join(at, t)), `node's ${t}`, join(at, t))
     assert.doesNotMatch(r.stdout, /kept/)
+    assert.equal(r.stderr.match(/bin\/npx named an npm that is gone .*ignore the settings in ~\/\.npmrc/g)?.length, 2, r.stderr) // once for each place
+    assert.doesNotMatch(r.stderr, /bin\/npm named/)
   })
 
   it('takes only 22 or 24 and never touches /usr/local', () => {
