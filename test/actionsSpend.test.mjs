@@ -640,12 +640,19 @@ describe('the private job', () => {
     const home = mkdtempSync(join(tmpdir(), 'spend-app-'))
     const app = join(home, 'app')
     for (const f of files) { mkdirSync(dirname(join(app, f)), { recursive: true }); cpSync(new URL(`../${f}`, import.meta.url), join(app, f)) }
-    // No run here may reach the real ntfy topic.
-    const OFFLINE = 'data:text/javascript,globalThis.fetch=async()=>{throw new Error("offline")}'
+    // No run here may reach the real ntfy topic or the ping service: each call is written down and fails.
+    const OFFLINE = `data:text/javascript,${encodeURIComponent(`import { appendFileSync } from 'node:fs'; globalThis.fetch = async (url) => { appendFileSync(${JSON.stringify(join(home, 'calls'))}, url + '\\n'); throw new Error('offline') }`)}`
+    const calls = () => { const f = join(home, 'calls'); const t = existsSync(f) ? readFileSync(f, 'utf8').trim().split('\n') : []; rmSync(f, { force: true }); return t }
     const go = (...args) => spawnSync(process.execPath, ['--import', OFFLINE, join(app, 'scripts/actions-spend-meter.mjs'), ...args], { encoding: 'utf8', env: { HOME: home, PATH: '/nowhere' } })
     const r = go()
     assert.equal(r.status, 0, r.stderr)
-    assert.match(r.stdout, /"action":"unknown".*no usable cap.*"ok":true/)
+    assert.match(r.stdout, /"action":"unknown".*no usable cap.*"ok":true,"ping":"unconfigured"/)
+    assert.deepEqual(calls(), [])
+    // Enrolled, a good run pings the plain URL, and the log says when a ping did not go.
+    mkdirSync(join(home, '.heartbeats'))
+    writeFileSync(join(home, '.heartbeats', 'actions-spend.url'), 'https://ping.invalid/x')
+    assert.match(go().stdout, /"ping":"Error"/)
+    assert.deepEqual(calls(), ['https://ping.invalid/x'])
     assert.deepEqual(readdirSync(join(home, '.desk', 'actions-spend')).sort(), [...MEMO_FILES, 'reading.json'].sort())
     assert.equal(go('--nope').status, 2)
     // Nowhere to save: exit 1 with a line, never a quiet 0.
@@ -655,11 +662,14 @@ describe('the private job', () => {
     const broken = go()
     assert.equal(broken.status, 1)
     assert.match(broken.stderr, /spend meter: ntfy failed: Error: offline/)
+    assert.deepEqual(calls(), ['https://ntfy.gorfed.net/ops-report', 'https://ping.invalid/x/fail'])
   })
   it('the installed-tools check has a row for each of them, and for the Node they run on', () => {
     const rows = COPIES.filter((c) => c.copy?.startsWith('.desk/actions-spend-app/'))
     assert.deepEqual(rows.map((c) => c.source).sort(), [...files].sort())
     for (const c of rows) assert.equal(c.copy, `.desk/actions-spend-app/${c.source}`)
+    assert.match(installer, /^for h in 0 4 8 12 16 20; do times\+=/m)
+    assert.match(installer, /<key>StartCalendarInterval<\/key>\n  <array>\$\{times\}<\/array>\n  <key>RunAtLoad<\/key><true\/>/)
     assert.match(installer, /^LABEL="net\.gorfed\.actions-spend"$/m)
     assert.match(installer, /^APP_DIR="\$\{HOME_DIR\}\/actions-spend-app"$/m)
     assert.ok(NODE_RECORDS.some((r) => r.agent === 'net.gorfed.actions-spend' && r.record === '.desk/actions-spend-app.node-version'))
@@ -672,7 +682,7 @@ describe('the private job', () => {
  */
 describe('nothing about the spend reaches a public output', () => {
   const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
-  const SPEND = 'actions-?spend|spend.?meter|hosted actions|spend_memo|spend-out|spendUsd|usedPct|BILLING_READ_TOKEN'
+  const SPEND = 'actions[-_ ]?spend|ci[-_ ]spend|spend.?meter|hosted actions|billing/usage|spend_memo|spend-out|spendUsd|usedPct|BILLING_READ_TOKEN'
   const ROOT = fileURLToPath(new URL('..', import.meta.url))
   // Every tracked file that mentions the meter, each with why it may. None of them runs in a workflow or writes a public file.
   const MAY_MENTION = [
@@ -681,6 +691,7 @@ describe('nothing about the spend reaches a public output', () => {
     'test/actionsSpend.test.mjs',
     'scripts/actions-spend-meter.mjs', // the private job
     'capacity/install-spend-meter.sh', // its installer
+    'test/installersNode.test.mjs', // which reads that installer
     'docs/heartbeats.md', // its dead-man ping
     'scripts/lib/installed-tools.mjs', // its copies, whose being behind STATUS.md reports: the next test holds it to those rows
   ]
@@ -709,10 +720,14 @@ describe('nothing about the spend reaches a public output', () => {
     put('.github/workflows/report.yml', 'run: node scripts/actions-spend-meter.mjs')
     put('scripts/new-report.mjs', "import { readMeter } from './lib/actionsSpend.mjs'")
     put('site/page.html', '<p>Hosted Actions: 12</p>')
+    put('a.md', 'Actions spend: 12')
+    put('b.json', '{"actions_spend": 12}')
+    put('c.md', 'CI spend so far')
+    put('d.sh', 'gh api users/x/settings/billing/usage')
     put('docs/near.md', 'We spend time on actions. Usage is 40% of the week. A hosted runner.')
     execFileSync('git', ['init', '-q', dir])
     execFileSync('git', ['-C', dir, 'add', '-A'])
-    assert.deepEqual(mentions(dir).sort(), ['.github/workflows/report.yml', 'scripts/new-report.mjs', 'site/page.html'])
+    assert.deepEqual(mentions(dir).sort(), ['.github/workflows/report.yml', 'a.md', 'b.json', 'c.md', 'd.sh', 'scripts/new-report.mjs', 'site/page.html'])
   })
   it('a status.json that carries an `actions` field renders nothing from it, in STATUS.md or the digest', () => {
     const status = { ...structuredClone(fixture), actions: { month: '2026-11', readAt: 'x', state: 'alert', spendUsd: 123.45, usedPct: 77, minutes: 99999 } }
@@ -721,7 +736,18 @@ describe('nothing about the spend reaches a public output', () => {
     assert.equal(render(status), render(fixture), 'the file is the same with and without the field')
     assert.equal(digest(status), digest(fixture))
   })
-  it('no cap or account figure is kept in a public file the meter owns', () => {
-    for (const rel of ['scripts/lib/actionsSpend.mjs', 'scripts/actions-spend-meter.mjs', 'capacity/install-spend-meter.sh', 'docs/actions-spend-meter.md']) assert.doesNotMatch(read(rel), /US\$\s?\d{2,3}\b|capUsd"?:\s*\d/, rel)
+  // Money, minutes or a percentage that is not a threshold. A shell's $1 is not money.
+  const FIGURE = /US\$\s?\d|\$\s?\d[\d,.]*\d|\$\s?\d\s+(?:a|per)\s+month|capUsd"?\s*[:=]\s*\d|\d\s+(?:hosted |included )?minutes|(?<![\d.])(?!(?:70|90|100)%)\d+(?:\.\d+)?%/i
+  it('no cap or account figure is kept in a public file that names the meter', () => {
+    const shared = ['docs/heartbeats.md', 'scripts/lib/installed-tools.mjs'] // other tools' files: only the meter's own lines
+    for (const rel of MAY_MENTION.filter((f) => !f.startsWith('test/'))) {
+      const lines = read(rel).split('\n').filter((l) => !shared.includes(rel) || new RegExp(SPEND, 'i').test(l))
+      assert.ok(lines.length > 0, rel)
+      assert.deepEqual(lines.filter((l) => FIGURE.test(l)), [], rel)
+    }
+  })
+  it('the figure check knows each form of one, and leaves thresholds and shell arguments alone', () => {
+    for (const bad of ['US$1,200', 'US$5', '$50 a month', '$5 a month', '3,000 minutes', '12 hosted minutes', '72% of the cap', 'at 99.5%', '"capUsd": 40', 'capUsd = 40']) assert.match(bad, FIGURE)
+    for (const fine of ['70%, 90% and 100% of the cap', 'awk \'{print $3}\'', 'local top; top="$1"', 'after 24 hours', '"capUsd": <number>']) assert.doesNotMatch(fine, FIGURE)
   })
 })

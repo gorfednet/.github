@@ -4,9 +4,9 @@ Replan row N6. Hosted Actions minutes have a monthly cap set by the owner. A bud
 
 ## Where it runs, and why not here
 
-This repository is public. Its `status.json`, `STATUS.md`, workflow logs, run annotations, branch history and Activity page are all world-readable, and each of them leaks something about a spend meter that runs in a public workflow: a figure, a band, or the time a threshold was crossed. Review rounds 3 to 6 on the first version (which published a state and an opaque memo from `fleet-status`) found a new leak after each fix, so the meter was taken out of every public output. A test pins that: it fails when any tracked file outside a short list mentions the meter.
+This repository is public. Its `status.json`, `STATUS.md`, workflow logs, run annotations, branch history and Activity page are all world-readable, and each of them leaks something about a spend meter that runs in a public workflow: a figure, a band, or the time a threshold was crossed. Review rounds 3 to 6 on the first version (which published a state and an opaque memo from `fleet-status`) found a new leak after each fix, so the meter was taken out of every public output. A test pins that: it fails when a tracked file outside a short list names the meter, its fields, the billing endpoint or "Actions spend" in so many words. It can't catch a figure under a neutral name, so a review still has to.
 
-It runs as a private job on the Mac (plan row 1.863): `scripts/actions-spend-meter.mjs`, LaunchAgent `net.gorfed.actions-spend`, at 25 minutes past midnight, 4, 8, noon, 4 and 8, and once when it is loaded. A run makes one GitHub call, or two when the first answers 404, so 12 a day at most out of 5,000 an hour.
+It runs as a private job on the Mac (plan row 1.863): `scripts/actions-spend-meter.mjs`, LaunchAgent `net.gorfed.actions-spend`, at 00:25, 04:25, 08:25, 12:25, 16:25 and 20:25 local time, and once when it is loaded. A run makes one GitHub call, or two when the first answers 404: about 12 a day at most, out of 5,000 an hour.
 
 | File in `~/.desk/actions-spend/` | What it is |
 |---|---|
@@ -41,8 +41,8 @@ The memo is two private copies, each dated and replaced by rename. Every run wri
 | 10 | unknown | last month's | none sent yet | rows 7, 8 | its clock carried over, blind mark cleared | as rows 7, 8 |
 | 11 | unknown | missing | none sent yet | none | clock starts now | 0 |
 | 12 | unknown | unreadable | none sent yet | none | repaired, clock starts now | 1 |
-| 13 | any | a copy can't be written | as its row | as its row, plus a "can't save" line every run | what could be | 1 |
-| 14 | job crashed or never ran | any | any | none: the dead-man check alerts | nothing | 1 or none |
+| 13 | any | a copy, or the reading, can't be written | as its row | as its row, plus a "can't save" line every run | what could be | 1 |
+| 14 | job crashed or never ran | any | any | none: the dead-man check alerts, once it is enrolled | nothing | 1 or none |
 
 The dead-man ping says "failed" on exit 1 and while the meter is blind (rows 8, 9). An empty report on the 1st is unknown and neither starts, clears nor fires the clock. A clock dated ahead of now restarts at now.
 
@@ -62,13 +62,13 @@ No per-repository figure is kept anywhere, because the report lists a repository
 
 ## The token
 
-The read is `GET /users/<owner>/settings/billing/usage` (the account is a user; the organization path is asked only after a 404, and its own failure is named as that). It needs the classic scope `user`, or the fine-grained account permission "Plan: Read-only". GitHub answers 404 to a token without it. `BILLING_READ_TOKEN`, when set, is used for that one call in place of the usual token. The `gh` login on the Mac did not have the scope when the job was wired.
+The read is `GET /users/<owner>/settings/billing/usage` (the account is a user; the organization path is asked only after a 404, and its own failure is named as that). It needs the classic scope `user`, or the fine-grained account permission "Plan: Read-only". GitHub answers 404 to a token without it. `BILLING_READ_TOKEN`, when set, is used for that one call in place of the usual token. The LaunchAgent does not set it, so it only serves a run by hand. The `gh` login on the Mac did not have the scope when the job was wired.
 
 A limit: a report that stops updating still reads as known.
 
 ## Overflow counts against the meter
 
-Only public repositories may overflow to a hosted runner. That never includes bindercurve.com. The trigger is a stale pool heartbeat or a wait over 15 minutes by the oldest queued job (`shipping.md`, "Runners"). A hosted runner bills the same minutes whatever sent the job there. Overflow is inside the meter's minutes and dollars once the billing report shows them. There is no separate overflow counter.
+Only public repositories may overflow to a hosted runner. That never includes bindercurve.com. The trigger is a stale pool heartbeat or a 15-minute wait by the oldest queued job (`shipping.md`, "Runners"). A hosted runner bills the same minutes whatever sent the job there. Overflow is inside the meter's minutes and dollars once the billing report shows them. There is no separate overflow counter.
 
 - A pool outage shows as a higher projection and, if it is large enough, as a 70%, 90% or 100% line. That is the signal to put a repository back on the pool or hold BinderCurve, not a bill to read afterwards.
 - The meter is month to date, so the pool setting coming back after the queue clears shows as the projection flattening.

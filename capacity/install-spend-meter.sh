@@ -16,6 +16,12 @@ DOMAIN="gui/$(id -u)"
 if [[ "${1:-}" == "--uninstall" ]]; then
   launchctl bootout "${DOMAIN}/${LABEL}" 2>/dev/null || true
   rm -f "${PLIST}"
+  for _ in 1 2 3 4 5; do launchctl print "${DOMAIN}/${LABEL}" >/dev/null 2>&1 || break; sleep 1; done
+  if launchctl print "${DOMAIN}/${LABEL}" >/dev/null 2>&1; then
+    echo "install-spend-meter.sh: ${LABEL} is still loaded. Run this again." >&2; exit 1
+  fi
+  # The copy too, or the installed-tools check goes on reporting it behind main.
+  rm -rf "${APP_DIR}" "${APP_DIR}.node-version"
   echo "Removed ${LABEL}. The cap, memo and last reading in ${DATA_DIR} are kept."; exit 0
 fi
 [[ $# -eq 0 ]] || { echo "usage: install-spend-meter.sh [--uninstall]" >&2; exit 2; }
@@ -47,8 +53,8 @@ LAUNCHD_PATH="$(capacity_launchd_path)" || exit 1
 MIN_TESTS=65
 status=0
 report="$("${NODE_BIN}" --test --test-reporter=tap "${ROOT}/test/actionsSpend.test.mjs" 2>&1)" || status=$?
-passed="$(grep -E '^# pass [0-9]+$' <<<"${report}" | awk '{print $3}' | tail -1)"
-failed="$(grep -E '^# fail [0-9]+$' <<<"${report}" | awk '{print $3}' | tail -1)"
+passed="$(grep -E '^# pass [0-9]+$' <<<"${report}" | awk '{print $3}' | tail -1 || true)"
+failed="$(grep -E '^# fail [0-9]+$' <<<"${report}" | awk '{print $3}' | tail -1 || true)"
 if [[ "${status}" -ne 0 || "${failed:-1}" != "0" || "${passed:-0}" -lt "${MIN_TESTS}" ]]; then
   echo "install-spend-meter.sh: tests failed (exit ${status}, ${passed:-0} passed, ${failed:-?} failed, ${MIN_TESTS} expected). Nothing was installed." >&2; exit 1
 fi
@@ -88,6 +94,10 @@ plutil -lint "${PLIST}.tmp" >/dev/null
 mv "${PLIST}.tmp" "${PLIST}"
 # Unload only now: a failed test or a bad plist above leaves the running agent alone.
 launchctl bootout "${DOMAIN}/${LABEL}" 2>/dev/null || true
-launchctl bootstrap "${DOMAIN}" "${PLIST}"
+# launchd can refuse while the old one is still ending, which would leave none loaded.
+loaded=0
+for _ in 1 2 3 4 5; do launchctl bootstrap "${DOMAIN}" "${PLIST}" && { loaded=1; break; }; sleep 1; done
+[[ "${loaded}" == 1 ]] || { echo "install-spend-meter.sh: launchd would not load ${LABEL}, so the meter is NOT running. Run this again." >&2; exit 1; }
 echo "Loaded ${LABEL}: every 4 hours, last reading in ${DATA_DIR}/reading.json."
 [[ -f "${DATA_DIR}/cap.json" ]] || echo "No ${DATA_DIR}/cap.json yet: the meter reads unknown until it holds the cap."
+[[ -f "${HOME}/.heartbeats/actions-spend.url" ]] || echo "No ${HOME}/.heartbeats/actions-spend.url yet: nobody is told if this job stops running (docs/heartbeats.md)."

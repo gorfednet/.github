@@ -20,7 +20,7 @@ export const JOB = 'actions-spend'
 /** The memo is kept twice, so one damaged file stops neither the clock nor the thresholds. */
 export const MEMO_FILES = ['memo.json', 'memo.copy.json']
 /** What the off-box topic gets, which is on a public service: no figure, no reason, and never a threshold. */
-export const OFFBOX = { blind: 'spend meter: no usable reading for 24 hours', save: 'spend meter: it cannot save its memory on the Mac' }
+export const OFFBOX = { blind: 'spend meter: no usable reading for 24 hours', save: 'spend meter: it cannot save a file on the Mac' }
 
 /** The newest good copy of the memo; null when there is no copy at all; `{}`, which no memo is, when there is one and none is good. */
 export function readCopies(dir) {
@@ -64,7 +64,7 @@ export async function run({ dir, now = new Date(), read, push }) {
   for (const [name, value] of files) {
     try { mkdirSync(dir, { recursive: true, mode: 0o700 }); save(join(dir, name), value) } catch (e) { unsaved.push(`${name} (${e.code ?? e.name})`) }
   }
-  if (unsaved.length) await push(`Hosted Actions spend meter can't save ${unsaved.join(', ')} on the Mac. Until it can, it may repeat a line or miss that it is blind.`, 'save')
+  if (unsaved.length) await push(`Hosted Actions spend meter can't save ${unsaved.join(', ')} on the Mac. Until it can save its memo, it may repeat a line or miss that it is blind.`, 'save')
   const ok = result.action !== 'push-failed' && !meter.memoUnreadable && unsaved.length === 0
   return {
     action: result.action,
@@ -120,8 +120,8 @@ async function main(args) {
   const dir = join(home, '.desk', JOB)
   const now = new Date()
   const { healthy, ...out } = await run({ dir, now, push, read: (cap) => readMeter({ owner: OWNER, now, cap, json: ghJson() }) })
-  console.log(stamped(JSON.stringify(out)))
-  await ping(JOB, { home, ok: healthy })
+  const beat = await ping(JOB, { home, ok: healthy })
+  console.log(stamped(JSON.stringify({ ...out, ping: beat.sent ? 'sent' : beat.reason })))
   return out.ok ? 0 : 1
 }
 
