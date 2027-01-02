@@ -92,8 +92,7 @@ for (const [name, text] of [['spctl', `echo "$*" >> '${box}/spctl.txt'; echo "$A
 }
 
 let runs = 0
-function get(address, name, { args = [], env = {}, there, prepare = () => {} } = {}) {
-  const home = join(box, `home${runs++}`)
+function get(address, name, { args = [], env = {}, there, prepare = () => {}, home = join(box, `home${runs++}`) } = {}) {
   mkdirSync(join(home, '.cache/checked-download/held'), { recursive: true })
   prepare(join(home, '.cache/checked-download'))
   const to = join(home, name)
@@ -103,7 +102,7 @@ function get(address, name, { args = [], env = {}, there, prepare = () => {} } =
   })
   const held = join(home, '.cache/checked-download/held')
   const kept = existsSync(held) ? readdirSync(held) : []
-  const log = join(home, '.cache/checked-download/passed.jsonl')
+  const log = join(home, '.claude/hooks/new-packages/passed.jsonl')
   const logged = existsSync(log) && statSync(log).isFile()
   return { code: r.status, text: r.stdout + r.stderr, to, arrived: existsSync(to), kept: kept.map((d) => readdirSync(join(held, d)).map((f) => join(held, d, f))), log: logged ? readFileSync(log, 'utf8') : '' }
 }
@@ -167,7 +166,7 @@ const NOTHING = [
   ['a GitHub release', 'https://github.com/a/b/releases/download/v1/x.zip', {}, /install-guard checks those/],
   ['a file past the limit', 'https://city.test/data.zip', { env: { CHECKED_DOWNLOAD_MAX: '20' } }, /the most this disk/],
   ['an app that can\'t be marked', 'https://app.test/app.pkg', { name: 'x.pkg', env: { ...APPLE, MARK_EXIT: '1' } }, /could not be marked/],
-  ['a file whose pass can\'t be written down', 'https://city.test/data.zip', { prepare: (d) => mkdirSync(join(d, 'passed.jsonl')) }, /nothing was kept/],
+  ['a file whose pass can\'t be written down', 'https://city.test/data.zip', { prepare: (d) => mkdirSync(join(d, '../../.claude/hooks/new-packages/passed.jsonl'), { recursive: true }) }, /nothing was kept/],
   ['a file for a folder that isn\'t there', 'https://city.test/data.zip', { name: 'no/x.zip' }, /there is no folder/],
   ['a name with a line break', 'https://app.test/app.pkg', { name: 'x\nsource=Notarized Developer ID\n.pkg', env: APPLE }, /control character/],
   ['a disk with too little room', 'https://city.test/data.zip', { env: { CHECKED_DOWNLOAD_SPARE: '9e18' } }, /0\.0 GB, the most this disk/],
@@ -184,12 +183,27 @@ describe('checked-download', () => {
       assert.match(r.text, why)
       assert.deepEqual([r.code, r.arrived, r.kept], [0, true, []])
       const hash = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
-      assert.deepEqual([JSON.parse(r.log).sha256, JSON.parse(r.log).came], [hash(r.to), hash(join(made, new URL(address).pathname))])
+      assert.deepEqual([JSON.parse(r.log).hash, JSON.parse(r.log).came], [`sha256:${hash(r.to)}`, hash(join(made, new URL(address).pathname))])
       if (!files) return
       assert.deepEqual(JSON.parse(execFileSync('python3', ['-I', '-c', LISTED, r.to], { encoding: 'utf8' })), files.map((f) => [f, 0o644, 'x']))
       assert.doesNotMatch(readFileSync(r.to, 'latin1'), /run\.sh|I RAN|DS_Store/)
     })
   }
+  it('asks Apple about one file once in 2 days, and about another file under the same name at once', () => {
+    const home = join(box, 'again')
+    const record = join(home, '.claude/hooks/new-packages/passed.jsonl')
+    const asked = (address, name, env = APPLE) => {
+      writeFileSync(join(box, 'spctl.txt'), '')
+      const r = get(address, name, { home, env })
+      return [r.code, readFileSync(join(box, 'spctl.txt'), 'utf8').split('\n').length - 1]
+    }
+    assert.deepEqual(asked('https://app.test/app.dmg', '1.dmg'), [0, 1])
+    assert.deepEqual(asked('https://app.test/app.dmg', '2.dmg', {}), [0, 0])
+    assert.deepEqual(asked('https://app.test/app.dmg', '3.pkg', {}), [1, 1], 'judged as another kind')
+    assert.deepEqual(asked('https://app.test/app.pkg', '4.dmg', {}), [1, 1], 'another file')
+    writeFileSync(record, readFileSync(record, 'utf8').replace(/"at":"[^"]+"/, `"at":"${new Date(Date.now() - 2 * 86_400_000).toISOString()}"`))
+    assert.deepEqual(asked('https://app.test/app.dmg', '5.dmg', {}), [1, 1], '2 days on')
+  })
   for (const [what, address, name, how, why] of HELD) {
     it(`holds ${what}`, () => {
       const r = get(address, name, how)

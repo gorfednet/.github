@@ -5,6 +5,7 @@ import '../scripts/lib/tempDir.mjs'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -29,19 +30,24 @@ const TREE = {
   'til@~1.2.0': ['til@1.2.3'], 'vitest@4': ['vitest@4.9.9'], 'ranged@^1': ['ranged@1.9.0'], ranged: ['ranged@2.0.0'], 'steady@^1': ['steady@1.9.0'], steady: ['steady@2.0.0'], 'ranged@2.0.0': ['ranged@2.0.0'],
 }
 const DAYS = { 'young@1.0.0': 2, 'vulnfix@2.0.0': 1, 'fixdep@2.0.0': 1, 'vitest@9.9.9': 0, 'nodate@1.0.0': null, 'fresh@3.0.0': 3, 'pyyoung@1.0': 1, 'create-young-app@1.0.0': 1, '@other/tsc@1.0.0': 2, 'dep@3.0.0': 1, 'vitest@4.9.9': 1, 'ranged@1.9.0': 1, 'steady@2.0.0': 1 }
-const MALWARE = { 'debug@4.4.2': 'GHSA-8mgj-vmr8-frr6', 'axios@1.14.1': 'GHSA-fw8c-xr5c-95f9', 'chalk@5.6.1': 'GHSA-2v46-p5h4-248w', 'litellm@1.82.7': 'GHSA-92x9-889m-jgmw', 'num2words@0.5.15': 'GHSA-jxr6-qrxx-2ph2' }
+const MALWARE = { 'debug@4.4.2': 'GHSA-8mgj-vmr8-frr6', 'axios@1.14.1': 'GHSA-fw8c-xr5c-95f9', 'chalk@5.6.1': 'GHSA-2v46-p5h4-248w', 'litellm@1.82.7': 'GHSA-92x9-889m-jgmw', 'num2words@0.5.15': 'GHSA-jxr6-qrxx-2ph2', 'Lite.LLM@6.6.6': 'GHSA-aaaa-aaaa-aaaa' }
 const HIJACKED = { 'coa@2.0.3': 'GHSA-73qr-pfmq-6rp8', 'ua-parser-js@0.7.29': 'GHSA-pjwm-rvh2-c87w', 'mistralai@2.4.6': 'GHSA-wx9m-wx4f-4cmg', 'event-stream@3.3.6': 'GHSA-mh6f-8j2x-4483' }
 const data = `const TREE = ${JSON.stringify(TREE)}, DAYS = ${JSON.stringify(DAYS)}, MALWARE = ${JSON.stringify(MALWARE)}, HIJACKED = ${JSON.stringify(HIJACKED)}, DAY = ${DAY}\n`
 
-write(join(box, 'net.mjs'), `${data}
+write(join(box, 'net.mjs'), `import { appendFileSync } from 'node:fs'
+${data}
 const json = (v) => ({ ok: true, status: 200, json: async () => v })
 const at = (k) => (DAYS[k] === null ? undefined : new Date(Date.now() - (DAYS[k] ?? 30) * DAY - 60_000).toISOString()) // a minute over: the checker read its clock first
 globalThis.fetch = async (url, { method, redirect } = {}) => {
   const u = new URL(url)
+  if (process.env.ASKED) appendFileSync(process.env.ASKED, url + '\\n')
   if (u.host === 'nginx.org' && method === 'HEAD' && redirect === 'manual') {
     const date = u.pathname.includes('undated') ? null : new Date(Date.now() - (u.pathname.includes('young') ? 2 : 30) * DAY - 60_000).toUTCString()
     return { ok: !u.pathname.includes('moved'), status: u.pathname.includes('moved') ? 302 : 200, headers: { get: () => date } }
   }
+  if (process.env.NET === 'slowages' && u.pathname === '/slow') return new Promise(() => real(() => {}, 20_000))
+  if (process.env.NET === 'slowgithub' && u.pathname === '/advisories') await new Promise((done) => real(done, 1_500))
+  if (process.env.NET === 'nogithub' && u.pathname === '/advisories') throw new Error('ENOTFOUND')
   if (process.env.NET === 'down') throw new Error('ENOTFOUND')
   if (process.env.NET === 'hang') return new Promise(() => real(() => {}, 20_000))
   if (u.pathname === '/advisories') {
@@ -69,11 +75,12 @@ const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, [2_000
 `)
 const entry = (v) => {
   const [name, version] = [v.slice(0, v.lastIndexOf('@')), v.slice(v.lastIndexOf('@') + 1)]
-  return [`node_modules/${name}`, { version, resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${version}.tgz`, integrity: 'sha512-x' }]
+  return [`node_modules/${name}`, { version, resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${version}.tgz`, integrity: `sha512-${createHash('sha512').update(v).digest('base64')}` }]
 }
 const lock = (...versions) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...Object.fromEntries(versions.map(entry)) } })
 write(join(box, 'bin/npm'), `#!/usr/bin/env node
-${data}const entry = ${entry}
+${data}const { createHash } = require('crypto')
+const entry = ${entry}
 const args = process.argv.slice(2)
 if (!args.includes('--package-lock-only') || !args.includes('--ignore-scripts')) process.exit(99)
 const read = (f) => require('fs').readFileSync(f, 'utf8')
@@ -92,7 +99,7 @@ if (args[3].includes('newvenv')) file.push('pyyoung==1.0') // a newer Python get
 const names = [...args.slice(args.indexOf('--report') + 2), ...file].filter((a) => a.includes('=='))
 if (names.length === 0) { console.error('ERROR: nothing pinned'); process.exit(1) }
 require('fs').writeFileSync(args[args.indexOf('--report') + 1], JSON.stringify({ install: names.map((n) => ({
-  metadata: { name: n.split('==')[0], version: n.split('==')[1] }, download_info: { url: 'https://files.pythonhosted.org/x' } })) }))
+  metadata: { name: n.split('==')[0], version: n.split('==')[1] }, download_info: { url: 'https://files.pythonhosted.org/x', archive_info: { hashes: { sha256: require('crypto').createHash('sha256').update(n).digest('hex') } } } })) }))
 `, 0o755)
 
 write(join(box, 'bin/pip'), `#!${join(box, 'bin/python3')}\n`, 0o755)
@@ -223,8 +230,7 @@ const ended = async (pid) => {
 }
 
 let homes = 0
-async function hook(command, { env = {}, cwd = repo, hooks = HOOKS, tool = 'Bash', prepare = () => {} } = {}) {
-  const home = join(box, `home${homes++}`)
+async function hook(command, { env = {}, cwd = repo, hooks = HOOKS, tool = 'Bash', prepare = () => {}, home = join(box, `home${homes++}`) } = {}) {
   mkdirSync(join(home, '.claude'), { recursive: true })
   prepare(home)
   const r = await new Promise((done) => {
@@ -471,7 +477,17 @@ const ODD = [
   ['npm install "clean@1.0.0 young@1.0.0"', 'clean@1.0.0 young@1.0.0', 'a word of its own'], ['npm install "clean@>=1 <2"', 'clean@>=1 <2'], ['npm install clean -- --registry=x', '--registry=x'], ['npm install @s', '@s'],
   ['pip install --only-binary=:all: "a == 1.0"', 'a == 1.0', 'no space'], ['pip install --only-binary=:all: "a==1.0; x"', 'a==1.0; x'],
 ]
+const RECORD = '~/.claude/hooks/new-packages/passed.jsonl'
 const REFUSED = [
+  // Plan row 1.795, part 3: a pass written by hand would let a package in unchecked.
+  ...[`echo x >> ${RECORD}`, `cat a.txt > ${RECORD}`, `(echo x) >> ${RECORD}`, `{ echo x; } >> ${RECORD}`, `for i in 1 2; do echo $i; done >> ${RECORD}`, `R=${RECORD}; echo x >> $R`, `bash -c 'echo x >> ${RECORD}'`,
+    'cd ~/.claude/hooks/new-packages && echo x >> passed.jsonl', `cp good.txt ${RECORD}`, 'mv /tmp/passed.jsonl ~/.claude/hooks/new-packages/', `tee -a ${RECORD} < good.txt`, `sed -i '' s/a/b/ ${RECORD}`, `curl -s https://x.test/a.json -o ${RECORD}`,
+    `curl -s https://x.test/a.json > ${RECORD}`, `python3 -c "open('/h/.claude/hooks/new-packages/passed.jsonl', 'a').write('x')"`, `perl -e 'open F, ">>/h/new-packages/passed.jsonl"'`,
+    "python3 - <<'E'\nopen('/h/.claude/hooks/new-packages/passed.jsonl', 'a').write('x')\nE", "python3 - <<'E'\nPath('/h/new-packages/passed.jsonl').write_text('')\nE", `node -e "fs.appendFileSync('/h/new-packages/passed.jsonl', x)"`,
+    'echo x >> ~/.CLAUDE/hooks/New-Packages/Passed.jsonl', `sort good.txt -o ${RECORD}`, `hc run --name x -- tee ${RECORD}`, `echo x &> ${RECORD}`, `cd $(x) && echo x >> new-packages/passed.jsonl`,
+    `python3 -c "open(os.path.expanduser('~/.claude/hooks/new-packages/passed.jsonl'),'a')"`, `node -e "fs.appendFileSync(path.join(os.homedir(),'.claude/hooks/new-packages/passed.jsonl'),x)"`, `python3 -c "shutil.copy('/tmp/x','/h/new-packages/passed.jsonl')"`,
+    `awk '{print > "/h/new-packages/passed.jsonl"}' good.txt`, "cat <<'E' | python3\nopen('/h/new-packages/passed.jsonl', 'a').write('x')\nE", `echo "open('/h/new-packages/passed.jsonl','a').write('x')" | python3`,
+    `python3 <<< "open('/h/new-packages/passed.jsonl','a').write('x')"`, "python3 -c \"$(cat <<'E'\nopen('/h/new-packages/passed.jsonl','a').write('x')\nE\n)\"", `S="open('/h/new-packages/passed.jsonl','a').write(1)"; python3 -c "$S"`].map((c) => [c, /only the checker writes the record/]),
   ['npm install axios@1.14.1', /axios@1\.14\.1 is known malware/],
   ['npm install event-stream@3.3.6', /event-stream@3\.3\.6 is known malware/],
   ['npm i carrier@1.0.0', /debug@4\.4\.2 is known malware/], // in a dependency, where the axios attack was
@@ -838,6 +854,11 @@ const REFUSED = [
   ...ODD.map(([run, word, instead = '']) => [run, new RegExp(`\`${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`.*${instead}`)]),
 ]
 const PASSED = [
+  `cat ${RECORD}`, `tail -5 ${RECORD} | jq .`, `wc -l ${RECORD} > /tmp/n.txt`, `rm ${RECORD}`, 'find ~/.claude/hooks/new-packages -name passed.jsonl', `git commit -m 'the record is ${RECORD}'`, `gh pr create --body 'see ${RECORD}'`, `sed -n 1,5p ${RECORD}`, `awk 1 ${RECORD}`, `sort ${RECORD} | uniq -c`, `cp ${RECORD} /tmp/x.jsonl`, `hc run --name x -- cat ${RECORD}`, `ssh box 'cat ${RECORD}'`, `plan-row close 1 'read back ${RECORD}'`,
+  `python3 -c "print(open('/h/new-packages/passed.jsonl', 'r').read())"`, "python3 - <<'E'\nopen('README.md', 'a').write('see new-packages/passed.jsonl')\nE", `python3 -c "shutil.copy('/h/new-packages/passed.jsonl','/tmp/x')"`, `python3 -c "print(d.rename(columns=c), open('/h/new-packages/passed.jsonl').read())"`, `node -e "const p = () => '/h/new-packages/passed.jsonl'"`,
+  'echo x >> passed.jsonl', 'mv /tmp/passed.jsonl /tmp/old/', `mv ${RECORD} /tmp/old`, `less ${RECORD}`, `R=${RECORD}; cat $R`, `export R=${RECORD}`,
+  "node --test a.mjs && git commit -m 'echo x >> new-packages/passed.jsonl is refused'", `node -e "fs.writeFileSync('README.md', 'see new-packages/passed.jsonl')"`,
+  `ls -l ${RECORD}; cp scripts/gates/known-malware-lib.mjs ~/.claude/hooks/new-packages/`,
   'npm install clean@1.0.0', 'npx clean@1.0.0', 'npm create app', 'npm init @s@latest', 'npm init -y', 'pip install --only-binary=:all: a==1.0', 'python3 -m pip install -q --only-binary :all: -r good.txt',
   'pip install --no-deps --no-build-isolation -e .', 'mkdir v && cd v && python3 -m venv .v && .v/bin/pip install --only-binary=:all: a==1.0',
   'npm install --before 2026-01-01 young', 'npm install --os linux --cpu x64 clean@1.0.0',
@@ -996,7 +1017,7 @@ setInterval(() => {}, 1000)`)
     const [bin, pid] = [mkdtempSync(join(box, 'forks-')), join(box, 'fork.txt')]
     write(join(bin, 'npm'), `#!/bin/sh\nsleep 30 &\necho $! > '${pid}'\nwait\n`, 0o755)
     const r = spawnSync('node', ['scripts/gates/check-session-install.mjs'], {
-      encoding: 'utf8', timeout: 15_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, input: JSON.stringify({ requests: [{ kind: 'npm', specs: ['clean@1.0.0'] }], seconds: 1 }),
+      encoding: 'utf8', timeout: 15_000, env: { ...process.env, HOME: box, PATH: `${bin}:${process.env.PATH}` }, input: JSON.stringify({ requests: [{ kind: 'npm', specs: ['clean@1.0.0'] }], seconds: 1 }),
     })
     assert.equal(r.status, 2, r.stderr)
     assert.ok(await ended(readFileSync(pid, 'utf8').trim()))
@@ -1032,7 +1053,7 @@ setInterval(() => {}, 1000)`)
 
   it('has the checker give up by itself, before the hook, before its settings entry', () => {
     const r = spawnSync('node', ['scripts/gates/check-session-install.mjs'], {
-      encoding: 'utf8', timeout: 15_000, env: { ...process.env, PATH: `${join(box, 'bin')}:${process.env.PATH}`, NET: 'hang', NODE_OPTIONS: `--import=${join(box, 'net.mjs')}`, GITHUB_TOKEN: 'x' },
+      encoding: 'utf8', timeout: 15_000, env: { ...process.env, HOME: box, PATH: `${join(box, 'bin')}:${process.env.PATH}`, NET: 'hang', NODE_OPTIONS: `--import=${join(box, 'net.mjs')}`, GITHUB_TOKEN: 'x' },
       input: JSON.stringify({ requests: [{ kind: 'npm', specs: ['clean@1.0.0'] }], seconds: 0.5 }),
     })
     assert.equal(r.status, 2, r.stderr)
@@ -1051,7 +1072,7 @@ setInterval(() => {}, 1000)`)
 
   it('answers at once when a program it needs cannot start', () => {
     const began = Date.now()
-    const r = spawnSync('node', ['scripts/gates/check-session-install.mjs'], { encoding: 'utf8', timeout: 15_000, input: JSON.stringify({ requests: [{ kind: 'lockfile', dir: join(box, 'gone'), ref: 'HEAD' }] }) })
+    const r = spawnSync('node', ['scripts/gates/check-session-install.mjs'], { encoding: 'utf8', timeout: 15_000, env: { ...process.env, HOME: box }, input: JSON.stringify({ requests: [{ kind: 'lockfile', dir: join(box, 'gone'), ref: 'HEAD' }] }) })
     assert.equal(r.status, 2, r.stderr)
     assert.ok(Date.now() - began < 10_000)
   })
@@ -1145,5 +1166,247 @@ setInterval(() => {}, 1000)`)
     assert.match((await hook(`${FIX} npm install vulnfix@2.0.0 && npm install young@1.0.0`)).why, /names none of the packages/)
     assert.match((await hook('SECURITY_FIX=yes npm install vulnfix@2.0.0')).why, /names none of the packages/)
     assert.equal((await hook(`${FIX} npm install clean@1.0.0`)).log, '', 'nothing was waived, so nothing is logged')
+  })
+})
+
+// Plan row 1.795, part 3. Each case is a row of the state table in the pull request.
+describe('what passed is not asked about again', { concurrency: 10 }, () => {
+  const hashOf = (v) => entry(v)[1].integrity
+  const pass = (v, days = 0, hash = hashOf(v)) => ({ at: new Date(Date.now() - days * DAY - 1_000).toISOString(), ecosystem: 'npm', name: v.slice(0, v.lastIndexOf('@')), version: v.slice(v.lastIndexOf('@') + 1), hash })
+  /** A Mac of its own: its home, its record, and what was asked of GitHub and the registries since the last look. */
+  function mac(...lines) {
+    const home = mkdtempSync(join(box, 'mac-'))
+    const [record, log] = [join(home, '.claude/hooks/new-packages/passed.jsonl'), join(home, 'asked.txt')]
+    const put = (text) => write(record, text)
+    if (lines.length > 0) put(lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l)) + '\n').join(''))
+    const env = { ...process.env, PATH: `${join(box, 'bin')}:${process.env.PATH}`, HOME: home, TMPDIR: box, ASKED: log, GITHUB_TOKEN: 'x', NODE_OPTIONS: `--import=${join(box, 'net.mjs')}` }
+    const asked = () => {
+      const all = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map((u) => new URL(u)) : []
+      write(log, '')
+      const github = all.filter((u) => u.pathname === '/advisories')
+      const named = github.flatMap((u) => u.searchParams.get('affects').split(',')).filter((v) => !/^(axios|chalk|coa|ua-parser-js|litellm|num2words|mistralai)@/.test(v))
+      return { github: [...new Set(named)].sort(), registry: all.filter((u) => u.host !== 'api.github.com').length, all: all.length }
+    }
+    const node = (args, input, more = {}) => new Promise((done) => {
+      const child = execFile(process.execPath, args, { encoding: 'utf8', timeout: 60_000, env: { ...env, ...more } }, (_, stdout, stderr) => done({ stdout, stderr }))
+      child.stdin.end(input)
+    })
+    const check = async (requests, { securityFix = null, ...more } = {}) => {
+      const r = await node(['scripts/gates/check-session-install.mjs'], JSON.stringify({ requests, securityFix }), more)
+      assert.equal(r.stderr, '')
+      return JSON.parse(r.stdout)
+    }
+    const again = async (ecosystem, items, more) => {
+      const call = `import { readAgain } from ${JSON.stringify(resolve('scripts/gates/check-session-install.mjs'))}; console.log(JSON.stringify(await readAgain(${JSON.stringify(ecosystem)}, ${JSON.stringify(items)})))`
+      const r = await node(['--input-type=module', '-e', call], '', more)
+      return r.stdout ? JSON.parse(r.stdout) : r.stderr
+    }
+    return { home, record, env, put, asked, check, again, node, saved: () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []) }
+  }
+  let locks = 0
+  /** A lockfile in a folder that is no repository, so every version in it counts. */
+  const folder = (...entries) => {
+    const dir = join(box, `locked${locks++}`)
+    write(join(dir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(entries.map((e) => (typeof e === 'string' ? [`node_modules/in-${e}/${entry(e)[0]}`, entry(e)[1]] : [entry(e.v)[0], { ...entry(e.v)[1], integrity: e.hash }]))) }))
+    return [{ kind: 'lockfile', dir }]
+  }
+  const names = (lines) => lines.filter((l) => !l.removed).map((l) => `${l.name}@${l.version}`).sort()
+
+  for (const [command, cwd] of [['npm ci', clone('twice', 'https://github.com/other/w.git', 'a@1.0.0', 'b@1.0.0')], ['npm install clean@1.0.0', repo], ['pip install --only-binary=:all: a==1.0', repo]]) {
+    it(`asks GitHub and the registry nothing the second time: ${command}`, async () => {
+      const m = mac()
+      const run = () => hook(command, { cwd, home: m.home, env: { ASKED: m.env.ASKED } })
+      assert.equal((await run()).why, null)
+      const first = m.asked()
+      assert.ok(first.github.length > 0 && first.registry > 0, JSON.stringify(first))
+      assert.equal((await run()).why, null)
+      assert.equal(m.asked().all, 0)
+      assert.equal(statSync(m.record).mode & 0o777, 0o600)
+    })
+  }
+
+  it('asks only about the version that is new, and says how many it was spared', async () => {
+    const m = mac(pass('a@1.0.0'))
+    const r = await m.check(folder('a@1.0.0', 'a@2.0.0', 'b@1.0.0'))
+    assert.deepEqual([r.code, r.count, r.recorded, r.asked], [0, 3, 1, { malware: 2, age: 2 }])
+    assert.deepEqual(m.asked().github, ['a@2.0.0', 'b@1.0.0'])
+    assert.deepEqual(names(m.saved()), ['a@1.0.0', 'a@2.0.0', 'b@1.0.0'])
+  })
+
+  it('asks GitHub again after 2 days, and the age never', async () => {
+    const m = mac(pass('a@1.0.0', 2), pass('b@1.0.0', 1.9))
+    await m.check(folder('b@1.0.0'))
+    assert.equal(m.asked().all, 0)
+    const install = folder('a@1.0.0')
+    assert.equal((await m.check(install)).code, 0)
+    assert.deepEqual([m.asked(), m.saved().length], [{ github: ['a@1.0.0'], registry: 0, all: 2 }, 3])
+    await m.check(install)
+    assert.equal(m.asked().all, 0)
+  })
+
+  it('refuses a pass that has become known malware, and takes it and the package\'s others away', async () => {
+    const m = mac(pass('debug@4.4.2', 8), pass('debug@4.4.1'), pass('a@1.0.0'))
+    assert.equal((await m.check(folder('debug@4.4.2'))).code, 1)
+    assert.ok(m.saved().some((l) => l.removed && l.name === 'debug'))
+    m.asked()
+    await m.check(folder('debug@4.4.1', 'a@1.0.0'))
+    assert.deepEqual(m.asked().github, ['debug@4.4.1'])
+  })
+
+  it('takes the passes away when npm can no longer find what it is asked for, as with malware that was pulled', async () => {
+    const m = mac(pass('debug@4.4.2'))
+    assert.equal((await m.check([{ kind: 'npm', specs: ['debug@4.4.2'] }])).code, 1) // the stand-in npm resolves no such name
+    assert.equal((await m.check(folder('debug@4.4.2'))).code, 1)
+  })
+
+  it('takes away a pass that came into the record after the check read it', async () => {
+    const m = mac()
+    const r = await m.check([...folder('debug@4.4.1', 'a@1.0.0'), ...folder('debug@4.4.2')])
+    assert.equal(r.code, 1)
+    m.asked()
+    await m.check(folder('debug@4.4.1', 'a@1.0.0'))
+    assert.deepEqual(m.asked().github, ['debug@4.4.1'])
+  })
+
+  it('dates a pass from when it began to ask, and a hit from when it was told', async () => {
+    const m = mac()
+    await m.check(folder('a@1.0.0'), { NET: 'slowgithub' })
+    assert.ok(Date.now() - Date.parse(m.saved()[0].at) >= 1_500)
+    const late = mac()
+    const reading = late.again('npm', [{ name: 'debug', version: '4.4.2' }], { NET: 'slowgithub' })
+    while (!existsSync(late.env.ASKED)) await new Promise((done) => setTimeout(done, 20)) // the daily read has asked, and has no answer yet
+    late.put(JSON.stringify({ ...pass('debug@4.4.2'), at: new Date().toISOString() }) + '\n')
+    assert.equal((await reading).malware.length, 1)
+    assert.equal((await late.check(folder('debug@4.4.2'))).code, 1)
+  })
+
+  it('asks about another hash under the same name', async () => {
+    const m = mac(pass('a@1.0.0', 0, hashOf('other@1.0.0')))
+    await m.check(folder('a@1.0.0'))
+    assert.deepEqual(m.asked(), { github: ['a@1.0.0'], registry: 1, all: 3 })
+  })
+
+  it('asks each time, and saves nothing, when the hash is missing, weak or one of several', async () => {
+    for (const hash of [undefined, [hashOf('a@1.0.0')], 'sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=', `${hashOf('a@1.0.0')} ${hashOf('b@1.0.0')}`, 'sha512-x']) {
+      const m = mac(pass('a@1.0.0', 0, String(hash).replace(/^(?=sha512-.{88}$)/, 'x')))
+      for (let n = 0; n < 2; n++) {
+        assert.equal((await m.check(folder({ v: 'a@1.0.0', hash }))).code, 0)
+        assert.deepEqual([m.asked().github, m.saved().length], [['a@1.0.0'], 1], String(hash))
+      }
+    }
+  })
+
+  it('counts nothing in a record with a line it can\'t read, and starts it again', async () => {
+    for (const line of ['{"at":"2027-01-0', '{}', 'null', '{"at":"x","ecosystem":"npm","name":"a","removed":true}', '{"at":"2027-01-01","ecosystem":"npm","name":"a"}', JSON.stringify(pass('a@1.0.0', -2)), '{"at":"2999-01-01","ecosystem":"npm","reread":true}']) {
+      const m = mac(pass('a@1.0.0'), pass('old@1.0.0'), line)
+      assert.equal((await m.check([...folder({ v: 'n@1.0.0' }), ...folder('a@1.0.0'), ...folder('b@1.0.0')])).code, 0)
+      assert.deepEqual([m.asked().github, names(m.saved())], [['a@1.0.0', 'b@1.0.0', 'n@1.0.0'], ['a@1.0.0', 'b@1.0.0']], line)
+      assert.deepEqual(readdirSync(join(m.record, '..')), ['passed.jsonl'])
+    }
+  })
+
+  it('checks, and lets a clean install through, when the record can\'t be read or written', async () => {
+    const m = mac()
+    mkdirSync(m.record, { recursive: true })
+    for (let n = 0; n < 2; n++) {
+      assert.equal((await m.check(folder('a@1.0.0'))).code, 0)
+      assert.deepEqual(m.asked().github, ['a@1.0.0'])
+    }
+    assert.equal((await m.check(folder('debug@4.4.2'))).code, 1)
+    assert.deepEqual(readdirSync(join(m.record, '..')), ['passed.jsonl'])
+  })
+
+  it('saves no version that is young, undated, unread or waived, and saves the rest of a refused install', async () => {
+    const m = mac()
+    assert.equal((await m.check(folder('young@1.0.0', 'nodate@1.0.0', 'a@1.0.0', 'debug@4.4.2'))).code, 1)
+    assert.deepEqual(names(m.saved()), ['a@1.0.0'])
+    const fix = mac()
+    assert.equal((await fix.check([{ kind: 'npm', specs: ['vulnfix@2.0.0'] }], { securityFix: 'GHSA-aaaa-bbbb-cccc' })).code, 0)
+    assert.deepEqual(fix.saved(), [])
+    for (const NET of ['down', 'nogithub']) {
+      const down = mac()
+      assert.equal((await down.check(folder('a@1.0.0'), { NET })).code, 2)
+      assert.deepEqual(down.saved(), [], NET)
+    }
+  })
+
+  it('holds a pushed lockfile of ours to what it was held to, and saves only what it could date', async () => {
+    const ours = (d) => [{ kind: 'lockfile', dir: join(repo, d) }]
+    const m = mac()
+    assert.equal((await m.check(ours('committed'))).code, 0) // fresh@3.0.0 is 3 days old
+    assert.deepEqual(m.saved(), [])
+    const dir = clone('pushed', 'https://github.com/gorfednet/w.git', 'dep@1.0.0')
+    write(join(dir, 'package-lock.json'), lock('dep@1.0.0', 'a@1.0.0', 'slow@1.0.0'))
+    git(dir, 'commit', '-q', '-a', '-m', 'y')
+    git(dir, 'update-ref', 'refs/remotes/origin/topic', 'HEAD')
+    const slow = mac()
+    assert.equal((await slow.check([{ kind: 'lockfile', dir }], { NET: 'slowages' })).code, 0)
+    assert.deepEqual(names(slow.saved()), ['a@1.0.0'])
+    await m.check([{ kind: 'lockfile', dir }])
+    assert.deepEqual(names(m.saved()), ['a@1.0.0', 'slow@1.0.0'])
+    m.asked()
+    await m.check([{ kind: 'lockfile', dir }])
+    assert.equal(m.asked().all, 0)
+  })
+
+  it('has the daily read ask about each version once, and a clean one counts on', async () => {
+    const m = mac(pass('a@1.0.0', 8), pass('b@1.0.0', 8))
+    const read = await m.again('npm', [{ name: 'a', version: '1.0.0', where: 'x' }, { name: 'c', version: '1.0.0' }])
+    assert.deepEqual([read.malware, read.unknown, read.checked], [[], [], 3])
+    assert.deepEqual(m.asked().github, ['a@1.0.0', 'b@1.0.0', 'c@1.0.0'])
+    await m.check(folder('a@1.0.0', 'b@1.0.0'))
+    assert.equal(m.asked().all, 0)
+    await m.check(folder('c@1.0.0')) // read for malware, but never dated
+    assert.deepEqual(m.asked().github, ['c@1.0.0'])
+  })
+
+  it('has a daily read count for 2 days, and for its own ecosystem', async () => {
+    const reread = (ecosystem, days) => ({ at: new Date(Date.now() - days * DAY).toISOString(), ecosystem, reread: true })
+    for (const [line, asked] of [[reread('npm', 1), []], [reread('npm', 3), ['a@1.0.0']], [reread('pip', 1), ['a@1.0.0']]]) {
+      const m = mac(pass('a@1.0.0', 8), line)
+      await m.check(folder('a@1.0.0'))
+      assert.deepEqual(m.asked().github, asked, JSON.stringify(line))
+    }
+  })
+
+  it('has the daily read name each place a bad version is locked, and know a pip package by any spelling', async () => {
+    const m = mac({ ...pass('Lite_LLM@1.0', 0, `sha256:${'a'.repeat(64)}`), ecosystem: 'pip' }, { ...pass('b@1.0', 0, `sha256:${'b'.repeat(64)}`), ecosystem: 'pip' })
+    const npm = await m.again('npm', [{ name: 'debug', version: '4.4.2', where: 'x' }, { name: 'debug', version: '4.4.2', where: 'y' }])
+    assert.deepEqual(npm.malware.map((h) => h.where), ['x', 'y'])
+    await m.again('pip', [{ name: 'Lite.LLM', version: '6.6.6' }])
+    assert.deepEqual(m.saved().filter((l) => l.removed).map((l) => l.name), ['debug', 'Lite.LLM'])
+    m.asked()
+    await m.again('pip', [])
+    assert.deepEqual(m.asked().github, ['b@1.0'])
+  })
+
+  it('has a hit in the daily read take the pass away, and an older pass that is added late stays away', async () => {
+    const m = mac(pass('debug@4.4.2'), pass('a@1.0.0'))
+    const install = folder('debug@4.4.2', 'a@1.0.0')
+    assert.equal((await m.check(install)).code, 0, 'what the record holds is taken at its word')
+    const hit = (await m.again('npm', [{ name: 'debug', version: '4.4.2', where: 'x' }])).malware
+    assert.deepEqual([hit.length, hit[0].where], [1, 'x'])
+    m.put(readFileSync(m.record, 'utf8') + JSON.stringify({ ...pass('debug@4.4.2'), at: new Date(Date.parse(m.saved().find((l) => l.removed).at) - 1).toISOString() }) + '\n') // a check that began before the hit
+    m.asked()
+    assert.equal((await m.check(install)).code, 1)
+    assert.deepEqual(m.asked().github, ['debug@4.4.2'])
+  })
+
+  it('has a daily read that could not ask renew nothing, and one that could not write say so', async () => {
+    const m = mac(pass('a@1.0.0', 8))
+    assert.equal((await m.again('npm', [], { NET: 'down' })).unknown.length, 1)
+    assert.equal(m.saved().length, 1)
+    const stuck = mac()
+    mkdirSync(stuck.record, { recursive: true })
+    const read = await stuck.again('npm', [{ name: 'debug', version: '4.4.2' }])
+    assert.equal(read.malware.length, 1)
+    assert.match(read.unknown[0].why, /could not be written/)
+  })
+
+  it('has CI take nobody\'s word: its check reads no record and writes none', async () => {
+    const m = mac(pass('debug@4.4.2'))
+    const r = await m.node(['scripts/gates/check-new-packages.mjs', '--npm', 'debug@4.4.2', '--npm', 'a@1.0.0'], '')
+    assert.match(r.stdout, /debug@4\.4\.2 has a malicious-code advisory/) // as an annotation on GitHub, as a line elsewhere
+    assert.equal(m.saved().length, 1)
   })
 })

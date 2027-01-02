@@ -39,7 +39,7 @@ export function lockedPackages(text) {
     const at = path.lastIndexOf('node_modules/')
     if (at < 0 || entry.link) continue // the project itself, or a workspace folder of it
     const declared = { name: entry.name ?? path.slice(at + 'node_modules/'.length), version: String(entry.version) }
-    const item = { ...declared, ...(entry.resolved ? readTarball(entry.resolved, declared) : {}) }
+    const item = { ...declared, hash: entry.integrity, ...(entry.resolved ? readTarball(entry.resolved, declared) : {}) }
     out.set([declared.name, declared.version, entry.resolved, entry.integrity].join(' '), item)
   }
   return out

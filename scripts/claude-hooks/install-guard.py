@@ -2,7 +2,7 @@
 """Nothing new is installed on this Mac before it is checked (plan row 1.790).
 
 Claude Code user-level PreToolUse hook on Bash and Monitor. Live copy: ~/.claude/hooks/install-guard.py, with new-packages/ beside it: a copy of argv-guard.py, whose
-shell parser it uses, and 4 files from scripts/gates/. It finds the commands that bring in a package or a file and hands them to check-session-install.mjs, which lists every
+shell parser it uses, 4 files from scripts/gates/, and passed.jsonl, the checker's record of what passed. It finds the commands that bring in a package or a file and hands them to check-session-install.mjs, which lists every
 version they would install, dependencies included, and passes when none is known malware and all are at least 7 days old.
 
   npm install <name>, npx <name>, npm exec, init, pack <name>  resolved and checked, then allowed as typed
@@ -47,7 +47,7 @@ CHECK_SECONDS = 50  # for the whole hook, under the 60 in install-guard.settings
 # Most commands name none of these, so they cost one search and no parser.
 _MENTIONS = re.compile(r"\b(npm|npx|pnpm|pnpx|corepack|yarn|bun|bunx|pip[\d.]*|pipx|uv|uvx|poetry|pipenv|conda|mamba|micromamba|pdm|easy_install|brew|curl|wget|setup\.py)\b"
                        r"|\s-\w*m\s*[\"']?(pip|pipx|pipenv|build|uv|poetry|conda|pdm|easy_install)\b|--upgrade-deps\b"
-                       r"|\bclone\b|\bgh\s+-|\bgh\W+(release|run|repo|api|gist|ext\w*|skill)\b|\bgem\s+(install|i|update|fetch)\b|\bclaude\W+plugins?\b|checked-download")
+                       r"|\bclone\b|\bgh\s+-|\bgh\W+(release|run|repo|api|gist|ext\w*|skill)\b|\bgem\s+(install|i|update|fetch)\b|\bclaude\W+plugins?\b|checked-download|(?i:\bpassed\.jsonl)")
 
 # npm's commands that install, each with the other names npm's own table gives it. Cut short (`upd`) npm takes them too; the hook refuses those.
 _NPM_COMMANDS = {alias: line.split()[0] for line in """install i in ins inst insta instal isnt isnta isntal isntall add install-test it; ci clean-install ic install-clean isntall-clean install-ci-test cit clean-install-test sit;
@@ -181,6 +181,11 @@ _LOOKS = (_FILTERS - {"gunzip", "gzip", "bunzip2", "xz", "zstd", "xargs", "curl"
 _DEAF |= {"cp", "mv", "ln", "chmod", "open", "kill", "let", "sips"}  # these never read their input, whatever a pipe or the loop around them brings
 _OWN_OUTPUT = {"base64", "sort", "shuf", "iconv", "less", "pandoc", "zstd", "xmllint", "plutil", "openssl", "textutil"}  # these have an option that names a file to write
 _HELD = "checked-download/held/"  # where checked-download.mjs keeps what hasn't passed
+_RECORD = "/new-packages/passed.jsonl"  # where the checker writes down what passed, so that it isn't asked about again
+_READS_RECORD = set("""cat less cut nl column basename dirname grep egrep rg jq head tail tac wc ls du find stat file shasum sha256sum md5 diff cmp awk test [ [[ echo printf for export local declare readonly typeset git gh rm
+    hc gate-run xargs ssh""".split())  # without it everything is asked about again, so `rm` may; what hc, gate-run and xargs run is read by itself
+_INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\(({j}|[^,()]*){0}|\bopen\(({j}|([\w.]+\()?[^,()]*){0}[\"']\)?\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)+\.(write|open\([\"'][wax])|\b(copy\w*|move|rename\w*)\([^;\n]{0,300}?,\s*[\"'][^\"',\n]{0,300}{0}|(?<![=-])>\s*[\"']?[\w~/.$-]*{0}"
+                          .replace("{j}", r"[\w.]*(join|resolve)\(([^()]|\([^()]*\))*").replace("{0}", r"new-packages/passed\.jsonl"), re.I)  # in a program's text
 _SINKS = {"-", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
 
 NO_CHECK = ("nothing here can check what {tool} installs. npm installs are checked, and so is `pip install --only-binary=:all:` in a venv; for anything else, ask the owner, who can run it himself")
@@ -207,6 +212,7 @@ WGET = "this hook reads wget only as `wget -qO- <address>` and `wget --spider <a
 CLONES = "{url} isn't on GitHub, so nobody can be asked about it before it lands. Ask the owner, who can clone it himself"
 ADDED = "`{what}` adds code that runs with this session's own access, and nothing here can check it. Ask the owner, who can add it himself"
 STILL_HELD = "{path} hasn't passed its check. Read it where it is; don't run, unpack or move it. checked-download.mjs says what would let it pass"
+RECORDED = "only the checker writes the record of what passed (`{path}`). Read it with `cat`, `grep` or `jq`; to have everything checked again, `rm` it"
 PARSER = ("{path} is missing, so no command that names an installer or a download tool can be read. Copy scripts/claude-hooks/argv-guard.py from the .github repository there, at the commit install-guard.py came from")
 DRIFT = ("{path} isn't the parser install-guard.py was written for, so no command that names an installer or a download tool can be read. Copy install-guard.py and the 5 files of new-packages/ again, all from one commit")
 ODD = "`{word}` isn't one of the {tool} options this hook reads. {instead}"
@@ -1054,6 +1060,7 @@ class Reader:
         self.inited: set[str] = set()  # new folders with a package.json of their own
         self.before, self.stack = [start], []  # where `cd -` and `popd` go
         self.near, self.proxied = "checked-download" in start, False  # the line may touch a held file
+        self.recorded = False  # the line names the record of what passed
 
     def known(self, word: str, cwds: list[str]) -> list[str]:
         """Every value a word can have, from the variables this line sets to plain text; [DYN] when only the shell knows."""
@@ -1094,6 +1101,7 @@ class Reader:
         commands: list = []
         outside, self.marked = self.marked, True
         self.near, self.proxied = self.near or "checked-download" in text, self.proxied or bool(re.search(r"(https?|all)_proxy=[\"']?[\w$\[]", text, re.I))
+        self.recorded = self.recorded or "passed.jsonl" in text.lower()
         try:
             g.parse(_marked(g, text), commands, depth)
         except g.Unparsed:
@@ -1136,6 +1144,8 @@ class Reader:
                     feeds, got = feeds if kind == VALUE else [] if made else got, outer
                 if words[0] != END:  # `( ... ) > file`, `done > file`
                     given = []
+                    if self.recorded:
+                        self.keep_record(words, "", [], cwds)
                     self.wrote("a redirect", list(words.writes), cwds)
                     self.saves(list(words.writes), feeds, cwds)
                 continue
@@ -1153,6 +1163,20 @@ class Reader:
             feeds = self.pours
         self.pours = _once(got, feeds)
         return cwds
+
+    def keep_record(self, words: list[str], name: str, args: list[str], cwds: list[str], text: str = "") -> None:
+        """A pass written by hand would let a package in unchecked."""
+        paths = lambda w: [v := re.sub(r"^(-[^=/]*|\w+)=", "", w), *self.folders(v, cwds)]
+        elsewhere = getattr(words, "scripted", False) or getattr(words, "piped", False) or "<<<" in text or any("$" in a or self.guard.DYN in a for a in args)
+        program = " ".join([*args, text * bool(elsewhere)])  # the whole line only where the program may be in a heredoc, a pipe or a variable: another command on it may quote one
+        args = [a for a in args if not re.search(r"\s", a)]  # a message, or a script that is read by itself
+        reads = name in _READS_RECORD or name == "sed" and not any(re.match(r"-\w*i|--in-place", a) for a in args) or name == "sort" and not any(re.match(r"-\w*o|--output", a) for a in args)
+        last = [a for a in args if not a.startswith("-")][-1:]
+        given = [] if reads else [p for a in (last if name in ("cp", "mv", "ditto", "rsync", "scp") else args) for p in paths(a)]
+        given += [os.path.join(p, os.path.basename(a)) for a in args for p in given if p.lower().endswith("/new-packages")]  # `mv passed.jsonl new-packages/`
+        found = next((p for p in [*(p for w in getattr(words, "writes", ()) for p in paths(w)), *given] if ("/" + p).lower().endswith(_RECORD)), None)
+        if found or (_RUNTIME.fullmatch(name) or name == "awk") and _INTO_RECORD.search(program):
+            raise Refuse(RECORDED.format(path=found or "~/.claude/hooks" + _RECORD))
 
     def nested(self, script: str, cwds: list[str], depth: int) -> list[str]:
         """A script inside a command. One that can't be parsed leaves the rest of the line to be read."""
@@ -1208,6 +1232,8 @@ class Reader:
                 self.set_variable(w, cwds)
         for script in scripts:
             self.nested(script, cwds, depth)
+        if self.recorded:
+            self.keep_record(words, name, args, cwds, text)
         self.uses(words, name, args, cwds, depth, text)
         if name == "gh":
             self.gh(words, args, cwds)
