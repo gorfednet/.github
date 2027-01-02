@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2027-01-02T06:36:48.341Z",
-  "renderedAt": "2027-01-02T06:36:48.341Z",
+  "generatedAt": "2027-01-02T08:31:13.978Z",
+  "renderedAt": "2027-01-02T08:31:13.978Z",
   "repos": [
     {
       "slug": "gorfednet/bindercurve.com",
       "redacted": true,
       "mainRed": false,
-      "openPrCount": 22,
+      "openPrCount": 20,
       "lapsedBacklogCount": 23,
       "noPrCount": 110,
       "idlePrCount": 0,
@@ -228,7 +228,7 @@
         {
           "number": 500,
           "title": ".github: D4: Committed .claude/settings.json per repo from fewer-permission-prompts",
-          "ageDays": 5,
+          "ageDays": 6,
           "labels": [],
           "draft": true,
           "review": "not-run",
@@ -663,7 +663,7 @@
       "idlePrs": [
         {
           "number": 500,
-          "idleDays": 5
+          "idleDays": 6
         },
         {
           "number": 382,
@@ -672,7 +672,7 @@
       ],
       "duplicatePrs": [],
       "lastDeploy": null,
-      "mainSha": "0361720fea45a86a73831e0b9a75d0110cf8c7c0",
+      "mainSha": "35599a29c1709be55f654197fff7bc9d7fc4946e",
       "incidents7d": 3,
       "dependabotRed": 2,
       "updaterFailed": 2,
@@ -1118,7 +1118,7 @@
         "title": null,
         "label": "ci-alert",
         "problem": null,
-        "ageDays": 24
+        "ageDays": 25
       },
       {
         "slug": null,
@@ -1180,11 +1180,11 @@
     "gaps": []
   },
   "inventory": {
-    "measuredAt": "2027-01-02T06:36:48.341Z",
+    "measuredAt": "2027-01-02T08:31:13.978Z",
     "counts": {
       "pr": {
-        "total": 66,
-        "orphans": 19
+        "total": 64,
+        "orphans": 16
       },
       "session": null,
       "worktree": null,
@@ -1220,7 +1220,7 @@
         "lapsed": false
       }
     ],
-    "hiddenPrivate": 16,
+    "hiddenPrivate": 13,
     "privateReposNotItemised": 17,
     "planRead": true
   },
@@ -1248,7 +1248,7 @@
     ]
   },
   "dotgithub": {
-    "measuredAt": "2027-01-02T06:37:35.364Z",
+    "measuredAt": "2027-01-02T08:31:48.016Z",
     "branches": 61,
     "merged": 1,
     "exposedFiles": 49,
