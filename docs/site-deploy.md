@@ -115,6 +115,44 @@ nginx adds the security headers itself. A Worker sends only what the site's `_he
 
 A site with no `worker` key isn't checked: its `_headers` is never read.
 
+### Before and after a move
+
+`scripts/site-move-check.mjs` says whether the site lost anything: addresses, redirects, 404s, robots.txt, content and types, `noindex`, cache times, security headers, private files, TLS, DNS. It reads public pages only, one at a time, and changes nothing. It resolves names over HTTPS at a public resolver, never through the machine's own DNS, and stops if that path is filtered. Run every step on the same machine, with `--build` pointing at the release that is live. The site needs its `worker` key in `fleet.json` by step 2. Write the files outside any repository (`--out`).
+
+```bash
+# 1. Before the switch, while nginx serves the site. Keep this file: it can't be taken again.
+node scripts/site-move-check.mjs before example.com --build dist --other other.example.net --also /old-address
+
+# 2. Still before the switch: the preview, at the address worker-preview printed.
+node scripts/site-move-check.mjs after example.com --build dist --at https://example-com-preview.<account>.workers.dev
+node scripts/site-move-check.mjs compare example.com.before.txt example.com.preview.txt
+
+# 3. After route-on.
+node scripts/site-move-check.mjs after example.com --build dist --gone https://example-com.<account>.workers.dev
+node scripts/site-move-check.mjs compare example.com.before.txt example.com.after.txt
+```
+
+| Exit | Meaning | Do |
+|---|---|---|
+| 0 | no line is worse | do the "by hand" lines; they are not passes |
+| 1 | a line is lost or worse, each one named | preview: fix it first. Domain: `route-off` |
+| 2 | it could not tell, and a read wrote no file | fix what it names and run it again |
+
+- `--also` adds an address nothing links to, such as a redirect the web server's own config holds. `--other` is another host on the same web server, `--name` a DNS name to compare. Give each once per value, at step 1; the later steps read them again. `--gone` is an address that must be dead once the domain is switched.
+- Take all the files on one release. `compare` refuses two builds, and needs a new `before` after a deploy.
+- A file holds the site's DNS records and the other hosts' names. Don't commit it.
+- It allows these by name and prints each one: `worker-mark` (`x-site-copy: worker`), `http-301` (`http` was 308), `denied-404` (a denied file, or a folder with no page, was 403), `tracker-cors` (the analytics script's own open CORS header, when it had the same before), `short-html` (a 301 from `/x.html` or `/x/index.html` to the short form with the same content, for an address no sitemap, canonical, hreflang or feed names), `https-redirect` (a redirect went to `http` first), `found-now` (a 404 that is now a page in the build) and `older-copy` (Cloudflare's cache held an old copy of a long-lived file, never a page, and the Worker sends the one in the build).
+- "Same or stronger" is read strictly. A policy that is stricter in a way it can't show fails, and a person decides.
+- A file the web server sends with a long cache time needs the same in `_headers`, robots.txt included: Cloudflare adds a few hours to it today. `_headers` doesn't reach the analytics script. If the preview shows that one kept for less time, set its `Cache-Control` in `scripts/pages/shared/plausible.js`.
+- A denied file that is public today, such as `/.well-known/security.txt`, needs its `allow` entry first. Without one it fails.
+- A file over 5 MB is compared by its first 5 MB and its length.
+- Load time is the middle of five reads. It fails when it is both half as long again and 200 ms slower.
+- Every moved site must send HSTS of 180 days or more, once, on everything. One that doesn't today is included.
+- A rate limit or a challenge stops the read with exit 2, and so does any error in a `before`. `--pause 300` reads more slowly than the usual 50 ms between requests.
+- A site with no sitemap can't be checked with this.
+- A source map fails the check, but the upload guard doesn't stop one. Keep them out of the build.
+- `/work` on a site where it moves to another host changes its redirect, and nothing allows that yet.
+
 ### What runs the script
 
 Requests for static files are free. Only the paths in `WORKER_FIRST` run `scripts/pages/worker.js` and count against the account's daily limit: the analytics proxy, and the error pages asked for by name. A 404 for anything else is a static request, whoever asks. `scripts/pages/prove-routing.sh <wrangler>` shows that on the pinned wrangler's local runtime. Run it again when the wrangler pin, the compatibility date or the list moves.
