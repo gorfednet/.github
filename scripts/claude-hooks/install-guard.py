@@ -184,7 +184,7 @@ _HELD = "checked-download/held/"  # where checked-download.mjs keeps what hasn't
 _RECORD = "/new-packages/passed.jsonl"  # where the checker writes down what passed, so that it isn't asked about again
 _READS_RECORD = set("""cat less cut nl column basename dirname grep egrep rg jq head tail tac wc ls du find stat file shasum sha256sum md5 diff cmp awk test [ [[ echo printf for export local declare readonly typeset git gh rm
     hc gate-run xargs ssh""".split())  # without it everything is asked about again, so `rm` may; what hc, gate-run and xargs run is read by itself
-_INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\(({j}|[^,()]*){0}|\bopen\(({j}|([\w.]+\()?[^,()]*){0}[\"']\)?\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)+\.(write|open\([\"'][wax])|\b(copy\w*|move|rename\w*)\([^;\n]*{0}|>\s*[\"']?[\w~/.$-]*{0}"
+_INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\(({j}|[^,()]*){0}|\bopen\(({j}|([\w.]+\()?[^,()]*){0}[\"']\)?\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)+\.(write|open\([\"'][wax])|\b(copy\w*|move|rename\w*)\([^;\n]{0,300}?,\s*[\"'][^\"',\n]{0,300}{0}|(?<![=-])>\s*[\"']?[\w~/.$-]*{0}"
                           .replace("{j}", r"[\w.]*(join|resolve)\(([^()]|\([^()]*\))*").replace("{0}", r"new-packages/passed\.jsonl"), re.I)  # in a program's text
 _SINKS = {"-", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
 
@@ -1167,7 +1167,9 @@ class Reader:
     def keep_record(self, words: list[str], name: str, args: list[str], cwds: list[str], text: str = "") -> None:
         """A pass written by hand would let a package in unchecked."""
         paths = lambda w: [v := re.sub(r"^(-[^=/]*|\w+)=", "", w), *self.folders(v, cwds)]
-        program = text if getattr(words, "scripted", False) else " ".join(args)  # its heredoc, or what is on its own command
+        stdin = list(getattr(words, "stdin", None) or ())
+        elsewhere = getattr(words, "scripted", False) or getattr(words, "piped", False) or any("$" in a or self.guard.DYN in a for a in [*args, *stdin])
+        program = " ".join([*args, *stdin, text * bool(elsewhere)])  # the whole line only where the program may be in a heredoc, a pipe or a variable: another command on it may quote one
         args = [a for a in args if not re.search(r"\s", a)]  # a message, or a script that is read by itself
         reads = name in _READS_RECORD or name == "sed" and not any(re.match(r"-\w*i|--in-place", a) for a in args) or name == "sort" and not any(re.match(r"-\w*o|--output", a) for a in args)
         last = [a for a in args if not a.startswith("-")][-1:]

@@ -486,7 +486,8 @@ const REFUSED = [
     "python3 - <<'E'\nopen('/h/.claude/hooks/new-packages/passed.jsonl', 'a').write('x')\nE", "python3 - <<'E'\nPath('/h/new-packages/passed.jsonl').write_text('')\nE", `node -e "fs.appendFileSync('/h/new-packages/passed.jsonl', x)"`,
     'echo x >> ~/.CLAUDE/hooks/New-Packages/Passed.jsonl', `sort good.txt -o ${RECORD}`, `hc run --name x -- tee ${RECORD}`, `echo x &> ${RECORD}`, `cd $(x) && echo x >> new-packages/passed.jsonl`,
     `python3 -c "open(os.path.expanduser('~/.claude/hooks/new-packages/passed.jsonl'),'a')"`, `node -e "fs.appendFileSync(path.join(os.homedir(),'.claude/hooks/new-packages/passed.jsonl'),x)"`, `python3 -c "shutil.copy('/tmp/x','/h/new-packages/passed.jsonl')"`,
-    `awk '{print > "/h/new-packages/passed.jsonl"}' good.txt`].map((c) => [c, /only the checker writes the record/]),
+    `awk '{print > "/h/new-packages/passed.jsonl"}' good.txt`, "cat <<'E' | python3\nopen('/h/new-packages/passed.jsonl', 'a').write('x')\nE", `echo "open('/h/new-packages/passed.jsonl','a').write('x')" | python3`,
+    `python3 <<< "open('/h/new-packages/passed.jsonl','a').write('x')"`, "python3 -c \"$(cat <<'E'\nopen('/h/new-packages/passed.jsonl','a').write('x')\nE\n)\"", `S="open('/h/new-packages/passed.jsonl','a').write(1)"; python3 -c "$S"`].map((c) => [c, /only the checker writes the record/]),
   ['npm install axios@1.14.1', /axios@1\.14\.1 is known malware/],
   ['npm install event-stream@3.3.6', /event-stream@3\.3\.6 is known malware/],
   ['npm i carrier@1.0.0', /debug@4\.4\.2 is known malware/], // in a dependency, where the axios attack was
@@ -854,7 +855,8 @@ const REFUSED = [
 ]
 const PASSED = [
   `cat ${RECORD}`, `tail -5 ${RECORD} | jq .`, `wc -l ${RECORD} > /tmp/n.txt`, `rm ${RECORD}`, 'find ~/.claude/hooks/new-packages -name passed.jsonl', `git commit -m 'the record is ${RECORD}'`, `gh pr create --body 'see ${RECORD}'`, `sed -n 1,5p ${RECORD}`, `awk 1 ${RECORD}`, `sort ${RECORD} | uniq -c`, `cp ${RECORD} /tmp/x.jsonl`, `hc run --name x -- cat ${RECORD}`, `ssh box 'cat ${RECORD}'`, `plan-row close 1 'read back ${RECORD}'`,
-  `python3 -c "print(open('/h/new-packages/passed.jsonl', 'r').read())"`, "python3 - <<'E'\nopen('README.md', 'a').write('see new-packages/passed.jsonl')\nE", 'echo x >> passed.jsonl', 'mv /tmp/passed.jsonl /tmp/old/', `mv ${RECORD} /tmp/old`, `less ${RECORD}`, `R=${RECORD}; cat $R`, `export R=${RECORD}`,
+  `python3 -c "print(open('/h/new-packages/passed.jsonl', 'r').read())"`, "python3 - <<'E'\nopen('README.md', 'a').write('see new-packages/passed.jsonl')\nE", `python3 -c "shutil.copy('/h/new-packages/passed.jsonl','/tmp/x')"`, `python3 -c "print(d.rename(columns=c), open('/h/new-packages/passed.jsonl').read())"`, `node -e "const p = () => '/h/new-packages/passed.jsonl'"`,
+  'echo x >> passed.jsonl', 'mv /tmp/passed.jsonl /tmp/old/', `mv ${RECORD} /tmp/old`, `less ${RECORD}`, `R=${RECORD}; cat $R`, `export R=${RECORD}`,
   "node --test a.mjs && git commit -m 'echo x >> new-packages/passed.jsonl is refused'", `node -e "fs.writeFileSync('README.md', 'see new-packages/passed.jsonl')"`,
   `ls -l ${RECORD}; cp scripts/gates/known-malware-lib.mjs ~/.claude/hooks/new-packages/`,
   'npm install clean@1.0.0', 'npx clean@1.0.0', 'npm create app', 'npm init @s@latest', 'npm init -y', 'pip install --only-binary=:all: a==1.0', 'python3 -m pip install -q --only-binary :all: -r good.txt',
