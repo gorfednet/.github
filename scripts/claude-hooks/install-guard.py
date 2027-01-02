@@ -154,7 +154,7 @@ _CHECKERS = {"vitest", "playwright", "playwright-core", "jest", "mocha", "tsc", 
 _READ = re.compile(r"\.(html?|json|jsonl|ndjson|geojson|txt|xml|rss|csv|tsv|pdf|svg|jpe?g|png|gif|webp|avif|ico|tiff?|css|md|ttf|otf|woff2?|pbf?|gpkg|docx|xlsx|safetensors|body|out|tmp|dat|log|sha256|asc|sig|ya?ml|toml|ics|srt|mp[34]|map|diff|patch)$", re.I)
 # Nor in a place a session, npm or a build tool loads from, nor when the address says it is an archive or an installer.
 _LOADED = re.compile(r"(^|/)(\.claude/(settings[^/]*|((skills|commands|agents|rules|hooks|output-styles|plugins)|projects/.*/memory)/.*)|\.claude\.json|\.cursor/mcp\.json|\.mcp\.json|(CLAUDE|CLAUDE\.local|AGENTS)\.md"
-                     r"|package\.json|\.github/.*|\.[^/]*\.(ya?ml|toml)|((docker-)?compose[^/]*|action|lefthook|taskfile|pnpm-workspace)\.ya?ml|(pyproject|cargo|mise|bunfig)\.toml)$", re.I)
+                     r"|package\.json|\.github/((workflows|actions)/.*|[^/]*\.ya?ml)|\.[^/]*\.(ya?ml|toml)|((docker-)?compose[^/]*|action|lefthook[^/]*|taskfile[^/]*|mkdocs|config|pnpm-workspace)\.ya?ml|(pyproject|cargo|mise|bunfig|wrangler|netlify|config)\.toml)$", re.I)
 _PACKED = re.compile(r"\.(tgz|tar|tar\.\w+|t[bx]z2?|zip|7z|rar|whl|gem|crx|xpi|vsix|jar|apk|ipa|dmg|iso|m?pkg|exe|msi|deb|rpm|AppImage)(/download)?$|/(tar|zip)ball(/|$)", re.I)
 _GITHUB = re.compile(r"(?:https://(?:[^@/?#]+@)?(?:www\.)?github\.com/|ssh://(?:git@)?github\.com(?::22)?/|(?:git@)?github\.com:|https://(?:raw\.githubusercontent|codeload\.github)\.com/|https://api\.github\.com/repos/)"
                      r"((?:[\w-]+|\{owner\})/[^/?#]+?)(?:\.git)?(/.*)?$", re.I)
@@ -175,7 +175,7 @@ _GH_FILES = re.compile(r"(^|/)(tarball|zipball|contents|assets|blobs|readme)([/?
 # Programs that only read what a pipe gives them. A download goes into nothing else.
 _SUMS = set("wc md5 md5sum cksum shasum sha1sum sha256sum sha512sum".split())  # a sum or a count holds nothing of the download
 _FILTERS = (_PRINTS - {"stat"}) | _SUMS | set("""fgrep tac textutil pandoc xz zstd yq paste tr shuf tee comm column fold nl rev strings xxd od hexdump base64 iconv xmllint plutil pbcopy openssl gunzip gzip zcat ssh-keygen tar bsdtar unzip curl xargs read""".split())
-_DEAF = set(""": true false cd pwd set unset export local declare typeset readonly sleep wait exit return break continue trap for case select mkdir touch ls rm du stat date echo printf which type basename dirname""".split())  # these never read their input, whatever a pipe or the loop around them brings
+_DEAF = set(""": true false cd pwd set unset export local declare typeset readonly sleep wait exit return break continue trap kill let sips for case select mkdir touch ls rm du stat date echo printf which type basename dirname""".split())  # these never read their input, whatever a pipe or the loop around them brings
 _OWN_OUTPUT = {"base64", "sort", "shuf", "iconv", "less", "pandoc", "zstd", "xmllint", "plutil", "openssl", "textutil"}  # these have an option that names a file to write
 _LOOKS = (_FILTERS - {"gunzip", "gzip", "xz", "zstd", "xargs", "curl"}) | _DEAF | {"codesign", "spctl", "pkgutil", "find", "xattr"}  # what may touch a held file
 _HELD = "checked-download/held/"  # where checked-download.mjs keeps what hasn't passed
@@ -199,7 +199,7 @@ SETUP = ("`setup.py {verb}` fetches what the project needs, unchecked. First `pi
 NOBODY = ("{what}, and nobody can be asked about {url} before it lands. {read}To open or run it, fetch it with `node {tool} <url> <file>`, which takes https and holds it back until it passes. A GitHub release, or a package from npm or PyPI, is checked as you type it")
 DARK = "{what}, and its address comes from `$(...)` or a variable, so the hook can't read it. {read}To open or run it, write the address on the line"
 TO_READ = "To read it, end its name in `.txt`, or in what it is (`.html`, `.json`). "
-POURED = "`{name}` isn't one of the programs this hook knows only read what a pipe gives them. Save the download under a name that ends in `.txt`, then give `{name}` the file"
+POURED = "`{name}` isn't one of the programs this hook knows only read what a pipe gives them. Save the download under a name that ends in `.txt`, then give `{name}` the file. If it reads no input, add `</dev/null` to it"
 NOT_DATA = "`{file}` is named as a file that is only read, so this line can't run, unpack or rename it. Fetch what is to be run with `node {tool} <url> <file>`"
 WGET = "this hook reads wget only as `wget -qO- <address>` and `wget --spider <address>`, which save nothing. Write `curl -fsSL -o <file> <address>`"
 CLONES = "{url} isn't on GitHub, so nobody can be asked about it before it lands. Ask the owner, who can clone it himself"
@@ -295,8 +295,8 @@ def _unwrap(g, words: list[str]) -> tuple[str, list[str], list[str]]:
         name, args = g._split_head(inner)
 
 
-SUBSHELL, VALUE, END, SCRIPT, OUT, ERRORS = "\x02(", "\x02$", "\x02)", "\x02<", "\x02>", "\x02!"  # words _marked puts in a line; the last stands before the name of a `2>` file
-_OPENS, _ERRORS = {"{", "if", "while", "until", "for", "case", "select"}, re.compile(r"2>[>|]?[ \t]*(?![&\s<>|(])")
+SUBSHELL, VALUE, END, SCRIPT, OUT, DEFINES, ERRORS = "\x02(", "\x02$", "\x02)", "\x02<", "\x02>", "\x02=", "\x02!"  # words _marked puts in a line; the last stands before the name of a `2>` file
+_OPENS, _ENDS, _ERRORS = {"{", "if", "while", "until", "for", "case", "select"}, re.compile(r"[;|\n]"), re.compile(r"2>[>|]?[ \t]*(?![&\s<>|(])")
 _NO_LIST, _REDIRECT = re.compile(r"\(\s*\)"), re.compile(r"\s*(\d*|&)>")  # matched in place: a copy of the rest for every `(` is slow on a long line
 _QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", re.S)
 
@@ -324,7 +324,7 @@ def _marked(g, text: str) -> str:
     """
     out: list[str] = []
     heredocs: list[tuple[str, bool, str | None, bool]] = []  # its last line, `<<-`, what a shell that reads it does first (None: no shell does), with `$( )` left for this shell to run
-    i, n, first, apart = 0, len(text), 0, ">&2" not in text  # first: where this command starts; apart: what goes to `2>` is errors and no output
+    i, n, first = 0, len(text), 0  # first: where this command starts
 
     def inside(start: int, kind: str) -> int:
         end = g._close_paren(text, start)
@@ -389,12 +389,15 @@ def _marked(g, text: str) -> str:
             out.append("(")
             i = first = inside(i + 1, SUBSHELL)
             continue
+        elif c == "(" and text[i - 1 : i] != "=":  # `f() {`
+            out.append(f" '{DEFINES}' (")
+            i = step = i + 1
         elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|("):
             step = text.find("\n", i)
             step = n if step < 0 else step
         elif text.startswith("<<<", i):
             step = i + 3
-        elif c == "2" and apart and (i == 0 or text[i - 1] in " \t\n;&|()") and (m := _ERRORS.match(text, i)):
+        elif c == "2" and (i == 0 or text[i - 1] in " \t\n;&|()") and (m := _ERRORS.match(text, i)) and not re.search(r">&2|/dev/stderr", _ENDS.split(text[max(0, i - 300) : i])[-1] + _ENDS.split(text[i : i + 300])[0]):
             out.append(f"{m[0]}'{ERRORS}'")
             i = step = m.end()
         elif text.startswith("<<", i) and (m := g._HEREDOC.match(text, i)):
@@ -1025,9 +1028,9 @@ class Reader:
         self.fix: str | None = None
         self.variables: dict[str, list[str] | None] = {"HOME": [os.path.expanduser("~")], "TMPDIR": [os.environ.get("TMPDIR", "/tmp").rstrip("/")]}
         # Where a download came from goes with it, as a list of addresses (plan row 1.795): the input of the command about to be read, its `$( )`, and its output.
-        self.fed, self.given, self.pours = [], [], []
+        self.fed, self.given, self.pours, self.count = [], [], [], itertools.count()
         self.fetched: dict[str, list[str]] = {}  # what a variable holds
-        self.functions: dict[str, tuple[list, bool, list[str]]] = {}  # the line's functions: their commands, were their subshells known, and the downloads they print
+        self.functions: dict[str, tuple[list, list[str], int]] = {}  # the line's functions: their commands, the downloads they print, and a number that says which came later
         self.landed: list[str] = []  # files this line saved to be read, from an address nobody was asked about
         self.elsewhere: str | None = None  # a setting this line changes before an install: what it says
         self.bare = False  # npx fetches a program in a project with a lockfile and no node_modules
@@ -1098,23 +1101,19 @@ class Reader:
     def run(self, commands: list, cwds: list[str], depth: int, text: str) -> list[str]:
         """Reads these commands in turn. A `( )`, `$( )`, `{ }`, `if`, `case` or loop is a frame: each command in it gets its input, and its output is all of theirs."""
         fed, self.fed = self.fed, []
-        feeds: list[str] = []  # the last command's output
-        got: list[str] = []  # all that this frame lets out
-        given: list[str] = []  # the same of each `$( )` in the command being read
-        frames: list[tuple] = []
-        others: dict[int, list[str]] = {}  # where the commands of a backtick or a heredoc stand
-        group, defines, leads, closes = None, "", self.guard._KEYWORDS | _OPENS, self.guard._CLOSERS | {"esac"}
-        defined = set(re.findall(r"(?<![\w.:-])([\w.:-]+)\s*\(\s*\)", text)) if "(" in text else ()
+        feeds, got, given = [], [], []  # the last command's output, all that this frame lets out, and the same of each `$( )` in the command being read
+        frames, others = [], {}  # others: where the commands of a backtick or a heredoc stand
+        group, defines, leads, closes = None, None, self.guard._KEYWORDS | _OPENS, self.guard._CLOSERS | {"esac"}
         for at, words in enumerate(commands):
-            if len(words) == 1 and words[0] in defined and words[0] not in self.functions and at + 1 < len(commands) and commands[at + 1][0] in ("{", SUBSHELL) and not commands[at + 1].piped:
-                defines = words[0]  # `f() {`: what comes next is its body
+            if words[1:] == [DEFINES]:
+                defines = (words[0], at + 1)  # its body comes next
                 continue
             shell, ends = words[0] in (SUBSHELL, VALUE), words[0] == END or words[0] in closes
             if feeds and (ends or not words.piped and words[0] not in (VALUE, OUT)):  # nothing takes the last output in a pipe, so the frame lets it out
                 got, feeds = _once(got, feeds), []
             for kind in words[:1] if shell else [w for w in itertools.takewhile(leads.__contains__, words) if w in _OPENS]:
-                frames.append((kind, at, defines, fed, got, feeds, given, cwds, group, dict(self.variables), self.active, self.before, list(self.stack)))
-                fed, got, defines = [] if kind == VALUE or defines else feeds if words.piped else fed, [], ""
+                frames.append((kind, defines, fed, got, feeds, given, cwds, group, dict(self.variables), self.active, self.before, list(self.stack)))
+                fed, got, defines = [] if kind == VALUE or defines else feeds if words.piped else fed, [], defines if kind == VALUE else None
                 if shell:
                     feeds, given, group = [], [], words.group
             if shell:
@@ -1123,13 +1122,13 @@ class Reader:
                 while words[0] == END and frames and frames[-1][0] in _OPENS:
                     frames.pop()
                 if frames and ends and (words[0] == END) != (frames[-1][0] in _OPENS):
-                    kind, start, name, fed, outer, *was = frames.pop()
-                    if name:
-                        self.functions[name] = (commands[start : at + 1], self.marked, got)
+                    kind, made, fed, outer, *was = frames.pop()
+                    if made:
+                        self.functions[made[0]] = (commands[made[1] : at + 1], got, next(self.count))
                     if words[0] == END:
                         feeds, given, cwds, group, self.variables, self.active, self.before, self.stack = was
                     given = _once(given, got) if kind == VALUE else given
-                    feeds, got = feeds if kind == VALUE else [] if name else got, outer
+                    feeds, got = feeds if kind == VALUE else [] if made else got, outer
                 if words[0] != END:  # `( ... ) > file`, `done > file`
                     given = []
                     self.wrote("a redirect", list(words.writes), cwds)
@@ -1138,7 +1137,7 @@ class Reader:
             words.scripted = scripted = getattr(words, "scripted", False) or (SCRIPT in words if self.marked else bool(_HEREDOC_SCRIPT.search(text)))  # kept: a function is read again
             words[:] = [w for w in words if w != SCRIPT]
             loose = [] if any(self.guard.DYN in w for w in words) else given  # `bash <<< "$(curl x)"`, `done < <(curl x)`
-            self.fed = [] if scripted else _once(feeds if words.piped else fed, loose)
+            self.fed = [] if scripted or words.stdin else _once(feeds if words.piped else fed, loose)
             self.given, self.pours, given = given if self.marked else _once(got, feeds), [], []
             if not self.marked:  # a `cd` may have ended with its subshell: every folder named so far stays in play
                 cwds = list(dict.fromkeys([*cwds, *self.words(words, cwds, depth, subshell="(" in text, text=text)]))[-MAX_CHOICES:]
@@ -1185,7 +1184,7 @@ class Reader:
             first: list[str] = []
             for at in (0, 1):
                 while args[at:] and args[at].startswith("-"):
-                    n = at + (2 if args[at] in ("-R", "--repo", "--hostname") else 1)
+                    n = at + (1 if re.search(r"^-\w.|=|^--?(help|h|version)$", args[at]) else 2)  # gh takes the next word for its value
                     first, args = first + args[at:n], args[:at] + args[n:]
             args = args[:2] + first + args[2:]
         for i, w in ((i, w) for i, w in enumerate(words[: len(words) - len(args)]) if re.match(r"-[CD]$|--chdir(=|$)", w)):  # `env -C folder npm ci`
@@ -1363,17 +1362,19 @@ class Reader:
         """A download may reach a command as its input, in `$( )` or a variable, or as a file. It may be read, and the output is then a download too, but not run, unpacked or renamed."""
         DYN, writes = self.guard.DYN, list(getattr(words, "writes", ()))
         fed = [] if name in _DEAF or name == "git" and {"apply", "am"}.isdisjoint(args) else self.fed
-        if name in self.functions:  # read again when it is fed, and without itself
-            body, marked, self.functions = self.functions[name], self.marked, {k: v for k, v in self.functions.items() if k != name}
-            self.marked, self.pours = body[1:]
-            if fed:
-                self.run(body[0], cwds, depth + 1, text)
-            self.marked, self.functions = marked, {**self.functions, name: body}
+        if name in self.functions:  # read again, without itself, when it is fed or calls one that was made after it
+            (body, self.pours, made), functions = self.functions[name], self.functions
+            self.functions = {k: v for k, v in functions.items() if k != name}
+            if fed or any(self.functions[w][2] > made for command in body for w in command[:4] if w in self.functions):
+                self.run(body, cwds, depth + 1, text)
+            self.functions = functions
             return self.saves(writes, self.pours, cwds, True)
+        if "$" in name and re.match(r"(==?|!=|=~|-(eq|ne|lt|le|gt|ge|nt|ot|ef)|\]\])$", "".join(args[:1])):
+            return None  # the second half of `[[ a || $X == b ]]`
         typed = [w for w in words[: len(words) - len(args)][-1:] if name and "/" in w]  # `./tool`
         plain, stdin = [a for a in args if not a.startswith("-")], list(getattr(words, "stdin", None) or ())
         runs, loads = name in _SHELLS | {"eval", "source", "."} or bool(_RUNTIME.fullmatch(name)), None
-        files, scripts = _program(name, args) if runs else ([], [name] if (name == DYN or "$" in name) and "=(" not in text and args[:1] not in (["=="], ["="], ["!="], ["=~"]) else [])  # `[[ a || $X == b ]]` is cut at its `||`
+        files, scripts = _program(name, args) if runs else ([], [name] if (name == DYN or "$" in name) and "=(" not in text else [])
         if "-" in files and fed or any(self.origin(w) for w in files if re.match(r"\s*[\x00$]", w)) or any(self.origin(w) for w in scripts):
             raise Refuse(PIPED)
         files = typed + [f for f in files if f != "-"] + (stdin if "-" in files else [])
