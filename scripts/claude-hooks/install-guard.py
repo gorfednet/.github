@@ -1391,7 +1391,7 @@ class Reader:
             files += [a.partition("=")[2] for a in args if a.startswith("--file=")] + plain + stdin
         elif name == "chmod" and re.match(r".*[+=][rwst]*x|[0-7]*[1357]", "".join(plain[:1])):
             files += plain[1:]
-        elif name in ("cp", "mv", "ln", "install", "ditto", "rsync", "scp") and plain and not (far := re.compile(r"[^/]+:" if name in ("rsync", "scp") else r"(?!)")).match(plain[-1]):
+        elif name in ("cp", "mv", "ln", "install", "ditto", "rsync", "scp") and plain and not all(map((far := re.compile(r"[^/]+:" if name in ("rsync", "scp") else r"(?!)")).match, self.spelled(plain[-1], cwds))):
             *sources, to = [v for a in plain for v in self.spelled(a, cwds)]
             lands = [(s, os.path.join(to, os.path.basename(s)) if to.endswith(("/", ".")) or any(os.path.isdir(f) or f in self.fresh for f in self.folders(to, cwds)) else to) for s in sources if not far.match(s)]
             self.saves([f for s, f in lands if s in ("/dev/stdin", "/dev/fd/0")], fed, cwds, True)
