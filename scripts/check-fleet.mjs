@@ -48,24 +48,15 @@ const TIER_EVIDENCE = {
 // scripts/tier-two-wiring.mjs — kept there so the matchers can be tested
 // directly rather than only through a run that needs an organisation token.
 
-/** What is wrong with a row's "pages" key. The rules are pages_row's in scripts/site-deploy.sh. */
-function pagesRowProblems(row) {
+/** What is wrong with a row's "worker" key. The rules are worker_row's in scripts/site-deploy.sh. */
+function workerRowProblems(row, site) {
   if (row === null || typeof row !== 'object' || Array.isArray(row)) return ['must be an object']
   const out = []
-  const unknown = Object.keys(row).filter((key) => !['project', 'targets', 'live', 'allow'].includes(key))
+  const unknown = Object.keys(row).filter((key) => !['allow', 'exclude'].includes(key))
   if (unknown.length > 0) out.push(`unknown key ${unknown.sort().join(', ')}`)
-  if (typeof row.project !== 'string' || !/^[a-z0-9][a-z0-9-]{0,56}[a-z0-9]$/.test(row.project)) {
-    out.push('project must match ^[a-z0-9][a-z0-9-]{0,56}[a-z0-9]$')
-  }
-  if (!Array.isArray(row.targets) || row.targets.length === 0) {
-    out.push('targets must be a non-empty list')
-  } else if (row.targets.some((target) => target !== 'nginx' && target !== 'pages')) {
-    out.push('targets may only name "nginx" and "pages"')
-  } else if (new Set(row.targets).size !== row.targets.length) {
-    out.push('targets names a backend twice')
-  } else if (row.live !== undefined && (!['nginx', 'pages'].includes(row.live) || !row.targets.includes(row.live))) {
-    // Which target serves the domain now. Absent: nginx while it is a target.
-    out.push('live must be "nginx" or "pages", and one of the targets')
+  // The Worker is named for the site, and its preview adds "-preview" to at most 63 characters.
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(site) || site.length > 55) {
+    out.push('the repository must be named for a lower-case host name of at most 55 characters')
   }
   if (row.allow !== undefined) {
     if (!Array.isArray(row.allow)) {
@@ -78,6 +69,17 @@ function pagesRowProblems(row) {
           // An entry lifts the upload guard for what it matches, so it must name a file:
           // "/*" or "/x/*.json" would lift it for everything there, and no dotfile is ever liftable.
           out.push(`allow glob ${JSON.stringify(glob)} must end in a full file name: no * in it, and never a dotfile`)
+        }
+      }
+    }
+  }
+  if (row.exclude !== undefined) {
+    if (!Array.isArray(row.exclude)) {
+      out.push('exclude must be a list of paths')
+    } else {
+      for (const path of row.exclude) {
+        if (typeof path !== 'string' || !/^(\/[A-Za-z0-9._-]+)+$/.test(path) || path.split('/').includes('..')) {
+          out.push(`exclude path ${JSON.stringify(path)} must be /segment/segment of letters, digits and ._-`)
         }
       }
     }
@@ -282,11 +284,15 @@ for (const project of projects) {
   } else if (project.buildStamp === true && project.archetype === 'static-no-npm') {
     problems.push(`${where}: buildStamp is true but a static-no-npm site has no build to write dist/.build-sha`)
   }
-  // scripts/site-deploy.sh reads this key to choose where a deploy goes (the nginx host,
-  // Cloudflare Pages or both) and refuses a malformed one at deploy time. The same
-  // rules here, so a bad row fails its pull request and never a release.
-  if (project.pages !== undefined) {
-    for (const problem of pagesRowProblems(project.pages)) problems.push(`${where}: pages: ${problem}`)
+  // scripts/site-deploy.sh reads this key to send a deploy to a Cloudflare Worker as well as
+  // the nginx host, and refuses a malformed one at deploy time. The same rules here, so a
+  // bad row fails its pull request and never a release.
+  if (project.worker !== undefined) {
+    const site = String(project.slug).split('/').pop()
+    for (const problem of workerRowProblems(project.worker, site)) problems.push(`${where}: worker: ${problem}`)
+    // The Worker is named for the site with dashes for dots: a-b.com and a.b.com would share one.
+    const twin = projects.find((p) => p !== project && p.worker !== undefined && String(p.slug).split('/').pop().replaceAll('.', '-') === site.replaceAll('.', '-'))
+    if (twin) problems.push(`${where}: worker: its Worker would have the same name as the one of ${twin.slug}`)
   }
   if (!Number.isInteger(project.tier) || project.tier < 0 || project.tier > 3) {
     problems.push(`${where}: tier must be 0-3, got ${project.tier}`)

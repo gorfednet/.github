@@ -1,15 +1,14 @@
 /**
- * The analytics proxy every site on Cloudflare Pages gets (scripts/pages/functions,
- * staged by scripts/site-deploy.sh). fetch and the Pages context are stubs: nothing
- * is contacted. The origin is a reserved test name; no real host is named here.
+ * The Worker script every site on Cloudflare gets (scripts/pages/worker.js, staged by
+ * scripts/site-deploy.sh): the analytics proxy and the error pages by name. fetch and the
+ * site's files are stubs: nothing is contacted. The origin is a reserved test name; no real host is named here.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, it } from 'node:test'
 
-import { onRequest as eventRoute } from '../scripts/pages/functions/api/event.js'
-import { onRequest as scriptRoute } from '../scripts/pages/functions/js/[file].js'
-import { MAX_EVENT_BYTES, SECURITY_HEADERS, upstreamOrigin } from '../scripts/pages/shared/plausible.js'
+import { MAX_EVENT_BYTES, SECURITY_HEADERS, policyHeaders, proxyEvent as eventRoute, proxyScript as scriptRoute, upstreamOrigin } from '../scripts/pages/shared/plausible.js'
+import worker, { ERROR_PAGE } from '../scripts/pages/worker.js'
 
 const ORIGIN = 'https://stats.example.test'
 const realFetch = globalThis.fetch
@@ -27,7 +26,7 @@ function stubFetch(respond = () => new Response('upstream body', { status: 200 }
   return calls
 }
 
-/** Pages applies no _headers file to a Function's answer, so each one must carry these itself. */
+/** Cloudflare applies no _headers file to what the script answers, so each one must carry these itself. */
 function assertPolicy(res, what) {
   const want = {
     'x-content-type-options': 'nosniff',
@@ -239,9 +238,60 @@ describe('the origin', () => {
   it('is empty in the repository: the deploy bakes it into the staged copy only', () => {
     const source = readFileSync(new URL('../scripts/pages/shared/origin.js', import.meta.url), 'utf8')
     assert.match(source, /^export const ORIGIN = ''$/m)
-    for (const file of ['shared/plausible.js', 'functions/js/[file].js', 'functions/api/event.js']) {
+    assert.match(readFileSync(new URL('../scripts/pages/shared/site.js', import.meta.url), 'utf8'), /^export const SITE_HEADERS = \{\}$/m)
+    for (const file of ['shared/plausible.js', 'shared/site.js', 'worker.js']) {
       const text = readFileSync(new URL(`../scripts/pages/${file}`, import.meta.url), 'utf8')
       assert.doesNotMatch(text, /https?:\/\/[a-z0-9]/i, `${file} must not name a host`)
     }
+  })
+})
+
+describe('per-site headers', () => {
+  it("lets the site's own value win, and keeps the defaults it does not set", () => {
+    const got = policyHeaders({ 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "default-src 'self'", 'strict-transport-security': 'max-age=31536000; includeSubDomains' })
+    assert.equal(got['x-frame-options'], 'SAMEORIGIN')
+    assert.equal(got['content-security-policy'], "default-src 'self'")
+    assert.equal(got['strict-transport-security'], 'max-age=31536000; includeSubDomains')
+    assert.equal(got['x-content-type-options'], 'nosniff')
+    assert.deepEqual(policyHeaders({}), SECURITY_HEADERS)
+  })
+})
+
+describe('the Worker script', () => {
+  const files = (asked = []) => ({
+    PLAUSIBLE_ORIGIN: ORIGIN,
+    ASSETS: {
+      fetch: async (request) => {
+        asked.push(`${request.method} ${new URL(request.url).pathname}`)
+        return new Response(request.method === 'HEAD' ? null : 'the 404 page', { status: 200, headers: { 'content-type': 'text/html', 'x-frame-options': 'SAMEORIGIN' } })
+      },
+    },
+  })
+
+  it('answers an error page asked for by name with 404 and the 404 page', async () => {
+    for (const path of ['/404', '/404/', '/404.html', '/500', '/500/', '/500.html', '/404.html?x=1']) {
+      const asked = []
+      const res = await worker.fetch(new Request(`https://site.example.test${path}`), files(asked))
+      assert.equal(res.status, 404, path)
+      assert.equal(await res.text(), 'the 404 page')
+      assert.deepEqual(asked, ['GET /404'])
+      assert.equal(res.headers.get('x-frame-options'), 'SAMEORIGIN', "the site's own value wins")
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+    }
+    const asked = []
+    assert.equal((await worker.fetch(new Request('https://site.example.test/404', { method: 'HEAD' }), files(asked))).status, 404)
+    assert.deepEqual(asked, ['HEAD /404'])
+    for (const near of ['/4040', '/404/x', '/x/404', '/404.htm', '/501']) assert.doesNotMatch(near, ERROR_PAGE)
+  })
+
+  it('sends the analytics paths upstream and anything else to the files', async () => {
+    const calls = stubFetch()
+    await worker.fetch(new Request('https://site.example.test/js/script.js'), files())
+    await worker.fetch(new Request('https://site.example.test/api/event', { method: 'POST', body: '{}' }), files())
+    assert.deepEqual(calls.map((c) => c.url), [`${ORIGIN}/js/script.js`, `${ORIGIN}/api/event`])
+    const asked = []
+    await worker.fetch(new Request('https://site.example.test/js/pa-a/b.js'), files(asked))
+    assert.deepEqual(asked, ['GET /js/pa-a/b.js'])
+    assert.equal(calls.length, 2)
   })
 })

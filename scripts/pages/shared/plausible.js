@@ -1,6 +1,6 @@
 /**
- * First-party analytics proxy for sites on Cloudflare Pages: the two locations every
- * nginx vhost carries, as Pages Functions.
+ * First-party analytics proxy for sites on a Cloudflare Worker: the two locations every
+ * nginx vhost carries, called by ../worker.js.
  *
  *   /js/pa-<id>.js, /js/script.js   GET or HEAD, proxied to the analytics origin
  *   /api/event                      POST, proxied with the visitor's address
@@ -16,13 +16,15 @@
  *     upstream, so a site cookie never reaches the analytics host.
  *   - an upstream redirect is answered 502, not followed to another host.
  *
- * Pages does not apply a site's _headers file to what a Function answers, so every
- * response built here carries the policy headers itself (SECURITY_HEADERS), in
- * place of whatever the upstream sent. A request handed on to the site's own files
- * (context.next()) keeps the headers it comes back with and gains only the ones it
- * lacks.
+ * Cloudflare does not apply a site's _headers file to what a Worker answers, so every
+ * response built here carries the policy headers itself, in place of whatever the
+ * upstream sent: the site's own (SITE_HEADERS, baked from its _headers), then
+ * SECURITY_HEADERS for any it does not set. A request handed on to the site's own
+ * files (context.next()) keeps the headers it comes back with and gains only the ones
+ * it lacks.
  */
 import { ORIGIN } from './origin.js'
+import { SITE_HEADERS } from './site.js'
 
 export const SCRIPT_PATH = /^\/js\/(?:pa-[A-Za-z0-9_-]+|script)\.js$/
 export const MAX_EVENT_BYTES = 64 * 1024
@@ -35,16 +37,18 @@ export const SECURITY_HEADERS = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
   'strict-transport-security': 'max-age=31536000',
 }
+/** What every answer built here carries: the site's own values win over the defaults. */
+export const policyHeaders = (site = SITE_HEADERS) => ({ ...SECURITY_HEADERS, ...site })
+const POLICY = policyHeaders()
 const SCRIPT_REQUEST_HEADERS = ['accept', 'user-agent', 'if-none-match', 'if-modified-since']
 const EVENT_REQUEST_HEADERS = ['accept', 'accept-language', 'content-type', 'referer', 'user-agent']
 
 const plain = (status, text, headers = {}) =>
-  new Response(`${text}\n`, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...headers, ...SECURITY_HEADERS } })
+  new Response(`${text}\n`, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...headers, ...POLICY } })
 
 /** The site's own answer, with any policy header it lacks filled in. Its own values win. */
-async function fromSite(context) {
-  const response = await context.next()
-  const missing = Object.entries(SECURITY_HEADERS).filter(([name]) => !response.headers.has(name))
+export function fromSite(response) {
+  const missing = Object.entries(POLICY).filter(([name]) => !response.headers.has(name))
   if (missing.length === 0) return response
   const headers = new Headers(response.headers)
   for (const [name, value] of missing) headers.set(name, value)
@@ -79,7 +83,7 @@ async function forward(target, init) {
   // Set-Cookie never leaves the proxy, and the policy headers are ours, once each.
   const headers = new Headers(upstream.headers)
   headers.delete('set-cookie')
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value)
+  for (const [name, value] of Object.entries(POLICY)) headers.set(name, value)
   return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers })
 }
 
@@ -111,7 +115,7 @@ async function readCapped(request, limit) {
 export async function proxyScript(context) {
   const { request, env } = context
   const url = new URL(request.url)
-  if (!SCRIPT_PATH.test(url.pathname)) return fromSite(context)
+  if (!SCRIPT_PATH.test(url.pathname)) return fromSite(await context.next())
   if (request.method !== 'GET' && request.method !== 'HEAD') return plain(405, 'method not allowed', { allow: 'GET, HEAD' })
   const origin = upstreamOrigin(env)
   if (!origin) return plain(503, 'analytics is not configured')

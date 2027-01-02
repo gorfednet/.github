@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Release-based static site deploy: to dapyllil's local disk, to Cloudflare Pages, or both.
+# Release-based static site deploy: to dapyllil's local disk, and for a
+# site that has one, to a Cloudflare Worker holding the same files.
 #
 #   site-deploy.sh deploy [--dry-run] <local-dir>
 #   site-deploy.sh rollback [<release-id>]
 #   site-deploy.sh list
 #   site-deploy.sh prune
-#   site-deploy.sh pages-preview <local-dir>
-#   site-deploy.sh pages-init
+#   site-deploy.sh route-on | route-off
+#   site-deploy.sh worker-preview <local-dir>
+#   site-deploy.sh worker-preview-delete
 #
 # Layout on the host (owned by the local user `sitedeploy`):
 #
@@ -43,63 +45,65 @@
 # sh on this machine and rsyncs to a local path; SITE_CURL, SITE_NOW,
 # SITE_FLEET_FILE, SITE_LIVE_RETRIES, SITE_LIVE_DELAY.
 #
-# Cloudflare Pages backend. A site's fleet.json row chooses where a deploy goes:
-#   "pages": { "project": "<pages-project>", "targets": ["nginx", "pages"],
-#              "live": "nginx", "allow": ["/*/spec.json"] }
-# "nginx" is the release directory on dapyllil that nginx serves (everything this
-# script did before); "pages" is Cloudflare Pages. The target is named for what
-# serves it because fleet.json is public and names no host. No "pages" key means
-# dapyllil only, exactly as before. With both targets, dapyllil
-# is published first, with its live check and rollback, and Pages only after it
-# succeeded; if Pages then fails the deploy exits non-zero and says dapyllil is live
-# and Pages is not. Everything Pages needs (the row, the upload guard, the token
-# file, the origin, wrangler) is checked before anything is uploaded anywhere.
-# "live" names the target that serves the site's domain now: "nginx" (the default
-# while nginx is a target) or "pages". The serving target gets the domain live check
-# (SITE_LIVE_URL, default https://$SITE/), and nginx its rollback when that fails.
-# The other one is checked on its own: Pages on its pages.dev name; nginx, when Pages
-# serves the domain, not at all, which the deploy says loudly, and with no rollback.
-# Set "live": "pages" in the same change that points the domain at Pages: left at
-# "nginx" after that, every deploy would compare nginx's new release with what
-# Pages serves, fail, roll back and never reach Pages.
+# Cloudflare Worker backend (row 3.69). A "worker" key in a site's fleet.json row sends
+# every deploy to dapyllil (nginx) and then to a Cloudflare Worker that holds the same
+# release as static files:
+#   "worker": { "allow": ["/*/spec.json"], "exclude": ["/big.mp3"] }     (or just {})
+# No key means dapyllil only, exactly as before, and no call to Cloudflare. The Worker's
+# name is the site's with dashes for dots (example.com: example-com).
 #
-# rollback, list and prune act on dapyllil only (a site's `make rollback` too). Once
-# "live" is "pages", switching nginx changes nothing a visitor sees. The rollback is
-# then on Pages (the dashboard: the previous production deployment), or the domain's
-# CNAME back to the tunnel, after rolling nginx to the release you want if needed.
-# So with "live": "pages" rollback switches nginx and then exits 3: a caller such as
-# ship-bot's rollback step reports a failed rollback, never "rolled back". The nginx
-# switch alone exits 0 with SITE_ROLLBACK_NGINX_ONLY=1.
-#   - The upload is staged in a temp directory without the engine's files and passes
-#     the upload guard (pages_guard: what nginx denies and Pages cannot, plus the
-#     free plan's limits). "allow" exempts paths from it; * is one path segment.
-#   - The shared analytics Function (scripts/pages/functions) is deployed with every
-#     site, routed by a _routes.json the engine writes. A site must not ship its own
-#     _routes.json, _worker.js or functions/.
+# Which copy a visitor gets is decided by one Worker route, <site>/*, laid over the
+# site's DNS record. It is READ FROM CLOUDFLARE by every command that depends on it and
+# is never kept in a file:
+#   no route        nginx serves. A deploy checks nginx on the domain, then the Worker on
+#                   its own workers.dev address. rollback switches nginx.
+#   route present   the Worker serves. A deploy checks the Worker on the domain, and takes
+#                   it back to the version before when that fails. rollback and list act
+#                   on the Worker; nginx still gets each release, unchecked.
+#   anything else   (no answer, another Worker, a wider route): nothing is published,
+#                   switched or rolled back, and the command says so.
+# route-on and route-off are the only commands that add or remove the route. DNS is never
+# touched, so route-off puts visitors back on nginx's current release.
+#
+#   - The upload is staged without the engine's files, /work and the row's "exclude" paths,
+#     then passes the upload guard (pages_guard: what nginx denies and a Worker cannot, plus
+#     the free plan's limits). "allow" exempts paths from it; * is one path segment.
+#   - _headers and _redirects at the root are read by Cloudflare and never sent to nginx.
+#     The engine adds two _headers rules: noindex on workers.dev addresses, and a mark on
+#     the domain (x-site-copy: worker) that shows which copy answered.
+#   - scripts/pages/worker.js runs only for the paths in WORKER_FIRST (analytics, and the
+#     error pages by name). Everything else, a 404 included, is a free static request:
+#     scripts/pages/prove-routing.sh shows it on the pinned wrangler.
+#   - Each version carries its release id and the hash of its index.html in its message,
+#     so `rollback <release-id>` finds it and the check after a rollback compares content.
+#   - worker-preview uploads to a second Worker, <name>-preview, on workers.dev only, and
+#     prints its address; worker-preview-delete removes it. Neither touches the site.
 #   - wrangler is pinned to 4.156.1 by scripts/pages/package-lock.json and installed
 #     with `npm ci --ignore-scripts` into ${XDG_CACHE_HOME:-~/.cache}/gorfednet-site-deploy/,
 #     outside every clone, when missing or another version. Never npx. npm must be
 #     on PATH for that one install.
-#   - Before anything is uploaded, `wrangler pages project list` must answer and
-#     name the project (else: pages-init). Its listing gives the pages.dev name.
-#   - pages-preview uploads a preview deployment (branch preview-<branch>, never
-#     production) and prints its URL. pages-init creates the project if it is missing.
-#   - The Pages live check compares the project's pages.dev name with the stage's
-#     index.html; SITE_PAGES_LIVE_URL overrides the URL (.deploy-env or environment).
-#     It tries 10 times, 6 seconds apart (SITE_PAGES_LIVE_RETRIES, SITE_PAGES_LIVE_DELAY),
-#     because the production alias can lag the upload.
-#   - A Pages site needs a top-level 404.html: without one Pages answers every
-#     unknown URL 200 with index.html.
-# Two files on the deploying machine, neither in any repository:
+#   - Checks of what Cloudflare serves try 10 times, 6 seconds apart
+#     (SITE_WORKER_LIVE_RETRIES, SITE_WORKER_LIVE_DELAY): a change takes time to spread.
+#   - One record says which releases are good, for both copies: nginx's verified/ markers.
+#   - SITE_ROLLBACK_NGINX_ONLY=1 makes rollback switch nginx whatever serves the domain,
+#     with no live check: for lining nginx up before a route-off, which refuses while the
+#     two copies differ. SITE_ROUTE_OFF_ANYWAY=1 skips that refusal.
+#   - Run route-off before taking the "worker" key away: without the key the route is
+#     never read, and every command acts on nginx.
+# Two files on the deploying machine, neither in any repository. They and the helpers
+# named pages_* keep the name of the Pages backend this replaced:
 #   ~/.ship-bot/cloudflare-pages.token   the API token, alone. A regular file of mode
 #       600; a symlink, another mode or an empty file is refused. ONLY THIS ENGINE
-#       READS IT, and only into the environment of the wrangler process: never an
-#       argument, never printed. No session or person needs to open it; ship-bot
-#       reads it only to mask it in logs and comments.
+#       READS IT: to check that it isn't empty, to mask it in output, and into the
+#       environment of wrangler and the standard input of curl. Never an argument,
+#       never printed. No session or person needs to
+#       open it; ship-bot reads it only to mask it in logs and comments.
 #   ~/.ship-bot/cloudflare-pages.env     KEY=value lines, parsed, never sourced:
-#       PLAUSIBLE_ORIGIN (required: a bare https origin, baked into the staged
-#       Function and never printed) and CLOUDFLARE_ACCOUNT_ID (optional). The
-#       environment wins over the file.
+#       PLAUSIBLE_ORIGIN (a bare https origin, baked into the staged script and never
+#       printed) and one CLOUDFLARE_ACCOUNT_ID_<SITE> a site, the name in capitals with
+#       _ for every other character (CLOUDFLARE_ACCOUNT_ID_EXAMPLE_COM). There is no
+#       shared default: a wrong account is refused, not guessed. The environment wins
+#       over the file.
 # Test hooks (not for deploys): SITE_WRANGLER (a stand-in for the wrangler binary),
 # SITE_PAGES_TOKEN_FILE, SITE_PAGES_ENV_FILE.
 #
@@ -133,17 +137,17 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 die() {
-  echo "site-deploy: $*" >&2
+  echo "site-deploy: $*${WORKER_HINT:+ ${WORKER_HINT}}" >&2
   exit 1
 }
 
 usage() {
-  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
 # The upload must hold no `.claude` path and no `.git` file or directory at any
-# depth. No override. require_merged_tip runs it first; pages-preview runs it alone.
+# depth. No override. require_merged_tip runs it first; worker-preview runs it alone.
 # Usage: require_clean_upload <upload-dir>
 require_clean_upload() {
   local upload="$1" label="[site-deploy]"
@@ -462,7 +466,7 @@ load_config() {
   # works for one-off runs.
   if [[ -f ./.deploy-env ]]; then
     local key saved=()
-    for key in SITE SITE_HOST SITE_ROOT SITE_KEEP SITE_LIVE_URL SITE_PAGES_LIVE_URL SITE_EXCLUDES SITE_NO_INDEX; do
+    for key in SITE SITE_HOST SITE_ROOT SITE_KEEP SITE_LIVE_URL SITE_EXCLUDES SITE_NO_INDEX; do
       if [[ -n "${!key+x}" ]]; then saved+=("${key}=$(printf '%q' "${!key}")"); fi
     done
     set -a
@@ -476,7 +480,6 @@ load_config() {
   SITE_ROOT="${SITE_ROOT:-/srv/sites}"
   SITE_KEEP="${SITE_KEEP:-5}"
   SITE_LIVE_URL="${SITE_LIVE_URL:-}"
-  SITE_PAGES_LIVE_URL="${SITE_PAGES_LIVE_URL:-}"
   SITE_EXCLUDES="${SITE_EXCLUDES:-}"
   SITE_NO_INDEX="${SITE_NO_INDEX:-0}"
   SITE_SSH="${SITE_SSH:-ssh}"
@@ -703,6 +706,22 @@ for m in \$(ls -1 \"\$d/verified\"); do
 done"
 }
 
+# remote_mark_landed <release-id>: the marker half of remote_land, for a rollback of the
+# Worker: mark the release and unmark every one newer than it, with no switch of current.
+remote_mark_landed() {
+  local id="$1"
+  remote "set -eu
+export LC_ALL=C
+d='${SITE_DIR}'
+mkdir -p \"\$d/verified\"
+: > \"\$d/verified/${id}\"
+for m in \$(ls -1 \"\$d/verified\"); do
+  if [ \"\$m\" != '${id}' ] && [ \"\$(printf '%s\\n%s\\n' '${id}' \"\$m\" | sort | tail -n 1)\" = \"\$m\" ]; then
+    rm -f \"\$d/verified/\$m\"
+  fi
+done"
+}
+
 # Names of marked releases, one per line.
 remote_verified() {
   remote "set -eu
@@ -788,35 +807,50 @@ cat '${SITE_DIR}/current/index.html'" >"${artefact}"
   return "${code}"
 }
 
-# ---- Cloudflare Pages backend ----------------------------------------------
+# ---- Cloudflare Worker backend ---------------------------------------------
 
 PAGES_WRANGLER_VERSION="4.156.1"
+# Move the pin or this date only with a fresh run of scripts/pages/prove-routing.sh.
+WORKER_COMPAT_DATE="2026-11-01"
+# The only paths that run the script, and so the only requests that count against the
+# account's daily limit. It must stay a list: with one, Cloudflare answers every other
+# path from the files, 404 page included, whoever asks. Without one, a request for a
+# missing file that no browser navigation made (a crawler's) runs the script.
+WORKER_FIRST='["/js/pa-*", "/js/script.js", "/api/event", "/404", "/404/", "/404.html", "/500", "/500/", "/500.html"]'
 PAGES_TMP=""
-PAGES_PROJECT=""
-PAGES_TARGETS="nginx"
-PAGES_LIVE="nginx"
-PAGES_ALLOW=()
 PAGES_WRANGLER=""
-PAGES_DEV_HOST=""
+WORKER_NAME=""
+WORKER_ALLOW=()
+WORKER_EXCLUDE=()
+WORKER_ACCOUNT=""
+WORKER_ZONE=""
+WORKER_ROUTE=""
+WORKER_LIVE=""
+WORKER_ADDRESS=""
+WORKER_ACTIVE=""
+WORKER_WHY=""
+WORKER_HINT=""
+RELEASE_ID=""
+CF_STATUS=""
 
 pages_cleanup() {
   [[ -z "${PAGES_TMP}" ]] || rm -rf "${PAGES_TMP}"
 }
 
-# SITE's "pages" key in fleet.json. Prints nothing when the row has none (or the
+# SITE's "worker" key in fleet.json. Prints nothing when the row has none (or the
 # registry file is absent, as for a site outside the fleet): dapyllil only, as before.
-# Otherwise line 1 is the project, line 2 the targets, line 3 the target that serves
-# the domain ("live"), then one allow glob a line.
+# Otherwise line 1 is the Worker's name, then one "allow <glob>" or "exclude <path>" a line.
 # A registry that cannot be parsed, or a malformed key, is a refusal, never a default.
-# Usage: pages_row <fleet-file> <site>
-pages_row() {
+# scripts/check-fleet.mjs holds a pull request to the same rules.
+# Usage: worker_row <fleet-file> <site>
+worker_row() {
   local fleet="$1" site="$2"
   [[ -f "${fleet}" ]] || return 0
   python3 - "${fleet}" "${site}" <<'PY'
 import json, re, sys
 fleet, site = sys.argv[1], sys.argv[2]
 def bad(why):
-    sys.stderr.write('[site-deploy] Refusing: the "pages" key of %s in fleet.json is malformed: %s.\n' % (site, why))
+    sys.stderr.write('[site-deploy] Refusing: the "worker" key of %s in fleet.json is malformed: %s.\n' % (site, why))
     sys.exit(1)
 try:
     projects = json.load(open(fleet)).get("projects")
@@ -826,68 +860,61 @@ except Exception as err:
     sys.stderr.write("[site-deploy] Refusing: %s could not be read (%s), so nothing says where %s is published.\n" % (fleet, err, site))
     sys.exit(1)
 match = [p for p in projects if isinstance(p, dict) and str(p.get("slug", "")).split("/")[-1] == site]
-if not match or "pages" not in match[0]:
+if not match or "worker" not in match[0]:
     sys.exit(0)
-row = match[0]["pages"]
+row = match[0]["worker"]
 if not isinstance(row, dict):
     bad("it must be an object")
-unknown = sorted(set(row) - {"project", "targets", "live", "allow"})
+unknown = sorted(set(row) - {"allow", "exclude"})
 if unknown:
     bad("unknown key %s" % ", ".join(unknown))
-project = row.get("project")
-if not isinstance(project, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,56}[a-z0-9]", project):
-    bad("project must match ^[a-z0-9][a-z0-9-]{0,56}[a-z0-9]$")
-targets = row.get("targets")
-if not isinstance(targets, list) or not targets:
-    bad("targets must be a non-empty list")
-if any(t not in ("nginx", "pages") for t in targets):
-    bad('targets may only name "nginx" and "pages"')
-if len(set(targets)) != len(targets):
-    bad("targets names a backend twice")
-live = row.get("live", "nginx" if "nginx" in targets else "pages")
-if live not in ("nginx", "pages") or live not in targets:
-    bad('live must be "nginx" or "pages", and one of the targets')
-allow = row.get("allow", [])
+# A workers.dev name is at most 63 characters, and the preview adds "-preview".
+if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", site) or len(site) > 55:
+    bad("the site must be a lower-case host name of at most 55 characters")
+allow, exclude = row.get("allow", []), row.get("exclude", [])
 if not isinstance(allow, list):
     bad("allow must be a list of globs")
+if not isinstance(exclude, list):
+    bad("exclude must be a list of paths")
 for glob in allow:
     if not isinstance(glob, str) or not re.fullmatch(r"(/[A-Za-z0-9._*-]+)+", glob) or ".." in glob.split("/"):
         bad("allow glob %s must be /segment/segment of letters, digits and ._-*" % json.dumps(glob))
     last = glob.rsplit("/", 1)[1]
     if "*" in last or last.startswith("."):
         bad("allow glob %s must end in a full file name: no * in it, and never a dotfile" % json.dumps(glob))
-print(project)
-print(" ".join(targets))
-print(live)
+for path in exclude:
+    if not isinstance(path, str) or not re.fullmatch(r"(/[A-Za-z0-9._-]+)+", path) or ".." in path.split("/"):
+        bad("exclude path %s must be /segment/segment of letters, digits and ._-" % json.dumps(path))
+print(site.replace(".", "-"))
 for glob in allow:
-    print(glob)
+    print("allow " + glob)
+for path in exclude:
+    print("exclude " + path)
 PY
 }
 
-pages_load_row() {
-  local out line n=0
-  out="$(pages_row "${SITE_FLEET_FILE:-${SCRIPT_DIR}/../fleet.json}" "${SITE}")" || exit 1
-  PAGES_PROJECT=""
-  PAGES_TARGETS="nginx"
-  PAGES_LIVE="nginx"
-  PAGES_ALLOW=()
+worker_load_row() {
+  local out line
+  WORKER_NAME=""
+  WORKER_ALLOW=()
+  WORKER_EXCLUDE=()
+  out="$(worker_row "${SITE_FLEET_FILE:-${SCRIPT_DIR}/../fleet.json}" "${SITE}")" || return 1
   [[ -n "${out}" ]] || return 0
   while IFS= read -r line; do
-    n=$((n + 1))
-    case "${n}" in
-      1) PAGES_PROJECT="${line}" ;;
-      2) PAGES_TARGETS="${line}" ;;
-      3) PAGES_LIVE="${line}" ;;
-      *) PAGES_ALLOW+=("${line}") ;;
+    case "${line}" in
+      "allow "*) WORKER_ALLOW+=("${line#allow }") ;;
+      "exclude "*) WORKER_EXCLUDE+=("${line#exclude }") ;;
+      *) WORKER_NAME="${line}" ;;
     esac
   done <<<"${out}"
 }
 
-has_target() {
-  [[ " ${PAGES_TARGETS} " == *" $1 "* ]]
+worker_need_row() {
+  worker_load_row || exit 1
+  [[ -n "${WORKER_NAME}" ]] || die "${SITE} has no \"worker\" key in fleet.json, so it has no Worker"
 }
 
-# One value from the non-secret Pages config. The environment wins over the file,
+# One value from the non-secret Cloudflare config. The environment wins over the file,
 # as in load_config. The file is parsed, never sourced. Always called in a command
 # substitution, with tracing off: reading any one key walks past the origin's line.
 pages_config() {
@@ -917,27 +944,25 @@ pages_token_file() {
 pages_check_token() {
   local file mode
   file="$(pages_token_file)"
-  [[ ! -L "${file}" ]] || die "the Pages token file ${file} is a symlink; refusing"
-  [[ -e "${file}" ]] || die "the Pages token file ${file} is missing; a Pages deploy needs it (mode 600, the API token alone)"
-  [[ -f "${file}" ]] || die "the Pages token file ${file} is not a regular file; refusing"
+  [[ ! -L "${file}" ]] || die "the Cloudflare token file ${file} is a symlink; refusing"
+  [[ -e "${file}" ]] || die "the Cloudflare token file ${file} is missing; a Worker deploy needs it (mode 600, the API token alone)"
+  [[ -f "${file}" ]] || die "the Cloudflare token file ${file} is not a regular file; refusing"
   mode="$(stat -c '%a' "${file}" 2>/dev/null)" || mode="$(stat -f '%Lp' "${file}" 2>/dev/null)" ||
-    die "cannot read the mode of the Pages token file ${file}; refusing"
-  [[ "${mode}" == 600 ]] || die "the Pages token file ${file} has mode ${mode}; it must be 600 (chmod 600 it)"
-  [[ "$(tr -d '[:space:]' <"${file}" | wc -c | tr -d ' ')" -gt 0 ]] || die "the Pages token file ${file} is empty; refusing"
+    die "cannot read the mode of the Cloudflare token file ${file}; refusing"
+  [[ "${mode}" == 600 ]] || die "the Cloudflare token file ${file} has mode ${mode}; it must be 600 (chmod 600 it)"
+  [[ "$(tr -d '[:space:]' <"${file}" | wc -c | tr -d ' ')" -gt 0 ]] || die "the Cloudflare token file ${file} is empty; refusing"
 }
 
-# The analytics origin the shared Function proxies to. Required for a Pages deploy,
+# The analytics origin the staged script proxies to. Required for an upload,
 # and never printed: this repository is public and the host is not. Runs in a
 # command substitution, with tracing off so `bash -x` does not print it either.
 pages_origin() {
   { set +x; } 2>/dev/null
-  local origin account
+  local origin
   origin="$(pages_config PLAUSIBLE_ORIGIN)"
-  [[ -n "${origin}" ]] || die "PLAUSIBLE_ORIGIN is not set (in ${SITE_PAGES_ENV_FILE:-~/.ship-bot/cloudflare-pages.env} or the environment); a Pages deploy needs it for the analytics Function"
+  [[ -n "${origin}" ]] || die "PLAUSIBLE_ORIGIN is not set (in ${SITE_PAGES_ENV_FILE:-~/.ship-bot/cloudflare-pages.env} or the environment); a Worker deploy needs it for the analytics proxy"
   [[ "${origin}" =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] ||
     die "PLAUSIBLE_ORIGIN must be a bare https origin (https://host, with no port, path or query); refusing"
-  account="$(pages_config CLOUDFLARE_ACCOUNT_ID)"
-  [[ -z "${account}" || "${account}" =~ ^[a-f0-9]{32}$ ]] || die "CLOUDFLARE_ACCOUNT_ID is not a 32-character account id; refusing"
   printf '%s' "${origin}"
 }
 
@@ -960,6 +985,14 @@ pages_wrangler() {
   local src="${SCRIPT_DIR}/pages"
   local cache="${XDG_CACHE_HOME:-${HOME}/.cache}/gorfednet-site-deploy/wrangler-${PAGES_WRANGLER_VERSION}"
   local bin="${cache}/node_modules/.bin/wrangler"
+  # A rollback takes any version an earlier deploy left, and installs only when there is none.
+  if [[ "${1:-}" == recovery ]]; then
+    local old
+    for old in "${cache%/*}"/wrangler-*/node_modules/.bin/wrangler "${bin}"; do
+      if [[ -x "${old}" ]] && WRANGLER_SEND_METRICS=false "${old}" --version >/dev/null 2>&1; then PAGES_WRANGLER="${old}"; fi
+    done
+    [[ -z "${PAGES_WRANGLER}" ]] || return 0
+  fi
   if [[ ! -x "${bin}" ]] || ! cmp -s "${src}/package-lock.json" "${cache}/package-lock.json" ||
     ! cmp -s "${src}/package.json" "${cache}/package.json" || ! pages_wrangler_is_pinned "${bin}"; then
     command -v npm >/dev/null 2>&1 ||
@@ -973,53 +1006,46 @@ pages_wrangler() {
   PAGES_WRANGLER="${bin}"
 }
 
-# A temp directory holding the work directory wrangler runs in: a copy of the shared
-# Functions, which wrangler picks up as ./functions. Its own package.json keeps
-# wrangler's .wrangler cache inside the temp directory.
+# A temp directory holding the stage and the work directory wrangler runs in, with a copy
+# of the Worker's script. Its own package.json keeps wrangler's .wrangler cache inside the
+# temp directory.
 pages_workdir() {
   [[ -z "${PAGES_TMP}" ]] || return 0
   local base="${TMPDIR:-/tmp}"
-  PAGES_TMP="$(mktemp -d "${base%/}/site-deploy-pages.XXXXXX")"
+  PAGES_TMP="$(mktemp -d "${base%/}/site-deploy-worker.XXXXXX")"
   trap pages_cleanup EXIT
   mkdir -p "${PAGES_TMP}/work" "${PAGES_TMP}/stage"
-  cp -R "${SCRIPT_DIR}/pages/functions" "${SCRIPT_DIR}/pages/shared" "${PAGES_TMP}/work/" ||
-    die "could not copy the shared Functions from ${SCRIPT_DIR}/pages"
+  cp -R "${SCRIPT_DIR}/pages/worker.js" "${SCRIPT_DIR}/pages/shared" "${PAGES_TMP}/work/" ||
+    die "could not copy the Worker's script from ${SCRIPT_DIR}/pages"
   printf '{ "private": true, "type": "module" }\n' >"${PAGES_TMP}/work/package.json"
 }
 
-# Refuse a stage Pages must not serve, then write its _routes.json. nginx denies
-# these on dapyllil and Pages cannot, so they must never be uploaded:
+# Refuse a stage a Worker must not serve. nginx denies these on dapyllil and a Worker
+# cannot, so they must never be uploaded:
 #   - any path segment starting with a dot;
 #   - the extensions env log sql md json lock key pem config ini bak backup old tmp;
-# unless the path matches one of the row's pages.allow globs. There * is one path
+# unless the path matches one of the row's "allow" globs. There * is one path
 # segment and never matches a leading dot, and a glob ends in a full file name, so
 # no entry can lift a dotfile or a whole directory: a dot directory is reached only
 # by naming it (/.well-known/security.txt).
-# Also refused: a symlink (Pages would upload its target), a name holding a control
-# character (a trailing newline would hide an extension), any node_modules segment
-# (wrangler skips those silently, so the pages would 404), the site's own
-# _routes.json, _worker.js or functions/, a file at a path the analytics Function
-# owns, a missing index.html or 404.html (unless SITE_NO_INDEX=1; without a
-# top-level 404.html Pages treats the site as a single-page app and answers every
-# unknown URL 200 with index.html, a soft 404), and anything over the free
-# plan's limits: 20,000 files, 25 MiB a file, 100 _headers rules (counted as its
-# unindented lines), 2,000 static and 100 dynamic _redirects (counted as its lines;
-# dynamic when the source holds * or a :placeholder), and 100 _routes.json rules of
-# 100 characters. Fails closed when the scan errors. No override.
-#
-# _routes.json sends /js/* and /api/event to the Function and excludes every real
-# file under js/ (one rule a file, one /js/<dir>/* a subdirectory), so the site's
-# own scripts never invoke it.
+# Also refused: a symlink (its target would be uploaded), a name holding a control
+# character (a trailing newline would hide an extension), any node_modules segment, a
+# _worker.js, anything at /work, a file at a path the analytics proxy owns, a missing
+# index.html or 404.html (unless SITE_NO_INDEX=1), and anything over the free plan's
+# limits: 20,000 files, 25 MiB a file, 100 _headers rules of which the engine adds two
+# (counted as its unindented lines) and 2,000 characters a line there, 2,000 static and
+# 100 dynamic _redirects (counted as its lines; dynamic when the source holds * or a
+# :placeholder). Fails closed when the scan errors. No override.
 # Usage: pages_guard <stage-dir> [allow-glob...]
 pages_guard() {
   local stage="$1" code=0
   shift
   python3 - "${stage}" "${SITE_NO_INDEX:-0}" "$@" <<'PY' || code=$?
-import json, os, re, sys
+import os, re, sys
 stage, no_index, allow = sys.argv[1], sys.argv[2] == "1", sys.argv[3:]
 DENIED = set("env log sql md json lock key pem config ini bak backup old tmp".split())
-MAX_FILES, MAX_BYTES, MAX_RULES, MAX_RULE_CHARS = 20000, 25 * 1024 * 1024, 100, 100
-OWNED = re.compile(r"^(js/(pa-[A-Za-z0-9_-]+|script)\.js|api/event(\.html|/.*)?)$")
+MAX_FILES, MAX_BYTES = 20000, 25 * 1024 * 1024
+OWNED = re.compile(r"^(js/(pa-.*|script\.js)|api/event(\.html|/.*)?)$")
 # * is one segment and never a leading dot; \Z, because $ also matches before a final newline.
 def segment(s):
     return ("(?![.])" if s.startswith("*") else "") + re.escape(s).replace("\\*", "[^/]*")
@@ -1037,9 +1063,10 @@ def scan_error(err):
     raise err
 
 try:
-    for name in ("_routes.json", "_worker.js", "functions"):
-        if os.path.lexists(os.path.join(stage, name)):
-            problems.append(("the engine owns Functions routing; the site must not ship its own", name))
+    if os.path.lexists(os.path.join(stage, "_worker.js")):
+        problems.append(("the engine brings the Worker's script; the site must not ship its own", "_worker.js"))
+    if os.path.lexists(os.path.join(stage, "work")):
+        problems.append(("/work is never published from here", "work"))
     for root, dirs, names in os.walk(stage, onerror=scan_error):
         for name in sorted(dirs) + sorted(names):
             full = os.path.join(root, name)
@@ -1058,9 +1085,9 @@ try:
         if any(ord(c) < 32 or ord(c) == 127 for c in rel):
             problems.append(("control character in the name", repr(rel)))
         elif OWNED.match(rel):
-            problems.append(("the analytics Function owns this path", rel))
+            problems.append(("the analytics proxy owns this path", rel))
         elif "node_modules" in rel.split("/"):
-            problems.append(("node_modules: wrangler would skip it and Pages would answer 404", rel))
+            problems.append(("node_modules is never part of a site", rel))
         elif base.startswith(".") or (any(seg.startswith(".") for seg in rel.split("/")) and not ok):
             problems.append(("dotfile", rel))
         elif "." in base and base.rsplit(".", 1)[1].lower() in DENIED and not ok:
@@ -1072,72 +1099,103 @@ try:
     elif not no_index and "index.html" not in files:
         problems.append(("no index.html at the root (SITE_NO_INDEX=1 for a site without one)", "."))
     elif not no_index and "404.html" not in files:
-        problems.append(("no 404.html at the root: without one Pages answers every unknown URL 200 with index.html, a soft 404 (SITE_NO_INDEX=1 for a site that means that)", "."))
-    if len(files) + 1 > MAX_FILES:
-        problems.append(("%d files; Pages allows %d" % (len(files) + 1, MAX_FILES), "."))
+        problems.append(("no 404.html at the root: without one every unknown URL gets an empty page (SITE_NO_INDEX=1 for a site that means that)", "."))
+    if len(files) > MAX_FILES:
+        problems.append(("%d files; a Worker holds %d" % (len(files), MAX_FILES), "."))
     header_rules = [l for l in lines_of("_headers") if not l[0].isspace()]
-    if len(header_rules) > 100:
-        problems.append(("%d rules; Pages allows 100" % len(header_rules), "_headers"))
+    if len(header_rules) > 98:
+        problems.append(("%d rules; Cloudflare allows 100 and the engine adds two" % len(header_rules), "_headers"))
+    if any(len(l) > 2000 for l in lines_of("_headers")):
+        problems.append(("a line over 2,000 characters", "_headers"))
     redirects = [l.split()[0] for l in lines_of("_redirects")]
     dynamic = [s for s in redirects if "*" in s or "/:" in s]
     if len(dynamic) > 100 or len(redirects) - len(dynamic) > 2000:
-        problems.append(("%d static and %d dynamic redirects; Pages allows 2,000 and 100" % (len(redirects) - len(dynamic), len(dynamic)), "_redirects"))
-    exclude = []
-    for rel in files:
-        parts = rel.split("/")
-        if parts[0] != "js" or len(parts) < 2:
-            continue
-        rule = "/js/" + parts[1] + ("/*" if len(parts) > 2 else "")
-        if rule in exclude:
-            continue
-        if not re.fullmatch(r"[A-Za-z0-9._~@+-]+", parts[1]) or len(rule) > MAX_RULE_CHARS:
-            problems.append(("cannot be written as a _routes.json rule (plain characters, at most 100)", rel))
-        exclude.append(rule)
-    if 2 + len(exclude) > MAX_RULES:
-        problems.append(("%d entries under js/; _routes.json allows %d rules" % (len(exclude), MAX_RULES - 2), "js"))
+        problems.append(("%d static and %d dynamic redirects; Cloudflare allows 2,000 and 100" % (len(redirects) - len(dynamic), len(dynamic)), "_redirects"))
 except Exception as err:
-    sys.stderr.write("[site-deploy] Refusing to upload to Pages: could not scan all of %s: %s\n" % (stage, err))
+    sys.stderr.write("[site-deploy] Refusing to upload to the Worker: could not scan all of %s: %s\n" % (stage, err))
     sys.exit(2)
 if problems:
-    sys.stderr.write("[site-deploy] Refusing to upload to Pages: %d path(s) Pages must not serve or cannot take:\n" % len(problems))
+    sys.stderr.write("[site-deploy] Refusing to upload to the Worker: %d path(s) it must not serve or cannot take:\n" % len(problems))
     for why, rel in sorted(problems, key=lambda p: p[1])[:20]:
         sys.stderr.write("    %s  (%s)\n" % (rel, why))
     if len(problems) > 20:
         sys.stderr.write("    ... and %d more\n" % (len(problems) - 20))
     sys.exit(1)
-with open(os.path.join(stage, "_routes.json"), "w") as out:
-    json.dump({"version": 1, "include": ["/js/*", "/api/event"], "exclude": sorted(exclude)}, out)
-    out.write("\n")
 PY
   if ((code != 0)); then
-    echo "[site-deploy] nginx denies dotfiles and these extensions on dapyllil; Pages serves whatever is uploaded. Keep them out of the build, or list a path under \"pages\".\"allow\" in the site's fleet.json row. There is no override." >&2
+    echo "[site-deploy] nginx denies dotfiles and these extensions on dapyllil; a Worker serves whatever is uploaded. Keep them out of the build, or list a path under \"worker\".\"allow\" in the site's fleet.json row. There is no override." >&2
     return 1
   fi
 }
 
 # Copy the upload into the stage, without the engine's own files (.deploy-env,
-# .build-sha, SITE_EXCLUDES), and run the guard on it. Nothing is uploaded here.
-pages_stage() {
+# .build-sha), the .DS_Store files Finder leaves, /work, the row's "exclude" paths and SITE_EXCLUDES, and run the guard on
+# it. Nothing is uploaded here.
+# /work is left out for every site: nginx never serves it from this tree, and a Worker
+# would publish it.
+worker_stage() {
   local src="$1" ex
   command -v rsync >/dev/null 2>&1 || die "rsync is required"
   pages_workdir
-  local args=(-rl --exclude=.deploy-env --exclude=.build-sha)
+  local args=(-rl --exclude=/work --exclude=.deploy-env --exclude=.build-sha --exclude=.DS_Store)
+  for ex in ${WORKER_EXCLUDE[@]+"${WORKER_EXCLUDE[@]}"}; do args+=("--exclude=${ex}"); done
   set -f
   # shellcheck disable=SC2086
   for ex in ${SITE_EXCLUDES}; do args+=("--exclude=${ex}"); done
   set +f
-  rsync "${args[@]}" "${src%/}/" "${PAGES_TMP}/stage/" || die "could not stage ${src} for Pages; nothing was uploaded"
-  pages_guard "${PAGES_TMP}/stage" ${PAGES_ALLOW[@]+"${PAGES_ALLOW[@]}"} || exit 1
+  rsync "${args[@]}" "${src%/}/" "${PAGES_TMP}/stage/" || die "could not stage ${src} for the Worker; nothing was uploaded"
+  pages_guard "${PAGES_TMP}/stage" ${WORKER_ALLOW[@]+"${WORKER_ALLOW[@]}"} || exit 1
+  # Row 1.765: the header guard goes here. The stage is final and its _headers is still
+  # the site's own, and nothing has been uploaded anywhere.
+  worker_headers
 }
 
-# Everything a Pages upload needs besides the stage: the token file, the origin
-# (baked into the staged copy of the Function, never the repository's), wrangler,
-# and an account that answers and holds the project. It runs before anything is
-# uploaded anywhere.
-pages_preflight() {
+# Bake the site's "/*" headers into the staged script, which Cloudflare's _headers never
+# reaches, then add the engine's two rules to the staged _headers: noindex on workers.dev,
+# and the mark worker_verify reads on the domain. Cache-Control stays out
+# of the script: the analytics answers set their own.
+worker_headers() {
+  python3 - "${PAGES_TMP}/stage/_headers" "${PAGES_TMP}/work/shared/site.js" "${SITE}" <<'PY' || die "the site's _headers can't be used; nothing was uploaded"
+import json, os, re, sys
+path, module, site = sys.argv[1:]
+text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+rule, seen, headers = None, 0, {}
+ours = {"https://:worker.:account.workers.dev/*": "X-Robots-Tag: noindex", "https://%s/*" % site: "X-Site-Copy: worker"}
+def bad(why):
+    sys.stderr.write("[site-deploy] Refusing the site's _headers: %s.\n" % why)
+    sys.exit(1)
+for line in map(str.strip, text.splitlines()):
+    if line.startswith(("/", "https://")):
+        rule = line
+        # Cloudflare keeps one rule for a path, the last: the engine's would replace the site's.
+        if rule in ours:
+            bad("the rule %s is the engine's own; put the site's headers under /*" % rule)
+        seen += rule == "/*"
+        if seen > 1:
+            bad('it has two "/*" rules; keep one, so the script and the files send the same headers')
+    elif rule == "/*" and ":" in line and not line.startswith(("#", "!")):
+        name, value = (part.strip() for part in line.split(":", 1))
+        # Cloudflare skips such a line; the script would fail on it.
+        if not re.fullmatch(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+", name) or not re.fullmatch(r"[\t\x20-\x7e]+", value):
+            bad("%r is not a header" % line[:80])
+        # A name given twice in a rule is sent joined, as Cloudflare does.
+        name = name.lower()
+        if name != "cache-control":
+            headers[name] = headers[name] + ", " + value if name in headers else value
+with open(module, "w") as out:
+    out.write("export const SITE_HEADERS = %s\n" % json.dumps(headers))
+with open(path, "w", encoding="utf-8") as out:
+    out.write(text + ("\n" if text and not text.endswith("\n") else ""))
+    for path, header in ours.items():
+        out.write("%s\n  %s\n" % (path, header))
+PY
+}
+
+# What an upload needs besides the stage: the origin, baked into the staged copy of the
+# script and never the repository's, and wrangler. It runs before anything is uploaded
+# anywhere.
+worker_prepare() {
   local origin traced=0
-  pages_check_token
-  pages_workdir
   # The origin is never printed, not even by `bash -x`: tracing is off while it is in hand.
   [[ $- != *x* ]] || traced=1
   { set +x; } 2>/dev/null
@@ -1146,36 +1204,38 @@ pages_preflight() {
   origin=""
   ((traced == 0)) || set -x
   pages_wrangler
-  pages_lookup_project ||
-    die "the Pages project ${PAGES_PROJECT} is not in this account's project list; run: site-deploy.sh pages-init. Nothing was uploaded."
 }
 
-# stdin to stdout with the token replaced, should anything ever echo it.
+# stdin to stdout with what must not reach a log replaced: the token, should anything
+# ever echo it, and two things wrangler prints, an email address (the author of a
+# deployment) and the account's workers.dev name.
 pages_mask() {
   python3 -c '
-import sys
+import re, sys
 token = "".join(open(sys.argv[1]).read().split())
 for line in sys.stdin:
-    sys.stdout.write(line.replace(token, "[REDACTED]") if token else line)
+    line = line.replace(token, "[REDACTED]") if token else line
+    line = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[REDACTED]", line)
+    line = re.sub(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])", "[REDACTED]", line)
+    sys.stdout.write(re.sub(r"[a-z0-9-]+\.workers\.dev", "[ACCOUNT].workers.dev", line))
     sys.stdout.flush()
 ' "$(pages_token_file)"
 }
 
-# Run wrangler in the work directory. Only this function touches the token: it is
+# Run wrangler in the work directory. Only this function and cf_api touch the token: it is
 # read inside a subshell with tracing off, straight into the environment of the
 # wrangler process. Never an argument, never a shell variable of the engine, never
 # printed; the mask covers wrangler itself echoing it. wrangler's logs, config and
 # metrics stay in the temp directory.
 pages_run_wrangler() {
-  local token_file account
+  local token_file
   token_file="$(pages_token_file)"
-  account="$(pages_config CLOUDFLARE_ACCOUNT_ID)"
   (
     { set +x; } 2>/dev/null
     cd "${PAGES_TMP}/work" || exit 1
     export WRANGLER_SEND_METRICS=false CI=true
     export WRANGLER_LOG_PATH="${PAGES_TMP}/logs" XDG_CONFIG_HOME="${PAGES_TMP}/xdg"
-    [[ -z "${account}" ]] || export CLOUDFLARE_ACCOUNT_ID="${account}"
+    export CLOUDFLARE_ACCOUNT_ID="${WORKER_ACCOUNT}"
     CLOUDFLARE_API_TOKEN="$(tr -d '[:space:]' <"${token_file}")" exec "${PAGES_WRANGLER}" "$@"
   ) 2>&1 | pages_mask | tee "${PAGES_TMP}/wrangler.out"
 }
@@ -1186,7 +1246,7 @@ pages_wrangler_failed() {
   local log
   {
     echo "[site-deploy] wrangler's last output:"
-    tail -n 40 "${PAGES_TMP}/wrangler.out" 2>/dev/null | pages_mask_ids | sed 's/^/    /' || true
+    tail -n 40 "${PAGES_TMP}/wrangler.out" 2>/dev/null | sed 's/^/    /' || true
     while IFS= read -r log; do
       echo "[site-deploy] the end of wrangler's log ${log##*/}:"
       tail -n 40 "${log}" 2>/dev/null | pages_mask | pages_mask_ids | sed 's/^/    /' || true
@@ -1194,105 +1254,303 @@ pages_wrangler_failed() {
   } >&2
 }
 
-# wrangler's debug logs carry API paths with the account id, which ship-bot masks
-# only when it is in cloudflare-pages.env. Cloudflare account and zone ids are 32
+# wrangler's debug logs and Cloudflare's errors can carry the account id. Cloudflare account and zone ids are 32
 # hex characters, so mask every such run in a failure dump.
 pages_mask_ids() {
   sed -E 's/[0-9a-fA-F]{32}/[REDACTED]/g'
 }
 
-# Ask the account for its Pages projects. This is the first call that uses the
-# token, so it is also the API preflight: a bad token, the wrong account or no
-# network stops here, with wrangler's own words. Returns 1 when PAGES_PROJECT is
-# not listed. Sets PAGES_DEV_HOST to the project's pages.dev name, which is
-# <project>-<suffix>.pages.dev when the plain name was taken.
-pages_lookup_project() {
-  local status=0 host=""
-  pages_run_wrangler pages project list --json >/dev/null || status=$?
-  if ((status != 0)); then
-    pages_wrangler_failed
-    die "wrangler could not list the account's Pages projects (exit ${status}): check the token, the account id and the network. Nothing was uploaded."
-  fi
-  host="$(
-    python3 - "${PAGES_TMP}/wrangler.out" "${PAGES_PROJECT}" <<'PY'
-import json, re, sys
-text = open(sys.argv[1]).read()
-try:
-    rows = json.loads(text[text.index("["):text.rindex("]") + 1])
-except ValueError:
-    sys.exit(2)
-match = [r for r in rows if isinstance(r, dict) and r.get("Project Name") == sys.argv[2]]
-if not match:
-    sys.exit(1)
-for domain in str(match[0].get("Project Domains", "")).split(","):
-    if re.fullmatch(r"[a-z0-9-]+\.pages\.dev", domain.strip()):
-        print(domain.strip())
-        break
-PY
-  )" || status=$?
-  case "${status}" in
-    0) ;;
-    1) return 1 ;;
-    *)
-      pages_wrangler_failed
-      die "could not read wrangler's project list; nothing was uploaded"
-      ;;
+# The account that holds SITE's zone and its Worker, from the config file. Runs in a
+# command substitution.
+worker_account() {
+  local key account
+  key="CLOUDFLARE_ACCOUNT_ID_$(printf '%s' "${SITE}" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9' '_')"
+  account="$(pages_config "${key}")"
+  [[ -n "${account}" ]] || die "${key} is not set (in ${SITE_PAGES_ENV_FILE:-~/.ship-bot/cloudflare-pages.env} or the environment); nothing says which Cloudflare account holds ${SITE}"
+  [[ "${account}" =~ ^[a-f0-9]{32}$ ]] || die "${key} is not a 32-character account id; refusing"
+  printf '%s' "${account}"
+}
+
+# One Cloudflare API call: cf_api <method> <path> [json-body]. The answer is left in
+# api.json in the temp directory and its HTTP status in CF_STATUS. Succeeds only on a 2xx
+# that says "success": true. The token goes to curl on standard input, read with tracing
+# off: never an argument, never a variable of the engine. Only a read is retried.
+cf_api() {
+  local method="$1" path="$2" body="${3:-}" token_file args
+  token_file="$(pages_token_file)"
+  args=(-sS -K - -X "${method}" --max-time 30 -o "${PAGES_TMP}/api.json" -w '%{http_code}')
+  [[ "${method}" != GET ]] || args+=(--retry 2)
+  [[ -z "${body}" ]] || args+=(-H 'Content-Type: application/json' --data "${body}")
+  : >"${PAGES_TMP}/api.json"
+  CF_STATUS="$(
+    { set +x; } 2>/dev/null
+    printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '[:space:]' <"${token_file}")" |
+      "${SITE_CURL}" "${args[@]}" "https://api.cloudflare.com/client/v4${path}" 2>"${PAGES_TMP}/api.err"
+  )" || CF_STATUS=000
+  [[ "${CF_STATUS}" == 2?? ]] && cf_read 'sys.exit(0 if doc.get("success") is True else 1)' 2>/dev/null
+}
+
+# Run a line or more of Python over the last answer: `doc` is the parsed body.
+cf_read() {
+  local code="$1"
+  shift
+  python3 -c "import json, re, sys
+doc = json.load(open(sys.argv[1]))
+${code}" "${PAGES_TMP}/api.json" "$@"
+}
+
+# Why the last call failed, in Cloudflare's words, without the token or an account id.
+cf_why() {
+  local said
+  said="$(cf_read 'print("; ".join("%s %s" % (e.get("code"), e.get("message")) for e in doc.get("errors") or []))' 2>/dev/null)" || said=""
+  [[ -n "${said}" ]] || said="$(head -c 300 "${PAGES_TMP}/api.err" 2>/dev/null | tr '\n' ' ')"
+  printf 'HTTP %s%s' "${CF_STATUS}" "${said:+: ${said}}" | pages_mask | pages_mask_ids
+}
+
+worker_unknown() {
+  die "cannot tell which copy serves ${SITE}: $1. Nothing was published, switched or rolled back."
+}
+
+# Read which copy serves SITE's domain, from the routes of its zone: sets WORKER_LIVE to
+# nginx or worker, and WORKER_ROUTE to the route's id. Exactly two things are an answer:
+# no route that matches the home page (nginx), or one, <site>/*, naming this site's
+# Worker. Everything else returns 1 with the reason in WORKER_WHY. A route on a deeper path
+# (an API left on nginx) doesn't decide who serves the site and is ignored.
+worker_try_live() {
+  local host="${SITE}" found
+  WORKER_ZONE="" WORKER_ROUTE="" WORKER_LIVE=""
+  while [[ "${host}" == *.* ]]; do
+    cf_api GET "/zones?name=${host}&per_page=50" || { WORKER_WHY="the zone lookup failed ($(cf_why))"; return 1; }
+    found="$(cf_read '
+rows = [z for z in doc["result"] if z["name"] == sys.argv[2]]
+ours = [z["id"] for z in rows if z["account"]["id"] == sys.argv[3] and z["status"] == "active"]
+print("none" if not rows else ours[0] if len(ours) == 1 and re.fullmatch("[0-9a-f]{32}", ours[0]) else "other")' "${host}" "${WORKER_ACCOUNT}" 2>/dev/null)" || { WORKER_WHY="the zone lookup gave an answer that could not be read"; return 1; }
+    [[ "${found}" != other ]] || { WORKER_WHY="the zone ${host} is not active in the account the config file names for this site"; return 1; }
+    if [[ "${found}" != none ]]; then
+      WORKER_ZONE="${found}"
+      break
+    fi
+    host="${host#*.}"
+  done
+  [[ -n "${WORKER_ZONE}" ]] || { WORKER_WHY="the token sees no zone for it"; return 1; }
+  : >"${PAGES_TMP}/routes.json"
+  cf_api GET "/zones/${WORKER_ZONE}/workers/routes" || { WORKER_WHY="its Worker routes could not be read ($(cf_why))"; return 1; }
+  found="$(cf_read '
+host, name = sys.argv[2], sys.argv[3]
+if ((doc.get("result_info") or {}).get("total_pages") or 1) > 1:
+    raise ValueError("more than one page")
+hits = []
+for route in doc["result"]:
+    pattern = re.sub("^https?://", "", route["pattern"].lower())
+    if "/" not in pattern:
+        pattern += "/"
+    if re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), host + "/"):
+        hits.append(route)
+if not hits:
+    print("nginx")
+elif len(hits) == 1 and hits[0]["pattern"] == host + "/*" and hits[0].get("script") == name and re.fullmatch("[0-9a-f]{32}", hits[0]["id"]):
+    print("worker " + hits[0]["id"])
+else:
+    print("other " + ", ".join("%s (%s)" % (r["pattern"], "no Worker" if not r.get("script") else "this site\x27s Worker" if r["script"] == name else "another Worker") for r in hits))' "${SITE}" "${WORKER_NAME}" 2>/dev/null)" || { WORKER_WHY="its Worker routes could not be read (an answer in another shape)"; return 1; }
+  cp "${PAGES_TMP}/api.json" "${PAGES_TMP}/routes.json"
+  case "${found}" in
+    nginx) WORKER_LIVE=nginx ;;
+    "worker "*) WORKER_LIVE=worker WORKER_ROUTE="${found#worker }" ;;
+    *) WORKER_WHY="the routes on its home page are not this engine's: ${found#other }"; return 1 ;;
   esac
-  if [[ -z "${host}" ]]; then
-    host="${PAGES_PROJECT}.pages.dev"
-    echo "Note: the project list names no pages.dev domain for ${PAGES_PROJECT}; assuming ${host}."
+}
+
+# The first read of a command, before it has changed anything: no answer stops it.
+worker_read_live() {
+  worker_try_live || worker_unknown "${WORKER_WHY}"
+}
+
+# After a change to the route: is <worker|nginx> what Cloudflare now reports? Three tries.
+worker_confirm_live() {
+  local n
+  for n in 1 2 3; do
+    if worker_try_live && [[ "${WORKER_LIVE}" == "$1" ]]; then return 0; fi
+    if ((n < 3)); then sleep "${SITE_WORKER_LIVE_DELAY:-6}"; fi
+  done
+  return 1
+}
+
+# What every command that talks to Cloudflare needs: the token, the account, and for all
+# but a preview the answer to "which copy is live".
+worker_open() {
+  pages_check_token
+  pages_workdir
+  WORKER_ACCOUNT="$(worker_account)" || exit 1
+  [[ "${1:-}" == preview ]] || worker_read_live
+}
+
+# The Worker's versions, newest first, one "<version> <release|-> <index hash|->" a line in
+# the file `versions`, and the version serving in WORKER_ACTIVE. Both are empty when the
+# Worker does not exist yet. Returns 1, with the reason in WORKER_WHY, when they can't be
+# read or no single version is serving.
+worker_try_versions() {
+  local base="/accounts/${WORKER_ACCOUNT}/workers/scripts/${WORKER_NAME}"
+  WORKER_ACTIVE=""
+  : >"${PAGES_TMP}/versions"
+  if ! cf_api GET "${base}/deployments?per_page=100"; then
+    if [[ "${CF_STATUS}" == 404 ]] && cf_read 'sys.exit(0 if {10007, 10090} & {e["code"] for e in doc["errors"]} else 1)' 2>/dev/null; then return 0; fi
+    WORKER_WHY="the deployments of the Worker ${WORKER_NAME} could not be read ($(cf_why))"
+    return 1
   fi
-  PAGES_DEV_HOST="${host}"
+  WORKER_ACTIVE="$(cf_read '
+latest = max(doc["result"]["deployments"], key=lambda d: d["created_on"])
+print([v["version_id"] for v in latest["versions"] if v["percentage"] == 100][0])' 2>/dev/null)" ||
+    { WORKER_WHY="the Worker ${WORKER_NAME} has no single version serving (split between two versions?)"; return 1; }
+  cf_api GET "${base}/versions?per_page=100" || { WORKER_WHY="the versions of the Worker ${WORKER_NAME} could not be read ($(cf_why))"; return 1; }
+  cf_read '
+for v in sorted(doc["result"]["items"], key=lambda v: v["metadata"]["created_on"], reverse=True):
+    note = re.fullmatch("site-deploy ([A-Za-z0-9._-]+) index=([0-9a-f]{32}|none)", (v.get("annotations") or {}).get("workers/message") or "")
+    print(v["id"], *(note.groups() if note else "--"))' >"${PAGES_TMP}/versions" 2>/dev/null ||
+    { WORKER_WHY="the versions of the Worker ${WORKER_NAME} could not be read (an answer in another shape)"; return 1; }
 }
 
-pages_commit_args() {
-  local dirty=false
-  [[ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]] || dirty=true
-  printf '%s\n' "--commit-hash=$(git rev-parse HEAD)" "--commit-message=$(git log -1 --format=%s)" "--commit-dirty=${dirty}"
+worker_read_versions() {
+  worker_try_versions || die "${WORKER_WHY}. Nothing was published, switched or rolled back."
 }
 
-# verify_live with the Pages budget: the production alias can lag the upload.
-pages_verify() {
-  SITE_LIVE_RETRIES="${SITE_PAGES_LIVE_RETRIES:-10}" SITE_LIVE_DELAY="${SITE_PAGES_LIVE_DELAY:-6}" verify_live "$@"
+# The release the serving version holds, or "-" when this engine didn't upload it.
+worker_release() {
+  awk -v active="${WORKER_ACTIVE}" '$1 == active { print $2; found = 1; exit } END { if (!found) print "-" }' "${PAGES_TMP}/versions"
 }
 
-# Upload the stage as the project's production deployment, then compare the served
-# index.html with the stage's: on the project's pages.dev name always, and on the
-# site's own domain too when Pages is what serves it ("live": "pages", or a
-# Pages-only site). There is no automatic rollback on Pages.
-publish_pages() {
-  local status=0 also="" args=() arg url artefact="" failed=""
-  if has_target nginx; then
-    if [[ "${PAGES_LIVE}" == nginx ]]; then
-      also=" dapyllil is live with the new release and Pages is NOT."
-    else
-      also=" dapyllil holds the new release, but the domain is served by Pages, so visitors still see the previous one."
+# The workers.dev address of a Worker. Never printed by a deploy: the account's part of
+# the name can be the owner's login.
+worker_address() {
+  local sub
+  cf_api GET "/accounts/${WORKER_ACCOUNT}/workers/subdomain" || die "the account's workers.dev name could not be read ($(cf_why))"
+  sub="$(cf_read 'print(doc["result"]["subdomain"])' 2>/dev/null)" || sub=""
+  [[ "${sub}" =~ ^[a-z0-9-]+$ ]] || die "the account has no workers.dev name, so a Worker has no address of its own to check"
+  printf 'https://%s.%s.workers.dev/' "$1" "${sub}"
+}
+
+# The first half of the hash of an index.html, or "none" for a site without one.
+index_hash() {
+  if [[ "${SITE_NO_INDEX}" == 1 ]]; then printf none; else shasum -a 256 <"$1" | cut -c1-32; fi
+}
+
+# Does <url> serve the index.html whose hash starts with <want>? "none" asks only whether
+# it answers. With a fourth argument, worker or nginx, that copy must also be the one that
+# answered: both can hold the same release, so the page alone can't tell. The engine's
+# _headers rule marks what the Worker serves on the domain (x-site-copy), and nginx
+# never sends it.
+# Usage: worker_verify <what to call it> <url> <want> [worker|nginx]
+worker_verify() {
+  local what="$1" url="$2" want="$3" copy="${4:-}" tries="${SITE_WORKER_LIVE_RETRIES:-10}" n status="" got="" who=""
+  for ((n = 1; n <= tries; n++)); do
+    status="$("${SITE_CURL}" -s -D "${PAGES_TMP}/head" -o "${PAGES_TMP}/served" -w '%{http_code}' --max-time 20 "${url}")" || status=000
+    got="$(shasum -a 256 <"${PAGES_TMP}/served" 2>/dev/null | cut -c1-32)" || got=""
+    who=nginx
+    [[ "${status}" != 000 ]] || who="nothing"
+    if grep -qi '^x-site-copy: worker' "${PAGES_TMP}/head" 2>/dev/null; then who=worker; fi
+    if [[ -n "${copy}" && "${who}" != "${copy}" ]]; then
+      :
+    elif [[ "${want}" == none && "${status}" =~ ^(200|30[128])$ ]]; then
+      echo "Live check: ${what} is reachable${copy:+ and answered by ${copy}} (${status}). CONTENT NOT VERIFIED (no index.html to compare)."
+      return 0
+    elif [[ "${status}" == 200 && "${got}" == "${want}" ]]; then
+      echo "Live check ok: ${what} serves this release${copy:+ from ${copy}} (sha ${want:0:12})."
+      return 0
     fi
+    if ((n < tries)); then sleep "${SITE_WORKER_LIVE_DELAY:-6}"; fi
+  done
+  echo "Live check FAILED: ${what} is NOT serving this release${copy:+ from ${copy}} (last status ${status}, answered by ${who}, sha ${got:0:12}, expected ${want:0:12})." >&2
+  return 1
+}
+
+# The wrangler config for one upload. No route in it, ever: a deploy must not be able to
+# put back a route that route-off removed.
+# Usage: worker_config <worker-name> <workers.dev on: true|false>
+worker_config() {
+  printf '{ "name": "%s", "main": "worker.js", "compatibility_date": "%s", "workers_dev": %s, "preview_urls": false,\n  "assets": { "directory": "../stage", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page", "run_worker_first": %s } }\n' \
+    "$1" "${WORKER_COMPAT_DATE}" "$2" "${WORKER_FIRST}" >"${PAGES_TMP}/work/wrangler.json"
+}
+
+# Make <version> serve, and read back that it does. Returns 1 when that can't be shown,
+# which is not the same as "nothing happened": the caller has to say so.
+worker_switch() {
+  local status=0 n
+  pages_run_wrangler rollback "$1" "--name=${WORKER_NAME}" "--message=site-deploy rollback to $2" --yes >/dev/null || status=$?
+  ((status == 0)) || pages_wrangler_failed
+  for n in 1 2 3; do
+    WORKER_WHY="the Worker still serves another version"
+    if worker_try_versions && [[ "${WORKER_ACTIVE}" == "$1" ]]; then return 0; fi
+    if ((n < 3)); then sleep "${SITE_WORKER_LIVE_DELAY:-6}"; fi
+  done
+  echo "[site-deploy] wrangler exited ${status}, and ${WORKER_WHY}." >&2
+  return 1
+}
+
+# How to put nginx on the release visitors get from the Worker, before a route-off.
+worker_line_up() {
+  if [[ "$1" == - ]]; then
+    printf "This engine didn't upload the version visitors get, so nginx has no release to match it. Deploy before a route-off."
+  else
+    printf 'Before a route-off, line nginx up: SITE_ROLLBACK_NGINX_ONLY=1 site-deploy.sh rollback %s' "$1"
   fi
-  while IFS= read -r arg; do args+=("${arg}"); done < <(pages_commit_args)
-  echo "Deploying ${PAGES_TMP}/stage to Cloudflare Pages project ${PAGES_PROJECT} (production)"
-  pages_run_wrangler pages deploy "${PAGES_TMP}/stage" "--project-name=${PAGES_PROJECT}" --branch=main "${args[@]}" || status=$?
-  if ((status != 0)); then
-    pages_wrangler_failed
-    die "wrangler exited ${status}; Pages was not updated.${also}"
+}
+
+# Does the domain show <version> of the Worker? One this engine didn't upload carries no
+# mark and no hash, so only that the domain answers is asked, and that is said.
+worker_verify_version() {
+  local release sha
+  read -r release sha < <(awk -v v="$1" '$1 == v { print $2, $3 }' "${PAGES_TMP}/versions") || true
+  if [[ "${release:--}" == - ]]; then
+    echo "NOTE: this engine didn't upload that version, so which copy answers can't be shown." >&2
+    worker_verify "https://${SITE}/" "https://${SITE}/" none
+  else
+    worker_verify "https://${SITE}/" "https://${SITE}/" "${sha}" worker
   fi
-  [[ "${SITE_NO_INDEX}" == 1 ]] || artefact="${PAGES_TMP}/stage/index.html"
-  url="${SITE_PAGES_LIVE_URL:-https://${PAGES_DEV_HOST}/}"
-  pages_verify "${url}" "${artefact}" || failed="${url}"
-  if [[ -z "${failed}" && "${PAGES_LIVE}" == pages ]]; then
-    url="$(live_url)"
-    if [[ -z "${url}" ]]; then
-      echo "Live check of the domain skipped: no SITE_LIVE_URL and ${SITE} is not a fleet.json slug."
-    else
-      pages_verify "${url}" "${artefact}" || failed="${url}"
+}
+
+# A deploy that failed while the Worker serves the domain: put back the version from
+# before it, then stop. An unreadable answer about what is serving is no reason to leave
+# the failed release up, so the rollback is then tried all the same.
+worker_undo() {
+  local prev="$1" release="$2"
+  echo "[site-deploy] $3" >&2
+  if ! worker_try_versions || [[ "${WORKER_ACTIVE}" != "${prev}" ]]; then
+    worker_switch "${prev}" "${release}" ||
+      die "VISITORS MAY BE ON THE FAILED RELEASE: the Worker could not be shown to be back on ${release}. Run: site-deploy.sh rollback ${prev}"
+    echo "Rolled the Worker back to ${release}." >&2
+  fi
+  worker_verify_version "${prev}" ||
+    die "the deploy failed on the Worker. Cloudflare reports it back on ${release}, but the domain doesn't show that. If nginx is what answers, VISITORS ARE ON THE FAILED RELEASE ${RELEASE_ID}; take it back with: SITE_ROLLBACK_NGINX_ONLY=1 site-deploy.sh rollback ${release}"
+  die "the deploy failed on the Worker. Visitors get ${release}, the release from before. nginx holds the failed one. $(worker_line_up "${release}")"
+}
+
+# Upload the stage to the site's Worker and check it where it can be seen: on the domain
+# when the Worker serves it, otherwise on the Worker's own address.
+publish_worker() {
+  local want status=0 prev release
+  prev="${WORKER_ACTIVE}"
+  release="$(worker_release)"
+  want="$(index_hash "${PAGES_TMP}/stage/index.html")"
+  # workers.dev is on only while it is the one place to see the Worker.
+  if [[ "${WORKER_LIVE}" == worker ]]; then worker_config "${WORKER_NAME}" false; else worker_config "${WORKER_NAME}" true; fi
+  echo "Deploying ${RELEASE_ID} to the Cloudflare Worker ${WORKER_NAME}"
+  pages_run_wrangler deploy "--message=site-deploy ${RELEASE_ID} index=${want}" || status=$?
+  ((status == 0)) || pages_wrangler_failed
+  if [[ "${WORKER_LIVE}" == worker ]]; then
+    ((status == 0)) || worker_undo "${prev}" "${release}" "wrangler exited ${status}."
+    if ! worker_verify "https://${SITE}/" "https://${SITE}/" "${want}" worker; then
+      if worker_try_live && [[ "${WORKER_LIVE}" == nginx ]]; then
+        die "the route went away during the deploy, so nginx serves ${SITE}, with the new release. Deploy again to have it checked."
+      fi
+      worker_undo "${prev}" "${release}" "The domain did not serve the new release from the Worker."
     fi
+    # Only now is it a good release: the marker is what a rollback of either copy goes by.
+    remote_mark_ok "${RELEASE_ID}" ||
+      echo "NOTE: the release is live but could not be marked as good, so a rollback with no id will pass it over." >&2
+    return 0
   fi
-  [[ -n "${failed}" ]] || return 0
-  {
-    echo "[site-deploy] Pages took the upload but ${failed} is not serving it. Nothing was rolled back on Pages.${also}"
-    echo "[site-deploy] To roll back: in the Cloudflare dashboard open Workers & Pages, ${PAGES_PROJECT}, Deployments, and choose \"Rollback to this deployment\" on the previous production deployment (or POST .../pages/projects/${PAGES_PROJECT}/deployments/<id>/rollback through the API)."
-  } >&2
-  exit 1
+  ((status == 0)) || die "wrangler exited ${status}; the Worker may not have been updated. nginx serves the domain and is live with the new release."
+  worker_verify "the Worker's own address" "${WORKER_ADDRESS}" "${want}" ||
+    die "the Worker took the upload but is not serving it. nginx serves the domain and is live with the new release; nothing was rolled back."
 }
 
 # ---- commands --------------------------------------------------------------
@@ -1347,31 +1605,40 @@ cmd_deploy() {
   load_config
   # After load_config: it needs SITE to find the site's fleet.json entry. Still before any upload.
   require_fresh_build "${PWD}" "${src}" "${SITE}" "${SITE_FLEET_FILE:-${SCRIPT_DIR}/../fleet.json}" || exit 1
-  # Where it goes: dapyllil unless the site's fleet.json row says otherwise. Everything
-  # Pages needs is checked before anything is uploaded anywhere, so a refusal there
-  # never leaves dapyllil alone on the new release.
-  pages_load_row
-  if has_target pages; then
-    pages_stage "${src}"
-    ((dry)) || pages_preflight
+  # A site with a Worker gets the release there too, after nginx. Everything that needs,
+  # the answer to "which copy is live" included, is checked before anything is uploaded
+  # anywhere, so a refusal there never leaves nginx alone on the new release.
+  worker_load_row || exit 1
+  if [[ -n "${WORKER_NAME}" ]]; then
+    worker_stage "${src}"
+    if ((dry == 0)); then
+      worker_open
+      worker_prepare
+      worker_read_versions
+      if [[ "${WORKER_LIVE}" == nginx ]]; then
+        WORKER_ADDRESS="$(worker_address "${WORKER_NAME}")" || exit 1
+      elif [[ -z "${WORKER_ACTIVE}" ]]; then
+        worker_unknown "the route names a Worker that has no deployment"
+      fi
+    fi
   fi
   local serving=1
-  [[ "${PAGES_LIVE}" == nginx ]] || serving=0
-  if has_target nginx; then publish_dapyllil "${dry}" "${src}" "${serving}"; fi
-  if has_target pages; then
-    if ((dry)); then
-      echo "Dry run: the Pages stage passed the upload guard; nothing was uploaded to Pages."
-      return 0
-    fi
-    publish_pages
+  [[ "${WORKER_LIVE}" != worker ]] || serving=0
+  publish_dapyllil "${dry}" "${src}" "${serving}"
+  [[ -n "${WORKER_NAME}" ]] || return 0
+  if ((dry)); then
+    echo "Dry run: the Worker's stage passed the upload guard; nothing was uploaded to Cloudflare, and its routes were not read."
+    return 0
   fi
+  publish_worker
 }
 
 # The dapyllil backend: upload a release, switch `current`, check the live site,
 # roll back on a mismatch. Exits non-zero on any failure, so nothing runs after it.
-# <serving> is 0 when the domain is served by Pages ("live": "pages"): the domain
-# then shows Pages' release, so there is nothing to compare nginx with, and nothing
-# to roll back on. The release is switched and that is said, loudly.
+# <serving> is 0 when the Worker serves the domain: the domain then shows the Worker's
+# release, so there is nothing to compare nginx with, and nothing
+# to roll back on. The release is switched and that is said, loudly. It is marked as good
+# only by publish_worker, once the Worker has shown it.
 publish_dapyllil() {
   local dry="$1" src="$2" serving="${3:-1}"
   command -v rsync >/dev/null 2>&1 || die "rsync is required"
@@ -1379,6 +1646,7 @@ publish_dapyllil() {
   if sha="$(git rev-parse --short HEAD 2>/dev/null)" && [[ -n "${sha}" ]]; then :; else sha="nogit"; fi
   stamp="${SITE_NOW:-$(date -u +%Y%m%dT%H%M%SZ)}"
   id="${stamp}-${sha}"
+  RELEASE_ID="${id}"
 
   echo "Deploying ${src} to $(rsync_target "${SITE_DIR}/releases/${id}")"
   approve_ssh
@@ -1394,7 +1662,8 @@ publish_dapyllil() {
   # rowanmcarthur.com, 2026-10-20, with GNU rsync 3.2.7). Comparing by content and
   # not preserving times links every unchanged file; it keeps the mtime it had when
   # first published (stable ETag), and only new or changed files get a new one.
-  local args=(-rl --checksum --delete --exclude=.deploy-env)
+  # _headers and _redirects are Cloudflare's configuration, for the Worker only.
+  local args=(-rl --checksum --delete --exclude=.deploy-env --exclude=/_headers --exclude=/_redirects)
   local ex
   set -f
   # shellcheck disable=SC2086
@@ -1434,9 +1703,9 @@ publish_dapyllil() {
   remote_switch "${id}"
   echo "current -> releases/${id}"
   if ((serving == 0)); then
-    echo "dapyllil NOT CHECKED: the domain is served by Pages (\"live\": \"pages\"), so no request can show what nginx serves. No live check, no rollback."
-    remote_mark_ok "${id}"
-    remote_prune "${prev}"
+    echo "dapyllil NOT CHECKED: the Worker serves the domain, so no request can show what nginx serves. No live check, no rollback."
+    # What a rollback goes back to is the release visitors have, not nginx's last one.
+    remote_prune "$(worker_release)"
     return 0
   fi
 
@@ -1467,65 +1736,249 @@ publish_dapyllil() {
   exit 1
 }
 
-# A preview deployment of a local directory, never production. It may run on an
-# unmerged tree (a release pull request's head), so it skips require_merged_tip, but
-# the upload must still hold no .claude or .git and must be built from HEAD.
-cmd_pages_preview() {
-  local src="${1:-}" status=0 branch args=() arg url
+# A preview of a local directory on a second Worker, <name>-preview, which has a
+# workers.dev address (noindex) and never a route. It may run on an unmerged tree (a
+# release pull request's head), so it skips require_merged_tip, but the upload must still
+# hold no .claude or .git and must be built from HEAD.
+cmd_worker_preview() {
+  local src="${1:-}" status=0 url
   [[ -n "${src}" && $# -eq 1 ]] || usage
   [[ -d "${src}" ]] || die "local directory '${src}' does not exist"
   require_clean_upload "${src}" || exit 1
+  require_helper_tip
   load_config
   require_fresh_build "${PWD}" "${src}" "${SITE}" "${SITE_FLEET_FILE:-${SCRIPT_DIR}/../fleet.json}" || exit 1
-  pages_load_row
-  [[ -n "${PAGES_PROJECT}" ]] || die "${SITE} has no \"pages\" key in fleet.json; nothing names its Pages project"
-  pages_stage "${src}"
-  pages_preflight
-  # Always prefixed, so no branch name can come out as the production branch.
-  branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-' | cut -c1-40)" || branch=""
-  branch="preview-${branch:-head}"
-  while IFS= read -r arg; do args+=("${arg}"); done < <(pages_commit_args)
-  echo "Deploying ${PAGES_TMP}/stage to Cloudflare Pages project ${PAGES_PROJECT} as a preview (branch ${branch})"
-  pages_run_wrangler pages deploy "${PAGES_TMP}/stage" "--project-name=${PAGES_PROJECT}" "--branch=${branch}" "${args[@]}" || status=$?
+  worker_need_row
+  worker_stage "${src}"
+  worker_open preview
+  worker_prepare
+  url="$(worker_address "${WORKER_NAME}-preview")" || exit 1
+  worker_config "${WORKER_NAME}-preview" true
+  pages_run_wrangler deploy "--message=preview $(git rev-parse HEAD)" || status=$?
   if ((status != 0)); then
     pages_wrangler_failed
     die "wrangler exited ${status}; no preview was deployed"
   fi
-  url="$(grep -Eo 'https://[A-Za-z0-9.-]+\.pages\.dev' "${PAGES_TMP}/wrangler.out" | tail -1)" || url=""
-  [[ -n "${url}" ]] || die "wrangler reported success but printed no pages.dev URL; read its output above"
+  worker_verify "the preview" "${url}" "$(index_hash "${PAGES_TMP}/stage/index.html")" || exit 1
   echo "Preview: ${url}"
+  echo "When it has been read: site-deploy.sh worker-preview-delete"
 }
 
-# Create SITE's Pages project when it does not exist yet. Safe to run again.
-cmd_pages_init() {
+cmd_worker_preview_delete() {
+  local status=0
   load_config
-  pages_load_row
-  [[ -n "${PAGES_PROJECT}" ]] || die "${SITE} has no \"pages\" key in fleet.json; nothing names its Pages project"
-  pages_check_token
-  pages_workdir
+  worker_need_row
+  worker_open preview
   pages_wrangler
-  if pages_lookup_project; then
-    echo "Pages project ${PAGES_PROJECT} already exists (https://${PAGES_DEV_HOST}/); nothing to do."
+  # Without --force: wrangler then refuses a Worker that others depend on.
+  WORKER_NAME="${WORKER_NAME}-preview"
+  pages_run_wrangler delete "--name=${WORKER_NAME}" || status=$?
+  ((status == 0)) || pages_wrangler_failed
+  # Its exit code is not proof: it exits 0 when it declines to delete.
+  worker_read_versions
+  [[ -z "${WORKER_ACTIVE}" ]] || die "the preview Worker ${WORKER_NAME} is still there (wrangler exited ${status})"
+  echo "The preview Worker ${WORKER_NAME} is gone."
+}
+
+# The hash of the index.html nginx's current release holds.
+nginx_index_hash() {
+  if [[ "${SITE_NO_INDEX}" != 1 ]]; then
+    remote "set -eu
+cat '${SITE_DIR}/current/index.html'" >"${PAGES_TMP}/nginx-index" || return 1
+  fi
+  index_hash "${PAGES_TMP}/nginx-index"
+}
+
+# The routes still to add before the switch, one a line: a path the Worker doesn't hold
+# (/work and the row's "exclude") that answers on the domain now would turn into a 404. Any
+# deeper route on the site's own host covers it, unless it names this Worker. A path that
+# redirects is a directory: what counts is what lies below it, and so for /work.
+worker_uncovered() {
+  local path probe status below
+  for path in /work ${WORKER_EXCLUDE[@]+"${WORKER_EXCLUDE[@]}"}; do
+    path="${path%/}"
+    probe="${path}"
+    if [[ "${path}" == /work ]]; then probe=/work/; fi
+    status="$("${SITE_CURL}" -s --head -o /dev/null -w '%{http_code}' --max-time 20 "https://${SITE}${probe}")" || status=000
+    [[ "${status}" != 404 ]] || continue
+    below=""
+    if [[ "${path}" == /work || "${status}" =~ ^30 ]]; then below="/*"; fi
+    python3 - "${PAGES_TMP}/routes.json" "${SITE}" "${path}${below/\*/made-up}" "${WORKER_NAME}" <<'PY' || printf '  %s%s%s\n' "${SITE}" "${path}" "${below}"
+import json, re, sys
+site, path, worker = sys.argv[2:]
+for route in json.load(open(sys.argv[1]))["result"]:
+    pattern = re.sub("^https?://", "", route["pattern"])
+    if pattern.startswith(site + "/") and route.get("script") != worker and re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), site + path):
+        sys.exit(0)
+sys.exit(1)
+PY
+  done
+}
+
+# Take the route away and read back that it is gone: <zone id> <route id>.
+worker_route_remove() {
+  cf_api DELETE "/zones/$1/workers/routes/$2" ||
+    echo "[site-deploy] Cloudflare did not take the removal ($(cf_why))." >&2
+  worker_confirm_live nginx
+}
+
+# Lay the route over the domain: the Worker serves from here on. Refused unless the
+# Worker holds the very release nginx serves and answers with it on its own address. The
+# route comes off again if it can't be read back, or the domain then isn't answered by the
+# Worker with that release. Also refused while a path the Worker doesn't hold would turn
+# into a 404 (worker_uncovered); SITE_ROUTE_ON_ANYWAY=1 accepts that.
+cmd_route_on() {
+  local cur want url zone added="" by bare
+  require_helper_tip
+  load_config
+  worker_need_row
+  worker_open
+  if [[ "${WORKER_LIVE}" == worker ]]; then
+    echo "The route is already on: the Worker ${WORKER_NAME} serves ${SITE}."
     return 0
   fi
-  # --force: run from an agent session, this wrangler would otherwise create a new
-  # static project on Workers, not on Pages (its "delegation"). It is a hidden flag
-  # of 4.156.1; read `pages project create` in its source before moving the pin.
-  local status=0
-  pages_run_wrangler pages project create "${PAGES_PROJECT}" --production-branch=main --force || status=$?
-  if ((status != 0)); then
-    pages_wrangler_failed
-    die "wrangler could not create the Pages project ${PAGES_PROJECT} (exit ${status})"
+  zone="${WORKER_ZONE}"
+  approve_ssh
+  cur="$(remote_current)"
+  cur="${cur#releases/}"
+  worker_read_versions
+  [[ -n "${cur}" && "$(worker_release)" == "${cur}" ]] ||
+    die "nginx serves ${cur:-nothing} and the Worker holds $(worker_release); deploy first, so both hold the same release. The route was not added."
+  want="$(nginx_index_hash)" || die "nginx's index.html could not be read; the route was not added"
+  url="$(worker_address "${WORKER_NAME}")" || exit 1
+  bare="$(worker_uncovered)"
+  if [[ -n "${bare}" && "${SITE_ROUTE_ON_ANYWAY:-0}" != 1 ]]; then
+    printf '[site-deploy] The Worker does not hold these paths, which would answer 404. Routes to add, each with no Worker, to leave them on nginx:\n%s\n' "${bare}" >&2
+    die "the route was not added. Add those first, or accept the 404s with SITE_ROUTE_ON_ANYWAY=1"
   fi
-  # Its exit code is not proof: list again and see the project there.
-  pages_lookup_project ||
-    die "wrangler reported success, but ${PAGES_PROJECT} is still not in the account's Pages project list. Read its output above: it may have created something else."
-  echo "Created Pages project ${PAGES_PROJECT} (production branch main, https://${PAGES_DEV_HOST}/)."
+  # An earlier route-on turned the address off.
+  by="/accounts/${WORKER_ACCOUNT}/workers/scripts/${WORKER_NAME}/subdomain"
+  cf_api POST "${by}" '{"enabled":true,"previews_enabled":false}' || die "the Worker's own address could not be turned on ($(cf_why)); the route was not added"
+  worker_verify "the Worker's own address" "${url}" "${want}" || die "the route was not added"
+  SECONDS=0
+  # Fail open: past the daily limit a request skips the script instead of getting an error.
+  if cf_api POST "/zones/${zone}/workers/routes" "{\"pattern\":\"${SITE}/*\",\"script\":\"${WORKER_NAME}\",\"request_limit_fail_open\":true}"; then
+    added="$(cf_read 'print(doc["result"]["id"])' 2>/dev/null)" || added=""
+  else
+    echo "[site-deploy] Cloudflare did not take the route ($(cf_why))." >&2
+  fi
+  if ! worker_confirm_live worker; then
+    if [[ "${added}" =~ ^[0-9a-f]{32}$ ]]; then
+      echo "[site-deploy] The route was added but can't be read back: ${WORKER_WHY:-the list lacks it}. Taking it off." >&2
+      worker_route_remove "${zone}" "${added}" && die "the route was taken off again. nginx serves ${SITE}."
+    elif [[ "${WORKER_LIVE}" == nginx ]]; then
+      die "the route is not there; nginx still serves ${SITE}"
+    fi
+    die "THE ROUTE MAY BE ON: it could not be read back (${WORKER_WHY}). Run route-off, or remove ${SITE}/* in the dashboard: the zone, Workers Routes"
+  fi
+  cf_read 'sys.exit(0 if [r for r in doc["result"] if r["id"] == sys.argv[2] and r.get("request_limit_fail_open") is True] else 1)' "${WORKER_ROUTE}" 2>/dev/null ||
+    echo "NOTE: Cloudflare doesn't report the route as fail open. Set it in the dashboard: the zone, Workers Routes, ${SITE}/*." >&2
+  if ! worker_verify "https://${SITE}/" "https://${SITE}/" "${want}" worker; then
+    worker_route_remove "${zone}" "${WORKER_ROUTE}" || die "THE ROUTE MAY STILL BE ON, and the domain did not serve the release through it. Run route-off, or remove ${SITE}/* in the dashboard: the zone, Workers Routes"
+    die "the domain did not serve the release through the Worker, so the route was taken off again. nginx serves ${SITE}."
+  fi
+  echo "The Worker ${WORKER_NAME} serves ${SITE} (release ${cur}, seen ${SECONDS}s after the route was added)."
+  cf_api POST "${by}" '{"enabled":false,"previews_enabled":false}' ||
+    echo "NOTE: the Worker's workers.dev address is still on ($(cf_why)). The next deploy turns it off." >&2
+}
+
+# Take the route off: nginx's current release serves again. DNS is untouched, and a stale
+# helper never holds it up. nginx may hold another release than visitors get (a failed
+# deploy, or a rollback of the Worker), so that is read first and refused;
+# SITE_ROUTE_OFF_ANYWAY=1 skips it.
+cmd_route_off() {
+  local cur="" want
+  load_config
+  worker_need_row
+  worker_open
+  if [[ "${WORKER_LIVE}" == nginx ]]; then
+    echo "No route: nginx already serves ${SITE}."
+    return 0
+  fi
+  if [[ "${SITE_ROUTE_OFF_ANYWAY:-0}" != 1 ]]; then
+    local anyway="The route is still on. SITE_ROUTE_OFF_ANYWAY=1 site-deploy.sh route-off takes it off all the same."
+    approve_ssh || die "the nginx host didn't answer. ${anyway}"
+    cur="$(remote_current)" || die "the nginx host didn't answer. ${anyway}"
+    cur="${cur#releases/}"
+    worker_try_versions || die "${WORKER_WHY}, so nothing says whether nginx holds the same release. ${anyway}"
+    [[ "${cur}" == "$(worker_release)" ]] ||
+      die "visitors get $(worker_release) and nginx holds ${cur:-nothing}. $(worker_line_up "$(worker_release)") ${anyway}"
+  fi
+  SECONDS=0
+  worker_route_remove "${WORKER_ZONE}" "${WORKER_ROUTE}" ||
+    die "THE ROUTE MAY STILL BE ON: ${WORKER_WHY:-Cloudflare still reports it}. Run route-off again, or remove ${SITE}/* in the dashboard: the zone, Workers Routes"
+  echo "The route is off."
+  if ! cur="$(remote_current)" || ! want="$(nginx_index_hash)"; then
+    worker_verify "https://${SITE}/" "https://${SITE}/" none nginx ||
+      die "the route is off, but the domain isn't answered by nginx yet, and the host could not be read"
+    die "the route is off and nginx answers the domain. Its release could not be read from the host, so the page was not compared"
+  fi
+  worker_verify "https://${SITE}/" "https://${SITE}/" "${want}" nginx || die "the route is off, but the domain doesn't show nginx's release ${cur#releases/} yet"
+  echo "nginx serves ${SITE} again (release ${cur#releases/}, seen ${SECONDS}s after the removal)."
+  require_helper_tip warn
+}
+
+# The live copy's releases when that copy is the Worker, in cmd_list's format.
+worker_list() {
+  local version release sha
+  worker_read_versions
+  while read -r version release sha; do
+    [[ "${release}" != - ]] || release="${version}"
+    if [[ "${version}" == "${WORKER_ACTIVE}" ]]; then printf '* %s  (current)\n' "${release}"; else printf '  %s\n' "${release}"; fi
+  done <"${PAGES_TMP}/versions"
+}
+
+# Take the Worker back: to a release id or version id, or with none to the newest older
+# release marked as good. The markers are nginx's (verified/<id>): one record for both
+# copies, so a release either of them stepped back from is never picked. wrangler's own
+# default is the deployment before, which can be the bad one. nginx is not switched.
+worker_rollback() {
+  local want="${1:-}" line="" was now marked version release sha
+  worker_read_versions
+  was="${WORKER_ACTIVE}"
+  now="$(worker_release)"
+  [[ -n "${was}" ]] || die "the Worker ${WORKER_NAME} has no deployment to roll back from"
+  if [[ -n "${want}" ]]; then
+    [[ "${want}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "'${want}' is not a release or version id"
+    line="$(awk -v want="${want}" '$1 == want || $2 == want { print; exit }' "${PAGES_TMP}/versions")"
+    [[ -n "${line}" ]] || die "the Worker serves ${SITE} and holds no version of '${want}'; run 'list' for what it holds. Nothing was rolled back."
+  else
+    [[ "${now}" != - ]] || die "this engine didn't upload the version the Worker serves, so nothing says what came before it; run 'rollback <id>' with an id from 'list'"
+    approve_ssh && marked="$(remote_verified)" ||
+      die "the nginx host, which holds the record of good releases, didn't answer; run 'rollback <id>' with an id from 'list', which doesn't need it. Nothing was rolled back."
+    while read -r version release sha; do
+      if [[ "${release}" != - && "${release}" < "${now}" ]] && grep -qxF -- "${release}" <<<"${marked}"; then
+        line="${version} ${release} ${sha}"
+        break
+      fi
+    done < <(LC_ALL=C sort -k2,2r "${PAGES_TMP}/versions")
+    [[ -n "${line}" ]] || die "the Worker holds no release older than ${now} that is marked as good; run 'rollback <id>' with an id from 'list'. Nothing was rolled back."
+  fi
+  read -r version release sha <<<"${line}"
+  [[ "${version}" != "${was}" ]] || die "${want} is already current"
+  pages_wrangler recovery
+  worker_switch "${version}" "${release}" || die "the rollback could not be shown to have happened, so visitors may be on either release. Run 'list' to see which"
+  echo "Worker -> ${release} (version ${version}, was ${now}). nginx was not switched. $(worker_line_up "${release}")"
+  if [[ "${release}" != - ]]; then
+    (approve_ssh && remote_mark_landed "${release}") ||
+      echo "NOTE: the record of good releases on the nginx host could not be updated. Until it is, don't run a rollback with no id." >&2
+  fi
+  worker_verify_version "${version}"
 }
 
 cmd_list() {
   require_helper_tip
   load_config
+  # What visitors get is what the list marks: a caller takes its rollback target from here.
+  worker_load_row || exit 1
+  if [[ -n "${WORKER_NAME}" ]]; then
+    worker_open
+    if [[ "${WORKER_LIVE}" == worker ]]; then
+      echo "The Worker serves ${SITE}; these are its releases." >&2
+      worker_list
+      return 0
+    fi
+  fi
   approve_ssh
   local cur name
   cur="$(remote_current)"
@@ -1550,6 +2003,20 @@ cmd_rollback() {
   # fetches from origin with no timeout, and nothing may delay taking the bad release off.
   if [[ -n "${want}" ]]; then require_helper_tip; fi
   load_config
+  # A registry that can't be read must not stop a rollback, and can't say that nginx is the
+  # live copy either: nginx is switched, and the command still fails (exit 3).
+  local unread=0
+  worker_load_row || unread=1
+  if [[ -n "${WORKER_NAME}" && "${SITE_ROLLBACK_NGINX_ONLY:-0}" != 1 ]]; then
+    WORKER_HINT="To switch nginx without asking Cloudflare: SITE_ROLLBACK_NGINX_ONLY=1 site-deploy.sh rollback${want:+ ${want}}"
+    worker_open
+    WORKER_HINT=""
+    if [[ "${WORKER_LIVE}" == worker ]]; then
+      worker_rollback "${want}"
+      if [[ -z "${want}" ]]; then require_helper_tip warn; fi
+      return 0
+    fi
+  fi
   approve_ssh
   local cur name target=""
   cur="$(remote_current)"
@@ -1584,26 +2051,20 @@ cmd_rollback() {
   ( set -e; rollback_verify )
   rc=$?
   set -e
+  if ((unread)); then
+    echo "[site-deploy] nginx was switched, but fleet.json could not be read, so nothing says whether nginx or a Worker serves ${SITE}. Not counted as done (exit 3)." >&2
+    rc=3
+  fi
   if [[ -z "${want}" ]]; then require_helper_tip warn; fi
   return "${rc}"
 }
 
-# The part of a rollback after the switch: the Pages notice, then the live check.
+# The part of a rollback after the switch: the live check, unless the caller asked for the
+# nginx switch alone on a site whose domain may be the Worker's.
 rollback_verify() {
-  # When Pages serves the domain, switching nginx changes nothing a visitor sees and
-  # the domain cannot show what nginx serves. A registry that cannot be read here
-  # must not stop a rollback, so anything but a clear "pages" takes the usual check.
-  local live=""
-  live="$(pages_row "${SITE_FLEET_FILE:-${SCRIPT_DIR}/../fleet.json}" "${SITE}" 2>/dev/null | sed -n 3p)" || live=""
-  # It exits 3, so a caller such as ship-bot's rollback step reports a failed rollback
-  # and never "rolled back" while visitors still see the bad Pages release. A person
-  # who wants only the nginx switch (before pointing the CNAME back) passes
-  # SITE_ROLLBACK_NGINX_ONLY=1, which exits 0.
-  if [[ "${live}" == pages ]]; then
-    echo "dapyllil NOT CHECKED: the domain is served by Pages (\"live\": \"pages\"). This switched nginx only. To take visitors back, roll back the deployment on Pages, or point the domain's CNAME back at the tunnel." >&2
-    if [[ "${SITE_ROLLBACK_NGINX_ONLY:-0}" == 1 ]]; then return 0; fi
-    echo "[site-deploy] Visitors still see the Pages release, so this rollback is not done (exit 3). SITE_ROLLBACK_NGINX_ONLY=1 accepts the nginx-only switch." >&2
-    return 3
+  if [[ -n "${WORKER_NAME}" && "${SITE_ROLLBACK_NGINX_ONLY:-0}" == 1 ]]; then
+    echo "nginx NOT CHECKED: SITE_ROLLBACK_NGINX_ONLY=1 switched nginx whatever serves the domain. If the Worker serves it, visitors see no change." >&2
+    return 0
   fi
   check_current_live
 }
@@ -1617,8 +2078,10 @@ main() {
     rollback) cmd_rollback "$@" ;;
     list) cmd_list ;;
     prune) cmd_prune ;;
-    pages-preview) cmd_pages_preview "$@" ;;
-    pages-init) cmd_pages_init ;;
+    route-on) cmd_route_on ;;
+    route-off) cmd_route_off ;;
+    worker-preview) cmd_worker_preview "$@" ;;
+    worker-preview-delete) cmd_worker_preview_delete ;;
     *) usage ;;
   esac
 }
