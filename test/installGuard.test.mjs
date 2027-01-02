@@ -1406,7 +1406,7 @@ describe('what passed is not asked about again', { concurrency: 10 }, () => {
   it('has CI take nobody\'s word: its check reads no record and writes none', async () => {
     const m = mac(pass('debug@4.4.2'))
     const r = await m.node(['scripts/gates/check-new-packages.mjs', '--npm', 'debug@4.4.2', '--npm', 'a@1.0.0'], '')
-    assert.match(r.stdout, /MALWARE debug@4\.4\.2/)
+    assert.match(r.stdout, /debug@4\.4\.2 has a malicious-code advisory/) // as an annotation on GitHub, as a line elsewhere
     assert.equal(m.saved().length, 1)
   })
 })
