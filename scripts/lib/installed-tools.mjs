@@ -41,6 +41,13 @@ export const COPIES = [
   { tool: 'capacity usage helper', copy: '.desk/capacity-app/lib/usageAlert.mjs', clone: 'gorfednet.github', source: 'scripts/lib/usageAlert.mjs' },
   { tool: 'gh quota sampler', copy: '.desk/gh-quota-app/gh-quota-sample.mjs', clone: 'gorfednet.github', source: 'scripts/gh-quota-sample.mjs' },
   { tool: 'gh quota sampler isMain helper', copy: '.desk/gh-quota-app/lib/isMain.mjs', clone: 'gorfednet.github', source: 'scripts/lib/isMain.mjs' },
+  // The spend meter's copy keeps the repository's folders (plan row 1.863). Only its being behind is reported, never what it read.
+  { tool: 'spend meter', copy: '.desk/actions-spend-app/scripts/actions-spend-meter.mjs', clone: 'gorfednet.github', source: 'scripts/actions-spend-meter.mjs' },
+  { tool: "spend meter's actionsSpend.mjs", copy: '.desk/actions-spend-app/scripts/lib/actionsSpend.mjs', clone: 'gorfednet.github', source: 'scripts/lib/actionsSpend.mjs' },
+  { tool: "spend meter's isMain.mjs", copy: '.desk/actions-spend-app/scripts/lib/isMain.mjs', clone: 'gorfednet.github', source: 'scripts/lib/isMain.mjs' },
+  { tool: "spend meter's capacity.mjs", copy: '.desk/actions-spend-app/capacity/capacity.mjs', clone: 'gorfednet.github', source: 'capacity/capacity.mjs' },
+  { tool: "spend meter's pool.mjs", copy: '.desk/actions-spend-app/capacity/pool.mjs', clone: 'gorfednet.github', source: 'capacity/pool.mjs' },
+  { tool: "spend meter's heartbeat.mjs", copy: '.desk/actions-spend-app/ship-bot/lib/heartbeat.mjs', clone: 'gorfednet.github', source: 'ship-bot/lib/heartbeat.mjs' },
   { tool: 'ship-bot', copyDir: '.ship-bot/app', clone: 'gorfednet.github', sourceDir: 'ship-bot', skip: ['gate-scripts', 'node_modules', 'README.md', 'config.example.json'] }, // code only: install.sh copies the README and the example config too, and a doc merge is not a stale bot (OWN_INSTALL_PATHS leaves them out too)
   // install.sh copies review-status, the two gates and scripts/lib into app/gate-scripts, laid out as scripts/ (its SOURCE file names the commit).
   { tool: 'ship-bot gate scripts', copyDir: '.ship-bot/app/gate-scripts', clone: 'gorfednet.github', sourceDir: 'scripts', skip: ['SOURCE'] },
@@ -201,6 +208,7 @@ export const NODE_RECORDS = [
   { agent: 'net.gorfed.ship-bot', record: '.ship-bot/app.node-version' },
   { agent: 'net.gorfed.capacity', record: '.desk/capacity-app.node-version' },
   { agent: 'net.gorfed.gh-quota', record: '.desk/gh-quota-app.node-version' },
+  { agent: 'net.gorfed.actions-spend', record: '.desk/actions-spend-app.node-version' },
 ]
 
 /** `<program> --version`, trimmed; null when it will not run. */
