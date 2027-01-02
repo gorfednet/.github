@@ -68,8 +68,7 @@ _NPM_FLAGS = _spellings("""--no-audit --no-fund --silent:--loglevel=silent -s:--
 _NPM_VALUES = _spellings("--prefix --loglevel --include --omit --os --cpu --libc --before --save-prefix")
 _NPM_MORE = {  # for one command only
     "ci": _spellings("--workspaces --include-workspace-root"), "version": _spellings("--no-git-tag-version"), "pack": _spellings("--json"),
-    "init": _spellings("--yes -y:--yes"), "exec": _spellings("--yes -y:--yes --no-install"),  # only npx knows --no-install: `npm exec` installs all the same
-}
+    "init": _spellings("--yes -y:--yes"), "exec": _spellings("--yes -y:--yes --no-install")}  # only npx knows --no-install: `npm exec` installs all the same
 # Read only to find the command behind them (`npm -w web run build`). On an install they are refused, like any option that isn't above.
 _BEFORE_FLAGS, _BEFORE_VALUES = _spellings("--workspaces -ws --if-present --json --no-color --force -g --global --yes -y --no-install --no-git-tag-version"), _spellings("-w --workspace")
 # npx skips the word after an option it doesn't know, `--no-audit` among them, so its list is its own.
@@ -85,11 +84,9 @@ _PIP_NAME = re.compile(rf"[A-Za-z0-9][\w.-]*(\[[\w.,-]+\])?({_BOUND}(,{_BOUND})*
 _ARCHIVE = re.compile(r"\.(tgz|tar|tar\.\w+|whl|zip|tbz2?|txz|tlz)$", re.I)
 _INSTEAD = {tool: {word: text for words, text in hints for word in words.split()} for tool, hints in {  # what to write for the ones a session is likeliest to try
     "npm": [("-g --global", "Run it with `npx <name>@<version>`, or install it in a folder with `--prefix <folder>`"), ("-w --workspace --workspaces -ws", "`cd` into the workspace's folder and run it there"),
-            ("-p --package -c --call", "Write `npx <name>@<version> <arguments>`"), ("--tag", "Write `<name>@<tag>`"), ("--min-release-age", "Write `--before=<date>`"), ("-E", "Write `--save-exact`"),
-            ("--registry", "This hook can check the npm registry only"), ("--no", "Write `npx --no-install <tool>`")],
+            ("-p --package -c --call", "Write `npx <name>@<version> <arguments>`"), ("--tag", "Write `<name>@<tag>`"), ("--min-release-age", "Write `--before=<date>`"), ("-E", "Write `--save-exact`"), ("--registry", "This hook can check the npm registry only"), ("--no", "Write `npx --no-install <tool>`")],
     "npx": [("-p --package -c --call", "Write `npx <name>@<version> <arguments>`"), ("--no", "Write `--no-install`"), ("--registry", "This hook can check the npm registry only"), ("--before --min-release-age", "Name the version: `npx <name>@<version>`")],
-    "pip": [("-i --index-url --extra-index-url -f --find-links", "This hook can check PyPI only"), ("-U", "Write `--upgrade`"), ("-t", "Write `--target <folder>`"), ("--requirement", "Write `-r <file>`"),
-            ("--pre", "Name the version: `<name>==<version>`"), ("-c --constraint", "Write the bounds on the names: `'<name>==<version>'`")],
+    "pip": [("-i --index-url --extra-index-url -f --find-links", "This hook can check PyPI only"), ("-U", "Write `--upgrade`"), ("-t", "Write `--target <folder>`"), ("--requirement", "Write `-r <file>`"), ("--pre", "Name the version: `<name>==<version>`"), ("-c --constraint", "Write the bounds on the names: `'<name>==<version>'`")],
     "curl": [("--output-dir", "Write the folder in `-o <folder>/<file>`"), ("-J --remote-header-name --remote-name-all -Z --parallel", "Name each file with `-o <file>`"),
              ("-K --config", "Write the options on the line"), ("--next -:", "Write 2 commands"), ("--oauth2-bearer", "Write `-H \"Authorization: Bearer $TOKEN\"`")],
     "gh": [("-A --archive", "Write `gh api repos/<owner>/<name>/tarball/<tag> > <file>.tgz`")], "claude plugin": [],
@@ -98,8 +95,7 @@ _INSTEAD = {tool: {word: text for words, text in hints for word in words.split()
 # Settings that don't change which release npm or pip picks, or where from. Any other one set on the line refuses an install after it.
 _NPM_HARMLESS = set("""loglevel fund audit audit-level progress update-notifier cache color yes prefer-offline prefer-online offline fetch-retries fetch-timeout fetch-retry-factor fetch-retry-mintimeout fetch-retry-maxtimeout maxsockets ignore-scripts foreground-scripts
     unicode logs-dir logs-max timing save save-exact save-prefix json prefix omit include production engine-strict user-agent script-shell node-options init-author-name init-author-email init-license""".split())
-_PIP_HARMLESS = {"REQUIRE_VIRTUALENV", "NO_INPUT", "DISABLE_PIP_VERSION_CHECK", "CACHE_DIR", "NO_CACHE_DIR", "ONLY_BINARY", "ROOT_USER_ACTION", "BREAK_SYSTEM_PACKAGES",
-                 "PROGRESS_BAR", "QUIET", "VERBOSE", "NO_COLOR", "TIMEOUT", "DEFAULT_TIMEOUT", "RETRIES", "NO_WARN_SCRIPT_LOCATION"}
+_PIP_HARMLESS = {"REQUIRE_VIRTUALENV", "NO_INPUT", "DISABLE_PIP_VERSION_CHECK", "CACHE_DIR", "NO_CACHE_DIR", "ONLY_BINARY", "ROOT_USER_ACTION", "BREAK_SYSTEM_PACKAGES", "PROGRESS_BAR", "QUIET", "VERBOSE", "NO_COLOR", "TIMEOUT", "DEFAULT_TIMEOUT", "RETRIES", "NO_WARN_SCRIPT_LOCATION"}
 _NPM_REGISTRY = "https://registry.npmjs.org"
 
 # Package managers nothing here can check, and the words that make each install something.
@@ -123,6 +119,14 @@ _ONE_WORD = {"doppler": ("--command",), "mise": ("--command", "-c"), "op": ()}  
 
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
 _RUNTIME = re.compile(r"python[\d.]*|node|perl|ruby|php|osascript|deno")
+_TAKES = {  # its options, by its manual: a file it runs as well, one that takes the next word, its program, nothing to run, and its input whatever else is there
+    "sh": (r"--(rcfile|init-file)", r"[-+]\w*[oO]", r"-\w*c.*", r"-\w*n\w*", r"-\w*s.*"),
+    "python": ("(?!)", r"-[bBdEIOPqRsSuvx]*[WX]|--check-hash-based-pycs", r"-[bBdEIOPqRsSuvx]*c.*", r"-[bBdEIOPqRsSuvx]*(m.*|[Vh])|--(version|help)", r"-[bBdEIOPqRsSuvx]*(i.*|m ?(code|pdb|asyncio))"),
+    "node": (r"-r|--(require|import|(experimental-)?loader)", r"-C|--(conditions|env-file(-if-exists)?|input-type|title|(cpu|heap)-prof-\w+|test-[a-z-]+|watch-path|disable-warning|redirect-warnings|icu-data-dir|openssl-config|trace-event-\S+|stack-trace-limit)", r"-(e|pe?)|--(eval|print)(=.*)?", r"-[chv]|--(check|test|version|help|run=.*)", r"-i|--interactive|(-p|--print)(?= -|$)"),
+    "perl": ("(?!)", r"-[acfglnpsStTuUwWX\d]*I", r"-[acfglnpsStTuUwWX\d]*[eE].*", r"-[vhV].*", "(?!)"),
+    "ruby": ("(?!)", r"-[alnpsSvwd\d]*[rICEX]|--(\w+-)?encoding", r"-[alnpsSvwd\d]*e.*", r"-[alnpsSvwd\d]*c\w*|-h|--(version|help)", "(?!)"),
+    "php": ("(?!)", r"-[neqCH]*[dcztS]|--(define|php-ini)", r"-[neqCH]*[rRBE].*|--(run|process-(begin|code|end))(=.*)?", r"-[livmh]|--(ini|version|help|info|modules|syntax-check)", r"-a|--interactive"),
+    "osascript": ("(?!)", "-[ls]", "-e.*", "(?!)", "-i"), "deno": ("(?!)", r"-c|--(config|import-map|cert|lock|env-file)", "eval", "-V|--version|-h|--help", "repl")}
 _LOOKED_UP = r"(?:(?:\$\(|`)\s*(?:which|command\s+-[vV]|type\s+-[pP]|whence(?:\s+-p)?)\s+(?:-a\s+)?[\"']?|\$\{\w+:?-)(?:[^\s\"'`)}]*/)?(npm|npx|pnpm|yarn|bun|uv|brew|pip[\d.]*)\b"
 _FOUND_TOOL, _FOUND_IN = re.compile(r"(?<!=)(?<!=[\"'])" + _LOOKED_UP), r"\bNAME=[\"']?" + _LOOKED_UP  # `$(which npm) ci`; `NPM=$(which npm)`, by the variable's name
 _HEREDOC_SCRIPT = re.compile(r"\|\s*(?:python[\d.]*|node|perl|ruby)\s+(?:-\s*)?<<")  # the heredoc is the script and the pipe is lost
@@ -571,18 +575,21 @@ def _program(name: str, args: list[str]) -> tuple[list[str], list[str]]:
     args = ["-" if a in ("/dev/stdin", "/dev/fd/0") else a for a in args]
     if name in ("eval", "source", "."):
         return ([], args) if name == "eval" else (args[:1], [])
-    files, rest = [], list(args)
-    loads, skips, script, quiet = (r"--(rcfile|init-file)", r"[-+]\w*[oO]", r"-\w*c.*", r"-\w*n\w*") if name in _SHELLS else \
-        ("(?!)" if name == "php" else r"-r|--(require|import|loader)", r"-[WX]|-l" if name == "osascript" else r"-[WX]", r"-\w*[ce].*|-[pr]|--(eval|print)", r"-\w*[mnp].*|--(check|test)")
+    if name in ("awk", "gawk", "mawk", "sed", "gsed"):  # only with `-f` is its program in a file, and `-f -` is its input
+        seen = _options(args, {"-f", "--file", "-F", "-v", "-e", "-E" if name[-3:] == "awk" else "-l"}, attached=True)[0]
+        return [f for o in ("-f", "--file") for f in seen.get(o, []) if f], []
+    files, rest, (loads, skips, script, quiet, live) = [], list(args), _TAKES["sh" if name in _SHELLS else name.rstrip("0123456789.")]
     while rest:
         a = rest.pop(0)
-        if re.fullmatch(f"{loads}|{skips}", a):
+        if a == "-" or re.match(rf"({live})(\s|$)", " ".join([a, *rest[:1]])):
+            break
+        elif re.fullmatch(f"{script}|{quiet}", a):
+            while name in _SHELLS and rest and rest[0].startswith(("-", "+")):  # `bash -c -e 'x'`
+                rest = rest[2 if re.fullmatch(skips, rest[0]) else 1 :]
+            return (files, [a, *rest[:1]]) if re.fullmatch(script, a) else ([], [])
+        elif re.fullmatch(f"{loads}|{skips}", a):
             files += rest[:1] if re.fullmatch(loads, a) else []
             rest = rest[1:]
-        elif re.fullmatch(f"{script}|{quiet}", a):
-            return (files, rest[:1]) if re.fullmatch(script, a) else ([], [])
-        elif a == "-" or name in _SHELLS and re.match(r"-\w*s", a):
-            break
         elif not a.startswith(("-", "+")) and (name, a) != ("deno", "run"):
             return [*files, a], []
     return [*files, "-"], []
@@ -732,9 +739,7 @@ def _out_of_step(root: str) -> str | None:
             if want != have:
                 return f"{os.path.join(at, 'package.json')} asks for something the lockfile doesn't hold"
     committed = subprocess.run(["git", "-c", "core.fsmonitor=false", "show", "HEAD:./package.json"], cwd=root, capture_output=True, timeout=min(5, _seconds_left()), env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
-    if committed.returncode == 0 and json.loads(committed.stdout).get("overrides") != manifest.get("overrides"):
-        return "its overrides changed"
-    return None
+    return "its overrides changed" if committed.returncode == 0 and json.loads(committed.stdout).get("overrides") != manifest.get("overrides") else None
 
 
 def _installed(spec: str, cwd: str) -> bool:
@@ -1361,6 +1366,7 @@ class Reader:
     def uses(self, words: list[str], name: str, args: list[str], cwds: list[str], depth: int, text: str) -> None:
         """A download may reach a command as its input, in `$( )` or a variable, or as a file. It may be read, and the output is then a download too, but not run, unpacked or renamed."""
         DYN, writes = self.guard.DYN, list(getattr(words, "writes", ()))
+        name = name or "sh" * bool(re.match(r"(\S*/)?(sudo|doas) (.* )?(-[A-Za-z]*[si]|--shell|--login)( |$)", " ".join(words)))  # `| sudo -s`
         fed = [] if name in _DEAF and not {"/dev/stdin", "/dev/fd/0"} & set(args) or name == "git" and {"apply", "am"}.isdisjoint(args) else self.fed
         if name in self.functions:  # read again, without itself, when it is fed or calls one that was made after it
             (body, self.pours, made, home), functions, again = self.functions[name], self.functions, self.again
@@ -1376,8 +1382,8 @@ class Reader:
         typed = [w for w in words[: len(words) - len(args)][-1:] if name and "/" in w]  # `./tool`
         plain, stdin = [a for a in args if not a.startswith("-")], list(getattr(words, "stdin", None) or ())
         runs, loads = name in _SHELLS | {"eval", "source", "."} or bool(_RUNTIME.fullmatch(name)), None
-        files, scripts = _program(name, args) if runs else ([], [name] if (name == DYN or "$" in name) and not re.search(r"=\((?:[^()]|\$\([^()]*\))*" + (re.escape(name) if "$" in name else r"(\$\(|`)"), text) else [])  # `A=($X)` is read as 2 commands
-        if "-" in files and fed or any(self.origin(w) for w in files if re.match(r"\s*[\x00$]", w)) or any(self.origin(w) for w in scripts):
+        files, scripts = _program(name, args) if runs or name in ("awk", "gawk", "mawk", "sed", "gsed") else ([], [name] if (name == DYN or "$" in name) and not re.search(r"=\((?:[^()]|\$\([^()]*\))*" + (re.escape(name) if "$" in name else r"(\$\(|`)"), text) else [])  # `A=($X)` is read as 2 commands
+        if fed and {"-", DYN} & set(files) or any(self.origin(w) for w in files if re.match(r"\s*[\x00$]", w)) or any(self.origin(w) for w in scripts):
             raise Refuse(PIPED)
         files = typed + [f for f in files if f != "-"] + (stdin if "-" in files else [])
         if _unpacks(name, args):
@@ -1575,9 +1581,7 @@ class Reader:
                 command, words = _npm_read(args)[::2] if name == "npm" else ("exec", _npx_read(args)[1])
             except Refuse:  # a word only the shell knows
                 return False
-            if command == "exec":
-                return bool(words) and re.sub(r"(?<=.)@.*$", "", words[0]) in _CHECKERS
-            return command in _CALM_NPM or command == "init" and not words
+            return (bool(words) and re.sub(r"(?<=.)@.*$", "", words[0]) in _CHECKERS) if command == "exec" else (command in _CALM_NPM or command == "init" and not words)
         if re.fullmatch(r"python[\d.]*", name):
             return _python(args)[0] in ("venv", "pip")
         return not name or name in _CALM or name in _SHELLS and bool(self.guard._shell_script(args)) or bool(re.fullmatch(r"pip[\d.]*", name)) or args in (["--version"], ["-v"])
@@ -1717,9 +1721,7 @@ class Reader:
         alone = not os.path.exists(os.path.join(root, "package.json"))
 
         def reaches(where: str, kind: str) -> bool:
-            if kind == "manifest" and (self.within(where, [root]) or not alone):
-                return self.within(where, [root]) is not None
-            return self.within(path, [where]) is not None
+            return self.within(*((where, [root]) if kind == "manifest" and (self.within(where, [root]) or not alone) else (path, [where]))) is not None
 
         return next((what for where, what, kind in self.changes if kind in kinds and (where is None or reaches(where, kind))), None)
 
@@ -1826,10 +1828,8 @@ def _edited(name: str, args: list[str]) -> list[str]:
         if skip or a.startswith("-") or not a:
             script = script or skip
             skip = not skip and bool(re.match(r"-\w*[ef]$|--(expression|file)$", a))
-        elif not script:
-            script = True
         else:
-            files.append(a)
+            files, script = files + [a] * script, True
     return files
 
 
