@@ -56,7 +56,7 @@ A `"worker"` key in the site's `fleet.json` row sends every deploy to the web se
 "worker": { "allow": ["/*/spec.json"], "exclude": ["/audio/big.mp3"] }
 ```
 
-`{}` is enough. `allow` lifts the upload guard for a named file. `exclude` keeps a path off the Worker. `/work` is always kept off it.
+`{}` is enough. `allow` lifts the upload guard for a named file. `exclude` keeps a path off the Worker. `/work` is always kept off it. `"hidden": true` says the site is meant to stay out of search (see "Headers a site must send").
 
 ```bash
 scripts/site-deploy.sh worker-preview dist      # a second Worker, noindex; prints its address (it names the account: keep it private)
@@ -93,6 +93,28 @@ If `route-off` can't reach Cloudflare: in the dashboard, open the zone, then Wor
 
 A Worker custom domain isn't read. Add that before a site's web server copy is retired.
 
+### Headers a site must send
+
+nginx adds the security headers itself. A Worker sends only what the site's `_headers` says, so every upload, a preview and a dry run included, is refused unless the `/*` rule sends all six. Nothing has been sent anywhere by then, and there is no override. A complete rule, with the values to adjust for the site:
+
+```
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Content-Security-Policy: frame-ancestors 'self'
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+```
+
+- CSP `frame-ancestors` can stand in for `X-Frame-Options`. When both are there, browsers read `frame-ancestors`, so it can't be open to any site.
+- The values are held to the kit's live header check (`securityHeaders.mjs`): HSTS lasts at least 180 days, and the referrer policy isn't one that sends full addresses to other sites. Any Content-Security-Policy and Permissions-Policy will do.
+- Another rule may replace a header for its own path, with `! Name` and then the new value. It is refused if it leaves that path without one of the six.
+- A rule Cloudflare would ignore, rewrite or replace is refused: two wildcards, a port, `http://`, the same path twice.
+- `X-Robots-Tag` with `noindex` or `none` is refused under any rule that matches the live domain, a single path included, because it takes pages out of search. Under another host, such as a preview's, it is fine. For one page, use a robots `meta` tag in the page. For a whole site that is meant to be hidden, set `"hidden": true` in its row.
+
+A site with no `worker` key isn't checked: its `_headers` is never read.
+
 ### What runs the script
 
 Requests for static files are free. Only the paths in `WORKER_FIRST` run `scripts/pages/worker.js` and count against the account's daily limit: the analytics proxy, and the error pages asked for by name. A 404 for anything else is a static request, whoever asks. `scripts/pages/prove-routing.sh <wrangler>` shows that on the pinned wrangler's local runtime. Run it again when the wrangler pin, the compatibility date or the list moves.
@@ -104,7 +126,7 @@ Cloudflare applies `_headers` to files, and to the 404 page, but not to what the
 - `~/.ship-bot/cloudflare-pages.token`: the API token, alone, mode 600. It needs Workers Scripts (edit) on the account, and Workers Routes (edit) and Zone (read) on the zone.
 - `~/.ship-bot/cloudflare-pages.env`: `PLAUSIBLE_ORIGIN`, and one `CLOUDFLARE_ACCOUNT_ID_<SITE>` for each site, for example `CLOUDFLARE_ACCOUNT_ID_EXAMPLE_COM`. There is no shared default, so a site can't be published into the wrong account.
 
-`scripts/test-site-deploy-pages.sh` runs all of this against a pretend account. Name a part (`nginx`, `live`, `routes`, `config`, `guard`, `preview`, `pin`) to run only that one.
+`scripts/test-site-deploy-pages.sh` runs all of this against a pretend account. Name a part (`nginx`, `live`, `routes`, `config`, `guard`, `headers`, `preview`, `pin`) to run only that one.
 
 ### Still to be seen on the real service
 

@@ -52,12 +52,14 @@ const TIER_EVIDENCE = {
 function workerRowProblems(row, site) {
   if (row === null || typeof row !== 'object' || Array.isArray(row)) return ['must be an object']
   const out = []
-  const unknown = Object.keys(row).filter((key) => !['allow', 'exclude'].includes(key))
+  const unknown = Object.keys(row).filter((key) => !['allow', 'exclude', 'hidden'].includes(key))
   if (unknown.length > 0) out.push(`unknown key ${unknown.sort().join(', ')}`)
   // The Worker is named for the site, and its preview adds "-preview" to at most 63 characters.
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(site) || site.length > 55) {
     out.push('the repository must be named for a lower-case host name of at most 55 characters')
   }
+  // Lifts the refusal of a noindex on the live domain, so nothing but a plain true may do it.
+  if (row.hidden !== undefined && typeof row.hidden !== 'boolean') out.push('hidden must be true or false')
   if (row.allow !== undefined) {
     if (!Array.isArray(row.allow)) {
       out.push('allow must be a list of globs')

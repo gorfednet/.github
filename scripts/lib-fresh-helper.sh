@@ -12,6 +12,9 @@ make_fresh_helper() {
   # The Worker backend's script and wrangler pin, without any installed node_modules.
   mkdir -p "${repo}/scripts/pages"
   cp -R "${src_root}/scripts/pages/worker.js" "${src_root}/scripts/pages/shared" "${repo}/scripts/pages/"
+  cp "${src_root}/scripts/pages/check-headers.mjs" "${repo}/scripts/pages/"
+  mkdir -p "${repo}/templates/verification-kit/lib"
+  cp "${src_root}/templates/verification-kit/lib/securityHeaders.mjs" "${repo}/templates/verification-kit/lib/"
   cp "${src_root}/scripts/pages/package.json" "${src_root}/scripts/pages/package-lock.json" "${repo}/scripts/pages/"
   [[ -f "${src_root}/fleet.json" ]] && cp "${src_root}/fleet.json" "${repo}/"
   git -C "${repo}" add -A
