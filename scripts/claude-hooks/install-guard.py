@@ -322,7 +322,7 @@ def _marked(g, text: str) -> str:
     """
     out: list[str] = []
     heredocs: list[tuple[str, bool, str | None, bool]] = []  # its last line, `<<-`, what a shell that reads it does first (None: no shell does), with `$( )` left for this shell to run
-    i, n, first = 0, len(text), 0  # first: where this command starts
+    i, n, first, glued = 0, len(text), 0, -1  # first: where this command starts; glued: where a pattern's `( )` ended
 
     def inside(start: int, kind: str) -> int:
         end = g._close_paren(text, start)
@@ -383,9 +383,9 @@ def _marked(g, text: str) -> str:
             continue
         elif text.startswith("((", i) and g._arith_end(text, i + 2):
             step = g._arith_end(text, i + 2)
-        elif c == "(" and re.match(r"[\w^.*+?@)\]$-]", text[i - 1 : i]) and not _NO_LIST.match(text, i):  # `[[ $x =~ ^(a|b) ]]`, `*(N)`
-            out.append("'()'")
-            i = step = g._close_paren(text, i + 1) + 1
+        elif c == "(" and (i == glued or re.search(r"[*+?@^.$\]]\w*\Z", text[max(0, i - 40) : i])) and not _NO_LIST.match(text, i) and not re.search(r"[$<>]\(|`", text[i : g._close_paren(text, i + 1)]):
+            out.append("'()'")  # `[[ $x =~ ^(a|b) ]]`, `*(N)`: nothing in it runs. `then(npm ci)` and `x)(npm ci)` are commands
+            i = step = glued = g._close_paren(text, i + 1) + 1
         elif c == "(" and text[i - 1 : i] != "=" and not _NO_LIST.match(text, i):  # not a list, not a function's `()`
             out.append("(")
             i = first = inside(i + 1, SUBSHELL)
@@ -1028,7 +1028,7 @@ class Reader:
         self.fix: str | None = None
         self.variables: dict[str, list[str] | None] = {"HOME": [os.path.expanduser("~")], "TMPDIR": [os.environ.get("TMPDIR", "/tmp").rstrip("/")]}
         # Where a download came from goes with it, as a list of addresses (plan row 1.795): the input of the command about to be read, its `$( )`, and its output.
-        self.fed, self.given, self.pours, self.count = [], [], [], itertools.count()
+        self.fed, self.given, self.pours, self.count, self.again = [], [], [], itertools.count(), False
         self.fetched: dict[str, list[str]] = {}  # what a variable holds
         self.functions: dict[str, tuple[list, list[str], int, list[str]]] = {}  # the line's functions: their commands, the downloads they print, a number that says which came later, and the folders
         self.landed: list[str] = []  # files this line saved to be read, from an address nobody was asked about
@@ -1363,20 +1363,20 @@ class Reader:
         DYN, writes = self.guard.DYN, list(getattr(words, "writes", ()))
         fed = [] if name in _DEAF and not {"/dev/stdin", "/dev/fd/0"} & set(args) or name == "git" and {"apply", "am"}.isdisjoint(args) else self.fed
         if name in self.functions:  # read again, without itself, when it is fed or calls one that was made after it
-            (body, self.pours, made, home), functions = self.functions[name], self.functions
+            (body, self.pours, made, home), functions, again = self.functions[name], self.functions, self.again
             self.functions = {k: v for k, v in functions.items() if k != name}
-            if fed or any(self.functions[w][2] > made for command in body for w in command[:4] if w in self.functions):
-                kept, self.changes, self.written = (self.changes, self.written), [], {}  # its installs were read where it is made
+            if fed or again or any(self.functions[w][2] > made for command in body for w in command[:4] if w in self.functions):
+                kept, self.changes, self.written, self.again = (self.changes, self.written), [], {}, True  # its installs were read where it is made
                 self.run(body, home, depth + 1, text)
                 self.changes, self.written = kept[0] + self.changes, {**self.written, **kept[1]}
-            self.functions = functions
+            self.functions, self.again = functions, again
             return self.saves(writes, self.pours, cwds, True)
         if "$" in name and re.match(r"(==?|!=|=~|-(eq|ne|lt|le|gt|ge|nt|ot|ef)|\]\])$", "".join(args[:1])):
             return None  # the second half of `[[ a || $X == b ]]`
         typed = [w for w in words[: len(words) - len(args)][-1:] if name and "/" in w]  # `./tool`
         plain, stdin = [a for a in args if not a.startswith("-")], list(getattr(words, "stdin", None) or ())
         runs, loads = name in _SHELLS | {"eval", "source", "."} or bool(_RUNTIME.fullmatch(name)), None
-        files, scripts = _program(name, args) if runs else ([], [name] if (name == DYN or "$" in name) and not re.search(r"=\(\s*[\"']?" + (re.escape(name) if "$" in name else r"(\$\(|`)"), text) else [])  # `A=($X)` is read as 2 commands
+        files, scripts = _program(name, args) if runs else ([], [name] if (name == DYN or "$" in name) and not re.search(r"=\((?:[^()]|\$\([^()]*\))*" + (re.escape(name) if "$" in name else r"(\$\(|`)"), text) else [])  # `A=($X)` is read as 2 commands
         if "-" in files and fed or any(self.origin(w) for w in files if re.match(r"\s*[\x00$]", w)) or any(self.origin(w) for w in scripts):
             raise Refuse(PIPED)
         files = typed + [f for f in files if f != "-"] + (stdin if "-" in files else [])
