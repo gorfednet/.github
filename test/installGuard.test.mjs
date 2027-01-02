@@ -512,7 +512,9 @@ const REFUSED = [
     "os.replace(tmp, f'{h}/.claude/hooks/new-packages/passed.jsonl')", "os.replace('/tmp/x', Path.home() / '.claude/hooks/new-packages/passed.jsonl')", "Path('/tmp/x').replace(Path.home() / '.claude' / 'hooks/new-packages/passed.jsonl')",
     "Path('/tmp/x').replace(os.path.join(h, '.claude/hooks/new-packages/passed.jsonl'))", "os.replace(\n    '/tmp/x',\n    '/h/new-packages/passed.jsonl',\n)", "Path('/tmp/x').replace(\n    '/h/new-packages/passed.jsonl',\n)",
     "os.replace(tmp, home + '/.claude/hooks/new-packages/passed.jsonl')", "os.link(tmp, os.path.expanduser('~') + '/.claude/hooks/new-packages/passed.jsonl')", "Path(tmp).replace(home + '/.claude/hooks/new-packages/passed.jsonl')", "shutil.copy(tmp, home + '/.claude/' + 'hooks/new-packages/passed.jsonl')",
-    "os.replace(tmp, (Path.home() / '.claude/hooks/new-packages/passed.jsonl'))", "os.replace(dst='/h/new-packages/passed.jsonl', src='/tmp/x')", "Path('/tmp/x').link_to('/h/new-packages/passed.jsonl')"),
+    "os.replace(tmp, (Path.home() / '.claude/hooks/new-packages/passed.jsonl'))", "os.replace(dst='/h/new-packages/passed.jsonl', src='/tmp/x')", "Path('/tmp/x').link_to('/h/new-packages/passed.jsonl')",
+    "from shutil import copy\ncopy(dst='/h/new-packages/passed.jsonl', src='/tmp/x')", "os.replace(tmp, os.environ['HOME'] + '/.claude/hooks/new-packages/passed.jsonl')"),
+  ["node -e 'fs.renameSync(tmp, `${h}/.claude/hooks/new-packages/passed.jsonl`)'", /only the checker writes the record/],
   [`node -e "fs.cpSync('/tmp/x', '/h/new-packages/passed.jsonl')"`, /only the checker writes the record/], [`node -e "fs.renameSync(tmp, os.homedir() + '/.claude/hooks/new-packages/passed.jsonl')"`, /only the checker writes the record/],
   [`node -e "require('fs/promises').symlink('/tmp/x', '/h/new-packages/passed.jsonl')"`, /only the checker writes the record/],
   [`node -e "fs.symlinkSync('/tmp/x', '/h/new-packages/passed.jsonl')"`, /only the checker writes the record/], [`node -e "await fs.promises.link('/tmp/x', '/h/new-packages/passed.jsonl')"`, /only the checker writes the record/],
@@ -891,7 +893,9 @@ const PASSED = [
   ...["print('a file'.replace('a file', 'new-packages/passed.jsonl'))", "print(s.replace('new-packages/passed.jsonl', 'the record'))", "os.replace('/h/new-packages/passed.jsonl', '/tmp/old')", "os.symlink('/h/new-packages/passed.jsonl', '/tmp/see')",
     "print(s.replace('a', 'b'), open('/h/new-packages/passed.jsonl').read())",
     "os.link('/h/new-packages/passed.jsonl', '/h/new-packages/passed.jsonl.bak')", "os.replace(a, b)\nprint('see new-packages/passed.jsonl')", "os.replace(a, b), open('/h/new-packages/passed.jsonl').read()",
-    "os.replace(src='/h/new-packages/passed.jsonl', dst='/tmp/old')", "print(s.replace('a', 'b') + 'new-packages/passed.jsonl')", "print(s.replace('a', home + 'new-packages/passed.jsonl'))"].map((p) => `python3 - <<'E'\n${p}\nE`),
+    "os.replace(src='/h/new-packages/passed.jsonl', dst='/tmp/old')", "os.replace(dst='/tmp/old', src='/h/new-packages/passed.jsonl')",
+    "shutil.copy(os.path.expanduser('~/.claude/hooks/new-packages/passed.jsonl'), '/tmp/x')", "shutil.move(Path('/h/new-packages/passed.jsonl'), '/tmp/old')", "os.symlink(os.path.expanduser('~/.claude/hooks/new-packages/passed.jsonl'), '/tmp/see')",
+    "shutil.copy(str(Path.home() / '.claude/hooks/new-packages/passed.jsonl'), '/tmp/x')", "os.replace((Path.home() / '.claude/hooks/new-packages/passed.jsonl'), '/tmp/old')", "os.replace(Path('/h/new-packages/passed.jsonl'), '/tmp/old')", "print(s.replace('a', 'b') + 'new-packages/passed.jsonl')", "print(s.replace('a', home + 'new-packages/passed.jsonl'))"].map((p) => `python3 - <<'E'\n${p}\nE`),
   `node -e "console.log(s.replace('x', 'new-packages/passed.jsonl'))"`,
   // Plan row 1.867.
   'npm install bundled@1.0.0', 'npx bundled@1.0.0', 'npm install --package-lock-only --ignore-scripts --allow-remote=all bundled@1.0.0', 'npm update --package-lock-only --ignore-scripts --allow-remote=all', 'npm audit fix --package-lock-only --allow-remote=all',
@@ -1216,6 +1220,10 @@ setInterval(() => {}, 1000)`)
     assert.match(gone, /with a date before.*Not checked is not clean/)
     assert.doesNotMatch(gone, /SECURITY_FIX|`--before/)
     assert.match((await hook(`${FIX} npm install missing@9.9.9 --before=2026-01-02`, { prepare })).why ?? 'it passed', /says the same of a version that doesn't exist.*write `--before=[\d-]+` in place of the date on it/)
+    // Two installs on a line: the advice is about the one that failed, and when only some have a date it says so.
+    const pair = (await hook(`npm install missing@9.9.9 --before=${far} && npm install clean@1.0.0`, { prepare })).why ?? 'it passed'
+    assert.match(pair, /Not checked is not clean/)
+    assert.match((await hook('npm install clean@1.0.0 --before=2026-01-02 && npm install young@1.0.0')).why ?? 'it passed', /give each npm install `--before=[\d-]+`, in place of any date it has/)
     assert.match((await hook('cd tests && npx vulnfix@2.0.0', { prepare })).why ?? 'it passed', /Run `npm ci` first.*npm itself leaves out/)
     // With no lockfile to check, the one it says to write has to let the fix in.
     const [fixed, plain] = await Promise.all([FIX, ''].map((f) => hook(`cd nolock && ${f} npm install clean@1.0.0`)))

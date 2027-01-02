@@ -189,8 +189,9 @@ _RECORD = "/new-packages/passed.jsonl"  # where the checker writes down what pas
 _READS_RECORD = set("""cat less cut nl column basename dirname grep egrep rg jq head tail tac wc ls du find stat file shasum sha256sum md5 diff cmp awk test [ [[ echo printf for export local declare readonly typeset git gh rm
     hc gate-run xargs ssh""".split())  # without it everything is asked about again, so `rm` may; what hc, gate-run and xargs run is read by itself
 _INTO_RECORD = re.compile(r"(writeFile|appendFile|createWriteStream)\w*\(({j}|[^,()]*){0}|\bopen\(({j}|([\w.]+\()?[^,()]*){0}[\"']\)?\s*,\s*(mode=)?[\"'](r\+|[wax])|{0}[\"']\)+\.(write|open\([\"'][wax]|(sym|hard)link_to\()"
-                          r"|(\b(copy\w*|cp(Sync)?|move|rename\w*|(sym)?link(Sync)?)|(?<![\w.])(os\.)?replace)\(\s*[^;\n]{0,300}?,\s*{p}[\"'][^\"',\n]{0,300}{0}|\.(replace|rename|copy\w*|move|(sym)?link(_to)?)\(\s*{p}[\"'][^\"',\n]{0,300}{0}[\"']([\s,)]*\)|\s*,\s*src=)|(?<![=-])>\s*[\"']?[\w~/.$-]*{0}"
-                          .replace("{p}", r"(\w+=)?\({0,3}((os\.path\.|path\.|pathlib\.)?(expanduser|Path|str)\()*({j}|(\w[\w.]{0,60}(\([^()\n]{0,60}\))?\s*[/+]\s*)?([\"'][^\"'\n]{0,99}[\"']\s*[/+]\s*){0,9})[rfbu]{0,2}")  # what may stand before the path of a target
+                          r"|(\b(copy\w*|cp(Sync)?|move|rename\w*|(sym)?link(Sync)?)|(?<![\w.])(os\.)?replace)\(\s*[^;\n]{0,300}?,\s*{p}[\"'`][^\"',\n]{0,300}{0}|\b(replace|copy\w*|move|rename|(sym)?link)\(\s*(?=dst=){p}[\"'][^\"',\n]{0,300}{0}"
+                          r"|\.(replace|rename|link_to)\(\s*{p}[\"'`][^\"',\n]{0,300}{0}[\"'`][\s,)]*\)(?!\s*,\s*[\w\"'(])|(?<![=-])>\s*[\"']?[\w~/.$-]*{0}"
+                          .replace("{p}", r"((?!src=)\w+=)?\({0,3}((os\.path\.|path\.|pathlib\.)?(expanduser|Path|str)\()*({j}|(\w[\w.]{0,60}(\([^()\n]{0,60}\)|\[[^\]\n]{0,60}\])?\s*[/+]\s*)?([\"'][^\"'\n]{0,99}[\"']\s*[/+]\s*){0,9})[rfbu]{0,2}")  # what may stand before the path of a target
                           .replace("{j}", r"[\w.]*(join|resolve)\(([^()]|\([^()]*\))*").replace("{0}", r"new-packages/passed\.jsonl(?![\w.])"), re.I)
 # In a program's text. `.replace('a', '<record>')` with 2 words is a string's; a path's takes one, and os.replace is named by its module or imported bare.
 _SINKS = {"-", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
@@ -1952,9 +1953,10 @@ def verdict(command: str, cwd: str) -> str | None:
         return None
     lines = result["lines"][:8] + ([f"and {len(result['lines']) - 8} more"] if len(result["lines"]) > 8 else [])
     dates = [r["before"] or "" for r in reader.requests if r["kind"] == "npm"]  # npm picks these versions, and its own age limit, if the user's file sets one, goes by the date
+    late = [d for d in result.get("late") or [] if d < TOMORROW] if result["code"] == 2 else []  # the dates npm left a version out for. It says the same of one that doesn't exist, so a date that is late enough already isn't the cause
+    dates = late or dates
     early = any(d < TOMORROW for d in dates)
-    late = result["code"] == 2 and early and result.get("late")  # npm left a version out for its date. It says the same of one that doesn't exist, so a date that is late enough already isn't the cause
-    use = lambda date: f"{'write' if any(dates) else 'add'} `--before={date}`{' in place of the date on it' if any(dates) else ''}"
+    use = lambda date: f"add `--before={date}`" if not any(dates) else f"write `--before={date}` in place of the date on it" if all(dates) else f"give each npm install `--before={date}`, in place of any date it has"
     dated = f"{use(TOMORROW)} (before the tool's name, where there is one)"
     fix = f"For a security fix that can't wait, put `SECURITY_FIX=<its GHSA id>` before the command{f' and {dated}' if early else ''}: it is logged"
     advice = {

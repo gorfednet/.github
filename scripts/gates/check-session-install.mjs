@@ -345,7 +345,8 @@ export async function readAgain(ecosystem, items, options = {}) {
 export async function checkInstall({ requests, securityFix = null }) {
   const [malware, unknown, young, waived] = [[], [], [], []]
   const [began, record, asked] = [Date.now(), readRecord(), { malware: 0, age: 0 }]
-  let [count, recorded, late] = [0, 0, false] // late: npm found no version as old as its date, or its own age limit, asks for
+  let [count, recorded] = [0, 0]
+  const late = [] // the date of each request npm found no version old enough for, '' where only its own age limit sets one
   for (const request of requests) {
     if (['release', 'repository', 'publisher'].includes(request.kind)) {
       try {
@@ -365,7 +366,7 @@ export async function checkInstall({ requests, securityFix = null }) {
       else throw new Error(`no such request: ${printable(request.kind)}`)
     } catch (err) {
       unknown.push({ name: request.kind, version: '', why: printable(err.message) })
-      late ||= err.late === true
+      if (err.late) late.push(request.before ?? '')
       // A registry pulls known malware, so it no longer resolves. Asked for by exact version, it is still named.
       const exact = (request.specs ?? request.args ?? []).map((s) => /^(@?[^@=]+)(?:@|==)(\d[^@=]*)$/.exec(s)).filter(Boolean)
       const gone = (await checkVersions(ecosystem, exact.map(([, name, version]) => ({ name, version })))).malware
