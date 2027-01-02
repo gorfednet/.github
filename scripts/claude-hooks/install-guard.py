@@ -162,7 +162,7 @@ _CURL_FLAGS = set("""-s -S -L -f -O -I -G -i -v -k -g -4 -6 -# -V -h -N --silent
     --tlsv1.2 --tlsv1.3 --http3 -n --netrc --retry-connrefused --retry-all-errors --fail-with-body --create-dirs --no-progress-meter""".split())
 _CURL_VALUES = set("""-o -w -A -m -H -d -D -X -C -u -r -e -b -c -F -T --output --write-out --user-agent --max-time --header --data --dump-header --request --continue-at --user --range --referer --cookie --cookie-jar --form --upload-file --connect-timeout --interface
     --data-urlencode --data-binary --data-raw --json --form-string --doh-url --resolve --retry --retry-delay --retry-max-time --max-redirs --max-filesize --proto --url --cacert --limit-rate -x --proxy --connect-to --unix-socket""".split())
-_ANY_SERVER = {"-k", "--insecure", "-x", "--proxy", "--connect-to", "--unix-socket", "--cacert"}  # with one of these it may be any server that answers, so nobody can be asked
+_ANY_SERVER, _ELSEWHERE = {"-k", "--insecure", "--unix-socket", "--cacert"}, {"-x", "--proxy", "--connect-to"}  # any server may answer, so nobody can be asked; with the second, not even `localhost` is this Mac
 _CLONE_FLAGS = _spellings("-q --quiet --shared --no-checkout --bare --mirror --local --no-local --no-hardlinks --sparse --single-branch --no-single-branch --no-tags -n -l -s -v --verbose --progress")
 _CLONE_VALUES = _spellings("--depth --branch -b --filter --origin -o --reference")
 _CLONE_SETTINGS = re.compile(r"(http\.(lowSpeed(Limit|Time)|postBuffer|version)|protocol\.version|init\.defaultBranch|advice\.\w+|color\.\w+|fetch\.parallel|gc\.auto|user\.(name|email))=|credential\.helper=$", re.I)
@@ -1048,7 +1048,7 @@ class Reader:
         self.path: list[str] = []  # folders this line puts before PATH
         self.inited: set[str] = set()  # new folders with a package.json of their own
         self.before, self.stack = [start], []  # where `cd -` and `popd` go
-        self.near = "checked-download" in start  # the line may touch a held file
+        self.near, self.proxied = "checked-download" in start, False  # the line may touch a held file
 
     def known(self, word: str, cwds: list[str]) -> list[str]:
         """Every value a word can have, from the variables this line sets to plain text; [DYN] when only the shell knows."""
@@ -1088,7 +1088,7 @@ class Reader:
         g = self.guard
         commands: list = []
         outside, self.marked = self.marked, True
-        self.near = self.near or "checked-download" in text
+        self.near, self.proxied = self.near or "checked-download" in text, self.proxied or bool(re.search(r"(https?|all)_proxy=[\"']?[\w$\[]", text, re.I))
         try:
             g.parse(_marked(g, text), commands, depth)
         except g.Unparsed:
@@ -1347,9 +1347,9 @@ class Reader:
             named = [[f if o in _CURL_VALUES else None for f in seen[o]] for o in ("-o", "--output", "-O", "--remote-name") if o in seen]
             files, urls = [f for each in named for f in each], urls + seen.get("--url", [])
             paired = len(named) == 1 and len(files) == len(urls) and ("--url" not in seen or len(urls) == 1)  # the first file is for the first address, and so on
-        each = [["-k " * bool(_ANY_SERVER & set(seen)) + re.sub(r"\{([^{},]*)\}", r"\1", v) for v in self.spelled(a, cwds)] for a in urls]
-        every = list(dict.fromkeys(v for values in each for v in values))
-        whole = not {"-I", "--head", "-T", "--upload-file"} & set(seen) and not {"PUT", "DELETE", "HEAD"} & {*seen.get("-X", []), *seen.get("--request", [])}
+        unproved, moved = _ANY_SERVER & set(seen), self.proxied or {"--resolve", "--doh-url"} & set(seen)  # `https` proves who answers, unless told not to
+        each = [["-x " * bool(_ELSEWHERE & set(seen) or moved and (unproved or not v.startswith("https://"))) + "-k " * bool(unproved) + re.sub(r"\{([^{},]*)\}", r"\1", v) for v in self.spelled(a, cwds)] for a in urls]
+        every, whole = _once(*each), not {"-I", "--head", "-T", "--upload-file"} & set(seen) and not {"PUT", "DELETE", "HEAD"} & {*seen.get("-X", []), *seen.get("--request", [])}
         self.pours = every if len(files) < len(urls) or _SINKS & set(files) - {"/dev/null"} else []
         for n, f in enumerate(files):
             source = each[n] if paired else every
